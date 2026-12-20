@@ -4,6 +4,7 @@
  * todos os papéis. Nenhum acesso cruzado pode passar.
  */
 import type { EmailJob } from '@advisor/contracts';
+import { FixedClock } from '@advisor/core';
 import { purgeClosedOrganizations, runMigrations } from '@advisor/database';
 import { resetSchema, testPools } from '@advisor/database/testing';
 import request from 'supertest';
@@ -79,6 +80,9 @@ beforeAll(async () => {
   await runMigrations(migrator);
   h = await startTestApp({
     pool: appPool,
+    // Hora real: os prazos que o serviço calcula (encerramento, expurgo) precisam bater com o
+    // now() do PostgreSQL, que a função de expurgo usa.
+    clock: new FixedClock(new Date()),
     rateLimitStore: unlimitedRateLimitStore,
     emailOutbox: { enqueue: async (j) => void sent.push(j) },
   });
@@ -346,8 +350,11 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       await c.query('BEGIN');
       await c.query("SELECT set_config('app.org_id', $1, true)", [orgId]);
       await c.query(
-        "UPDATE advisor.organizations SET purge_after = now() - interval '1 minute' WHERE id = $1",
-        [orgId],
+        // Vencido para os dois relógios: o do serviço (reabrir) e o do banco (expurgo).
+        `UPDATE advisor.organizations
+            SET purge_after = LEAST(now(), $2::timestamptz) - interval '1 minute'
+          WHERE id = $1`,
+        [orgId, h.clock.now().toISOString()],
       );
       await c.query('COMMIT');
     } finally {
