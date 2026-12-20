@@ -115,6 +115,10 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
 - Em produção a entrada é pela Cloudflare Tunnel (D-10): nenhuma porta de entrada aberta na VM.
 - Contêineres de runtime rodam como usuário sem privilégio (`node`).
 - Telemetria de ferramentas (Turborepo, Next.js) desligada em scripts e imagens (T-24).
+- Métricas da plataforma (E01-24) saem por push para o VictoriaMetrics interno: não existe endpoint de
+  métricas nos apps, logo nada a publicar no Traefik ou no túnel. Rótulos sem `orgId`, `userId` ou ids
+  de URL (o registro recusa esses nomes; o `vm-test.sh` procura UUID no rótulo `route`). O log de falha
+  de envio não inclui a URL.
 
 ## 8. IA e bancos dos clientes (princípio, ainda não implementado)
 

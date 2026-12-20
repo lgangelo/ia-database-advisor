@@ -2,6 +2,7 @@
 // Um pacote novo só passa no lint depois de entrar aqui: a decisão de fronteira é explícita.
 export const ALLOWED = {
   core: [],
+  monitoring: ['core'],
   config: [],
   contracts: [],
   database: ['core', 'config'],

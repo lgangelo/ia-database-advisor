@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger } from '@advisor/core';
+import { MetricsRegistry, QueueMetrics } from '@advisor/monitoring';
 import {
   EMAIL_DLQ,
   EMAIL_QUEUE,
@@ -39,6 +40,8 @@ describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', { timeout: 20_000 },
   const queue = new Queue(EMAIL_QUEUE, queueOptions(redisUrl!, prefix));
   const dlq = new Queue<DeadLetterEntry>(EMAIL_DLQ, queueOptions(redisUrl!, prefix));
   const slowFinished: string[] = [];
+  const registry = new MetricsRegistry();
+  const queueMetrics = new QueueMetrics(registry);
   let outbox: string;
   let app: INestApplicationContext | undefined;
 
@@ -63,7 +66,7 @@ describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', { timeout: 20_000 },
       LOG_LEVEL: 'silent',
       SHUTDOWN_TIMEOUT_MS: '10000',
     });
-    app = await createWorkerApp({ config, logger, emailSender: sender });
+    app = await createWorkerApp({ config, logger, emailSender: sender, queueMetrics });
   });
 
   afterAll(async () => {
@@ -121,6 +124,23 @@ describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', { timeout: 20_000 },
     expect(dead.data.reason).toMatchObject({ code: 'email_job_invalid', permanent: true });
     expect(dead.data.attemptsMade).toBe(1);
     await waitFor(async () => (await queue.getJobState(job.id!)) === 'failed');
+  });
+
+  it('métricas: backlog lido do Redis, jobs concluídos, falhas e DLQ contados', async () => {
+    const text = await registry.collect((err) => {
+      throw err;
+    });
+    expect(text).toMatch(/advisor_queue_jobs\{queue="notifications\.email",state="waiting"\} \d+/);
+    expect(text).toMatch(
+      /advisor_queue_jobs\{queue="notifications\.email\.dlq",state="waiting"\} [1-9]/,
+    );
+    expect(text).toMatch(
+      /advisor_queue_jobs_processed_total\{queue="notifications\.email",outcome="completed"\} [1-9]/,
+    );
+    expect(text).toMatch(
+      /advisor_queue_job_duration_seconds_count\{queue="notifications\.email",outcome="completed"\} [1-9]/,
+    );
+    expect(text).toContain('advisor_queue_dead_lettered_total{queue="notifications.email"} 2');
   });
 
   it('shutdown conclui o job em andamento antes de encerrar', async () => {

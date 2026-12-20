@@ -117,6 +117,7 @@ ai-database-advisor/
 │   ├── entitlements/         # cálculo de features/limites, UsageRecord, checagem atômica de consumo
 │   ├── onboarding/           # checklist derivado de estado (não é dono de nenhum agregado)
 │   ├── notifications/        # canais, templates, histórico (porta de e-mail)
+│   ├── monitoring/           # métricas da própria plataforma (HTTP, filas, processo) → VictoriaMetrics
 │   └── ui/                   # design system React compartilhado (marketing + app)
 │
 ├── infrastructure/
@@ -196,6 +197,7 @@ Agente Go (rede do cliente) ──HTTPS outbound──> Traefik ──> api /age
 - **RLS como segunda linha**: a aplicação conecta como papel sem `BYPASSRLS`; migrations rodam com papel separado.
 - **Erros**: `application/problem+json` (RFC 9457) com `code` estável.
 - **Logs**: JSON estruturado (pino), `requestId`, `orgId`, nunca segredos/credenciais/SQL de cliente.
+- **Métricas da plataforma**: ver §8. Rótulos nunca carregam `orgId`, `userId` nem ids de URL.
 - **Tempo**: UTC em tudo; `timestamptz` no PostgreSQL.
 - **IDs**: UUIDv7 (ordenável) como identificador público.
 - **Feature flags de capacidade**: métrica não suportada → `null` + motivo, nunca `0`.
@@ -218,3 +220,53 @@ Navegador        ──HTTPS 443──> Cloudflare (borda) ══túnel cifrado�
 - **IP real do cliente:** a API usa o cabeçalho `CF-Connecting-IP` somente quando a requisição vem do `cloudflared`; qualquer outro valor é ignorado (rate limit e auditoria dependem disso).
 - **Limites da borda:** corpo de request até 100 MB e timeout de cerca de 100 s no plano gratuito; o lote de telemetria (≤ 1 MiB) e as chamadas do agente ficam bem abaixo.
 - **Bancos e filas** (PostgreSQL, Redis, VictoriaMetrics) continuam só na rede interna da VM; o túnel publica apenas os hostnames de marketing, app e API.
+
+---
+
+## 8. Observabilidade da própria plataforma (E01-24)
+
+Métricas **da plataforma** (não dos bancos dos clientes, que chegam pelo agente no E10). Ficam no
+mesmo VictoriaMetrics da rede interna, separadas por `job` (`api`, `worker`) e pelo prefixo
+`advisor_`.
+
+```text
+api ─────┐  a cada 15 s: POST /api/v1/import/prometheus?extra_label=job=api&extra_label=instance=<host>
+worker ──┴──> VictoriaMetrics (rede backend, sem porta publicada)
+```
+
+- **Envio por push** (DECISIONS T-26). Nenhum app abre endpoint de métricas: não há `/metrics` para o
+  Traefik ou o túnel publicarem. O worker continua sem HTTP. Falha de envio não derruba o processo; o
+  log avisa na primeira falha e na recuperação, sem a URL.
+- **`packages/monitoring`** depende só de `core` (logger). Expõe `MetricsRegistry`, `HttpMetrics`,
+  `QueueMetrics`, `registerProcessMetrics` e `MetricsPusher`. Não conhece BullMQ nem Express: recebe
+  interfaces mínimas (`getJobCounts`, modelo da rota).
+- **Cardinalidade**: o registro recusa rótulos de identificador (`orgId`, `userId`, `requestId`,
+  `*_id`…); cada métrica tem teto de 500 séries e o excedente é descartado e contado em
+  `advisor_metrics_dropped_samples_total`. A rota é o **modelo** do Express
+  (`/api/v1/orgs/:orgId/members`); sem rota casada vira `(sem rota)`; segmento com cara de id (UUID,
+  número, token longo) vira `:id` por garantia. O `vm-test.sh` falha se algum valor de `route` no VM
+  tiver UUID.
+
+| Métrica | Tipo | Rótulos | Origem |
+|---|---|---|---|
+| `advisor_http_requests_total` | counter | `method`, `route`, `status` | api |
+| `advisor_http_request_duration_seconds` | histogram | `method`, `route`, `status_class` | api |
+| `advisor_queue_jobs` | gauge | `queue`, `state` (waiting, active, delayed, prioritized, waiting-children, failed) | worker; inclui a DLQ `<fila>.dlq` |
+| `advisor_queue_jobs_processed_total` | counter | `queue`, `outcome` (completed, failed — cada tentativa) | worker |
+| `advisor_queue_job_duration_seconds` | histogram | `queue`, `outcome` | worker |
+| `advisor_queue_dead_lettered_total` | counter | `queue` (fila de origem) | worker |
+| `advisor_process_resident_memory_bytes`, `advisor_process_heap_used_bytes` | gauge | — | ambos |
+| `advisor_process_event_loop_delay_seconds` | gauge | `quantile` (0.5, 0.99, 1) | ambos |
+| `advisor_process_start_time_seconds` | gauge | — | ambos |
+| `advisor_metrics_dropped_samples_total` | counter | `metric` | ambos |
+
+Consultas úteis (MetricsQL, de dentro da rede interna):
+
+- latência p95 por rota: `histogram_quantile(0.95, sum(rate(advisor_http_request_duration_seconds_bucket{job="api"}[5m])) by (le, route))`
+- erros 5xx: `sum(rate(advisor_http_requests_total{status=~"5.."}[5m])) by (route)`
+- backlog: `sum(advisor_queue_jobs{state=~"waiting|prioritized|delayed"}) by (queue)`
+- DLQ crescendo: `increase(advisor_queue_dead_lettered_total[1h]) > 0`
+
+Fora do escopo do E01-24: painéis (Grafana não é tecnologia aprovada) e alertas (`vmalert`, T-10,
+entra com as regras de alerta). Até lá, as consultas acima rodam pela API HTTP do VM, de dentro da
+rede interna.

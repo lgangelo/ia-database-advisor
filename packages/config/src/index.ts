@@ -67,6 +67,21 @@ export const csvSchema = z.string().transform((v) =>
     .filter(Boolean),
 );
 
+/**
+ * Envio de métricas da própria plataforma ao VictoriaMetrics interno (E01-24, DECISIONS T-26).
+ * Sem METRICS_PUSH_URL o envio fica desligado (testes, execução local sem o compose).
+ */
+export const metricsEnvSchema = z.object({
+  METRICS_PUSH_URL: z
+    .string()
+    .url()
+    .refine((v) => v.startsWith('http://') || v.startsWith('https://'), {
+      message: 'deve começar com http:// ou https://',
+    })
+    .optional(),
+  METRICS_PUSH_INTERVAL_MS: z.coerce.number().int().min(1_000).max(300_000).default(15_000),
+});
+
 /** Configuração comum a todo processo Node do backend. */
 export const baseEnvSchema = z.object({
   NODE_ENV: nodeEnvSchema,

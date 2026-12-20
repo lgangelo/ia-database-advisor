@@ -1,4 +1,5 @@
 import type { Logger } from '@advisor/core';
+import type { QueueMetrics } from '@advisor/monitoring';
 import { EMAIL_DLQ, EMAIL_QUEUE, queueOptions, type EmailSender } from '@advisor/notifications';
 import {
   Inject,
@@ -10,22 +11,25 @@ import {
 import { Queue, Worker, type Job } from 'bullmq';
 import type { WorkerConfig } from '../config';
 import { withDeadLetter, type DeadLetterEntry } from '../dead-letter';
-import { EMAIL_SENDER, LOGGER, WORKER_CONFIG } from '../tokens';
+import { EMAIL_SENDER, LOGGER, QUEUE_METRICS, WORKER_CONFIG } from '../tokens';
 import { processEmailJob } from './email.processor';
 
-/** Consumidor da fila `notifications.email`, com DLQ e encerramento gracioso. */
+/** Consumidor da fila `notifications.email`, com DLQ, métricas e encerramento gracioso. */
 @Injectable()
 export class EmailWorker
   implements OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown
 {
   private worker: Worker | undefined;
   private dlq: Queue<DeadLetterEntry> | undefined;
+  /** Só para ler o backlog da fila principal (métricas); não produz nem consome jobs. */
+  private queue: Queue | undefined;
   private readonly logger: Logger;
 
   constructor(
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
     @Inject(LOGGER) logger: Logger,
     @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
+    @Inject(QUEUE_METRICS) private readonly metrics: QueueMetrics,
   ) {
     this.logger = logger.child({ queue: EMAIL_QUEUE });
   }
@@ -37,23 +41,35 @@ export class EmailWorker
       this.logger.error({ err: { message: err.message } }, 'erro na conexão da DLQ'),
     );
 
+    this.queue = new Queue(EMAIL_QUEUE, options);
+    this.queue.on('error', (err) =>
+      this.logger.error({ err: { message: err.message } }, 'erro na conexão da fila'),
+    );
+    this.metrics.watch(this.queue);
+    this.metrics.watch(this.dlq);
+
     const processor = withDeadLetter((job) => processEmailJob(job.data, this.sender), {
       queueName: EMAIL_QUEUE,
       dlq: this.dlq,
       logger: this.logger,
+      onDeadLettered: () => this.metrics.jobDeadLettered(EMAIL_QUEUE),
     });
 
     this.worker = new Worker(EMAIL_QUEUE, (job: Job) => processor(job), {
       ...options,
       concurrency: this.config.EMAIL_WORKER_CONCURRENCY,
     });
-    this.worker.on('completed', (job) => this.logger.info({ jobId: job.id }, 'e-mail processado'));
-    this.worker.on('failed', (job, err) =>
+    this.worker.on('completed', (job) => {
+      this.metrics.jobFinished(EMAIL_QUEUE, 'completed', job);
+      this.logger.info({ jobId: job.id }, 'e-mail processado');
+    });
+    this.worker.on('failed', (job, err) => {
+      this.metrics.jobFinished(EMAIL_QUEUE, 'failed', job);
       this.logger.warn(
         { jobId: job?.id, attemptsMade: job?.attemptsMade, err: { message: err.message } },
         'falha ao processar e-mail',
-      ),
-    );
+      );
+    });
     // Sem este listener, um erro de conexão derrubaria o processo.
     this.worker.on('error', (err) =>
       this.logger.error({ err: { message: err.message } }, 'erro no worker'),
@@ -88,6 +104,7 @@ export class EmailWorker
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.dlq?.close();
+    for (const q of [this.queue, this.dlq]) if (q) this.metrics.unwatch(q);
+    await Promise.all([this.dlq?.close(), this.queue?.close()]);
   }
 }

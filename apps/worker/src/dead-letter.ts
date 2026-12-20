@@ -73,6 +73,8 @@ export interface DeadLetterOptions {
   dlq: DeadLetterQueue;
   logger: Logger;
   clock?: Clock;
+  /** Chamado depois de o job entrar na DLQ (métrica `advisor_queue_dead_lettered_total`). */
+  onDeadLettered?: () => void;
 }
 
 /**
@@ -106,6 +108,7 @@ export function withDeadLetter<T, R>(
         );
         throw err;
       }
+      opts.onDeadLettered?.();
       opts.logger.error(
         {
           queue: opts.queueName,

@@ -27,6 +27,9 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Métricas da própria plataforma (E01-24): api e worker enviam por push para
+  # http://victoriametrics:8428/api/v1/import/prometheus (DECISIONS T-26). Nenhum endpoint de
+  # métricas existe nos apps; o VM só é alcançável pela rede interna backend.
   victoriametrics:
     image: ${VM_IMAGE:-victoriametrics/victoria-metrics:latest}
     command:
@@ -93,6 +96,7 @@ services:
       EMAIL_OUTBOX_DIR: /var/lib/advisor/email-outbox
       # Expurgo de organizações encerradas há 30 dias (E01-23); papel advisor_app, sem DELETE direto.
       DATABASE_URL: postgres://advisor_app:${ADVISOR_APP_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/advisor_dev
+      METRICS_PUSH_URL: http://victoriametrics:8428
     volumes:
       - email-outbox:/var/lib/advisor/email-outbox
     extra_hosts: ['host.docker.internal:host-gateway']
@@ -135,6 +139,8 @@ services:
       TRUST_PROXY: 'loopback, uniquelocal'
       # Seguro: no entrypoint "web" o Traefik apaga o cabeçalho; no "tunnel" quem o define é a Cloudflare.
       TRUST_CF_CONNECTING_IP: 'true'
+      # Métricas (E01-24): push pela rede interna; nada de /metrics no Traefik ou no túnel.
+      METRICS_PUSH_URL: http://victoriametrics:8428
     extra_hosts: ['host.docker.internal:host-gateway']
     networks: [edge, backend, backend-egress]
     depends_on:

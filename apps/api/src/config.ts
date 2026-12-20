@@ -2,12 +2,14 @@ import {
   baseEnvSchema,
   csvSchema,
   loadConfig,
+  metricsEnvSchema,
   postgresUrlSchema,
   redisUrlSchema,
   z,
 } from '@advisor/config';
 
 export const apiEnvSchema = baseEnvSchema.extend({
+  ...metricsEnvSchema.shape,
   PORT: z.coerce.number().int().positive().default(3000),
   /** Conexão com o papel advisor_app (sem BYPASSRLS). */
   DATABASE_URL: postgresUrlSchema,

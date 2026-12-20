@@ -208,6 +208,39 @@ app_flow() {
   echo "redefinição de senha: senha antiga → $old, nova → $new"
   [[ "$old" == "401" && "$new" == "200" ]]
 }
+platform_metrics() {
+  # Observabilidade (E01-24): api e worker enviam métricas por push ao VictoriaMetrics.
+  # A consulta roda DENTRO do contêiner do VM (rede interna); o VM não publica porta.
+  # /api/v1/series lê o índice, sem o atraso de ~30 s das consultas instantâneas.
+  local i out ok_api="" ok_worker=""
+  vm_get() { "${COMPOSE[@]}" exec -T victoriametrics wget -qO- "http://127.0.0.1:8428$1"; }
+  for i in $(seq 1 45); do
+    [[ -n "$ok_api" ]] ||
+      { out="$(vm_get '/api/v1/series?match%5B%5D=advisor_http_requests_total%7Bjob%3D%22api%22%7D')" &&
+        [[ "$out" == *'"route":"/api/v1/auth/login"'* ]] && ok_api=1; }
+    [[ -n "$ok_worker" ]] ||
+      { out="$(vm_get '/api/v1/series?match%5B%5D=advisor_queue_jobs%7Bjob%3D%22worker%22%2Cqueue%3D%22notifications.email.dlq%22%7D')" &&
+        [[ "$out" == *'"state":"waiting"'* ]] && ok_worker=1; }
+    [[ -n "$ok_api" && -n "$ok_worker" ]] && break
+    sleep 2
+  done
+  [[ -n "$ok_api" ]] && echo "api: séries advisor_http_requests_total no VictoriaMetrics" ||
+    echo "api: nenhuma série advisor_http_requests_total{job=\"api\"} (rota de login)"
+  [[ -n "$ok_worker" ]] && echo "worker: séries advisor_queue_jobs (fila + DLQ) no VictoriaMetrics" ||
+    echo "worker: nenhuma série advisor_queue_jobs{job=\"worker\"}"
+  [[ -n "$ok_api" && -n "$ok_worker" ]] || { "${COMPOSE[@]}" logs api worker 2>&1 | grep -i 'métricas' | tail -n 5; return 1; }
+  # Cardinalidade: nenhum valor do rótulo route pode conter UUID (ids de organização/usuário).
+  local routes; routes="$(vm_get '/api/v1/label/route/values')" || return 1
+  if grep -Eiq '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' <<<"$routes"; then
+    echo "rótulo route contém UUID (cardinalidade alta): $routes"; return 1
+  fi
+  echo "rótulo route sem ids: $(grep -o '"/[^"]*"' <<<"$routes" | wc -l) rotas distintas"
+  # O VM continua fora do Traefik: pela entrada local não há rota para ele nem /metrics na API.
+  local bind code; bind="$(traefik_bind)"
+  code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: app.localhost' "http://${bind}/api/v1/import/prometheus")"
+  echo "app.localhost/api/v1/import/prometheus via Traefik → $code (esperado 404: a API não tem essa rota)"
+  [[ "$code" == "404" ]]
+}
 public_hosts() {
   # Só quando a publicação está configurada no .env. Passa se a Cloudflare alcançou a origem:
   # 200 (site/app), 401 (API sem sessão) ou redirecionamento do Cloudflare Access.
@@ -316,6 +349,7 @@ step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
 step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → sessões → redefinir senha" app_flow
+step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics
 if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
   step "publicação pela Cloudflare (hostnames públicos)" public_hosts
 fi

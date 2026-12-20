@@ -230,6 +230,9 @@ importers:
       '@advisor/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@advisor/monitoring':
+        specifier: workspace:*
+        version: link:../../packages/monitoring
       '@advisor/notifications':
         specifier: workspace:*
         version: link:../../packages/notifications
@@ -350,6 +353,9 @@ importers:
       '@advisor/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@advisor/monitoring':
+        specifier: workspace:*
+        version: link:../../packages/monitoring
       '@advisor/notifications':
         specifier: workspace:*
         version: link:../../packages/notifications
@@ -456,6 +462,12 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+
+  packages/monitoring:
+    dependencies:
+      '@advisor/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/notifications:
     dependencies:

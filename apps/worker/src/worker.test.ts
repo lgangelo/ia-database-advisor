@@ -15,7 +15,7 @@ import {
 } from './dead-letter';
 import { processEmailJob } from './processors/email.processor';
 import { EmailWorker } from './processors/email.worker';
-import { EMAIL_SENDER, LOGGER, WORKER_CONFIG } from './tokens';
+import { EMAIL_SENDER, LOGGER, QUEUE_METRICS, WORKER_CONFIG } from './tokens';
 
 const silentLogger = createLogger({
   name: 'teste',
@@ -179,6 +179,6 @@ describe('módulo Nest', () => {
     )
       .sort((a, b) => a.index - b.index)
       .map((p) => p.param);
-    expect(tokens).toEqual([WORKER_CONFIG, LOGGER, EMAIL_SENDER]);
+    expect(tokens).toEqual([WORKER_CONFIG, LOGGER, EMAIL_SENDER, QUEUE_METRICS]);
   });
 });

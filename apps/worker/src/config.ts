@@ -1,8 +1,16 @@
-import { baseEnvSchema, loadConfig, postgresUrlSchema, redisUrlSchema, z } from '@advisor/config';
+import {
+  baseEnvSchema,
+  loadConfig,
+  metricsEnvSchema,
+  postgresUrlSchema,
+  redisUrlSchema,
+  z,
+} from '@advisor/config';
 import { QUEUE_PREFIX } from '@advisor/notifications';
 
 /** Variáveis de ambiente do worker (validadas na partida; falha rápido se algo estiver errado). */
 export const workerEnvSchema = baseEnvSchema.extend({
+  ...metricsEnvSchema.shape,
   REDIS_URL: redisUrlSchema,
   /** Prefixo das chaves do BullMQ; só se altera em testes de integração. */
   QUEUE_PREFIX: z

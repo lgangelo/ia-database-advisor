@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { AuthService, type EmailOutbox } from '@advisor/auth';
 import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
+import type { HttpMetrics } from '@advisor/monitoring';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -20,6 +21,7 @@ import {
 } from './orgs/orgs.controller';
 import { TenantGuard } from './orgs/tenant.guard';
 import { accessLog } from './http/access-log';
+import { httpMetrics } from './http/metrics';
 import { ProblemFilter } from './http/problem.filter';
 import { RateLimitGuard, type RateLimitStore } from './http/rate-limit';
 import { requestContext } from './http/request-context';
@@ -44,6 +46,8 @@ export interface AppDeps {
   rateLimitStore: RateLimitStore;
   clock: Clock;
   emailOutbox: EmailOutbox;
+  /** Métricas HTTP (E01-24). Ausente: nada é medido (testes que não tratam de métricas). */
+  httpMetrics?: HttpMetrics;
   /** Substitui o AuthService real (testes HTTP sem banco). */
   authService?: Pick<AuthService, keyof AuthService>;
   /** Substitui o OrganizationsService real (testes HTTP sem banco). */
@@ -122,6 +126,7 @@ export async function createApp(deps: AppDeps): Promise<NestExpressApplication> 
   app.disable('x-powered-by');
   app.use(requestContext(deps.config.TRUST_CF_CONNECTING_IP));
   app.use(accessLog(deps.logger));
+  if (deps.httpMetrics) app.use(httpMetrics(deps.httpMetrics));
   app.use(helmet());
   app.use(cookieParser());
   app.enableCors({

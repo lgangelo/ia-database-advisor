@@ -19,6 +19,7 @@
     "@advisor/contracts": "workspace:*",
     "@advisor/core": "workspace:*",
     "@advisor/database": "workspace:*",
+    "@advisor/monitoring": "workspace:*",
     "@advisor/notifications": "workspace:*",
     "@advisor/organizations": "workspace:*",
     "@nestjs/common": "^12.7.3",

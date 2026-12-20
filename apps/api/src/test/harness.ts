@@ -2,6 +2,7 @@ import { Writable } from 'node:stream';
 import type { AuthService, EmailOutbox } from '@advisor/auth';
 import type { OrganizationsService } from '@advisor/organizations';
 import { FixedClock, createLogger } from '@advisor/core';
+import type { HttpMetrics } from '@advisor/monitoring';
 import type { DynamicModule } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type pg from 'pg';
@@ -29,6 +30,7 @@ export interface StartOptions {
   clock?: FixedClock;
   /** Ex.: sem limite nas suítes de integração, que criam muitos usuários do mesmo IP. */
   rateLimitStore?: RateLimitStore;
+  httpMetrics?: HttpMetrics;
 }
 
 /** Store que nunca limita (só para testes). */
@@ -82,6 +84,7 @@ export async function startTestApp(opts: StartOptions = {}): Promise<Harness> {
     emailOutbox: opts.emailOutbox ?? { enqueue: async () => undefined },
     ...(opts.authService ? { authService: opts.authService } : {}),
     ...(opts.orgsService ? { orgsService: opts.orgsService } : {}),
+    ...(opts.httpMetrics ? { httpMetrics: opts.httpMetrics } : {}),
     extraModules: opts.extraModules ?? [],
   });
   return { app, logs, state, clock };
