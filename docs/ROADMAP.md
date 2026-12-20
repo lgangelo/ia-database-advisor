@@ -252,15 +252,15 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | S1-06 `packages/database` (pool, migrations, `withTenant`) | ✔ feito | 3 unitários + 17 de integração na VM (rodada `54cf472`) |
 | S1-07 Migration da Camada 1 + RLS | ✔ feito | suíte de integração RLS na VM (rodada `54cf472`) |
 | S1-19 CI | ✔ feito | GitHub Actions (`pnpm verify`) |
-| S1-08 Esqueleto da API | ✔ código pronto | 14 testes HTTP (health, problem+json, requestId, helmet, CORS, rate limit, log sem segredos). **OpenAPI ainda não gerado** (será gerado dos schemas zod) |
-| S1-09 Autenticação | ✔ código pronto | 7 unitários (argon2id, JWT, bloqueio) + 13 HTTP (cookies, CSRF, rotas protegidas por padrão) + 13 de integração **aguardando VM**. E-mail de verificação enfileirado em `notifications.email` |
-| S1-10 Porta de e-mail + fila `notifications.email` (`packages/notifications`) | ✔ código pronto | 9 testes unitários (templates pt-BR com escape de HTML, validação do job, adapter de arquivo); integração com Redis **aguardando VM** |
-| S1-11 `apps/worker` (Nest application context + BullMQ, DLQ, graceful shutdown, Dockerfile) | ✔ código pronto | 11 testes unitários (roteamento para DLQ, processor, config); integração com Redis (outbox, DLQ, shutdown) **aguardando VM** |
-| S1-12 Organizações + `TenantGuard` | ✔ código pronto | criar (só com e-mail verificado; slug único com sufixo automático), listar, detalhar, renomear; não-membro → 404 |
-| S1-13 Membros e convites | ✔ código pronto | listar (paginado), mudar papel, remover (soft), convidar (7 dias, e-mail pela fila), listar/revogar convites, aceitar (só o e-mail convidado, verificado) |
-| S1-14 RBAC + `@Can` | ✔ código pronto | matriz em código com 16 testes; rota de organização sem `@Can` falha fechada; invariantes de owner (admin não mexe em owner; nunca zero owners) |
-| S1-15 `packages/audit` | ✔ código pronto | eventos de identidade e de organização (criação, alteração, papel, remoção, convite criado/revogado/aceito); `GET /orgs/:orgId/audit-logs` para owner/admin |
-| S1-16 Suíte de isolamento | ✔ código pronto | `apps/api/src/tenant-isolation.int.test.ts`: HTTP + PostgreSQL reais, 5 papéis da org A × 9 endpoints da org B (sempre 404), RBAC, convites. **Aguardando VM** |
-| S1-18 `apps/marketing` (site público inicial) | ✔ código pronto | 20 testes (sitemap, ausência de preços, renderização); build standalone local; imagem e rota do Traefik **aguardando VM** |
+| S1-08 Esqueleto da API | ✔ feito | 14 testes HTTP (health, problem+json, requestId, helmet, CORS, rate limit, log sem segredos). **OpenAPI ainda não gerado** (será gerado dos schemas zod) |
+| S1-09 Autenticação | ✔ feito | 7 unitários (argon2id, JWT, bloqueio) + 13 HTTP (cookies, CSRF, rotas protegidas por padrão) + 12 de integração. **Validado na VM** (rodada `b9015b1`). E-mail de verificação enfileirado em `notifications.email` |
+| S1-10 Porta de e-mail + fila `notifications.email` (`packages/notifications`) | ✔ feito | 9 testes unitários (templates pt-BR com escape de HTML, validação do job, adapter de arquivo); integração com Redis validada na VM |
+| S1-11 `apps/worker` (Nest application context + BullMQ, DLQ, graceful shutdown, Dockerfile) | ✔ feito | 11 testes unitários (roteamento para DLQ, processor, config); integração com Redis (outbox, DLQ, shutdown) validada na VM |
+| S1-12 Organizações + `TenantGuard` | ✔ feito | criar (só com e-mail verificado; slug único com sufixo automático), listar, detalhar, renomear; não-membro → 404 |
+| S1-13 Membros e convites | ✔ feito | listar (paginado), mudar papel, remover (soft), convidar (7 dias, e-mail pela fila), listar/revogar convites, aceitar (só o e-mail convidado, verificado) |
+| S1-14 RBAC + `@Can` | ✔ feito | matriz em código com 16 testes; rota de organização sem `@Can` falha fechada; invariantes de owner (admin não mexe em owner; nunca zero owners) |
+| S1-15 `packages/audit` | ✔ feito | eventos de identidade e de organização (criação, alteração, papel, remoção, convite criado/revogado/aceito); `GET /orgs/:orgId/audit-logs` para owner/admin |
+| S1-16 Suíte de isolamento | ✔ feito | `apps/api/src/tenant-isolation.int.test.ts`: HTTP + PostgreSQL reais, 5 papéis da org A × 9 endpoints da org B (sempre 404), RBAC, convites. 13 testes. **Validado na VM** (rodada `b9015b1`). |
+| S1-18 `apps/marketing` (site público inicial) | ✔ feito | 20 testes (sitemap, ausência de preços, renderização); build standalone local; imagem e rota do Traefik validadas na VM |
 | S1-17 `apps/app` | ✔ código pronto | entrar, criar conta, confirmar e-mail, organizações, membros (papel, remoção), convites (enviar, revogar, aceitar); 12 testes do cliente HTTP (CSRF, refresh único, sem open redirect); app e API na mesma origem pelo Traefik; fluxo ponta a ponta no `vm-test.sh` (curl). **Pendente:** e2e de navegador (Playwright) |
 | S1-20 | pendente | — |
