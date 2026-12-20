@@ -186,7 +186,6 @@ Documentação de instalação/permissões/segurança, termos e privacidade (⛔
 
 ---
 
-
 ## 3. Sequência de sprints (revisada em 2026-12-20)
 
 Incorpora a pesquisa de mercado ([reports/Pesquisa de mercado AI Database Advisor.md](../reports/Pesquisa%20de%20mercado%20AI%20Database%20Advisor.md)) e as decisões D-01 a D-08 (todas aprovadas) de [DECISIONS.md](DECISIONS.md) §4.
@@ -288,3 +287,9 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | Tarefa | Status | Validação |
 |---|---|---|
 | E10-01 Catálogo de métricas normalizadas | ✔ código pronto | `packages/contracts/src/metrics/` (T-50): 15 métricas, tipo, unidade, labels permitidos e engines; `validateMetricSample` para a ingestão; 12 testes no pacote `contracts` |
+
+## 8. Status da Sprint 3
+
+| Tarefa | Status | Validação |
+|---|---|---|
+| E09-01 Schemas do agente | código pronto, Aguardando VM | zod em `packages/contracts/src/agent/` → JSON Schema 2020-12 gerado em `packages/contracts/schemas/agent/` (T-30); fixtures válidas e inválidas em `packages/contracts/fixtures/agent/` e vetores da assinatura HMAC em `fixtures/agent/hmac/v1-vectors.json`, para o agente Go validar os mesmos arquivos; 26 testes (schema commitado = gerado, sem lookahead, fixtures, vetores) |

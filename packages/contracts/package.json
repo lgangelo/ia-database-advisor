@@ -2,17 +2,20 @@
   "name": "@advisor/contracts",
   "version": "0.0.0",
   "private": true,
-  "description": "Fonte única dos contratos: HTTP (/api/v1), filas (BullMQ) e, depois, agente.",
+  "description": "Fonte única dos contratos: HTTP (/api/v1), filas (BullMQ) e agente (/agent/v1, com JSON Schema gerado).",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "schemas",
+    "fixtures"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "test": "vitest run"
+    "test": "vitest run",
+    "generate:agent-schemas": "tsc -p tsconfig.build.json && node scripts/generate-agent-schemas.mjs"
   },
   "dependencies": {
     "zod": "^4.6.7"

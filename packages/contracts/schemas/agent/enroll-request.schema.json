@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.advisor.local/agent/v1/enroll-request.schema.json",
+  "title": "POST /agent/v1/enroll — requisição",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "enrollmentToken": {
+      "type": "string",
+      "pattern": "^aet_[A-Za-z0-9_-]{43}$"
+    },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "hostname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "os": {
+          "type": "string",
+          "enum": [
+            "linux",
+            "windows"
+          ]
+        },
+        "osVersion": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "arch": {
+          "type": "string",
+          "enum": [
+            "amd64",
+            "arm64"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}(?:-[0-9A-Za-z.-]{1,40})?(?:\\+[0-9A-Za-z.-]{1,40})?$"
+        }
+      },
+      "required": [
+        "hostname",
+        "os",
+        "arch",
+        "version"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "enrollmentToken",
+    "agent"
+  ]
+}

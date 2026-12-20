@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Requisição repetida",
+  "status": 401,
+  "code": "AGENT_REPLAY",
+  "requestId": "req-123"
+}

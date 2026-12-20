@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.advisor.local/agent/v1/enroll-response.schema.json",
+  "title": "POST /agent/v1/enroll — resposta 201",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "agentId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "credential": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "secret"
+        },
+        "secret": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "type",
+        "secret"
+      ]
+    },
+    "heartbeatIntervalSeconds": {
+      "type": "integer",
+      "minimum": 15,
+      "maximum": 3600
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "agentId",
+    "credential",
+    "heartbeatIntervalSeconds"
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "description": "Vetores da assinatura ADV1-HMAC-SHA256 (packages/contracts/src/agent/signature.ts). secret em base64url; a chave HMAC são os bytes decodificados. bodyBase64 são os bytes exatos do corpo.",
+  "agentId": "0193f6c2-7a1b-7c3d-8e4f-0123456789ab",
+  "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "vectors": [
+    {
+      "name": "GET sem corpo",
+      "method": "GET",
+      "target": "/agent/v1/config",
+      "timestamp": "1797775200",
+      "nonce": "bm9uY2UtMDAwMDAwMDE",
+      "bodyBase64": "",
+      "bodySha256Hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "ADV1-HMAC-SHA256\nGET\n/agent/v1/config\n1797775200\nbm9uY2UtMDAwMDAwMDE\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "FDLh8kmdKbElUomCxh6-LDPArmAeBcLZ0tX6a9tfPhw",
+      "authorization": "Agent 0193f6c2-7a1b-7c3d-8e4f-0123456789ab.FDLh8kmdKbElUomCxh6-LDPArmAeBcLZ0tX6a9tfPhw"
+    },
+    {
+      "name": "POST heartbeat JSON",
+      "method": "POST",
+      "target": "/agent/v1/heartbeat",
+      "timestamp": "1797775215",
+      "nonce": "Zr3k9QvX2pL7mN4bT8wY1a",
+      "bodyBase64": "eyJzY2hlbWFWZXJzaW9uIjoxfQ==",
+      "bodySha256Hex": "0e9561cfb83d50990a103b3896fe249a11fe27fa28985448187f93ec12116d72",
+      "canonical": "ADV1-HMAC-SHA256\nPOST\n/agent/v1/heartbeat\n1797775215\nZr3k9QvX2pL7mN4bT8wY1a\n0e9561cfb83d50990a103b3896fe249a11fe27fa28985448187f93ec12116d72",
+      "signature": "1wNYQOpa0hyzk3ouwABW2iIe2NY1-G14u7ddfavFLvk",
+      "authorization": "Agent 0193f6c2-7a1b-7c3d-8e4f-0123456789ab.1wNYQOpa0hyzk3ouwABW2iIe2NY1-G14u7ddfavFLvk"
+    },
+    {
+      "name": "GET com query",
+      "method": "get",
+      "target": "/agent/v1/config?x=1&y=%C3%A9",
+      "timestamp": "1797775230",
+      "nonce": "AAAAAAAAAAAAAAAAAAAAAA",
+      "bodyBase64": "",
+      "bodySha256Hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "ADV1-HMAC-SHA256\nGET\n/agent/v1/config?x=1&y=%C3%A9\n1797775230\nAAAAAAAAAAAAAAAAAAAAAA\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "iVH8XL0K0zI8NScciqaA12biLSOoTOrgFRCGL3gyiSA",
+      "authorization": "Agent 0193f6c2-7a1b-7c3d-8e4f-0123456789ab.iVH8XL0K0zI8NScciqaA12biLSOoTOrgFRCGL3gyiSA"
+    }
+  ]
+}

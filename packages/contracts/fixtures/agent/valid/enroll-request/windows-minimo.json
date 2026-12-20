@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "enrollmentToken": "aet_QQQQQQQQQQQQQQQQQQQQabcdefghij_-0123456789k",
+  "agent": {
+    "hostname": "SRV-SQL01",
+    "os": "windows",
+    "arch": "amd64",
+    "version": "1.2.3-beta.1"
+  }
+}

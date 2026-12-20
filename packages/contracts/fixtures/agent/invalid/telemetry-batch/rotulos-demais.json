@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "batchId": "0193f6c3-aaaa-7bbb-8ccc-dddddddddddd",
+  "sentAt": "2026-12-20T14:00:05Z",
+  "agentVersion": "0.1.0",
+  "items": [
+    {
+      "instanceRef": "0193f6a0-1111-7222-8333-444455556666",
+      "collector": "sqlserver.sessions",
+      "collectedAt": "2026-12-20T14:00:00Z",
+      "metrics": [
+        {
+          "name": "db_active_sessions",
+          "type": "gauge",
+          "value": 12,
+          "unit": "sessions",
+          "labels": {
+            "l0": "v",
+            "l1": "v",
+            "l2": "v",
+            "l3": "v",
+            "l4": "v",
+            "l5": "v",
+            "l6": "v",
+            "l7": "v",
+            "l8": "v",
+            "l9": "v",
+            "l10": "v",
+            "l11": "v",
+            "l12": "v",
+            "l13": "v",
+            "l14": "v",
+            "l15": "v",
+            "l16": "v"
+          }
+        },
+        {
+          "name": "db_deadlocks_total",
+          "type": "counter",
+          "value": 41,
+          "unit": "count",
+          "labels": {}
+        }
+      ]
+    }
+  ]
+}

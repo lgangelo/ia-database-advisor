@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "agentVersion": "0.1.0",
+  "hostname": "db-erp-01",
+  "uptimeSeconds": 3600,
+  "configVersion": "9f86d081884c7d65",
+  "buffer": {
+    "bytes": 0,
+    "oldestAt": null,
+    "droppedBatches": 0
+  },
+  "collectors": [
+    {
+      "id": "sqlserver.sessions",
+      "instanceRef": "0193f6a0-1111-7222-8333-444455556666",
+      "state": "ok",
+      "lastSuccessAt": "2026-12-20T14:00:00Z",
+      "lastError": null
+    },
+    {
+      "id": "sqlserver.waits",
+      "instanceRef": "0193f6a0-1111-7222-8333-444455556666",
+      "state": "error",
+      "lastSuccessAt": null,
+      "lastError": {
+        "code": "PERMISSION_DENIED",
+        "message": "VIEW SERVER STATE ausente"
+      }
+    }
+  ]
+}

@@ -6,7 +6,7 @@ Contratos entre: **Frontend ↔ API**, **API ↔ Worker**, **Agente ↔ API**, *
 
 Fonte única de verdade: `packages/contracts`.
 - HTTP do usuário: schemas zod → OpenAPI 3.1 gerado (`/api/v1/openapi.json` em ambientes não-produção).
-- Agente: JSON Schema em `packages/contracts/schemas/agent/*.schema.json` → tipos TS e structs Go gerados. Fixtures em `packages/contracts/fixtures/agent/` validadas pelos testes do TS **e** do Go.
+- Agente (E09-01, T-30): schemas zod em `packages/contracts/src/agent/` → JSON Schema 2020-12 gerado em `packages/contracts/schemas/agent/*.schema.json` (structs Go gerados dele). Fixtures válidas e inválidas em `packages/contracts/fixtures/agent/{valid,invalid}/<mensagem>/` e vetores da assinatura em `fixtures/agent/hmac/`, validados pelos testes do TS **e** do Go.
 - Filas: schemas zod por fila em `packages/contracts/src/queues/`.
 
 Mudanças incompatíveis exigem nova versão (`/api/v2`, `schemaVersion: 2`). Mudanças compatíveis (campo opcional novo) não.
@@ -98,8 +98,9 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 2. Agente ── POST /agent/v1/enroll { enrollmentToken, agent: { hostname, os, arch, version } }
          <── { agentId, credential: { type: 'secret', secret } , configVersion }
       (fase mTLS: o agente envia CSR e recebe certificado; credential.type = 'certificate')
-3. Demais chamadas: Authorization: Agent <agentId>.<assinatura HMAC do request com timestamp + nonce>
-   - proteção contra replay: janela de ±5 min + nonce em Redis
+3. Demais chamadas: Authorization: Agent <agentId>.<assinatura>, X-Agent-Timestamp, X-Agent-Nonce
+   - assinatura ADV1-HMAC-SHA256 (T-31): ver packages/contracts/src/agent/signature.ts
+   - proteção contra replay: janela de ±5 min + nonce de uso único no Redis
 ```
 
 `organization_id` e `instance_id` **nunca** são aceitos como autoridade vindos do agente: derivam do `agentId` autenticado.
@@ -110,7 +111,7 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 |---|---|
 | `POST /agent/v1/enroll` | troca token de enrollment por credencial |
 | `GET /agent/v1/config` | config remota (instâncias, coletores, intervalos limitados), `ETag`/`configVersion` |
-| `POST /agent/v1/heartbeat` | `{ agentVersion, uptimeS, bufferBytes, bufferOldestAt, collectors: [{ id, state, lastSuccessAt, lastError? }] }` |
+| `POST /agent/v1/heartbeat` | `{ schemaVersion, agentVersion, hostname, uptimeSeconds, configVersion, buffer: { bytes, oldestAt, droppedBatches }, collectors: [{ id, instanceRef, state, lastSuccessAt, lastError }] }` → `{ serverTime, configVersion, heartbeatIntervalSeconds }` |
 | `POST /agent/v1/telemetry` | lote de métricas (2.3) |
 | `POST /agent/v1/capabilities` | capacidades detectadas por instância |
 | `POST /agent/v1/collection-status` | resultado de coleta por coletor (inclui erros de permissão) |
@@ -123,7 +124,6 @@ Respostas relevantes: `202` aceito, `409` lote duplicado (tratado como sucesso p
 ```json
 {
   "schemaVersion": 1,
-  "agentId": "0193f6c2-...",
   "batchId": "0193f6c3-...",
   "sentAt": "2026-12-20T14:00:05Z",
   "agentVersion": "0.1.0",
@@ -140,6 +140,20 @@ Respostas relevantes: `202` aceito, `409` lote duplicado (tratado como sucesso p
   ]
 }
 ```
+
+O agente não envia `agentId` no corpo: a identidade vem do cabeçalho assinado.
+
+Mensagens de cada endpoint (todas com `schemaVersion: 1`):
+
+| Mensagem | JSON Schema |
+|---|---|
+| enroll (requisição/resposta) | `enroll-request`, `enroll-response` |
+| heartbeat | `heartbeat-request`, `heartbeat-response` |
+| config | `config-response` (com `ETag` = `configVersion`; `If-None-Match` igual → `304`) |
+| telemetria | `telemetry-batch`, `telemetry-accepted` |
+| erro | `problem` (mesmo formato da API de usuário) |
+
+Capabilities, collection-status e events ficam para quando houver coletores (Sprints 4–5).
 
 Regras (validadas no servidor):
 - `type` obrigatório (`gauge` | `counter`). Counters vão crus; deltas, resets e taxas são calculados na consulta (`increase()`/`rate()` no MetricsQL).

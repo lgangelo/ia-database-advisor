@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "enrollmentToken": "aet_QQQQQQQQQQQQQQQQQQQQabcdefghij_-0123456789k",
+  "agent": {
+    "hostname": "db-erp-01",
+    "os": "linux",
+    "osVersion": "Rocky Linux 10.0",
+    "arch": "amd64",
+    "version": "0.1.0"
+  }
+}
