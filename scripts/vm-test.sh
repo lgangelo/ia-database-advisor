@@ -121,7 +121,16 @@ app_route() {
   [[ "$page" == *'lang="pt-BR"'* ]] || return 1
   local code; code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: app.localhost' "http://${bind}/api/v1/me")"
   echo "app ok; /api/v1/me sem sessão → $code"
-  [[ "$code" == "401" ]]
+  [[ "$code" == "401" ]] && return 0
+  echo "--- diagnóstico: cabeçalhos via Traefik (X-Request-Id = API; x-nextjs/Vary RSC = app) ---"
+  curl -sS -o /dev/null -D - -H 'Host: app.localhost' "http://${bind}/api/v1/me"
+  echo "--- diagnóstico: API direto no contêiner (sem Traefik) ---"
+  "${COMPOSE[@]}" exec -T api node -e "fetch('http://127.0.0.1:3000/api/v1/me').then(r => console.log('status', r.status, 'request-id', r.headers.get('x-request-id'))).catch(e => console.log('erro', e.message))"
+  echo "--- diagnóstico: erros do Traefik ---"
+  "${COMPOSE[@]}" logs --no-log-prefix traefik 2>&1 | grep -iE '"level":"(error|warn)"' | tail -n 15
+  echo "--- diagnóstico: últimas linhas da API ---"
+  "${COMPOSE[@]}" logs --no-log-prefix --tail 15 api
+  return 1
 }
 app_flow() {
   # Fluxo real ponta a ponta: cadastro → e-mail (outbox do worker) → verificação → login →
@@ -150,7 +159,8 @@ app_flow() {
   org="$("${c[@]}" -X POST "$base/orgs" -H "X-CSRF-Token: $csrf" -d '{"name":"Empresa VM Test"}' | grep -o '"id":"[^"]*"' | head -n1 | cut -d'"' -f4)"
   [[ -n "$org" ]] || { echo "falha ao criar organização"; return 1; }
   echo "organização criada: $org"
-  "${c[@]}" "$base/orgs/$org/members" | grep -q "$email" || return 1
+  local members; members="$("${c[@]}" "$base/orgs/$org/members")" || return 1
+  [[ "$members" == *"$email"* ]] || return 1
   echo "membros ok; sem CSRF a escrita é recusada:"
   local code; code="$("${c[@]/-fsS/-sS}" -o /dev/null -w '%{http_code}' -X PATCH "$base/orgs/$org" -d '{"name":"Sem CSRF"}')"
   echo "  PATCH sem X-CSRF-Token → $code"
@@ -182,7 +192,8 @@ public_hosts() {
     echo "$url → $code"
     [[ "$code" =~ ^(200|302|401|403)$ ]] || ok=1
   done
-  if curl -sS -o /dev/null -D - --max-time 15 "https://${SITE_PUBLIC_HOST}/" | grep -qi '^x-robots-tag: noindex'; then
+  local hdr; hdr="$(curl -sS -o /dev/null -D - --max-time 15 "https://${SITE_PUBLIC_HOST}/")"
+  if grep -qi '^x-robots-tag: noindex' <<<"$hdr"; then
     echo "site público com X-Robots-Tag noindex"
   else
     echo "site público SEM X-Robots-Tag noindex"; ok=1
@@ -193,7 +204,7 @@ worker_running() {
   # O worker do compose conectou no Redis e iniciou o consumidor da fila de e-mail.
   local _
   for _ in $(seq 1 30); do
-    if "${COMPOSE[@]}" logs worker 2>&1 | grep -q 'consumidor iniciado'; then
+    if [[ "$("${COMPOSE[@]}" logs worker 2>&1)" == *'consumidor iniciado'* ]]; then
       echo "worker: consumidor iniciado"
       return 0
     fi
@@ -218,7 +229,8 @@ no_public_ports() {
 traefik_route() {
   local bind; bind="$(grep -E '^TRAEFIK_BIND=' infrastructure/docker/.env | cut -d= -f2)"
   bind="${bind:-127.0.0.1:8080}"
-  curl -fsS -H 'Host: whoami.localhost' "http://${bind}/" | grep -q 'Hostname'
+  local body; body="$(curl -fsS -H 'Host: whoami.localhost' "http://${bind}/")" || return 1
+  [[ "$body" == *Hostname* ]]
 }
 marketing_route() {
   # Site público (S1-18) servido pelo Traefik em Host(localhost), sem porta própria publicada.
