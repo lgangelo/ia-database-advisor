@@ -52,6 +52,8 @@ Tamanho de tarefa: ≤ 2 dias. Maior que isso → quebrar.
 
 **Critério de saída da Sprint 1** (§25 Épico 01): um usuário se cadastra, verifica e-mail, cria organização, convida outro usuário com papel; e a suíte S1-16 prova que nenhuma organização acessa dados de outra — tudo rodando localmente via Docker + Traefik e em CI.
 
+**Sprint 1 concluída (2026-12-20):** critério de saída atendido na VM, com o fluxo pelo Traefik e a suíte S1-16 passando.
+
 **Demonstração da sprint:** gravação do fluxo + saída do CI + relatório da suíte de isolamento.
 
 ---
@@ -262,5 +264,5 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | S1-15 `packages/audit` | ✔ feito | eventos de identidade e de organização (criação, alteração, papel, remoção, convite criado/revogado/aceito); `GET /orgs/:orgId/audit-logs` para owner/admin |
 | S1-16 Suíte de isolamento | ✔ feito | `apps/api/src/tenant-isolation.int.test.ts`: HTTP + PostgreSQL reais, 5 papéis da org A × 9 endpoints da org B (sempre 404), RBAC, convites. 13 testes. **Validado na VM** (rodada `b9015b1`). |
 | S1-18 `apps/marketing` (site público inicial) | ✔ feito | 20 testes (sitemap, ausência de preços, renderização); build standalone local; imagem e rota do Traefik validadas na VM |
-| S1-17 `apps/app` | ✔ código pronto | entrar, criar conta, confirmar e-mail, organizações, membros (papel, remoção), convites (enviar, revogar, aceitar); 12 testes do cliente HTTP (CSRF, refresh único, sem open redirect); app e API na mesma origem pelo Traefik; fluxo ponta a ponta no `vm-test.sh` (curl). **Pendente:** e2e de navegador (Playwright) |
+| S1-17 `apps/app` | ✔ feito | entrar, criar conta, confirmar e-mail, organizações, membros (papel, remoção), convites (enviar, revogar, aceitar); 12 testes do cliente HTTP (CSRF, refresh único, sem open redirect); app e API na mesma origem pelo Traefik; fluxo ponta a ponta no `vm-test.sh` (curl) **validado na VM**: migrations no `advisor_dev`, cadastro → e-mail pelo worker → login → organização → membros, escrita sem CSRF recusada. **Pendente:** e2e de navegador (Playwright) |
 | S1-20 Documentação | ✔ feito | README (setup local, VM, app, site), ARCHITECTURE/DATABASE_MODEL/API_CONTRACTS atualizados com o implementado, `docs/SECURITY.md` inicial |
