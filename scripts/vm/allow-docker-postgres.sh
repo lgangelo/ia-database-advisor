@@ -3,6 +3,8 @@
 # que o alcançam em host.docker.internal (= gateway da bridge docker0, ex.: 172.17.0.1).
 # Não expõe nada para fora da VM: escuta só em localhost + IP da docker0, e o pg_hba aceita
 # só as redes privadas do Docker (172.16.0.0/12), só os papéis e bancos do Advisor, com senha.
+# Idempotente e aditivo: não remove endereços nem regras existentes; só reinicia o PostgreSQL
+# se precisar acrescentar o IP da docker0 ao listen_addresses (caso contrário, só recarrega).
 # Uso (na VM, como root): bash scripts/vm/allow-docker-postgres.sh
 set -euo pipefail
 
@@ -16,8 +18,11 @@ RULE="host    advisor_dev,advisor_test    advisor_app,advisor_migrator    172.16
 echo "docker0: $GATEWAY | listen_addresses atual: $CURRENT | pg_hba: $HBA"
 
 restart=0
-if [[ ",${CURRENT// /}," != *",${GATEWAY},"* && "$CURRENT" != "*" ]]; then
-  "${PSQL[@]}" -c "ALTER SYSTEM SET listen_addresses = 'localhost,${GATEWAY}'"
+# Só ACRESCENTA o IP da docker0; nunca remove o que já existe (outros apps podem depender).
+# "*" e "0.0.0.0" já cobrem a docker0: nada a mudar, nada a reiniciar.
+list=",${CURRENT// /},"
+if [[ "$list" != *",*,"* && "$list" != *",0.0.0.0,"* && "$list" != *",${GATEWAY},"* ]]; then
+  "${PSQL[@]}" -c "ALTER SYSTEM SET listen_addresses = '${CURRENT// /},${GATEWAY}'"
   restart=1
 fi
 if ! grep -qF "$RULE" "$HBA"; then

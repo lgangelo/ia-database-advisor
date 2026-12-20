@@ -105,7 +105,15 @@ compose_up() {
   "${COMPOSE[@]}" logs --tail 20 api app
   return 1
 }
-migrations()    { "${COMPOSE[@]}" run --rm migrate; }
+migrations() {
+  local out; out="$("${COMPOSE[@]}" run --rm migrate 2>&1)"; local rc=$?
+  echo "$out"
+  if [[ $rc -ne 0 && "$out" == *"pg_hba.conf"* ]]; then
+    echo "O PostgreSQL recusou advisor_migrator vindo do Docker (pg_hba). Rode uma vez, como root:"
+    echo "  bash scripts/vm/allow-docker-postgres.sh   # só acrescenta; não mexe em regras existentes"
+  fi
+  return $rc
+}
 app_route() {
   # App (S1-17) e API na mesma origem: app.localhost e app.localhost/api/*.
   local bind page; bind="$(traefik_bind)"
