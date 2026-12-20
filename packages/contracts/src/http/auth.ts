@@ -1,0 +1,41 @@
+import { z } from 'zod';
+
+const email = z.string().trim().toLowerCase().email().max(254);
+
+/** Política de senha inicial: tamanho é o que mais importa (NIST SP 800-63B). */
+export const passwordSchema = z.string().min(12, 'mínimo de 12 caracteres').max(256);
+
+export const registerRequestSchema = z.object({
+  email,
+  password: passwordSchema,
+  name: z.string().trim().min(1).max(120),
+});
+export type RegisterRequest = z.infer<typeof registerRequestSchema>;
+
+export const loginRequestSchema = z.object({
+  email,
+  password: z.string().min(1).max(256),
+});
+export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+export const verifyEmailRequestSchema = z.object({ token: z.string().min(20).max(200) });
+export type VerifyEmailRequest = z.infer<typeof verifyEmailRequestSchema>;
+
+export const userSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string(),
+  name: z.string(),
+  emailVerified: z.boolean(),
+});
+export type User = z.infer<typeof userSchema>;
+
+export const membershipSummarySchema = z.object({
+  organization: z.object({ id: z.string().uuid(), name: z.string(), slug: z.string() }),
+  role: z.enum(['owner', 'admin', 'member', 'viewer', 'billing']),
+});
+
+export const meResponseSchema = z.object({
+  user: userSchema,
+  memberships: z.array(membershipSummarySchema),
+});
+export type MeResponse = z.infer<typeof meResponseSchema>;
