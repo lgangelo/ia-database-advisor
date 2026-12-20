@@ -25,12 +25,28 @@ const auth = new AuthService({
 const tokenFromLastEmail = () =>
   new URL(sent.at(-1)!.data.verificationUrl!).searchParams.get('token')!;
 
+/**
+ * Lê a auditoria inteira, inclusive eventos globais (organization_id NULL), que nenhum
+ * contexto de tenant enxerga por RLS. Só em teste: o dono da tabela (migrator) desliga o
+ * FORCE dentro de uma transação que é desfeita no fim.
+ */
+async function readAllAudit(): Promise<{ action: string; metadata: string }[]> {
+  const client = await migrator.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('ALTER TABLE advisor.audit_logs NO FORCE ROW LEVEL SECURITY');
+    const { rows } = await client.query<{ action: string; metadata: string }>(
+      'SELECT action, metadata::text AS metadata FROM advisor.audit_logs ORDER BY occurred_at, action',
+    );
+    return rows;
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
 async function auditActions(): Promise<string[]> {
-  const { rows } = await migrator.query<{ action: string }>(
-    // O migrator também está sujeito ao RLS (FORCE); eventos globais têm organization_id NULL.
-    `SELECT action FROM advisor.audit_logs ORDER BY occurred_at, action`,
-  );
-  return rows.map((r) => r.action);
+  return (await readAllAudit()).map((r) => r.action);
 }
 
 beforeAll(async () => {
@@ -221,9 +237,7 @@ describe('auditoria', () => {
     ]) {
       expect(actions).toContain(a);
     }
-    const { rows } = await migrator.query<{ m: string }>(
-      `SELECT metadata::text AS m FROM advisor.audit_logs`,
-    );
-    expect(rows.map((r) => r.m).join(' ')).not.toMatch(/senha|password|token/i);
+    const rows = await readAllAudit();
+    expect(rows.map((r) => r.metadata).join(' ')).not.toMatch(/senha|password|token/i);
   });
 });

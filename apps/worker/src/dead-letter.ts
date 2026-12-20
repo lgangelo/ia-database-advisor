@@ -59,6 +59,15 @@ export function deadLetterEntry(
   };
 }
 
+/**
+ * jobId da entrada na DLQ. O BullMQ recusa id customizado numérico ("Custom Id cannot be
+ * integers") e com ":"; os ids automáticos da fila original são numéricos, então prefixamos.
+ * Determinístico: regravar o mesmo job não duplica a entrada.
+ */
+export function deadLetterJobId(originalJobId: string): string {
+  return `dead-${originalJobId}`;
+}
+
 export interface DeadLetterOptions {
   queueName: string;
   dlq: DeadLetterQueue;
@@ -83,7 +92,20 @@ export function withDeadLetter<T, R>(
     } catch (err) {
       if (!shouldDeadLetter(job, err)) throw err;
       const entry = deadLetterEntry(opts.queueName, job, err, opts.clock);
-      await opts.dlq.add(job.name, entry, job.id ? { jobId: job.id } : {});
+      try {
+        await opts.dlq.add(job.name, entry, job.id ? { jobId: deadLetterJobId(job.id) } : {});
+      } catch (dlqErr) {
+        // Não mascara a falha original; o job segue o fluxo normal de falha do BullMQ.
+        opts.logger.error(
+          {
+            queue: opts.queueName,
+            jobId: job.id,
+            err: { message: dlqErr instanceof Error ? dlqErr.message : String(dlqErr) },
+          },
+          'falha ao gravar na DLQ',
+        );
+        throw err;
+      }
       opts.logger.error(
         {
           queue: opts.queueName,

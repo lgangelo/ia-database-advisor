@@ -18,7 +18,7 @@ import { Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createWorkerApp } from './app';
 import { loadWorkerConfig } from './config';
-import type { DeadLetterEntry } from './dead-letter';
+import { deadLetterJobId, type DeadLetterEntry } from './dead-letter';
 
 // Só roda com Redis real (REDIS_URL). Prefixo aleatório: não interfere no worker do compose.
 const redisUrl = process.env.REDIS_URL;
@@ -33,7 +33,7 @@ async function waitFor<T>(fn: () => Promise<T | undefined | null | false>, timeo
   }
 }
 
-describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', () => {
+describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', { timeout: 20_000 }, () => {
   const prefix = `advtest-${randomBytes(4).toString('hex')}`;
   const logger = createLogger({ name: 'worker-int', level: 'silent' });
   const queue = new Queue(EMAIL_QUEUE, queueOptions(redisUrl!, prefix));
@@ -102,7 +102,7 @@ describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', () => {
       },
       { attempts: 3, backoff: { type: 'fixed', delay: 50 } }, // rápido para o teste
     );
-    const dead = await waitFor(() => dlq.getJob(jobId!));
+    const dead = await waitFor(() => dlq.getJob(deadLetterJobId(jobId!)));
     expect(dead.data).toMatchObject({
       originalQueue: EMAIL_QUEUE,
       originalJobId: jobId,
@@ -117,7 +117,7 @@ describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', () => {
   it('payload inválido vai direto para a DLQ, sem novas tentativas', async () => {
     // Adicionado sem enqueueEmail para simular um produtor fora do contrato.
     const job = await queue.add('email_verification', { template: 'x', to: 'y' }, { attempts: 5 });
-    const dead = await waitFor(() => dlq.getJob(job.id!));
+    const dead = await waitFor(() => dlq.getJob(deadLetterJobId(job.id!)));
     expect(dead.data.reason).toMatchObject({ code: 'email_job_invalid', permanent: true });
     expect(dead.data.attemptsMade).toBe(1);
     await waitFor(async () => (await queue.getJobState(job.id!)) === 'failed');

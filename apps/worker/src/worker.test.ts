@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { loadWorkerConfig } from './config';
 import {
   deadLetterEntry,
+  deadLetterJobId,
   shouldDeadLetter,
   withDeadLetter,
   type DeadLetterEntry,
@@ -102,6 +103,29 @@ describe('roteamento para a DLQ', () => {
     expect(added).toHaveLength(0);
   });
 
+  it('id na DLQ é aceito pelo BullMQ: nunca numérico nem com ":"', () => {
+    const id = deadLetterJobId('42');
+    expect(Number.isInteger(Number(id))).toBe(false);
+    expect(id).not.toContain(':');
+    expect(deadLetterJobId('42')).toBe(id);
+  });
+
+  it('se a gravação na DLQ falhar, relança o erro original', async () => {
+    const run = withDeadLetter(
+      async () => {
+        throw new Error('provedor fora');
+      },
+      {
+        queueName: 'q',
+        dlq: { add: async () => Promise.reject(new Error('redis fora')) },
+        logger: silentLogger,
+      },
+    );
+    await expect(
+      run({ id: '1', name: 'n', data: {}, attemptsMade: 0, opts: { attempts: 1 } }),
+    ).rejects.toThrow('provedor fora');
+  });
+
   it('grava na DLQ (jobId do original) na última tentativa e relança', async () => {
     const { dlq, added } = fakeDlq();
     const run = withDeadLetter(
@@ -112,7 +136,7 @@ describe('roteamento para a DLQ', () => {
     );
     await expect(run(job(4))).rejects.toThrow('falhou de novo');
     expect(added).toHaveLength(1);
-    expect(added[0]!.opts).toEqual({ jobId: '42' });
+    expect(added[0]!.opts).toEqual({ jobId: 'dead-42' });
     expect(added[0]!.data.reason.message).toBe('falhou de novo');
   });
 
