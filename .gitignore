@@ -30,3 +30,6 @@ Thumbs.db
 
 # Worktrees locais do Claude Code
 .claude/
+
+# Gerado pelo next dev (Next 16)
+apps/*/AGENTS.md
