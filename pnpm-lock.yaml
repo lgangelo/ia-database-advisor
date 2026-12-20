@@ -230,6 +230,9 @@ importers:
       '@advisor/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@advisor/notifications':
+        specifier: workspace:*
+        version: link:../../packages/notifications
       '@nestjs/common':
         specifier: ^12.7.3
         version: 12.7.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -239,6 +242,9 @@ importers:
       '@nestjs/platform-express':
         specifier: ^12.7.3
         version: 12.7.3(@nestjs/common@12.7.3(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.7.3)(rxjs@7.8.2)
+      bullmq:
+        specifier: ^6.9.0
+        version: 6.9.0(ioredis@6.2.0)(pg@8.23.1)
       cookie-parser:
         specifier: ^1.4.7
         version: 1.4.7

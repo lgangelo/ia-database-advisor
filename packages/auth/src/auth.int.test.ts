@@ -22,7 +22,8 @@ const auth = new AuthService({
   appUrl: 'http://app.localhost',
 });
 
-const tokenFromLastEmail = () => new URL(sent.at(-1)!.data.link!).searchParams.get('token')!;
+const tokenFromLastEmail = () =>
+  new URL(sent.at(-1)!.data.verificationUrl!).searchParams.get('token')!;
 
 async function auditActions(): Promise<string[]> {
   const { rows } = await migrator.query<{ action: string }>(
@@ -49,7 +50,9 @@ describe('cadastro e verificação de e-mail', () => {
     await auth.register({ email: 'ana@exemplo.test', password: 'senha-muito-segura', name: 'Ana' });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.template).toBe('email_verification');
-    expect(sent[0]!.data.link).toMatch(/^http:\/\/app\.localhost\/verificar-email\?token=/);
+    expect(sent[0]!.data.verificationUrl).toMatch(
+      /^http:\/\/app\.localhost\/verificar-email\?token=/,
+    );
   });
 
   it('e-mail repetido: resposta neutra, sem novo e-mail e sem alterar a conta', async () => {

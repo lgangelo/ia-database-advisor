@@ -141,7 +141,7 @@ export class AuthService {
         locale: 'pt-BR',
         data: {
           name: input.name,
-          link: `${this.deps.appUrl}/verificar-email?token=${encodeURIComponent(created.token)}`,
+          verificationUrl: `${this.deps.appUrl}/verificar-email?token=${encodeURIComponent(created.token)}`,
         },
       });
     } catch (err) {

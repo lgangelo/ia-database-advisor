@@ -1,10 +1,12 @@
 import { createLogger, systemClock } from '@advisor/core';
 import { createPool } from '@advisor/database';
+import { EMAIL_QUEUE, queueOptions } from '@advisor/notifications';
+import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { createApp } from './app';
 import { loadApiConfig } from './config';
 import { RedisRateLimitStore } from './http/rate-limit';
-import { TemporaryLogEmailOutbox } from './temporary-email-outbox';
+import { QueueEmailOutbox } from './queue-email-outbox';
 
 async function bootstrap(): Promise<void> {
   const config = loadApiConfig();
@@ -15,6 +17,8 @@ async function bootstrap(): Promise<void> {
   });
   const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 2 });
 
+  const emailQueue = new Queue(EMAIL_QUEUE, queueOptions(config.REDIS_URL));
+
   const app = await createApp({
     config,
     logger,
@@ -22,13 +26,13 @@ async function bootstrap(): Promise<void> {
     redis,
     rateLimitStore: new RedisRateLimitStore(redis),
     clock: systemClock,
-    emailOutbox: new TemporaryLogEmailOutbox(logger, config.NODE_ENV),
+    emailOutbox: new QueueEmailOutbox(emailQueue),
   });
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'encerrando');
     await app.close();
-    await Promise.allSettled([pool.end(), redis.quit()]);
+    await Promise.allSettled([emailQueue.close(), pool.end(), redis.quit()]);
     process.exit(0);
   };
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
