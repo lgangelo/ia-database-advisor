@@ -1,0 +1,27 @@
+{
+  "name": "@advisor/organizations",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Organizações (tenant), membros, convites e permissões (RBAC).",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\""
+  },
+  "dependencies": {
+    "@advisor/audit": "workspace:*",
+    "@advisor/auth": "workspace:*",
+    "@advisor/contracts": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "@advisor/database": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

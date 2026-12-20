@@ -1,0 +1,40 @@
+import type { Role } from '@advisor/contracts';
+
+/**
+ * Matriz de permissões (DATABASE_MODEL §2.1). Fica em código, versionada e testada;
+ * mudar um papel é mudar esta tabela, sem migração de dados.
+ */
+export const PERMISSIONS = {
+  'org.read': ['owner', 'admin', 'member', 'viewer'],
+  'org.update': ['owner', 'admin'],
+  'org.close': ['owner'],
+  'members.read': ['owner', 'admin', 'member', 'viewer'],
+  'members.manage': ['owner', 'admin'],
+  'instances.manage': ['owner', 'admin', 'member'],
+  'findings.update': ['owner', 'admin', 'member'],
+  'billing.manage': ['owner', 'billing'],
+  'audit.read': ['owner', 'admin'],
+} as const satisfies Record<string, readonly Role[]>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+export function can(role: Role, permission: Permission): boolean {
+  return (PERMISSIONS[permission] as readonly Role[]).includes(role);
+}
+
+/**
+ * Regras de mudança de papel e remoção (além de `members.manage`):
+ * - só owner atribui ou retira o papel owner;
+ * - admin não mexe em owner;
+ * - a organização nunca fica sem owner (checado no serviço, que conhece a contagem).
+ */
+export function canChangeRole(actor: Role, targetCurrent: Role, targetNext: Role): boolean {
+  if (!can(actor, 'members.manage')) return false;
+  if (actor === 'owner') return true;
+  return targetCurrent !== 'owner' && targetNext !== 'owner';
+}
+
+export function canRemoveMember(actor: Role, target: Role): boolean {
+  if (!can(actor, 'members.manage')) return false;
+  return actor === 'owner' || target !== 'owner';
+}

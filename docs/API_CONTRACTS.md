@@ -49,7 +49,9 @@ Mudanças incompatíveis exigem nova versão (`/api/v2`, `schemaVersion: 2`). Mu
 | `PATCH /orgs/:orgId/members/:membershipId` | owner/admin | `{ role }` (respeita invariante de owner) |
 | `DELETE /orgs/:orgId/members/:membershipId` | owner/admin | soft remove |
 | `POST /orgs/:orgId/invitations` | owner/admin | `{ email, role }` → `201`; e-mail via porta de notificação (adapter de log em dev) |
-| `POST /invitations/accept` | sessão | `{ token }` → membership |
+| `GET /orgs/:orgId/invitations` | owner/admin | convites pendentes |
+| `DELETE /orgs/:orgId/invitations/:invitationId` | owner/admin | revoga (`204`) |
+| `POST /invitations/accept` | sessão | `{ token }` → `200 { organization, role }`. Só o e-mail convidado, já verificado (`INVITATION_EMAIL_MISMATCH`, `AUTH_EMAIL_NOT_VERIFIED`); convite vale 7 dias |
 | `GET /orgs/:orgId/audit-logs` | owner/admin | paginado |
 | `GET /health/live`, `GET /health/ready` | público (rede interna) | liveness / readiness (PG, Redis) |
 

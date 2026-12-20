@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { roleSchema } from './organizations';
 
 const email = z.string().trim().toLowerCase().email().max(254);
 
@@ -31,7 +32,7 @@ export type User = z.infer<typeof userSchema>;
 
 export const membershipSummarySchema = z.object({
   organization: z.object({ id: z.string().uuid(), name: z.string(), slug: z.string() }),
-  role: z.enum(['owner', 'admin', 'member', 'viewer', 'billing']),
+  role: roleSchema,
 });
 
 export const meResponseSchema = z.object({

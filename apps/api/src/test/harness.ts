@@ -1,12 +1,13 @@
 import { Writable } from 'node:stream';
 import type { AuthService, EmailOutbox } from '@advisor/auth';
+import type { OrganizationsService } from '@advisor/organizations';
 import { FixedClock, createLogger } from '@advisor/core';
 import type { DynamicModule } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type pg from 'pg';
 import { createApp } from '../app';
 import { loadApiConfig } from '../config';
-import { MemoryRateLimitStore } from '../http/rate-limit';
+import { MemoryRateLimitStore, type RateLimitStore } from '../http/rate-limit';
 import type { RedisLike } from '../tokens';
 
 export interface Harness {
@@ -21,11 +22,19 @@ export interface StartOptions {
   env?: Record<string, string>;
   /** AuthService falso (testes HTTP sem banco). */
   authService?: Pick<AuthService, keyof AuthService>;
+  orgsService?: Pick<OrganizationsService, keyof OrganizationsService>;
   /** Pool real (testes de integração). Padrão: pool falso. */
   pool?: pg.Pool;
   emailOutbox?: EmailOutbox;
   clock?: FixedClock;
+  /** Ex.: sem limite nas suítes de integração, que criam muitos usuários do mesmo IP. */
+  rateLimitStore?: RateLimitStore;
 }
+
+/** Store que nunca limita (só para testes). */
+export const unlimitedRateLimitStore: RateLimitStore = {
+  hit: async () => ({ count: 1, ttlSec: 60 }),
+};
 
 /** Sobe a API com dependências controladas (sem Redis; PostgreSQL falso salvo se `pool` for passado). */
 export async function startTestApp(opts: StartOptions = {}): Promise<Harness> {
@@ -68,10 +77,11 @@ export async function startTestApp(opts: StartOptions = {}): Promise<Harness> {
     logger: createLogger({ name: 'api-test', destination }),
     pool,
     redis,
-    rateLimitStore: new MemoryRateLimitStore(() => clock.now().getTime()),
+    rateLimitStore: opts.rateLimitStore ?? new MemoryRateLimitStore(() => clock.now().getTime()),
     clock,
     emailOutbox: opts.emailOutbox ?? { enqueue: async () => undefined },
     ...(opts.authService ? { authService: opts.authService } : {}),
+    ...(opts.orgsService ? { orgsService: opts.orgsService } : {}),
     extraModules: opts.extraModules ?? [],
   });
   return { app, logs, state, clock };

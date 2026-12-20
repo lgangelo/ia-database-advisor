@@ -12,3 +12,4 @@ export interface RedisLike {
   quit?(): Promise<unknown>;
 }
 export const AUTH_SERVICE = Symbol('AUTH_SERVICE');
+export const ORGS_SERVICE = Symbol('ORGS_SERVICE');

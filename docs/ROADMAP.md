@@ -256,6 +256,10 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | S1-09 Autenticação | ✔ código pronto | 7 unitários (argon2id, JWT, bloqueio) + 13 HTTP (cookies, CSRF, rotas protegidas por padrão) + 13 de integração **aguardando VM**. E-mail de verificação enfileirado em `notifications.email` |
 | S1-10 Porta de e-mail + fila `notifications.email` (`packages/notifications`) | ✔ código pronto | 9 testes unitários (templates pt-BR com escape de HTML, validação do job, adapter de arquivo); integração com Redis **aguardando VM** |
 | S1-11 `apps/worker` (Nest application context + BullMQ, DLQ, graceful shutdown, Dockerfile) | ✔ código pronto | 11 testes unitários (roteamento para DLQ, processor, config); integração com Redis (outbox, DLQ, shutdown) **aguardando VM** |
-| S1-15 `packages/audit` | parcial | gravação append-only + recusa de metadata sensível (2 testes); usado no cadastro, login, falha de login, refresh reutilizado e logout. Faltam os eventos de organização (S1-12/S1-13) |
+| S1-12 Organizações + `TenantGuard` | ✔ código pronto | criar (só com e-mail verificado; slug único com sufixo automático), listar, detalhar, renomear; não-membro → 404 |
+| S1-13 Membros e convites | ✔ código pronto | listar (paginado), mudar papel, remover (soft), convidar (7 dias, e-mail pela fila), listar/revogar convites, aceitar (só o e-mail convidado, verificado) |
+| S1-14 RBAC + `@Can` | ✔ código pronto | matriz em código com 16 testes; rota de organização sem `@Can` falha fechada; invariantes de owner (admin não mexe em owner; nunca zero owners) |
+| S1-15 `packages/audit` | ✔ código pronto | eventos de identidade e de organização (criação, alteração, papel, remoção, convite criado/revogado/aceito); `GET /orgs/:orgId/audit-logs` para owner/admin |
+| S1-16 Suíte de isolamento | ✔ código pronto | `apps/api/src/tenant-isolation.int.test.ts`: HTTP + PostgreSQL reais, 5 papéis da org A × 9 endpoints da org B (sempre 404), RBAC, convites. **Aguardando VM** |
 | S1-18 `apps/marketing` (site público inicial) | ✔ código pronto | 20 testes (sitemap, ausência de preços, renderização); build standalone local; imagem e rota do Traefik **aguardando VM** |
-| S1-12 a S1-14, S1-16, S1-17, S1-20 | pendente | — |
+| S1-17, S1-20 | pendente | — |

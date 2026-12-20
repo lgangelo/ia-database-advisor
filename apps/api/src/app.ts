@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { AuthService, type EmailOutbox } from '@advisor/auth';
+import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
@@ -11,12 +12,15 @@ import type { ApiConfig } from './config';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
 import { HealthController } from './health/health.controller';
+import { InvitationsController, OrgController, OrgsRootController } from './orgs/orgs.controller';
+import { TenantGuard } from './orgs/tenant.guard';
 import { accessLog } from './http/access-log';
 import { ProblemFilter } from './http/problem.filter';
 import { RateLimitGuard, type RateLimitStore } from './http/rate-limit';
 import { requestContext } from './http/request-context';
 import {
   AUTH_SERVICE,
+  ORGS_SERVICE,
   CLOCK,
   CONFIG,
   LOGGER,
@@ -37,6 +41,8 @@ export interface AppDeps {
   emailOutbox: EmailOutbox;
   /** Substitui o AuthService real (testes HTTP sem banco). */
   authService?: Pick<AuthService, keyof AuthService>;
+  /** Substitui o OrganizationsService real (testes HTTP sem banco). */
+  orgsService?: Pick<OrganizationsService, keyof OrganizationsService>;
   /** Controllers/módulos extras (ex.: rotas de teste). */
   extraModules?: DynamicModule[];
 }
@@ -48,7 +54,14 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: deps.extraModules ?? [],
-      controllers: [HealthController, AuthController, MeController],
+      controllers: [
+        HealthController,
+        AuthController,
+        MeController,
+        OrgsRootController,
+        OrgController,
+        InvitationsController,
+      ],
       providers: [
         { provide: CONFIG, useValue: deps.config },
         { provide: LOGGER, useValue: deps.logger },
@@ -69,12 +82,25 @@ export class AppModule {
               appUrl: deps.config.APP_URL,
             }),
         },
+        {
+          provide: ORGS_SERVICE,
+          useValue:
+            deps.orgsService ??
+            new OrganizationsService({
+              pool: deps.pool,
+              clock: deps.clock,
+              logger: deps.logger,
+              outbox: deps.emailOutbox,
+              appUrl: deps.config.APP_URL,
+            }),
+        },
+        TenantGuard,
         // Ordem importa: limite de taxa → CSRF → autenticação.
         { provide: APP_GUARD, useClass: RateLimitGuard },
         { provide: APP_GUARD, useClass: CsrfGuard },
         { provide: APP_GUARD, useClass: AuthGuard },
       ],
-      exports: [CONFIG, LOGGER, PG_POOL, REDIS, CLOCK, AUTH_SERVICE],
+      exports: [CONFIG, LOGGER, PG_POOL, REDIS, CLOCK, AUTH_SERVICE, ORGS_SERVICE],
     };
   }
 }
