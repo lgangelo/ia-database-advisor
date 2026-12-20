@@ -1,0 +1,120 @@
+# DECISIONS — Decisões pendentes, propostas técnicas e ADRs
+
+**Status:** v0.1 — 2026-12-20
+
+---
+
+## 1. Decisões de negócio pendentes (não serão inventadas)
+
+Do §28 do documento mestre, com o impacto técnico de cada uma e como a arquitetura fica preparada.
+
+| # | Decisão | Bloqueia | Como o sistema fica preparado |
+|---|---|---|---|
+| P-01 | Domínio definitivo | deploy público, cookies, e-mail | domínios por variável de ambiente; dev usa `*.localhost` |
+| P-02 | Gateway de pagamento | E05-06+, E07 em produção | `PaymentProvider` + adapter fake; estudo E05-01 |
+| P-03 | Preços dos planos | E02-09, E07 | `plan_prices` em dados |
+| P-04 | Limites por plano | E06 em produção | `plan_limits` em dados |
+| P-05 | Periodicidade e condições comerciais | E04-07, E07 | `interval` em `plan_prices` |
+| P-06 | Tolerância de inadimplência | E04-05 | parâmetro configurável |
+| P-07 | Provedor LLM | E12 em produção | porta `LlmProvider` + adapter fake |
+| P-08 | Provedor de e-mail transacional | verificação de e-mail em produção, convites, alertas | porta de e-mail + adapter de dev (Sprint 1) |
+| P-09 | Canais de notificação | E22/notificações | porta por canal |
+| P-10 | Identidade visual | E02 final | tokens de tema em `packages/ui` |
+| P-11 | Versões mínimas das engines | E08-02, E09-10..13 | capabilities por versão |
+| P-12 | Suporte a Oracle RAC | E09-13 | capability `rac` marcada como `unknown` |
+| P-13 | Retenção por plano | E06-06, E10-05 | `retention_days` em `plan_limits` |
+
+### 1.1 Pendências adicionais identificadas nesta análise
+
+| # | Decisão | Por que importa |
+|---|---|---|
+| P-14 | Hospedagem / provedor de nuvem / região | custo, LGPD, latência, backups |
+| P-15 | LGPD: residência de dados, DPA com provedor LLM, base legal, encarregado | envio de dados redigidos a terceiros |
+| P-16 | Emissão fiscal (NF-e/NFS-e) e dados fiscais obrigatórios | Customer, Invoice |
+| P-17 | Repositório git remoto e CI (GitHub/GitLab/Azure DevOps…) | S1-19 |
+| P-18 | Ferramenta de documentação (`docs.dominio`) | E13 |
+| P-19 | Ferramenta de analytics do site | E02-11, consentimento |
+| P-20 | MFA no MVP? SSO corporativo no Enterprise? | E01-26, modelo de auth |
+| P-21 | Papéis exatos do RBAC | DATABASE_MODEL §2.1 |
+| P-22 | Regra do Health Score para dimensões sem dados (I-12) | E11-13 |
+| P-23 | Backoffice interno (quem administra planos, suporte, impersonação auditada?) | E03-07 |
+| P-24 | Com o billing adiado: cadastro público aberto, por convite ou lista de acesso antecipado? Há limite de uso na fase piloto? | E02 (CTA), E06 mínimo |
+
+---
+
+## 2. Propostas técnicas — aprovadas em 2026-12-20
+
+O stack aprovado (§6) não define estas ferramentas. Nenhuma substitui tecnologia aprovada; todas são complementares.
+
+| # | Tema | Proposta | Justificativa | Alternativa |
+|---|---|---|---|---|
+| T-01 | Gerenciador do monorepo | **pnpm workspaces + Turborepo** | instalação rápida e estrita (evita dependências fantasmas), cache de build/test | npm workspaces + Nx |
+| T-02 | Acesso ao PostgreSQL / migrations | **Drizzle ORM + node-postgres**, migrations SQL versionadas | SQL explícito, transação por request trivial para `SET LOCAL app.org_id` (RLS), tipos fortes; Prisma dificulta RLS por transação | Prisma; Kysely |
+| T-03 | Validação e contratos | **zod** (TS) + JSON Schema para o agente; OpenAPI gerado | um schema serve API, app e testes; JSON Schema gera Go | class-validator (padrão Nest, mas não compartilhável com o frontend) |
+| T-04 | Testes | **Vitest** (unit/integração), **supertest** (e2e API), **Playwright** (e2e web), Go `testing` | rápido, ESM nativo; integração contra PG/Redis reais via Docker | Jest |
+| T-05 | Hash de senha | **argon2id** | recomendação OWASP atual | bcrypt |
+| T-06 | Logs | **pino** (`nestjs-pino`) | JSON estruturado, redaction nativa | winston |
+| T-07 | IDs | **UUIDv7** gerado na aplicação | ordenável (bom para índices), público | UUIDv4 |
+| T-08 | Driver Oracle (agente) | spike `go-ora` (Go puro) vs `godror` (cgo + Instant Client) | binário estático e instalação simples se `go-ora` atender | `godror` |
+| T-09 | Buffer do agente | SQLite via `modernc.org/sqlite` (Go puro) | sem cgo, compatível com §7.6 | spool em arquivos |
+| T-10 | Agregação de métricas de longo prazo | `vmalert` (recording rules) → segunda instância VictoriaMetrics | contorna ausência de downsampling no VM OSS (I-07) | job próprio no worker |
+| T-11 | E-mail em desenvolvimento | adapter que grava em arquivo/log | não introduz ferramenta nova | Mailpit (contêiner local) |
+
+---
+
+## 3. ADRs aprovados
+
+### ADR-0001 — Domínio em `packages/*`, HTTP em `apps/api`, filas em `apps/worker`
+**Status:** aprovado em 2026-12-20. **Contexto:** API e worker compartilham regras (billing, diagnostics). **Decisão:** cada domínio é um módulo NestJS sem controllers em `packages/<domínio>`; `apps/api` adiciona controllers/guards; `apps/worker` adiciona processors BullMQ. Fronteiras verificadas por lint. **Consequência:** uma única implementação por regra; continua sendo monólito modular (dois processos, um código).
+
+### ADR-0002 — Isolamento multi-tenant em três camadas
+**Status:** aprovado em 2026-12-20. **Decisão:** `TenantGuard` (membership) → repositórios exigem `TenantContext` → RLS PostgreSQL com `SET LOCAL app.org_id` e papel sem `BYPASSRLS`. VictoriaMetrics só acessível pelo `MetricsQueryService` com injeção de `organization_id`. Redis com prefixo por org. **Consequência:** cada request com acesso a dados de tenant abre uma transação; custo aceitável.
+
+### ADR-0003 — Organização ativa no caminho da URL
+**Status:** aprovado em 2026-12-20. **Decisão:** `/api/v1/orgs/:orgId/...`. O `orgId` é intenção; autoridade vem da membership verificada no servidor. Não-membro recebe 404. **Alternativas descartadas:** header `X-Organization-Id` (invisível em logs/caches, fácil de esquecer); org no token (troca de org exige reemissão de token). **Consequência:** muda a forma das rotas do §19 (tabela de mapeamento em API_CONTRACTS §1.3).
+
+### ADR-0004 — Namespaces separados para usuário e agente
+**Status:** aprovado em 2026-12-20. **Decisão:** `/api/v1` (usuário: cookie de sessão + CSRF) e `/agent/v1` (agente: credencial individual + HMAC + anti-replay; depois mTLS). O claim de enrollment passa a ser `POST /agent/v1/enroll`. **Consequência:** guards, rate limits e versionamento independentes; agente antigo continua funcionando quando a API de usuário evolui.
+
+### ADR-0005 — Sessão por cookies HttpOnly com refresh rotativo
+**Status:** aprovado em 2026-12-20. **Decisão:** access JWT curto (10 min) + refresh opaco rotativo (30 dias) com detecção de reuso por família; cookies `HttpOnly; Secure; SameSite=Lax`; CSRF double submit; CORS restrito. Tokens nunca acessíveis ao JavaScript. **Alternativa descartada:** tokens em `localStorage` (exposição a XSS). **Consequência:** app e API precisam estar sob o mesmo domínio registrável (já previsto no §5).
+
+Aprovados em 2026-12-20; cada ADR tem seu arquivo em `docs/adr/`.
+
+---
+
+## 4. Decisões tomadas pelo responsável do produto
+
+| # | Data | Decisão | Efeito |
+|---|---|---|---|
+| D-01 | 2026-12-20 | Adiar a parte comercial (catálogo, trial, billing, gateway, checkout) e focar no site público e no app. | Épicos 03, 04, 05 e 07 saem da sequência inicial; Entitlements fica como porta com política "piloto". Diverge da Fase B do §26 do documento mestre por decisão do responsável. Ver ROADMAP §3.1. |
+| D-02 | 2026-12-20 | **Nenhuma view ou recurso pago** nas engines. Os scripts de coleta são escritos pela equipe (conhecimento próprio de Oracle e SQL Server). | Oracle: proibido AWR, ASH, `DBA_HIST_*`, `V$ACTIVE_SESSION_HISTORY`, SQL Monitor, `DBMS_SQLTUNE` e demais objetos dos Diagnostics/Tuning Packs; o histórico de sessões é feito por amostragem própria de `V$SESSION`. SQL Server: apenas DMVs, Query Store e Extended Events disponíveis em todas as edições suportadas. Verificação automática em CI (ROADMAP §3.2). |
+| D-03 | 2026-12-20 | **Instalação do agente em 2–3 cliques**, no estilo Wazuh: o usuário cadastra o agente no app e recebe um comando de instalação pronto para Linux e Windows. | Novo fluxo descrito em [ONBOARDING.md](ONBOARDING.md); tarefas E09-18 a E09-23. |
+| D-09 | 2026-12-20 | **Ambiente de testes remoto:** o código é escrito nesta máquina Windows (sem Docker) e testado numa VM Rocky Linux 10 com Docker e PostgreSQL instalados direto na VM. O caminho do código é via git. | Nesta máquina rodam só build, lint, typecheck e testes unitários. Testes de integração, de isolamento e o `compose` rodam na VM. O `compose` precisa de um perfil que use o PostgreSQL da VM em vez de um contêiner (`DATABASE_URL`). Execução na VM: o responsável roda um script único (`scripts/vm-test.sh`, criado na Sprint 1) e repassa a saída; sem acesso SSH automatizado. Cuidados: SELinux (volumes com `:Z`), firewalld e `pg_hba.conf` liberando a rede dos contêineres. |
+| D-10 | 2026-12-20 | **Exposição via Cloudflare Tunnel.** Nenhuma porta da VM é publicada na internet: o `cloudflared` conecta de dentro para fora e entrega o tráfego ao Traefik. O agente fala com a plataforma por **HTTPS na porta 443**, de saída, sem porta própria (diferente do Zabbix). | Ambiente da VM: Rocky Linux 10, SELinux desabilitado, PostgreSQL 17.12, Docker 29.10. Consequências em ARCHITECTURE §7. |
+
+### 4.1 Decisões derivadas da pesquisa de mercado e de D-02/D-03 — aprovadas em 2026-12-20
+
+| # | Proposta | Motivo |
+|---|---|---|
+| D-04 | Ordem das engines: **SQL Server → Oracle → PostgreSQL**. As três continuam no MVP antes do lançamento; o piloto pode começar só com SQL Server. | A pesquisa mostra que o espaço livre está em SQL Server e Oracle (ERPs nacionais); a equipe domina as duas. |
+| D-05 | Posicionamento "fim da caixa-preta" (entenda seu banco e saiba quando chamar um especialista), sem discurso contra DBAs/consultorias. | Pesquisa de mercado, seção sobre a tese de autonomia. |
+| D-06 | **Laudo técnico exportável** entra junto com as primeiras regras (Sprint 6), não no fim. | Entrega de maior valor percebido segundo a pesquisa. |
+| D-07 | Nova regra **DB-011 — Conformidade com a homologação do ERP** (versão/edição da engine fora do que TOTVS/Senior/Sankhya homologam). | Diferencial local apontado na pesquisa. Exige manter uma tabela de homologação por ERP. |
+| D-08 | Credencial do banco: padrão é cadastrar **localmente** no agente; opção de digitar no app com **criptografia ponta a ponta** para o agente. | Ver ONBOARDING §3 (trade-off de segurança). |
+
+### 4.2 Novas pendências
+
+| # | Decisão | Por que importa |
+|---|---|---|
+| P-25 | Certificado de assinatura de código para Windows (Authenticode) | Sem ele o Windows SmartScreen alerta na instalação, o que quebra a experiência de poucos cliques. Tem custo anual. |
+| P-26 | Ferramenta de assinatura dos binários e scripts Linux (ex.: cosign ou minisign) | Integridade do instalador (§13.3 do documento mestre). |
+| P-27 | Versões mínimas suportadas de SQL Server e Oracle no piloto | Define quais scripts escrever primeiro. |
+
+### 4.3 Decisões técnicas tomadas durante a implementação
+
+| # | Data | Decisão | Motivo |
+|---|---|---|---|
+| T-12 | 2026-12-20 | **TypeScript fixado em 6.0.x** (não 7.x). | O TypeScript 7 (versão nativa) é o `latest` no npm, mas o typescript-eslint 8.76 só aceita `<6.1`, e o NestJS depende de `emitDecoratorMetadata`. Reavaliar quando o ecossistema suportar a 7. |
+| T-13 | 2026-12-20 | Pacotes internos compilados para `dist/` em CommonJS (`module: NodeNext`), com build ordenado pelo Turborepo. | O NestJS funciona de forma mais estável em CommonJS; o Next.js consome os pacotes compilados sem configuração extra. |
+| T-14 | 2026-12-20 | Fronteiras entre pacotes verificadas por script próprio (`scripts/check-boundaries.mjs`) sobre as dependências declaradas no `package.json`, mais `no-restricted-imports` no ESLint. | O pnpm já impede importar o que não está declarado; basta validar a lista de dependências contra a matriz de ARCHITECTURE §3.1, sem ferramenta nova. |

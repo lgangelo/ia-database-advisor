@@ -1,0 +1,20 @@
+{
+  "name": "@advisor/config",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Carregamento e validação de variáveis de ambiente.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

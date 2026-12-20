@@ -1,0 +1,100 @@
+# ONBOARDING — Instalação do agente em 2–3 cliques
+
+**Status:** aprovado (v0.1 — 2026-12-20). Decisões de origem: D-03 e D-08 em [DECISIONS.md](DECISIONS.md).
+
+Referência de experiência: Wazuh. O usuário cadastra o agente no app, escolhe o sistema operacional e recebe um comando pronto para colar no servidor.
+
+---
+
+## 1. Experiência do usuário
+
+```text
+App ─ Agentes ─ [ Novo agente ]
+  1. Nome do agente + sistema (Linux | Windows)                   ← clique 1
+  2. O app mostra o comando pronto, com botão [Copiar]            ← clique 2
+  3. Usuário cola no servidor (terminal ou PowerShell admin)       ← clique 3
+  4. A tela muda sozinha: "Agente conectado ✔ — versão, host, SO"
+```
+
+### 1.1 Comandos gerados (exemplo; domínio ainda pendente)
+
+**Linux** (systemd; x86_64 e arm64):
+
+```bash
+curl -fsSL https://get.<dominio>/install.sh | sudo bash -s -- --token <ENROLLMENT_TOKEN>
+```
+
+**Windows** (PowerShell como administrador; Windows Server 2016+):
+
+```powershell
+& ([scriptblock]::Create((irm https://get.<dominio>/install.ps1))) -Token <ENROLLMENT_TOKEN>
+```
+
+**Alternativa para ambientes restritos** (sem `curl | bash`, comum em empresas com política de segurança): o app oferece o download do pacote (`.deb`, `.rpm`, `.msi`) com o hash publicado, e o comando vira:
+
+```bash
+sudo advisor-agent install --token <ENROLLMENT_TOKEN>
+```
+
+### 1.2 O que o instalador faz
+
+1. Detecta SO e arquitetura; recusa versões não suportadas com mensagem clara.
+2. Baixa o binário da versão estável por HTTPS e **verifica checksum e assinatura** antes de executar (P-25, P-26).
+3. Linux: cria o usuário de sistema `advisor-agent` (sem shell, sem root), instala em `/opt/advisor-agent`, config em `/etc/advisor-agent` (0600), serviço systemd com reinício automático.
+   Windows: instala em `Program Files`, dados em `ProgramData` com ACL restrita, serviço Windows com conta virtual `NT SERVICE\AdvisorAgent` e reinício automático.
+4. Executa o enrollment (`POST /agent/v1/enroll`) com o token; recebe a credencial individual do agente e grava localmente protegida.
+5. Envia o primeiro heartbeat; o app mostra "conectado".
+6. Imprime um resumo final: versão, local dos logs, como desinstalar.
+
+O instalador **não** pede credencial de banco nem abre porta de entrada. Toda comunicação é de saída, por HTTPS para `api.<dominio>`.
+
+### 1.3 Segurança do comando
+
+| Ponto | Regra |
+|---|---|
+| Token no comando | Uso único, expira em 1 h (configurável), vinculado à organização e ao agente pré-cadastrado. Depois de usado ou expirado, não serve para nada. |
+| Vazamento do comando | Token visível só uma vez na tela; "Gerar novo comando" revoga o anterior. Enrollment de um token já usado gera alerta de segurança na organização. |
+| Integridade | Script e binário assinados; o script verifica a assinatura do binário antes de instalar. |
+| Proxy corporativo | Suporte a `HTTPS_PROXY` e a CA corporativa adicional (`--ca-file`). |
+| Desinstalação | `advisor-agent uninstall` (ou pelo painel do Windows) remove serviço, binário e credencial; o app marca o agente como removido. |
+
+---
+
+## 2. Adicionar um banco de dados
+
+```text
+App ─ Agente X ─ [ Adicionar banco ]
+  1. Engine (SQL Server | Oracle | PostgreSQL), host, porta, serviço/instância, ambiente
+  2. O app gera o SCRIPT DO USUÁRIO DE MONITORAMENTO para a engine/versão,
+     com permissões mínimas e somente leitura, para o DBA/administrador revisar e executar
+  3. Informar a credencial (ver §3)
+  4. O agente testa a conexão e as permissões e devolve:
+     ✔ conectado · versão/edição detectada · capabilities · ⚠ permissões faltando (com o GRANT exato)
+```
+
+Os scripts de criação do usuário são mantidos pela equipe em `agent/scripts/grants/<engine>/<versão>.sql`, versionados e testados contra contêineres das engines.
+
+Para SQL Server, quando o agente roda no Windows em domínio, é possível usar **autenticação integrada** (conta virtual ou gMSA): nenhuma senha é cadastrada.
+
+---
+
+## 3. Onde a credencial do banco é digitada (D-08 — aprovada)
+
+O documento mestre exige que as credenciais de banco fiquem locais (§28). Há dois jeitos de cumprir isso:
+
+| | Opção A — Local (padrão proposto) | Opção B — No app, com criptografia ponta a ponta |
+|---|---|---|
+| Como | O app mostra um segundo comando: `advisor-agent db add --ref <id>`. O agente pede a senha no terminal do servidor. | O agente gera um par de chaves no enrollment e publica só a chave pública. O navegador cifra a senha com essa chave; a API apenas repassa o texto cifrado; só o agente consegue decifrar. |
+| Cliques | +1 comando no servidor | Tudo no app |
+| A plataforma vê a senha? | Nunca | Não em claro, mas o texto cifrado passa por ela |
+| Risco | Baixo | Um código malicioso no frontend (XSS ou comprometimento da plataforma) poderia capturar a senha antes de cifrar |
+
+Decisão (D-08): **A como padrão** e B como opção que cada organização pode habilitar. Autenticação integrada do Windows (sem senha) sempre que possível.
+
+Armazenamento local da credencial: Windows com DPAPI (escopo de máquina, ACL do serviço); Linux em arquivo `0600` do usuário `advisor-agent`. No Linux isso protege contra outros usuários, não contra o root do servidor — limitação documentada para o cliente.
+
+---
+
+## 4. Critério de conclusão do onboarding
+
+Seguindo o §18 do documento mestre: agente conectado **não** conclui o onboarding. O checklist só fecha com a **primeira coleta válida** de pelo menos um banco e o primeiro diagnóstico exibido.

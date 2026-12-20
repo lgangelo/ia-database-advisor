@@ -1,0 +1,88 @@
+# Ambiente de desenvolvimento/testes (VM Rocky Linux 10 — D-09).
+# PostgreSQL NÃO roda aqui: usa o PostgreSQL instalado na VM (DATABASE_URL).
+# Redis e VictoriaMetrics ficam só na rede interna: nenhuma porta publicada.
+# O Traefik é a única entrada; na VM, quem expõe para a internet é o Cloudflare Tunnel (D-10).
+name: advisor-dev
+
+services:
+  redis:
+    image: ${REDIS_IMAGE:-redis:8-alpine}
+    command:
+      [
+        'redis-server',
+        '--requirepass',
+        '${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}',
+        '--appendonly',
+        'yes',
+      ]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    networks: [backend]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  victoriametrics:
+    image: ${VM_IMAGE:-victoriametrics/victoria-metrics:latest}
+    command:
+      - '-storageDataPath=/storage'
+      - '-retentionPeriod=${VM_RETENTION:-30d}'
+      - '-dedup.minScrapeInterval=1s'
+      - '-httpListenAddr=:8428'
+    volumes:
+      - vm-data:/storage
+    networks: [backend]
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8428/health']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  traefik:
+    image: ${TRAEFIK_IMAGE:-traefik:v3}
+    command:
+      - '--providers.docker=true'
+      - '--providers.docker.exposedbydefault=false'
+      - '--providers.docker.network=advisor-dev_edge'
+      - '--entrypoints.web.address=:80'
+      - '--ping=true'
+      - '--api.dashboard=false'
+      - '--accesslog=true'
+      - '--accesslog.format=json'
+      - '--log.format=json'
+    ports:
+      # Padrão: só localhost (o cloudflared na VM conecta aqui). Para testar pela rede, ajuste TRAEFIK_BIND.
+      - '${TRAEFIK_BIND:-127.0.0.1:8080}:80'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [edge]
+    healthcheck:
+      test: ['CMD', 'traefik', 'healthcheck', '--ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Serviço provisório só para provar o roteamento do Traefik até os apps existirem (S1-08).
+  whoami:
+    image: traefik/whoami
+    networks: [edge]
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.http.routers.whoami.rule=Host(`whoami.localhost`)'
+      - 'traefik.http.routers.whoami.entrypoints=web'
+
+networks:
+  edge:
+  backend:
+    internal: true
+
+volumes:
+  redis-data:
+  vm-data:

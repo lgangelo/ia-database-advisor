@@ -1,0 +1,26 @@
+# Dependências e builds
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# Segredos e configuração local (nunca versionar)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Pesquisas e estratégia de negócio: fora do repositório enquanto ele for público
+# (contém nomes de marca e domínios ainda não registrados)
+reports/
+research_notes/
+
+# Sistema/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

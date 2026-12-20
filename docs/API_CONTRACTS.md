@@ -1,0 +1,182 @@
+# API_CONTRACTS — AI Database Advisor
+
+**Status:** proposta para aprovação (v0.1 — 2026-12-20)
+
+Contratos entre: **Frontend ↔ API**, **API ↔ Worker**, **Agente ↔ API**, **Backend ↔ VictoriaMetrics**, **Backend ↔ LLM**, **Gateway ↔ API (webhooks)**.
+
+Fonte única de verdade: `packages/contracts`.
+- HTTP do usuário: schemas zod → OpenAPI 3.1 gerado (`/api/v1/openapi.json` em ambientes não-produção).
+- Agente: JSON Schema em `packages/contracts/schemas/agent/*.schema.json` → tipos TS e structs Go gerados. Fixtures em `packages/contracts/fixtures/agent/` validadas pelos testes do TS **e** do Go.
+- Filas: schemas zod por fila em `packages/contracts/src/queues/`.
+
+Mudanças incompatíveis exigem nova versão (`/api/v2`, `schemaVersion: 2`). Mudanças compatíveis (campo opcional novo) não.
+
+---
+
+## 1. Frontend ↔ API (`/api/v1`)
+
+### 1.1 Convenções
+
+| Tema | Regra |
+|---|---|
+| Base | `https://api.<dominio>/api/v1` |
+| Autenticação | Cookies `__Host-`/domínio da API, `HttpOnly; Secure; SameSite=Lax`: `access` (JWT curto, 10 min) e `refresh` (opaco, rotativo, 30 dias, `Path=/api/v1/auth`). **[APROVAR]** ADR-0005 |
+| CSRF | Métodos mutáveis exigem header `X-CSRF-Token` igual ao cookie `csrf` (double submit). |
+| CORS | Somente origens configuradas (`app.<dominio>`), `credentials: true`. |
+| Tenant | Recursos de organização sob `/orgs/:orgId/...`. Membership validada no servidor a cada request. Não-membro recebe **404** (não revela existência). **[APROVAR]** ADR-0003 |
+| Erros | `application/problem+json`: `{ type, title, status, code, detail?, requestId, errors?[] }`. `code` estável, ex.: `AUTH_INVALID_CREDENTIALS`, `ORG_FORBIDDEN`, `ENTITLEMENT_FEATURE_LOCKED`, `ENTITLEMENT_LIMIT_EXCEEDED`. |
+| Paginação | Cursor: `?limit=50&cursor=...` → `{ data: [], nextCursor: string \| null }`. |
+| Idempotência | `POST` sensíveis aceitam `Idempotency-Key` (obrigatório em checkout). |
+| Datas | ISO-8601 UTC (`2026-12-20T14:00:00Z`). |
+| Rate limit | Por IP + por usuário; `429` com `Retry-After`. Login com limite mais agressivo. |
+| Capacidade ausente | Campo métrico `null` + `availability: { status: 'unsupported' \| 'permission_denied' \| 'not_collected', reason }`. Nunca `0`. |
+
+### 1.2 Endpoints da Sprint 1
+
+| Método e rota | Auth | Corpo / resposta (resumo) |
+|---|---|---|
+| `POST /auth/register` | público | `{ email, password, name }` → `201 { user }`. E-mail já existente → mesma resposta (`202`) para não enumerar contas. **[APROVAR]** |
+| `POST /auth/verify-email` | público | `{ token }` → `204` |
+| `POST /auth/login` | público | `{ email, password }` → `200 { user }` + cookies. Erro genérico `AUTH_INVALID_CREDENTIALS`. Bloqueio progressivo. |
+| `POST /auth/refresh` | cookie refresh | → `204` + cookies rotacionados. Reuso de refresh revogado → revoga a família inteira. |
+| `POST /auth/logout` | sessão | → `204`, revoga a sessão. |
+| `GET /me` | sessão | `{ user, memberships: [{ organization: {id,name,slug}, role }] }` |
+| `GET /orgs` | sessão | organizações do usuário |
+| `POST /orgs` | sessão + e-mail verificado | `{ name }` → `201 { organization }`; criador vira `owner`; audit |
+| `GET /orgs/:orgId` | membro | `{ organization, role }` |
+| `PATCH /orgs/:orgId` | owner/admin | `{ name }` |
+| `GET /orgs/:orgId/members` | membro | lista paginada |
+| `PATCH /orgs/:orgId/members/:membershipId` | owner/admin | `{ role }` (respeita invariante de owner) |
+| `DELETE /orgs/:orgId/members/:membershipId` | owner/admin | soft remove |
+| `POST /orgs/:orgId/invitations` | owner/admin | `{ email, role }` → `201`; e-mail via porta de notificação (adapter de log em dev) |
+| `POST /invitations/accept` | sessão | `{ token }` → membership |
+| `GET /orgs/:orgId/audit-logs` | owner/admin | paginado |
+| `GET /health/live`, `GET /health/ready` | público (rede interna) | liveness / readiness (PG, Redis) |
+
+### 1.3 Mapeamento das rotas do documento mestre (§19) para o padrão proposto
+
+| Documento mestre | Proposto |
+|---|---|
+| `GET /organizations`, `POST /organizations`, `GET /organizations/:id` | `/orgs`, `/orgs/:orgId` |
+| `/organizations/:id/members`, `/invitations` | `/orgs/:orgId/members`, `/orgs/:orgId/invitations` |
+| `/instances/*` | `/orgs/:orgId/instances/*` |
+| `/findings/*` | `/orgs/:orgId/findings/*` |
+| `/ai/conversations/*` | `/orgs/:orgId/ai/conversations/*` |
+| `/billing/*` (exceto planos públicos) | `/orgs/:orgId/billing/*` |
+| `/onboarding/*` | `/orgs/:orgId/onboarding/*` (somente leitura + progresso) |
+| `POST /agents/enrollments` | `POST /orgs/:orgId/agents/enrollments` |
+| `POST /agents/enrollments/claim` | `POST /agent/v1/enroll` |
+| `/agent/v1/*` | mantido (namespace do agente) |
+| `GET /public/plans`, `POST /webhooks/:provider` | mantidos |
+
+---
+
+## 2. Agente ↔ API (`/agent/v1`)
+
+### 2.1 Identidade e enrollment
+
+```text
+0. Usuário (app) ── POST /api/v1/orgs/:orgId/agents { name, os: 'linux'|'windows' } ──> { agent (status: pending_install) }
+1. Usuário (app) ── POST /api/v1/orgs/:orgId/agents/:agentId/enrollments ──>
+      { enrollmentToken (uso único, TTL 1 h), expiresAt,
+        installCommands: { linux, windows, packageDownloads[] } }   (ver ONBOARDING.md §1.1)
+   Gerar novo comando revoga o token anterior.
+2. Agente ── POST /agent/v1/enroll { enrollmentToken, agent: { hostname, os, arch, version } }
+         <── { agentId, credential: { type: 'secret', secret } , configVersion }
+      (fase mTLS: o agente envia CSR e recebe certificado; credential.type = 'certificate')
+3. Demais chamadas: Authorization: Agent <agentId>.<assinatura HMAC do request com timestamp + nonce>
+   - proteção contra replay: janela de ±5 min + nonce em Redis
+```
+
+`organization_id` e `instance_id` **nunca** são aceitos como autoridade vindos do agente: derivam do `agentId` autenticado.
+
+### 2.2 Endpoints
+
+| Rota | Função |
+|---|---|
+| `POST /agent/v1/enroll` | troca token de enrollment por credencial |
+| `GET /agent/v1/config` | config remota (instâncias, coletores, intervalos limitados), `ETag`/`configVersion` |
+| `POST /agent/v1/heartbeat` | `{ agentVersion, uptimeS, bufferBytes, bufferOldestAt, collectors: [{ id, state, lastSuccessAt, lastError? }] }` |
+| `POST /agent/v1/telemetry` | lote de métricas (2.3) |
+| `POST /agent/v1/capabilities` | capacidades detectadas por instância |
+| `POST /agent/v1/collection-status` | resultado de coleta por coletor (inclui erros de permissão) |
+| `POST /agent/v1/events` | eventos discretos (ex.: deadlock detectado), já redigidos |
+
+Respostas relevantes: `202` aceito, `409` lote duplicado (tratado como sucesso pelo agente), `413` lote grande demais, `422` schema inválido (não reenviar), `429`/`503` (reenviar com backoff + jitter), `401` (credencial revogada → parar e reportar localmente).
+
+### 2.3 Telemetria (`schemaVersion: 1`)
+
+```json
+{
+  "schemaVersion": 1,
+  "agentId": "0193f6c2-...",
+  "batchId": "0193f6c3-...",
+  "sentAt": "2026-12-20T14:00:05Z",
+  "agentVersion": "0.1.0",
+  "items": [
+    {
+      "instanceRef": "0193f6a0-...",
+      "collector": "postgres.activity",
+      "collectedAt": "2026-12-20T14:00:00Z",
+      "metrics": [
+        { "name": "db_active_sessions", "type": "gauge", "value": 12, "unit": "sessions", "labels": { "database": "erp" } },
+        { "name": "db_deadlocks_total", "type": "counter", "value": 41, "unit": "count", "labels": {} }
+      ]
+    }
+  ]
+}
+```
+
+Regras (validadas no servidor):
+- `type` obrigatório (`gauge` | `counter`). Counters vão crus; deltas, resets e taxas são calculados na consulta (`increase()`/`rate()` no MetricsQL).
+- `instanceRef` precisa pertencer ao agente autenticado.
+- Labels: whitelist por métrica no catálogo; labels reservados (`organization_id`, `instance_id`, `engine`, `environment`, `collector`) são **injetados** pelo backend e rejeitados se enviados. Proibido SQL, texto de consulta, parâmetros, session IDs ou dados de negócio em labels.
+- Limites: corpo ≤ 1 MiB comprimido (gzip), ≤ 5 000 amostras por lote, ≤ N séries ativas por instância (controle de cardinalidade). **[APROVAR valores]**
+- Idempotência: `batchId` único por agente (`ingestion_batches`) + deduplicação nativa do VictoriaMetrics para amostras repetidas.
+
+---
+
+## 3. API ↔ Worker (BullMQ / Redis)
+
+| Fila | Produtor | Consumidor | Payload (resumo) | Garantias |
+|---|---|---|---|---|
+| `notifications.email` | api, worker | worker | `{ template, to, locale, data, orgId? }` | retry exponencial, DLQ |
+| `payments.webhook` | api (após persistir BillingEvent) | worker | `{ billingEventId }` | idempotente pelo BillingEvent |
+| `billing.lifecycle` | scheduler | worker | `{ kind: 'trial_expiry' \| 'grace_period' , at }` | job repetível, idempotente |
+| `entitlements.recompute` | worker (billing) | worker | `{ orgId, reason, subscriptionId }` | último vence (job id = orgId) |
+| `diagnostics.evaluate` | scheduler | worker | `{ orgId, instanceId, windowEnd, ruleSetVersion }` | job id determinístico (dedup) |
+| `ai.explain` | api | worker | `{ orgId, findingId, requestedBy, promptVersion }` | timeout, fallback, cota consumida antes |
+
+Regras: payload contém **IDs**, nunca dados sensíveis; todo job carrega `orgId` e o worker reabre o `TenantContext` a partir dele (o job é produzido apenas pelo backend). Chaves Redis prefixadas `adv:{orgId}:...`.
+
+## 4. Backend ↔ VictoriaMetrics
+
+- Escrita: `POST /api/v1/import` (JSON lines) apenas pelo módulo `telemetry`.
+- Leitura: apenas via `MetricsQueryService`, que recebe consulta estruturada (métrica, filtros permitidos, janela, step) e monta MetricsQL com `organization_id` e `instance_id` injetados; consulta livre vinda do frontend **não existe**.
+- Janela limitada pelo `retention_days` do entitlement.
+
+## 5. Backend ↔ LLM
+
+Porta `LlmProvider.complete({ model, system, messages, responseSchema, timeoutMs, metadata })`. Provedor definitivo **[PENDENTE]**; adapter `fake` determinístico para testes.
+
+Resposta validada contra o schema do §12.3 do documento mestre:
+
+```ts
+{
+  summary: string;
+  probable_causes: { cause: string; confidence: 'low'|'medium'|'high'; evidence_refs: string[] }[];
+  confidence: 'low'|'medium'|'high';
+  evidence: { ref: string; description: string }[];   // refs devem existir no contexto enviado
+  impact: string;
+  recommended_actions: { action: string; risk: 'low'|'medium'|'high'; requires_dba_approval: true }[];
+  risk: 'low'|'medium'|'high';
+  requires_dba_approval: boolean;
+  missing_information: string[];
+}
+```
+
+Resposta inválida ou que cita evidência inexistente → descartada, registrada em `ai_request_logs` e o usuário vê a explicação determinística do template do finding.
+
+## 6. Gateway ↔ API (webhooks)
+
+`POST /webhooks/:provider` → `verifyWebhook` (assinatura) → persistir `BillingEvent` (UNIQUE provider+event_id) → `200` imediatamente → fila `payments.webhook`. Redirect de sucesso do checkout nunca ativa assinatura.

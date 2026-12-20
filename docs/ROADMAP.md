@@ -1,0 +1,239 @@
+# ROADMAP — Backlog executável, critérios de aceite e Sprint 1
+
+**Status:** proposta para aprovação (v0.1 — 2026-12-20)
+
+## 0. Definition of Done (vale para toda tarefa)
+
+Derivada do §27 do documento mestre. Uma tarefa só fecha quando tem:
+
+1. Implementação real (sem mock não identificado).
+2. Contrato em `packages/contracts` (quando houver interface).
+3. Autorização validada no backend + teste de isolamento multi-tenant (quando acessa dado de tenant).
+4. Testes automatizados passando em CI (unitário + integração contra PostgreSQL/Redis reais).
+5. Erros tratados com `problem+json` e `code` estável.
+6. Logs estruturados sem segredos.
+7. Documentação atualizada (este diretório `docs/`).
+8. Evidência registrada no PR: comandos executados e resultado.
+
+Tamanho de tarefa: ≤ 2 dias. Maior que isso → quebrar.
+
+---
+
+## 1. Sprint 1 — Fundação SaaS (2 semanas)
+
+**Objetivo:** monorepo funcional, infraestrutura local, autenticação, organizações, memberships, RBAC e isolamento multi-tenant comprovado por testes.
+
+**Fora da Sprint 1 (explicitamente):** billing, payments, entitlements, agente Go, VictoriaMetrics em uso, telas de produto além de login/cadastro/organização, site de marketing além do esqueleto.
+
+**Pré-requisitos (ação do usuário):** aprovar ADR-0001 a ADR-0005 e as propostas de [DECISIONS.md](DECISIONS.md) §2; instalar Docker e Go na máquina de desenvolvimento (hoje ausentes); definir onde o código será versionado (git remoto) e o CI.
+
+| ID | Tarefa | Depende de | Critérios de aceite | Testes |
+|---|---|---|---|---|
+| S1-01 | Monorepo: pnpm workspaces + Turborepo, TS strict, ESLint/Prettier, tsconfig base, `.editorconfig`, `.nvmrc` | — | `pnpm install && pnpm build && pnpm lint && pnpm test` verdes num clone limpo | pipeline executa sem erro |
+| S1-02 | Lint de fronteiras entre pacotes (regras de ARCHITECTURE §3.1) | S1-01 | import proibido (ex.: `payments` → `entitlements`) falha o lint | teste com fixture de import proibido |
+| S1-03 | `infrastructure/docker/compose.dev.yml`: PostgreSQL, Redis, VictoriaMetrics, Traefik v3 (rotas `api.localhost`, `app.localhost`) | — | `docker compose up` sobe tudo com healthchecks verdes; VM/PG/Redis não expostos via Traefik | script `infra:check` valida healthchecks |
+| S1-04 | `packages/config`: carregamento e validação de env com schema; falha rápida | S1-01 | app não sobe com env inválido e mostra a variável faltante | unitário |
+| S1-05 | `packages/core`: erros de domínio, UUIDv7, clock injetável, logger pino com redaction de campos sensíveis | S1-01 | log de objeto com `password`/`token`/`secret` sai mascarado | unitário |
+| S1-06 | `packages/database`: cliente, migrations, papéis `advisor_migrator`/`advisor_app`, helper `withTenant(ctx, fn)` que faz `SET LOCAL app.org_id` | S1-03 | migrations sobem e descem; `advisor_app` sem `BYPASSRLS` | integração: consulta sem `app.org_id` retorna 0 linhas |
+| S1-07 | Migration Camada 1 (users, sessions, email_verification_tokens, organizations, memberships, invitations, audit_logs) + RLS | S1-06 | DDL conforme DATABASE_MODEL §2; `advisor_app` sem UPDATE/DELETE em audit_logs | integração: RLS bloqueia leitura cruzada; UPDATE em audit_logs falha |
+| S1-08 | `apps/api` esqueleto NestJS: filtro problem+json, requestId, logging, `/health/live`, `/health/ready`, OpenAPI gerado, CORS, helmet, rate limit (Redis) | S1-04, S1-05 | `/health/ready` falha se PG ou Redis caem; OpenAPI publicado em dev | e2e (supertest) |
+| S1-09 | `packages/auth` + controllers: register, verify-email, login, refresh (rotação + detecção de reuso), logout, `/me`; argon2id; bloqueio progressivo; CSRF | S1-07, S1-08 | fluxos de API_CONTRACTS §1.2; refresh reutilizado revoga a família; nenhuma resposta permite enumerar e-mails | unitário + e2e de cada fluxo e dos casos de erro |
+| S1-10 | Porta de e-mail + adapter de desenvolvimento (grava no log/arquivo) e fila `notifications.email` | S1-08 | e-mail de verificação enfileirado e "entregue" pelo adapter de dev; sem provedor real (**[PENDENTE]**) | integração com Redis real |
+| S1-11 | `apps/worker` esqueleto: NestJS application context + BullMQ, graceful shutdown, DLQ | S1-10 | job com falha vai para DLQ após N tentativas; SIGTERM conclui job em andamento | integração |
+| S1-12 | `packages/organizations`: criar org (criador = owner), listar, detalhar, atualizar; `TenantGuard` (404 para não-membro) | S1-09 | criar org exige e-mail verificado; slug único | unitário + e2e |
+| S1-13 | Memberships e convites: convidar, aceitar, mudar papel, remover; invariante "≥ 1 owner" | S1-12 | admin não promove a owner; último owner não pode sair | unitário + e2e |
+| S1-14 | RBAC: matriz de DATABASE_MODEL §2.1 em código + decorator `@Can(action)` | S1-12 | toda rota de org declara ação; rota sem declaração falha no teste de cobertura de rotas | teste que varre rotas registradas + matriz papel × ação |
+| S1-15 | `packages/audit` + gravação em: login, falha de login, criação de org, convite, mudança de papel, remoção | S1-07 | eventos gravados com actor, alvo, requestId, sem segredos | integração |
+| S1-16 | **Suíte de isolamento multi-tenant**: duas orgs, todos os endpoints de org × todos os papéis; variante com filtro da aplicação desligado (só RLS) | S1-12..S1-15 | zero acesso cruzado; suíte obrigatória em CI | e2e dedicado |
+| S1-17 | `apps/app` (Next.js): login, cadastro, verificação de e-mail, criar/selecionar organização, lista de membros; cliente HTTP tipado a partir de `packages/contracts` | S1-09, S1-12 | fluxo completo funciona contra a API local via Traefik | e2e de browser (Playwright) no fluxo feliz + erro de login |
+| S1-18 | `apps/marketing` (Next.js) esqueleto: layout, Home placeholder **identificada como placeholder**, links para `app/login` e `app/register` | S1-01 | build e deploy local via Traefik | smoke test |
+| S1-19 | CI: install, lint, typecheck, unit, integração com serviços PG/Redis, isolamento, build | S1-01..S1-16 | PR não pode ser mergeado com etapa vermelha | — |
+| S1-20 | Docs: README de setup, atualização de ARCHITECTURE/DATABASE_MODEL/API_CONTRACTS com o que foi implementado, `docs/SECURITY.md` inicial (auth, sessões, RLS) | todas | um dev novo sobe o ambiente seguindo só o README | revisão manual |
+
+**Critério de saída da Sprint 1** (§25 Épico 01): um usuário se cadastra, verifica e-mail, cria organização, convida outro usuário com papel; e a suíte S1-16 prova que nenhuma organização acessa dados de outra — tudo rodando localmente via Docker + Traefik e em CI.
+
+**Demonstração da sprint:** gravação do fluxo + saída do CI + relatório da suíte de isolamento.
+
+---
+
+## 2. Backlog por épico (tarefas pequenas)
+
+Formato: `ID — tarefa → critério de aceite principal`. Testes seguem a DoD (§0). Itens marcados **⛔** dependem de decisão pendente.
+
+### Épico 01 — Fundação SaaS (Sprint 1 + Sprint 2)
+Sprint 1 acima. Sprint 2:
+- E01-21 — Reset de senha → token uso único, expira, invalida sessões.
+- E01-22 — Gestão de sessões (listar/revogar dispositivos) → revogação imediata no próximo refresh.
+- E01-23 — Encerramento de organização (soft) → dados preservados, acesso bloqueado, auditado.
+- E01-24 — Observabilidade base da plataforma (métricas HTTP/filas do próprio sistema no VM interno) → latência e backlog visíveis.
+- E01-25 — Imagens Docker de produção (api, worker, app, marketing) + compose de staging → build reprodutível.
+- E01-26 — MFA (TOTP) → **[APROVAR escopo — não está no documento mestre]**.
+
+### Épico 02 — Site comercial
+- E02-01 Design system base em `packages/ui` (tokens provisórios) → ⛔ identidade visual definitiva; usar tema neutro configurável.
+- E02-02..08 Páginas Home, Plataforma, Recursos, Bancos (SQL Server/PostgreSQL/Oracle), Segurança, FAQ, Sobre → conteúdo original, responsivo, Lighthouse ≥ 90.
+- E02-09 Preços lendo `GET /public/plans` → nada hard-coded; ⛔ preços.
+- E02-10 SEO técnico (sitemap, robots, metadados, OG) → validado por ferramenta de SEO.
+- E02-11 Analytics + eventos de conversão → ⛔ ferramenta de analytics; consentimento LGPD.
+- E02-12 Demo fictícia com banner "dados fictícios" permanente → nunca usa API real.
+- E02-13 Blog (MDX) → ⛔ termos/política de privacidade dependem do jurídico.
+
+### Épico 03 — Catálogo e trial
+- E03-01 Tabelas de catálogo + seed via dados → nenhuma referência a nome de plano no código (lint).
+- E03-02 Publicação de PlanVersion imutável → alterar versão publicada falha.
+- E03-03 `GET /public/plans` → só versões vigentes.
+- E03-04 Trial: `trial_grants` + início ao criar org (ou por escolha) → 1 trial por org; 7 dias; sem cartão.
+- E03-05 Expiração de trial (job `billing.lifecycle`) → `TRIALING → EXPIRED` exatamente uma vez.
+- E03-06 Avisos de expiração (D-3, D-1, D0) → enfileirados uma vez por marco.
+- E03-07 Admin de planos (interno) → ⛔ quem opera o backoffice.
+- E03-08 Sinais anti-abuso de trial → ⛔ política.
+
+### Épico 04 — Billing
+- E04-01 Customer (dados fiscais criptografados) → ⛔ campos fiscais exigidos (NF-e?).
+- E04-02 Máquina de estados de Subscription como função pura + tabela de transições → 100% das transições testadas; transição inválida rejeitada.
+- E04-03 SubscriptionHistory + audit em toda transição.
+- E04-04 Evento `subscription.changed` (outbox transacional) → nenhum evento perdido se o processo cair.
+- E04-05 Inadimplência e tolerância → ⛔ prazo; parametrizável.
+- E04-06 Cancelamento imediato × fim de período.
+- E04-07 Upgrade / downgrade preservando versão contratada → ⛔ regra de proporcionalidade.
+- E04-08 Invoice → ⛔ emissão fiscal.
+
+### Épico 05 — Gateway e webhooks
+- E05-01 Relatório comparativo Mercado Pago × Asaas × Stripe (PIX, PIX Automático, recorrência em cartão, webhooks, sandbox, taxas) → entregue para decisão ⛔.
+- E05-02 Interface `PaymentProvider` + adapter `fake` → billing testável sem gateway.
+- E05-03 Endpoint `/webhooks/:provider` com verificação de assinatura → assinatura inválida = 401 e nada persistido.
+- E05-04 Persistência + idempotência de BillingEvent → evento repetido processado uma vez.
+- E05-05 Processor `payments.webhook` com retry + DLQ.
+- E05-06 Adapter do gateway escolhido (sandbox) → ⛔.
+- E05-07 PIX avulso / PIX Automático / cartão → ⛔ capacidades do gateway.
+- E05-08 Reembolso; E05-09 Reconciliação diária → divergência gera alerta interno.
+
+### Épico 06 — Entitlements
+- E06-01 Catálogo de features e limites (chaves do §16) em `packages/contracts`.
+- E06-02 `EntitlementSnapshot` derivado de assinatura + PlanVersion → recalculado em `subscription.changed`.
+- E06-03 `check(feature)` e `consume(limit, n)` atômico → teste concorrente: 50 requisições paralelas nunca excedem o limite.
+- E06-04 Erros distintos `FEATURE_LOCKED` × `LIMIT_EXCEEDED`.
+- E06-05 Aplicar em instâncias, agentes, IA, usuários, exports.
+- E06-06 Retenção → `retention_days` aplicado nas consultas de métricas.
+
+### Épico 07 — Checkout
+- E07-01 CheckoutSession (criação, retomada, expiração) com `Idempotency-Key`.
+- E07-02 Fluxo UI plano → cadastro → org → método → aguardando confirmação.
+- E07-03 Estados sucesso/pendente/falha dirigidos por webhook, nunca por redirect.
+- E07-04 Gestão de assinatura no app (ver, cancelar, reativar, trocar plano).
+- **Checkout de produção desligado por flag até E04–E06 validados.**
+
+### Épico 08 — Onboarding
+- E08-01 Checklist derivado de estado real (não marcado à mão) → "agente registrado" ≠ concluído; conclusão = primeira coleta válida.
+- E08-02 Seleção de engine + instruções por engine (permissões mínimas por engine/versão) → ⛔ versões mínimas.
+- E08-03 Geração de enrollment token pela UI → reutiliza endpoint de agentes.
+- E08-04 Status ao vivo (agente, conexão, erros de permissão, última coleta).
+- E08-05 Retomada de fluxo interrompido.
+
+### Épico 09 — Agent Gateway e agente Go
+- E09-01 Schemas JSON do agente + geração TS/Go + fixtures compartilhadas.
+- E09-02 Enrollment (token uso único, TTL) + credencial individual + revogação.
+- E09-03 Autenticação HMAC de requests + anti-replay.
+- E09-04 Heartbeat e status do agente.
+- E09-05 Config remota com limites de intervalo.
+- E09-06 Ingestão de telemetria → VM com labels injetados, limites, idempotência.
+- E09-07 Agente: esqueleto Go (config, logging sem segredos, scheduler com jitter, graceful shutdown).
+- E09-08 Agente: buffer persistente (SQLite Go puro) com limite de tamanho e descarte controlado → sobrevive a restart e a 24 h sem rede.
+- E09-09 Agente: transporte com retry, backoff, circuit breaker.
+- E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**.
+- E09-11 Spike Oracle: `go-ora` × `godror` → relatório e decisão.
+- E09-12 Adapter Oracle com scripts próprios: `V$SESSION`, `V$SQL`, `V$SYSTEM_EVENT`, `V$SYSSTAT`, `V$LOCK`, tablespaces, CDB/PDB; **amostragem própria de sessões** no lugar de ASH (D-02) → ⛔ política RAC.
+- E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → terceiro adapter.
+- E09-14 Detecção de capabilities e diagnóstico de permissões por engine.
+- E09-15 mTLS (CA interna, CSR, rotação) → ⛔ ADR específica.
+- E09-16 Binário assinado, versionamento semântico, canal stable/beta.
+- E09-17 Testes de resiliência (rede instável, banco caído, restart).
+- E09-18 Pré-cadastro do agente no app + geração dos comandos de instalação Linux/Windows com token de uso único → comando expira e não pode ser reutilizado.
+- E09-19 `install.sh` (systemd, usuário sem root, verificação de assinatura) → instala e conecta numa VM limpa Ubuntu/RHEL com um comando.
+- E09-20 `install.ps1` + serviço Windows (conta virtual) → instala e conecta numa VM limpa Windows Server com um comando.
+- E09-21 Pacotes `.deb`/`.rpm`/`.msi` para ambientes sem `curl | bash`.
+- E09-22 `advisor-agent db add` (credencial local, DPAPI no Windows) + teste de conexão e de permissões com o GRANT faltante exato.
+- E09-23 Scripts de usuário de monitoramento por engine/versão em `agent/scripts/grants/`, testados contra contêineres.
+- E09-24 Guarda de licenciamento: teste em CI que falha se qualquer script do agente referenciar objeto de pack pago (lista negada em `agent/scripts/licensing/denylist.txt`).
+
+### Épico 10 — Métricas e Dashboard
+- E10-01 Catálogo de métricas normalizadas (nome, tipo, unidade, labels permitidos, engines).
+- E10-02 `MetricsQueryService` com escopo de tenant → teste de isolamento no VM.
+- E10-03 Dashboard por instância (sessões, locks, waits, capacidade, coletores, cobertura).
+- E10-04 Dashboard global.
+- E10-05 Retenção e agregação (vmalert → VM de longa retenção) → ⛔ política por plano.
+
+### Épico 11 — Intelligence Engine
+- E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro.
+- E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes).
+- E11-11 Deduplicação e lifecycle (resolução automática só com evidência).
+- E11-12 Baseline histórica.
+- E11-13 Health Score versionado com cobertura → ⛔ regra para dimensões ausentes (I-12).
+- E11-14 Correlação; E11-15 Feedback.
+
+### Épico 12 — AI Advisor
+- E12-01 Porta LLM + adapter fake → ⛔ provedor.
+- E12-02 Montagem de contexto a partir de finding/evidências + redaction (com testes de vazamento).
+- E12-03 Schema de resposta + validação + checagem de referências de evidência.
+- E12-04 Proteção contra prompt injection (conteúdo de banco delimitado como dado; testes com payloads adversariais).
+- E12-05 Cota/custo por organização via entitlements; timeout; fallback para explicação determinística.
+- E12-06 Chat contextual.
+
+### Épico 13 — Segurança, documentação e lançamento
+Documentação de instalação/permissões/segurança, termos e privacidade (⛔ jurídico), particionamento/retenção de auditoria, testes de carga, testes de segurança (OWASP ASVS nível 2 como referência **[APROVAR]**), observabilidade completa, piloto, correções, lançamento.
+
+---
+
+
+## 3. Sequência de sprints (revisada em 2026-12-20)
+
+Incorpora a pesquisa de mercado ([reports/Pesquisa de mercado AI Database Advisor.md](../reports/Pesquisa%20de%20mercado%20AI%20Database%20Advisor.md)) e as decisões D-01 a D-08 (todas aprovadas) de [DECISIONS.md](DECISIONS.md) §4.
+
+| Sprint | Foco | Resultado verificável |
+|---|---|---|
+| 1 | Fundação SaaS (§1, sem alteração) | cadastro → org → convite; suíte de isolamento verde |
+| 2 | Fechamento do E01 + **site público** com o posicionamento "fim da caixa-preta" (sem preços, sem checkout) | site no ar em staging, CTA leva ao cadastro |
+| 3 | Agent Gateway (E09-01..06) + Entitlements "piloto" + **pré-cadastro do agente e comandos de instalação** (E09-18) | o app gera o comando com token de uso único |
+| 4 | Agente Go (E09-07..09) + **instaladores Linux e Windows** (E09-19, E09-20) | um comando instala e conecta em VM limpa Linux e Windows |
+| 5 | **Coletor SQL Server** com scripts próprios (E09-10, E09-22..24) + dashboard por instância | **primeira coleta ponta a ponta em SQL Server** |
+| 6 | Intelligence: DB-010, DB-001, DB-002, DB-004 + **laudo exportável v1** + onboarding (E08) | primeiro finding com evidência e laudo em PDF → **piloto SQL Server pode começar** |
+| 7 | Spike e **coletor Oracle** sem packs (E09-11, E09-12) | primeira coleta Oracle; CI prova que nenhum objeto pago é usado |
+| 8 | AI Advisor (E12) — ⛔ provedor LLM | explicação validada contra evidências |
+| 9 | Coletor PostgreSQL (E09-13) + DB-011 homologação ERP | três engines coletando |
+| 10+ | Demais regras, notificações, pacotes `.deb/.rpm/.msi`, E13, lançamento | — |
+| Depois | E03 Catálogo/Trial, E04 Billing, E05 Gateway, E07 Checkout | quando houver decisão comercial |
+
+### 3.1 O que muda com o billing adiado (D-01)
+
+- **Entitlements continua existindo como porta** desde a Sprint 3. Todo código que precisa de limite pergunta ao `EntitlementService`, que nesta fase responde com uma política "piloto" lida de configuração. Quando o billing chegar, muda só a fonte da política.
+- **Nenhuma tabela comercial é criada agora** (`plans`, `subscriptions`, `payments`…).
+- **Site público:** "Preços" vira "Planos em breve / Fale conosco"; o CTA leva ao cadastro no app ou à lista de acesso antecipado (P-24).
+- **Pilotos:** a pesquisa recomenda pilotos pagos faturados manualmente, para validar disposição a pagar antes de construir o billing. Quando o billing voltar: PIX, boleto e NFS-e automática são requisitos de entrada no B2B brasileiro.
+
+### 3.2 Coleta sem recursos pagos (D-02)
+
+- Todos os scripts de coleta vivem em `agent/scripts/<engine>/<coletor>.sql`, escritos e revisados pela equipe, com versão mínima declarada no cabeçalho.
+- **Oracle:** proibido qualquer objeto dos Diagnostics/Tuning Packs (`DBA_HIST_*`, `V$ACTIVE_SESSION_HISTORY`, `V$SQL_MONITOR*`, `DBMS_SQLTUNE`, `DBMS_WORKLOAD_REPOSITORY`, SQL Tuning/Access Advisor). O histórico de atividade vem de **amostragem própria de `V$SESSION`** pelo agente (ex.: a cada 15 s), agregada antes do envio. O agente também lê `control_management_pack_access` só para informar o cliente, nunca para decidir usar pack.
+- **SQL Server:** DMVs, Query Store (quando o cliente já tiver habilitado; o agente nunca habilita sozinho) e a sessão `system_health` de Extended Events. Nada que dependa de edição Enterprise.
+- **Guarda automática** (E09-24): CI falha se algum script contiver item da lista negada.
+- **Testes:** cada script roda contra contêineres oficiais de desenvolvimento (SQL Server Developer, Oracle Free, PostgreSQL) nas versões mínimas suportadas (P-27).
+
+### 3.3 Instalação em 2–3 cliques (D-03)
+
+Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuário cadastra o agente, copia o comando (Linux ou Windows) com token de uso único e o agente aparece conectado. Banco de dados é adicionado depois, com script de usuário de monitoramento gerado pelo app e credencial digitada localmente (ou, opcionalmente, no app com criptografia ponta a ponta — D-08).
+
+---
+
+## 4. Primeiros passos (em ordem)
+
+| # | Passo | Quem | Bloqueia |
+|---|---|---|---|
+| 1 | ~~Aprovar propostas técnicas e ADRs~~ ✔ aprovadas em 2026-12-20 | — | — |
+| 2 | ~~Instalar pnpm~~ ✔ pnpm 12.30.1 | — | — |
+| 3 | ~~Criar o repositório git remoto~~ ✔ GitHub `lgangelo/ia-database-advisor` (público por enquanto). CI: GitHub Actions para lint/unit; integração na VM via `scripts/vm-test.sh` | — | — |
+| 4 | Responder P-24: cadastro aberto, por convite ou lista de acesso antecipado? | você | Sprint 2 (CTA do site) |
+| 5 | Escolher o nome e o domínio (relatório de branding em andamento) | você | Sprint 2 (site) |
+| 6 | Definir versões mínimas de SQL Server e Oracle do piloto (P-27) | você + eu | scripts da Sprint 5 |
+| 7 | Começar a rascunhar os scripts de coleta SQL Server e Oracle em paralelo às Sprints 1–4 (seu conhecimento + revisão minha), já no formato `agent/scripts/` | você + eu | Sprints 5 e 7 |
+| 8 | Listar 5–10 empresas candidatas a piloto (com SQL Server, de preferência com ERP nacional) e agendar as entrevistas sugeridas na pesquisa | você | piloto na Sprint 6 |
+| 9 | Iniciar a Sprint 1 (S1-01 em diante) | eu | — |

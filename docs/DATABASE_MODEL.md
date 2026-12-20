@@ -1,0 +1,208 @@
+# DATABASE_MODEL — AI Database Advisor
+
+**Status:** proposta para aprovação (v0.1 — 2026-12-20)
+**Banco:** PostgreSQL (dados de negócio, configuração, findings, estados, auditoria). Séries temporais ficam no VictoriaMetrics (§9.3 do documento mestre).
+
+O modelo é entregue em camadas. A **Camada 1** é detalhada (entra na Sprint 1). As demais estão em nível lógico e serão detalhadas no início do respectivo épico.
+
+---
+
+## 1. Convenções
+
+| Regra | Implementação |
+|---|---|
+| Identificador | `id uuid PRIMARY KEY` gerado na aplicação (UUIDv7). Sem IDs sequenciais expostos. |
+| Tenant | `organization_id uuid NOT NULL REFERENCES organizations(id)` em toda tabela de negócio com tenant. Exceções explícitas: `users`, catálogo global (`products`, `plans`, `plan_versions`…), tabelas de identidade. |
+| Tempo | `timestamptz`, sempre UTC. `created_at`/`updated_at NOT NULL DEFAULT now()`; `updated_at` mantido pela aplicação. |
+| Exclusão | Entidades comerciais e de auditoria nunca são apagadas fisicamente pela aplicação. Onde houver remoção lógica: `deleted_at timestamptz NULL`. |
+| Nomes | `snake_case`, tabelas no plural. |
+| Enums | `text` + `CHECK` (evita migrations dolorosas de `ENUM` do PostgreSQL). |
+| Dinheiro | `amount_cents bigint` + `currency char(3)`. Nunca `float`. |
+| Texto sensível | Segredos nunca em claro: hash (tokens) ou criptografia em nível de aplicação (envelope) quando precisar ser recuperável. |
+| Integridade | FKs sempre declaradas; `ON DELETE RESTRICT` por padrão. |
+
+### 1.1 Isolamento (defesa em profundidade)
+
+1. **Aplicação**: `TenantGuard` + repositórios que exigem `TenantContext`.
+2. **RLS**: toda tabela com `organization_id` recebe:
+
+```sql
+ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
+ALTER TABLE <t> FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON <t>
+  USING (organization_id = current_setting('app.org_id', true)::uuid)
+  WITH CHECK (organization_id = current_setting('app.org_id', true)::uuid);
+```
+
+   A API abre uma transação por request com `SET LOCAL app.org_id = $1`. Sem a variável, a política não retorna linhas (falha fechada).
+3. **Papéis de banco**: `advisor_migrator` (dono do schema, roda migrations) e `advisor_app` (DML apenas, **sem** `BYPASSRLS`). Operações sistêmicas cross-tenant (ex.: job de expiração de trial) usam um papel `advisor_system` dedicado, auditado, usado somente pelo worker.
+4. **Testes**: suíte `tenant-isolation` cria duas organizações e verifica, para cada endpoint e cada repositório, que a org A não lê/altera dados da org B — inclusive com o RLS sendo a única barreira (teste que desliga o filtro da aplicação).
+
+---
+
+## 2. Camada 1 — Identidade, organizações, auditoria (Sprint 1)
+
+```sql
+-- Identidade (global, sem tenant)
+CREATE TABLE users (
+  id                 uuid PRIMARY KEY,
+  email              citext NOT NULL UNIQUE,
+  name               text   NOT NULL,
+  password_hash      text   NOT NULL,              -- argon2id
+  email_verified_at  timestamptz NULL,
+  status             text   NOT NULL DEFAULT 'active' CHECK (status IN ('active','locked','disabled')),
+  failed_login_count int    NOT NULL DEFAULT 0,
+  locked_until       timestamptz NULL,
+  last_login_at      timestamptz NULL,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  updated_at         timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE sessions (                            -- uma linha por dispositivo/login
+  id                 uuid PRIMARY KEY,
+  user_id            uuid NOT NULL REFERENCES users(id),
+  refresh_token_hash text NOT NULL UNIQUE,          -- sha-256 do token opaco
+  family_id          uuid NOT NULL,                 -- detecção de reuso (rotação)
+  user_agent         text NULL,
+  ip                 inet NULL,
+  expires_at         timestamptz NOT NULL,
+  revoked_at         timestamptz NULL,
+  revoked_reason     text NULL,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  last_used_at       timestamptz NULL
+);
+CREATE INDEX ON sessions (user_id) WHERE revoked_at IS NULL;
+
+CREATE TABLE email_verification_tokens (
+  id          uuid PRIMARY KEY,
+  user_id     uuid NOT NULL REFERENCES users(id),
+  token_hash  text NOT NULL UNIQUE,
+  expires_at  timestamptz NOT NULL,
+  used_at     timestamptz NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+-- password_reset_tokens: mesma forma (Sprint 2)
+
+-- Tenant
+CREATE TABLE organizations (
+  id          uuid PRIMARY KEY,
+  name        text NOT NULL,
+  slug        citext NOT NULL UNIQUE,
+  status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','closed')),
+  created_by  uuid NOT NULL REFERENCES users(id),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+-- RLS em organizations: USING (id = current_setting('app.org_id', true)::uuid)
+-- A listagem "minhas organizações" é feita via memberships (papel advisor_app com política por user).
+
+CREATE TABLE memberships (
+  id               uuid PRIMARY KEY,
+  organization_id  uuid NOT NULL REFERENCES organizations(id),
+  user_id          uuid NOT NULL REFERENCES users(id),
+  role             text NOT NULL CHECK (role IN ('owner','admin','member','viewer','billing')),
+  status           text NOT NULL DEFAULT 'active' CHECK (status IN ('active','removed')),
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (organization_id, user_id)
+);
+-- Invariante (aplicação + teste): toda organização ativa tem >= 1 owner ativo.
+
+CREATE TABLE invitations (
+  id               uuid PRIMARY KEY,
+  organization_id  uuid NOT NULL REFERENCES organizations(id),
+  email            citext NOT NULL,
+  role             text NOT NULL CHECK (role IN ('admin','member','viewer','billing')),
+  token_hash       text NOT NULL UNIQUE,
+  invited_by       uuid NOT NULL REFERENCES users(id),
+  expires_at       timestamptz NOT NULL,
+  accepted_at      timestamptz NULL,
+  revoked_at       timestamptz NULL,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX ON invitations (organization_id, email) WHERE accepted_at IS NULL AND revoked_at IS NULL;
+
+-- Auditoria (append-only)
+CREATE TABLE audit_logs (
+  id               uuid PRIMARY KEY,
+  organization_id  uuid NULL REFERENCES organizations(id),  -- NULL para eventos de identidade globais
+  actor_type       text NOT NULL CHECK (actor_type IN ('user','agent','system','provider')),
+  actor_id         uuid NULL,
+  action           text NOT NULL,          -- ex.: 'organization.created', 'membership.role_changed'
+  target_type      text NULL,
+  target_id        uuid NULL,
+  request_id       text NULL,
+  ip               inet NULL,
+  metadata         jsonb NOT NULL DEFAULT '{}',   -- nunca segredos
+  occurred_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ON audit_logs (organization_id, occurred_at DESC);
+-- advisor_app recebe apenas INSERT e SELECT (sem UPDATE/DELETE) nesta tabela.
+-- Retenção (12 meses) via particionamento mensal por occurred_at — Épico 13.
+```
+
+### 2.1 RBAC inicial
+
+Matriz de permissões em código, versionada e testada (não em banco nesta fase):
+
+| Ação | owner | admin | member | viewer | billing |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Ver organização / dados operacionais | ✔ | ✔ | ✔ | ✔ | — |
+| Gerenciar instâncias e agentes | ✔ | ✔ | ✔ | — | — |
+| Alterar status de findings | ✔ | ✔ | ✔ | — | — |
+| Convidar / remover membros, mudar papéis | ✔ | ✔¹ | — | — | — |
+| Ver / gerir assinatura e faturamento | ✔ | — | — | — | ✔ |
+| Transferir propriedade, encerrar organização | ✔ | — | — | — | — |
+| Ver auditoria | ✔ | ✔ | — | — | — |
+
+¹ admin não pode promover a owner nem rebaixar/remover owner.
+**[APROVAR]** — os papéis exatos são decisão de produto; a estrutura permite alterá-los sem migrar dados.
+
+---
+
+## 3. Camada 2 — Catálogo, billing, payments, entitlements (Épicos 03–07, lógico)
+
+| Tabela | Módulo dono | Tenant | Pontos-chave |
+|---|---|:-:|---|
+| products | billing | — | |
+| plans | billing | — | `code` estável (ex.: `starter`), nunca usado em `if` no código |
+| plan_versions | billing | — | imutável após publicada; `valid_from/valid_to`; assinaturas apontam para a versão |
+| plan_features | billing | — | (plan_version_id, feature_key, enabled) |
+| plan_limits | billing | — | (plan_version_id, limit_key, value bigint NULL = ilimitado) |
+| plan_prices | billing | — | (plan_version_id, interval, amount_cents, currency) — valores **[PENDENTE]** |
+| coupons | billing | — | |
+| customers | billing | ✔ | dados fiscais (CPF/CNPJ criptografado) |
+| subscriptions | billing | ✔ | `status` (PENDING…EXPIRED), `trial_ends_at`, `current_period_end`, `cancel_at_period_end`; 1 assinatura vigente por org (índice parcial) |
+| subscription_items | billing | ✔ | |
+| subscription_history | billing | ✔ | toda transição: from, to, causa, evento de origem |
+| trial_grants | billing | ✔ | garante "uma avaliação por organização" (UNIQUE organization_id) + sinais anti-abuso |
+| checkout_sessions | billing | ✔ | estado, plano/versão, cupom, método, `provider_checkout_id` |
+| invoices | billing | ✔ | |
+| payments / payment_attempts | payments | ✔ | nunca dados completos de cartão |
+| billing_events | payments | ✔/— | webhook bruto + `UNIQUE (provider, provider_event_id)` (idempotência), status de processamento |
+| provider_customer_mappings | payments | ✔ | |
+| entitlement_snapshots | entitlements | ✔ | features/limites efetivos + `source_subscription_id` + versão |
+| usage_counters / usage_records | entitlements | ✔ | contador por (org, limit_key, período) com `UPDATE … WHERE used + n <= limit` para consumo atômico |
+
+## 4. Camada 3 — Agentes, instâncias, diagnóstico, IA (Épicos 08–12, lógico)
+
+| Tabela | Módulo dono | Pontos-chave |
+|---|---|---|
+| agents | agents | nome, versão reportada, SO, `status`, `last_heartbeat_at`, `revoked_at` |
+| agent_enrollment_tokens | agents | hash, expiração curta (≤ 1 h — **[APROVAR]**), uso único (`used_at`) |
+| agent_credentials | agents | hash do segredo / fingerprint do certificado, `rotated_at`, `revoked_at` |
+| database_instances | instances | engine, versão detectada, ambiente, `agent_id`, nome amigável. **Sem credenciais do banco do cliente** — ficam apenas no agente (§28) |
+| instance_capabilities | instances | (instance_id, capability_key, status: supported/unsupported/permission_denied/unknown, detalhe) |
+| collection_jobs / collection_status | agents | por coletor: último sucesso, último erro, lag |
+| ingestion_batches | telemetry | `batch_id` UNIQUE por agente, recebido em, nº amostras (TTL 7 dias) |
+| rule_definitions | diagnostics | id+versão (DB-001…), engine, capabilities requeridas, thresholds em jsonb |
+| findings | diagnostics | `dedup_key` UNIQUE parcial para status abertos, severidade, status, first/last_seen, contagem |
+| finding_evidences | diagnostics | snapshot das métricas/consultas (redigidas) que suportam o finding |
+| recommendations | diagnostics | texto de template + `requires_dba_approval` |
+| finding_feedback | diagnostics | |
+| health_score_snapshots | intelligence | score, por dimensão, `coverage`, `weights_version` |
+| ai_conversations / ai_messages | ai-advisor | conteúdo redigido; retenção configurável |
+| ai_request_logs | ai-advisor | provedor, modelo, prompt_version, tokens, custo, latência, resultado da validação |
+| alerts / notification_logs | notifications | |
+
+Este documento será atualizado no início de cada épico com o DDL definitivo da camada correspondente.
