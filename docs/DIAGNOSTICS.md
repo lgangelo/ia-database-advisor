@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** E11-01 (rule engine + DB-010) e DB-001 com código pronto. Só lógica pura e testes unitários: ainda sem persistência de findings, sem migrations, sem endpoints e sem leitura do VictoriaMetrics.
+**Status:** E11-01 (rule engine + DB-010) DB-001 e DB-002 com código pronto. Só lógica pura e testes unitários: ainda sem persistência de findings, sem migrations, sem endpoints e sem leitura do VictoriaMetrics.
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -51,6 +51,20 @@ Parâmetros marcados **provisório** não estão definidos no documento mestre: 
 | `maxGapMs` | 2 min | sim |
 
 Borda: exatamente `minDownMs` dispara.
+
+### DB-002 — Sessões bloqueadas (v1) · dimensão: concorrência
+
+Soma `db_blocked_sessions` de todos os bancos em cada instante e procura bloqueio contínuo (soma ≥ `minBlockedSessions`) por pelo menos `minDurationMs`. Vale o trecho mais longo. Severidade **MEDIUM**, ou **HIGH** se o pico do trecho chegar a `highBlockedSessions` (ambas provisórias). Evidências: a soma em cada coleta do trecho, a distribuição por banco no instante do pico e os limiares.
+
+| Parâmetro | Padrão | Provisório |
+|---|---|---|
+| `windowMs` | 15 min | sim |
+| `minBlockedSessions` | 1 | sim |
+| `minDurationMs` | 2 min | sim |
+| `highBlockedSessions` | 10 | sim |
+| `maxGapMs` | 3 min | sim |
+
+Borda: exatamente `minDurationMs` dispara. A soma por instante pressupõe que os bancos da instância são coletados juntos (mesmo `collectedAt`).
 
 ### DB-010 — Falha de coleta (v1) · dimensão: saúde operacional
 
