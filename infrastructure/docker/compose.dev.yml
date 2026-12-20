@@ -51,6 +51,11 @@ services:
       - '--providers.docker.exposedbydefault=false'
       - '--providers.docker.network=advisor-dev_edge'
       - '--entrypoints.web.address=:80'
+      - '--entrypoints.web.http.middlewares=strip-cf-ip@file'
+      # Entrada exclusiva do Cloudflare Tunnel (D-10): toda requisição aqui veio por HTTPS na borda.
+      - '--entrypoints.tunnel.address=:8081'
+      - '--entrypoints.tunnel.http.middlewares=tunnel-https@file'
+      - '--providers.file.filename=/etc/traefik/dynamic.yml'
       - '--ping=true'
       - '--api.dashboard=false'
       - '--accesslog=true'
@@ -59,8 +64,11 @@ services:
     ports:
       # Padrão: só localhost (o cloudflared na VM conecta aqui). Para testar pela rede, ajuste TRAEFIK_BIND.
       - '${TRAEFIK_BIND:-127.0.0.1:8080}:80'
+      # Para um cloudflared instalado direto na VM (fora do Docker). Só localhost.
+      - '${TRAEFIK_TUNNEL_BIND:-127.0.0.1:8081}:8081'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
     networks: [edge]
     healthcheck:
       test: ['CMD', 'traefik', 'healthcheck', '--ping']
@@ -120,9 +128,10 @@ services:
       APP_URL: ${APP_PUBLIC_URL:-http://app.localhost}
       CORS_ORIGINS: ${APP_PUBLIC_URL:-http://app.localhost}
       # Desenvolvimento em HTTP puro; atrás do Cloudflare (HTTPS) fica true.
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
       TRUST_PROXY: 'loopback, uniquelocal'
-      TRUST_CF_CONNECTING_IP: 'false'
+      # Seguro: no entrypoint "web" o Traefik apaga o cabeçalho; no "tunnel" quem o define é a Cloudflare.
+      TRUST_CF_CONNECTING_IP: 'true'
     extra_hosts: ['host.docker.internal:host-gateway']
     networks: [edge, backend, backend-egress]
     depends_on:
@@ -131,8 +140,8 @@ services:
     labels:
       - 'traefik.enable=true'
       - 'traefik.docker.network=advisor-dev_edge'
-      - 'traefik.http.routers.api.rule=Host(`app.localhost`) && PathPrefix(`/api/`)'
-      - 'traefik.http.routers.api.entrypoints=web'
+      - 'traefik.http.routers.api.rule=(Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)) && PathPrefix(`/api/`)'
+      - 'traefik.http.routers.api.entrypoints=web,tunnel'
       - 'traefik.http.routers.api.priority=100'
       - 'traefik.http.services.api.loadbalancer.server.port=3000'
     restart: unless-stopped
@@ -146,8 +155,8 @@ services:
     networks: [edge]
     labels:
       - 'traefik.enable=true'
-      - 'traefik.http.routers.app.rule=Host(`app.localhost`)'
-      - 'traefik.http.routers.app.entrypoints=web'
+      - 'traefik.http.routers.app.rule=Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)'
+      - 'traefik.http.routers.app.entrypoints=web,tunnel'
       - 'traefik.http.services.app.loadbalancer.server.port=3000'
     restart: unless-stopped
 
@@ -172,9 +181,24 @@ services:
     networks: [edge]
     labels:
       - 'traefik.enable=true'
-      - 'traefik.http.routers.marketing.rule=Host(`localhost`) || Host(`www.localhost`)'
-      - 'traefik.http.routers.marketing.entrypoints=web'
+      - 'traefik.http.routers.marketing.rule=Host(`localhost`) || Host(`www.localhost`) || Host(`${SITE_PUBLIC_HOST:-localhost}`)'
+      - 'traefik.http.routers.marketing.entrypoints=web,tunnel'
       - 'traefik.http.services.marketing.loadbalancer.server.port=3000'
+    restart: unless-stopped
+
+  # Cloudflare Tunnel (D-10), opcional: ligue com COMPOSE_PROFILES=tunnel no .env.
+  # Túnel gerenciado pelo painel (Zero Trust → Networks → Tunnels); os hostnames públicos apontam
+  # para http://traefik:8081. Nenhuma porta de entrada é aberta na VM.
+  cloudflared:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    profiles: [tunnel]
+    command: ['tunnel', '--no-autoupdate', 'run']
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    networks: [edge]
+    depends_on:
+      traefik:
+        condition: service_healthy
     restart: unless-stopped
 
 networks:

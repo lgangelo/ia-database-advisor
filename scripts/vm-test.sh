@@ -154,8 +154,30 @@ app_flow() {
   echo "membros ok; sem CSRF a escrita é recusada:"
   local code; code="$("${c[@]/-fsS/-sS}" -o /dev/null -w '%{http_code}' -X PATCH "$base/orgs/$org" -d '{"name":"Sem CSRF"}')"
   echo "  PATCH sem X-CSRF-Token → $code"
+  # Entrada do túnel (8081): a mesma sessão sai com cookies Secure (COOKIE_SECURE=auto).
+  local tunnel; tunnel="$(grep -E '^TRAEFIK_TUNNEL_BIND=' infrastructure/docker/.env | cut -d= -f2)"
+  tunnel="${tunnel:-127.0.0.1:8081}"
+  local hdr; hdr="$(curl -sS -o /dev/null -D - -H 'Host: app.localhost' -H 'Content-Type: application/json' \
+    -X POST "http://${tunnel}/api/v1/auth/login" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\"}")"
   rm -f "$jar"
-  [[ "$code" == "403" ]]
+  [[ "$code" == "403" ]] || return 1
+  if grep -i '^set-cookie: adv_access=' <<<"$hdr" | grep -qi 'secure'; then
+    echo "entrada do túnel: cookies com Secure"
+  else
+    echo "entrada do túnel: cookie adv_access SEM Secure"; return 1
+  fi
+}
+public_hosts() {
+  # Só quando a publicação está configurada no .env. Passa se a Cloudflare alcançou a origem:
+  # 200 (site/app), 401 (API sem sessão) ou redirecionamento do Cloudflare Access.
+  set -a; . infrastructure/docker/.env; set +a
+  local ok=0 url code
+  for url in "https://${SITE_PUBLIC_HOST}/" "https://${APP_PUBLIC_HOST}/entrar" "https://${APP_PUBLIC_HOST}/api/v1/me"; do
+    code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$url")"
+    echo "$url → $code"
+    [[ "$code" =~ ^(200|302|401|403)$ ]] || ok=1
+  done
+  return "$ok"
 }
 worker_running() {
   # O worker do compose conectou no Redis e iniciou o consumidor da fila de e-mail.
@@ -228,6 +250,9 @@ step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
 step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros" app_flow
+if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
+  step "publicação pela Cloudflare (hostnames públicos)" public_hosts
+fi
 step "postgresql: conexão e papel advisor_app sem BYPASSRLS" postgres_checks
 step "testes de integração PostgreSQL (migrations, RLS, permissões e autenticação)" integration_tests
 step "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests

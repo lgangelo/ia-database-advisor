@@ -124,3 +124,23 @@ pnpm --filter @advisor/app dev     # http://localhost:3001 (precisa da API rodan
 
 Telas: entrar, criar conta, confirmar e-mail, organizações, membros (papel e remoção) e convites
 (enviar, revogar, aceitar). A autorização é sempre da API; o app só esconde o que o papel não permite.
+
+## Publicação para testes (Cloudflare Tunnel — D-10, D-11)
+
+| Hostname                           | Serviço                  |
+| ---------------------------------- | ------------------------ |
+| `advisor.btechsecurity.com.br`     | site público             |
+| `advisor-app.btechsecurity.com.br` | app, com a API em `/api` |
+
+1. No painel da Cloudflare: **Zero Trust → Networks → Tunnels → Create a tunnel** (Cloudflared).
+   Copie o token. Em **Public hostnames**, crie os dois hostnames acima apontando para
+   `http://traefik:8081` (cloudflared em contêiner) ou `http://127.0.0.1:8081` (cloudflared já
+   instalado na VM).
+2. No `infrastructure/docker/.env` da VM, preencha o bloco "Publicação pelo Cloudflare Tunnel" do
+   `.env.example` (hostnames, URLs, `COMPOSE_PROFILES=tunnel` e `CLOUDFLARE_TUNNEL_TOKEN`).
+3. `bash scripts/vm-test.sh` — sobe tudo (inclusive o `cloudflared`) e testa os hostnames públicos.
+
+A entrada `:8081` do Traefik é exclusiva do túnel: ali toda requisição é tratada como HTTPS e os
+cookies saem com `Secure`. **Recomendado:** proteger os dois hostnames com **Cloudflare Access**
+(Zero Trust → Access → Applications, política por e-mail) enquanto for ambiente de teste. Ainda não
+há provedor de e-mail: os links de confirmação e de convite ficam no outbox do worker.

@@ -199,3 +199,31 @@ describe('refresh', () => {
     expect(cookieMap(res).adv_refresh).toMatch(/Expires=Thu, 01 Jan 1970/);
   });
 });
+
+describe('COOKIE_SECURE=auto (túnel HTTPS + testes locais em HTTP)', () => {
+  let auto: Harness;
+  beforeAll(async () => {
+    auto = await startTestApp({ authService: fakeAuth, env: { COOKIE_SECURE: 'auto' } });
+  });
+  afterAll(async () => {
+    await auto.app.close();
+  });
+  const login = (proto?: string) => {
+    const req = request(auto.app.getHttpServer()).post('/api/v1/auth/login');
+    if (proto) req.set('X-Forwarded-Proto', proto);
+    return req.send({ email: 'ana@x.com', password: 'senha-correta' }).expect(200);
+  };
+
+  it('HTTPS informado pelo proxy confiável → cookies Secure', async () => {
+    const c = cookieMap(await login('https'));
+    expect(c.adv_access).toMatch(/Secure/);
+    expect(c.adv_refresh).toMatch(/Secure/);
+    expect(c.adv_csrf).toMatch(/Secure/);
+  });
+
+  it('HTTP → cookies sem Secure (o navegador e o curl os aceitam em http)', async () => {
+    const c = cookieMap(await login());
+    expect(c.adv_access).not.toMatch(/Secure/);
+    expect(c.adv_csrf).not.toMatch(/Secure/);
+  });
+});

@@ -25,11 +25,15 @@ export const apiEnvSchema = baseEnvSchema.extend({
   JWT_SECRET: z.string().min(32, 'mínimo de 32 caracteres'),
   /** URL pública do app (links em e-mails). */
   APP_URL: z.string().url(),
-  /** Cookies com flag Secure (desligar só em desenvolvimento sem HTTPS). */
+  /**
+   * Flag Secure dos cookies. "auto": Secure quando a requisição chegou por HTTPS segundo o proxy
+   * confiável (X-Forwarded-Proto) — usado quando a mesma API atende o túnel (HTTPS) e testes locais
+   * em HTTP. "false" só em desenvolvimento.
+   */
   COOKIE_SECURE: z
-    .enum(['true', 'false'])
+    .enum(['true', 'false', 'auto'])
     .default('true')
-    .transform((v) => v === 'true'),
+    .transform((v): boolean | 'auto' => (v === 'auto' ? 'auto' : v === 'true')),
 });
 
 export type ApiConfig = z.infer<typeof apiEnvSchema>;

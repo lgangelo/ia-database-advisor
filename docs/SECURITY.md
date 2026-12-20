@@ -37,7 +37,8 @@ Pendente: redefinição de senha (Sprint 2), MFA, SSO.
 - **Rotas protegidas por padrão:** o `AuthGuard` é global; rota pública precisa de `@Public()` explícito.
 - **Mesma origem (T-23):** app e API respondem no mesmo host (`app.<domínio>` e `app.<domínio>/api`),
   então os cookies são first-party e o navegador não precisa de CORS.
-- `COOKIE_SECURE=false` existe **só** para o compose de desenvolvimento em HTTP; o padrão é `true`.
+- `COOKIE_SECURE`: padrão `true`. No compose vale `auto` (T-25): `Secure` quando o proxy confiável
+  informa HTTPS — o Traefik só faz isso na entrada exclusiva do túnel. `false` só em desenvolvimento.
 
 ## 3. Isolamento entre organizações (multi-tenant)
 
@@ -74,8 +75,8 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
 
 - **Rate limit** (Redis, por IP): cadastro 5/min, login 10/min, verificação 10/min, refresh 30/min,
   aceite de convite 10/min, criar organização 10/h, convites 30/h. Resposta `429` com `Retry-After`.
-- **IP real:** `CF-Connecting-IP` só é aceito quando `TRUST_CF_CONNECTING_IP=true` (atrás do
-  `cloudflared`); caso contrário vale o `trust proxy` configurado.
+- **IP real:** `CF-Connecting-IP` só é aceito quando `TRUST_CF_CONNECTING_IP=true` e a requisição veio
+  de um proxy confiável. No compose, a entrada local do Traefik apaga esse cabeçalho; só a Cloudflare o define.
 - **Cabeçalhos:** `helmet` na API; no app, cabeçalhos de segurança no `next.config.ts`
   (`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`); páginas do app com `noindex`.
 - **Erros:** `application/problem+json` com `code` estável e `requestId`; sem stack trace para o cliente.

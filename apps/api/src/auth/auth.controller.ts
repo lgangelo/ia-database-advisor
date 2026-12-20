@@ -29,6 +29,11 @@ export function requestMeta(req: Request): RequestMeta {
   };
 }
 
+/** "auto": Secure só quando o proxy confiável informa HTTPS (req.secure respeita o trust proxy). */
+function cookieSecure(config: ApiConfig, req: Request): boolean {
+  return config.COOKIE_SECURE === 'auto' ? req.secure : config.COOKIE_SECURE;
+}
+
 @Controller('api/v1/auth')
 export class AuthController {
   constructor(
@@ -73,7 +78,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ user: User }> {
     const session = await this.auth.login(body, requestMeta(req));
-    setSessionCookies(res, session, this.config.COOKIE_SECURE, this.clock.now());
+    setSessionCookies(res, session, cookieSecure(this.config, req), this.clock.now());
     return { user: session.user };
   }
 
@@ -87,9 +92,9 @@ export class AuthController {
       throw new AppError('unauthenticated', ErrorCodes.AUTH_UNAUTHENTICATED, 'Não autenticado.');
     try {
       const session = await this.auth.refresh(token, requestMeta(req));
-      setSessionCookies(res, session, this.config.COOKIE_SECURE, this.clock.now());
+      setSessionCookies(res, session, cookieSecure(this.config, req), this.clock.now());
     } catch (err) {
-      clearSessionCookies(res, this.config.COOKIE_SECURE);
+      clearSessionCookies(res, cookieSecure(this.config, req));
       throw err;
     }
   }
@@ -102,7 +107,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
     await this.auth.logout(auth.sessionId, auth.userId, requestMeta(req));
-    clearSessionCookies(res, this.config.COOKIE_SECURE);
+    clearSessionCookies(res, cookieSecure(this.config, req));
   }
 }
 

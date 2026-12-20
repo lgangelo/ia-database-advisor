@@ -1,0 +1,14 @@
+# Middlewares de borda (provider "file"). Referenciados nos entrypoints do compose.
+http:
+  middlewares:
+    # Entrypoint "tunnel": só o cloudflared chega aqui, e a Cloudflare sempre atende o visitante em
+    # HTTPS. A API usa isso para marcar os cookies como Secure (COOKIE_SECURE=auto).
+    tunnel-https:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+    # Entrypoint "web" (localhost, sem Cloudflare): ninguém pode forjar o IP do cliente.
+    strip-cf-ip:
+      headers:
+        customRequestHeaders:
+          CF-Connecting-IP: ''
