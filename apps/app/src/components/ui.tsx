@@ -1,0 +1,60 @@
+'use client';
+
+import type { InputHTMLAttributes, ReactNode } from 'react';
+
+export function Field({
+  label,
+  name,
+  error,
+  hint,
+  ...input
+}: {
+  label: string;
+  name: string;
+  error?: string | undefined;
+  hint?: string;
+} & InputHTMLAttributes<HTMLInputElement>) {
+  const errId = `${name}-erro`;
+  const hintId = `${name}-dica`;
+  const describedBy =
+    [error ? errId : null, hint ? hintId : null].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="field">
+      <label htmlFor={name}>{label}</label>
+      <input
+        id={name}
+        name={name}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        {...input}
+      />
+      {hint && (
+        <span id={hintId} className="muted">
+          {hint}
+        </span>
+      )}
+      {error && (
+        <span id={errId} className="field-error">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function Notice({
+  kind = 'info',
+  children,
+}: {
+  kind?: 'info' | 'error';
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={kind === 'error' ? 'notice error' : 'notice'}
+      role={kind === 'error' ? 'alert' : 'status'}
+    >
+      {children}
+    </div>
+  );
+}

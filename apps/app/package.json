@@ -1,0 +1,25 @@
+{
+  "name": "@advisor/app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "App autenticado (Next.js): login, cadastro, organizações e membros.",
+  "scripts": {
+    "dev": "node scripts/next.mjs dev --port 3001",
+    "build": "node scripts/next.mjs build",
+    "start": "node scripts/next.mjs start",
+    "typecheck": "node scripts/next.mjs typegen && tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@advisor/contracts": "workspace:*",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0"
+  }
+}

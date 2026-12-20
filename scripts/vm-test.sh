@@ -32,7 +32,15 @@ step() { # step "<nome>" <comando...>
 # --- verificações individuais ---
 git_pull()      { git pull --ff-only; }
 prereqs()       { command -v docker && docker compose version && command -v psql && command -v curl; }
-env_file()      { test -f infrastructure/docker/.env && grep -Eq '^REDIS_PASSWORD=.+' infrastructure/docker/.env; }
+env_file() {
+  test -f infrastructure/docker/.env && grep -Eq '^REDIS_PASSWORD=.+' infrastructure/docker/.env || return 1
+  # Segredo da API só de desenvolvimento: gerado na primeira vez, se ainda não existir.
+  if ! grep -Eq '^JWT_SECRET=.{32,}' infrastructure/docker/.env; then
+    sed -i '/^JWT_SECRET=/d' infrastructure/docker/.env
+    echo "JWT_SECRET=$(openssl rand -hex 32)" >>infrastructure/docker/.env
+    echo "JWT_SECRET gerado e gravado em infrastructure/docker/.env"
+  fi
+}
 unit_tests()    {
   # Testa exatamente o que está commitado (git archive), dentro de um contêiner Node limpo.
   git archive --format=tar HEAD | docker run --rm -i "$NODE_IMAGE" bash -euo pipefail -c "
@@ -73,7 +81,74 @@ redis_integration_tests() {
   docker network connect advisor-dev_backend "$cid" || { docker rm -f "$cid"; return 1; }
   git archive --format=tar HEAD | docker start -ai "$cid"
 }
-compose_up()    { "${COMPOSE[@]}" up -d --build --wait --wait-timeout 300; }
+traefik_bind() {
+  local bind; bind="$(grep -E '^TRAEFIK_BIND=' infrastructure/docker/.env | cut -d= -f2)"
+  echo "${bind:-127.0.0.1:8080}"
+}
+postgres_from_containers() {
+  # API e migrations rodam em contêiner e falam com o PostgreSQL da VM via host.docker.internal.
+  set -a; . infrastructure/docker/.env; set +a
+  if docker run --rm --add-host host.docker.internal:host-gateway "$NODE_IMAGE" node -e "
+      const s = require('net').connect(${PGPORT:-5432}, 'host.docker.internal');
+      s.on('connect', () => process.exit(0)); s.on('error', () => process.exit(1));
+      setTimeout(() => process.exit(1), 5000);"; then
+    echo "PostgreSQL acessível em host.docker.internal:${PGPORT:-5432}"
+  else
+    echo "Os contêineres não alcançam o PostgreSQL da VM. Rode uma vez, como root:"
+    echo "  bash scripts/vm/allow-docker-postgres.sh"
+    return 1
+  fi
+}
+compose_up() {
+  "${COMPOSE[@]}" up -d --build --wait --wait-timeout 300 && return 0
+  "${COMPOSE[@]}" ps
+  "${COMPOSE[@]}" logs --tail 20 api app
+  return 1
+}
+migrations()    { "${COMPOSE[@]}" run --rm migrate; }
+app_route() {
+  # App (S1-17) e API na mesma origem: app.localhost e app.localhost/api/*.
+  local bind page; bind="$(traefik_bind)"
+  page="$(curl -fsS -H 'Host: app.localhost' "http://${bind}/entrar")" || return 1
+  [[ "$page" == *'lang="pt-BR"'* ]] || return 1
+  local code; code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: app.localhost' "http://${bind}/api/v1/me")"
+  echo "app ok; /api/v1/me sem sessão → $code"
+  [[ "$code" == "401" ]]
+}
+app_flow() {
+  # Fluxo real ponta a ponta: cadastro → e-mail (outbox do worker) → verificação → login →
+  # criar organização → listar membros. Tudo pelo Traefik, como o navegador faria.
+  local bind port host jar email token csrf org
+  bind="$(traefik_bind)"; port="${bind##*:}"; host="${bind%:*}"
+  jar="$(mktemp)"; email="vmtest-$(date +%s)@exemplo.test"
+  local c=(curl -fsS --resolve "app.localhost:${port}:${host}" -b "$jar" -c "$jar" -H 'Content-Type: application/json')
+  local base="http://app.localhost:${port}/api/v1"
+  "${c[@]}" -X POST "$base/auth/register" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\",\"name\":\"VM Test\"}" >/dev/null || return 1
+  echo "cadastro: $email"
+  local _
+  for _ in $(seq 1 30); do
+    token="$("${COMPOSE[@]}" exec -T worker sh -c "grep -l '\"$email\"' /var/lib/advisor/email-outbox/*.json 2>/dev/null | head -n1 | xargs -r cat" \
+      | grep -o 'token=[A-Za-z0-9_-]*' | head -n1 | cut -d= -f2)"
+    [[ -n "$token" ]] && break
+    sleep 1
+  done
+  [[ -n "$token" ]] || { echo "e-mail de verificação não chegou ao outbox do worker"; return 1; }
+  echo "e-mail de verificação entregue pelo worker"
+  "${c[@]}" -X POST "$base/auth/verify-email" -d "{\"token\":\"$token\"}" >/dev/null || return 1
+  "${c[@]}" -X POST "$base/auth/login" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\"}" >/dev/null || return 1
+  csrf="$(awk '$6 == "adv_csrf" {print $7}' "$jar")"
+  [[ -n "$csrf" ]] || { echo "cookie adv_csrf não recebido"; return 1; }
+  echo "login ok (cookies de sessão + CSRF)"
+  org="$("${c[@]}" -X POST "$base/orgs" -H "X-CSRF-Token: $csrf" -d '{"name":"Empresa VM Test"}' | grep -o '"id":"[^"]*"' | head -n1 | cut -d'"' -f4)"
+  [[ -n "$org" ]] || { echo "falha ao criar organização"; return 1; }
+  echo "organização criada: $org"
+  "${c[@]}" "$base/orgs/$org/members" | grep -q "$email" || return 1
+  echo "membros ok; sem CSRF a escrita é recusada:"
+  local code; code="$("${c[@]/-fsS/-sS}" -o /dev/null -w '%{http_code}' -X PATCH "$base/orgs/$org" -d '{"name":"Sem CSRF"}')"
+  echo "  PATCH sem X-CSRF-Token → $code"
+  rm -f "$jar"
+  [[ "$code" == "403" ]]
+}
 worker_running() {
   # O worker do compose conectou no Redis e iniciou o consumidor da fila de e-mail.
   local _
@@ -92,7 +167,7 @@ no_public_ports() {
   # (O "docker compose port" de versões recentes imprime ":0" e sai com 0 quando não há porta,
   #  por isso olhamos as portas publicadas do contêiner diretamente.)
   local svc cid published
-  for svc in redis victoriametrics worker; do
+  for svc in redis victoriametrics worker api app; do
     cid="$("${COMPOSE[@]}" ps -q "$svc")"
     [[ -n "$cid" ]] || { echo "serviço $svc não está rodando"; return 1; }
     published="$(docker port "$cid")"
@@ -136,11 +211,15 @@ postgres_checks() {
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
 step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
-step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing)" compose_up
-step "redis, victoriametrics e worker sem porta publicada" no_public_ports
+step "postgresql da VM acessível pelos contêineres" postgres_from_containers
+step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
+step "migrations no banco advisor_dev (contêiner migrate)" migrations
+step "redis, victoriametrics, worker, api e app sem porta publicada" no_public_ports
 step "worker: consumidor da fila notifications.email iniciado" worker_running
 step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
+step "app e api na mesma origem via traefik (app.localhost)" app_route
+step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros" app_flow
 step "postgresql: conexão e papel advisor_app sem BYPASSRLS" postgres_checks
 step "testes de integração PostgreSQL (migrations, RLS, permissões e autenticação)" integration_tests
 step "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests

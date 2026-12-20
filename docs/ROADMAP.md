@@ -262,4 +262,5 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | S1-15 `packages/audit` | ✔ código pronto | eventos de identidade e de organização (criação, alteração, papel, remoção, convite criado/revogado/aceito); `GET /orgs/:orgId/audit-logs` para owner/admin |
 | S1-16 Suíte de isolamento | ✔ código pronto | `apps/api/src/tenant-isolation.int.test.ts`: HTTP + PostgreSQL reais, 5 papéis da org A × 9 endpoints da org B (sempre 404), RBAC, convites. **Aguardando VM** |
 | S1-18 `apps/marketing` (site público inicial) | ✔ código pronto | 20 testes (sitemap, ausência de preços, renderização); build standalone local; imagem e rota do Traefik **aguardando VM** |
-| S1-17, S1-20 | pendente | — |
+| S1-17 `apps/app` | ✔ código pronto | entrar, criar conta, confirmar e-mail, organizações, membros (papel, remoção), convites (enviar, revogar, aceitar); 12 testes do cliente HTTP (CSRF, refresh único, sem open redirect); app e API na mesma origem pelo Traefik; fluxo ponta a ponta no `vm-test.sh` (curl). **Pendente:** e2e de navegador (Playwright) |
+| S1-20 | pendente | — |

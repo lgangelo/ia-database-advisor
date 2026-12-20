@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Libera o PostgreSQL instalado na VM para os contêineres do compose (API e migrations),
+# que o alcançam em host.docker.internal (= gateway da bridge docker0, ex.: 172.17.0.1).
+# Não expõe nada para fora da VM: escuta só em localhost + IP da docker0, e o pg_hba aceita
+# só as redes privadas do Docker (172.16.0.0/12), só os papéis e bancos do Advisor, com senha.
+# Uso (na VM, como root): bash scripts/vm/allow-docker-postgres.sh
+set -euo pipefail
+
+GATEWAY="$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')"
+[[ -n "$GATEWAY" ]] || { echo "não achei o gateway da bridge docker0"; exit 1; }
+PSQL=(sudo -u postgres psql -v ON_ERROR_STOP=1 -Atq)
+HBA="$("${PSQL[@]}" -c 'show hba_file')"
+CURRENT="$("${PSQL[@]}" -c 'show listen_addresses')"
+RULE="host    advisor_dev,advisor_test    advisor_app,advisor_migrator    172.16.0.0/12    scram-sha-256"
+
+echo "docker0: $GATEWAY | listen_addresses atual: $CURRENT | pg_hba: $HBA"
+
+restart=0
+if [[ ",${CURRENT// /}," != *",${GATEWAY},"* && "$CURRENT" != "*" ]]; then
+  "${PSQL[@]}" -c "ALTER SYSTEM SET listen_addresses = 'localhost,${GATEWAY}'"
+  restart=1
+fi
+if ! grep -qF "$RULE" "$HBA"; then
+  cp -a "$HBA" "$HBA.bak.$(date +%Y%m%d%H%M%S)"
+  printf '\n# Advisor: contêineres do docker compose (scripts/vm/allow-docker-postgres.sh)\n%s\n' "$RULE" >>"$HBA"
+fi
+
+SERVICE="$(systemctl list-units --type=service --all --no-legend 'postgresql*' | awk '{print $1}' | head -n1)"
+if [[ "$restart" == 1 ]]; then
+  echo "reiniciando $SERVICE (listen_addresses mudou)"
+  systemctl restart "$SERVICE"
+else
+  "${PSQL[@]}" -c 'SELECT pg_reload_conf()' >/dev/null
+fi
+"${PSQL[@]}" -c 'show listen_addresses'
+echo "ok: PostgreSQL acessível pelos contêineres em host.docker.internal:5432"

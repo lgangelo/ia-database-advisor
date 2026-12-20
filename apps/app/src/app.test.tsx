@@ -1,0 +1,136 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ApiClient, ApiError, errorMessage, safeNext } from '@/lib/api';
+import { assignableRoles, canManageMembers } from '@/lib/roles';
+
+function jsonResponse(status: number, body?: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': body === undefined ? 'text/plain' : 'application/json' },
+  });
+}
+
+describe('ApiClient', () => {
+  it('manda X-CSRF-Token só em métodos que alteram estado, e mesma origem', async () => {
+    const calls: [string, RequestInit][] = [];
+    const client = new ApiClient({
+      readCookie: () => 'csrf-123',
+      fetch: async (url, init) => (
+        calls.push([String(url), init!]),
+        jsonResponse(200, { ok: true })
+      ),
+    });
+    await client.get('/me');
+    await client.post('/orgs', { name: 'Acme' });
+    const getHeaders = calls[0]![1].headers as Record<string, string>;
+    const postHeaders = calls[1]![1].headers as Record<string, string>;
+    expect(calls[0]![0]).toBe('/api/v1/me');
+    expect(getHeaders['X-CSRF-Token']).toBeUndefined();
+    expect(postHeaders['X-CSRF-Token']).toBe('csrf-123');
+    expect(calls[1]![1].credentials).toBe('same-origin');
+    expect(calls[1]![1].body).toBe('{"name":"Acme"}');
+  });
+
+  it('em 401 renova a sessão uma vez e repete a chamada', async () => {
+    const paths: string[] = [];
+    let first = true;
+    const client = new ApiClient({
+      readCookie: () => undefined,
+      fetch: async (url) => {
+        const path = String(url);
+        paths.push(path);
+        if (path.endsWith('/auth/refresh')) return jsonResponse(204);
+        if (first) {
+          first = false;
+          return jsonResponse(401, { code: 'AUTH_UNAUTHENTICATED' });
+        }
+        return jsonResponse(200, { user: 'ana' });
+      },
+    });
+    expect(await client.get('/me')).toEqual({ user: 'ana' });
+    expect(paths).toEqual(['/api/v1/me', '/api/v1/auth/refresh', '/api/v1/me']);
+  });
+
+  it('refresh recusado: avisa que a sessão acabou e lança o 401', async () => {
+    const expired = vi.fn();
+    const client = new ApiClient({
+      onSessionExpired: expired,
+      fetch: async (url) =>
+        String(url).endsWith('/auth/refresh')
+          ? jsonResponse(401, { code: 'AUTH_SESSION_REVOKED' })
+          : jsonResponse(401, { code: 'AUTH_UNAUTHENTICATED' }),
+    });
+    await expect(client.get('/me')).rejects.toMatchObject({ code: 'AUTH_UNAUTHENTICATED' });
+    expect(expired).toHaveBeenCalledTimes(1);
+  });
+
+  it('login com senha errada não tenta refresh', async () => {
+    const paths: string[] = [];
+    const client = new ApiClient({
+      fetch: async (url) => (
+        paths.push(String(url)),
+        jsonResponse(401, { code: 'AUTH_INVALID_CREDENTIALS' })
+      ),
+    });
+    await expect(client.post('/auth/login', {})).rejects.toBeInstanceOf(ApiError);
+    expect(paths).toEqual(['/api/v1/auth/login']);
+  });
+
+  it('várias chamadas com 401 ao mesmo tempo fazem um só refresh', async () => {
+    let refreshes = 0;
+    const seen = new Set<string>();
+    const client = new ApiClient({
+      fetch: async (url) => {
+        const p = String(url);
+        if (p.endsWith('/auth/refresh')) {
+          refreshes++;
+          await new Promise((r) => setTimeout(r, 10));
+          return jsonResponse(204);
+        }
+        if (!seen.has(p)) {
+          seen.add(p);
+          return jsonResponse(401, { code: 'AUTH_UNAUTHENTICATED' });
+        }
+        return jsonResponse(200, {});
+      },
+    });
+    await Promise.all([client.get('/a'), client.get('/b'), client.get('/c')]);
+    expect(refreshes).toBe(1);
+  });
+
+  it('erros viram mensagens em português e erros de campo ficam acessíveis', async () => {
+    const client = new ApiClient({
+      fetch: async () =>
+        jsonResponse(400, {
+          code: 'VALIDATION_FAILED',
+          errors: [{ path: 'password', message: 'mínimo de 12 caracteres' }],
+        }),
+    });
+    const err = (await client.post('/auth/register', {}).catch((e: unknown) => e)) as ApiError;
+    expect(err.fieldError('password')).toBe('mínimo de 12 caracteres');
+    expect(errorMessage(err)).toBe('Confira os campos destacados.');
+    expect(errorMessage(new TypeError('Failed to fetch'))).toMatch(/servidor/);
+    expect(errorMessage(new ApiError({ status: 502, code: 'X' }))).toMatch(/servidor/);
+  });
+});
+
+describe('safeNext (sem open redirect)', () => {
+  it.each([
+    ['/orgs/1', '/orgs/1'],
+    ['https://malicioso.example', '/'],
+    ['//malicioso.example', '/'],
+    ['/\\malicioso.example', '/'],
+    [null, '/'],
+  ])('%s → %s', (input, expected) => {
+    expect(safeNext(input)).toBe(expected);
+  });
+});
+
+describe('papéis na interface', () => {
+  it('espelha a regra do servidor', () => {
+    expect(canManageMembers('owner')).toBe(true);
+    expect(canManageMembers('viewer')).toBe(false);
+    expect(assignableRoles('admin')).not.toContain('owner');
+    expect(assignableRoles('owner')).toContain('owner');
+    expect(assignableRoles('member')).toEqual([]);
+  });
+});

@@ -34,7 +34,17 @@ Uma vez só, na VM:
 git clone https://github.com/lgangelo/ia-database-advisor.git && cd ia-database-advisor
 cp infrastructure/docker/.env.example infrastructure/docker/.env   # preencha as senhas
 sudo -u postgres psql -v migrator_pw="'<senha>'" -v app_pw="'<senha>'" -f scripts/vm/setup-postgres.sql
+bash scripts/vm/allow-docker-postgres.sh   # API e migrations (em contêiner) acessam o PostgreSQL da VM
 ```
+
+As senhas do PostgreSQL e do Redis vão dentro de URLs: use só caracteres seguros (ex.: `openssl rand -hex 32`).
+O `JWT_SECRET` de desenvolvimento é gerado pelo `vm-test.sh` na primeira rodada, se faltar.
+
+Com o compose no ar, o app fica em `http://app.localhost:8080` (API na mesma origem, em `/api`) e o site
+em `http://localhost:8080`, ambos pelo Traefik. Para abrir do seu computador, faça um túnel SSH
+(`ssh -L 8080:127.0.0.1:8080 <vm>`); `*.localhost` resolve para a sua máquina em navegadores modernos.
+Os e-mails de desenvolvimento (verificação, convites) ficam no volume do worker:
+`docker compose -f infrastructure/docker/compose.dev.yml exec worker ls /var/lib/advisor/email-outbox`.
 
 A cada rodada:
 

@@ -1,0 +1,28 @@
+'use client';
+
+import { useState } from 'react';
+import { api } from '@/lib/api';
+import { PRODUCT_NAME } from '@/lib/product';
+
+export function AppHeader() {
+  const [leaving, setLeaving] = useState(false);
+  async function logout() {
+    setLeaving(true);
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // Sessão já inválida: segue para a tela de entrada de qualquer forma.
+    }
+    window.location.assign('/entrar');
+  }
+  return (
+    <header className="app-header">
+      <a className="brand" href="/">
+        {PRODUCT_NAME}
+      </a>
+      <button className="secondary" onClick={logout} disabled={leaving}>
+        Sair
+      </button>
+    </header>
+  );
+}

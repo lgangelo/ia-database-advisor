@@ -1,0 +1,21 @@
+import type { Role } from '@advisor/contracts';
+
+export const ROLE_LABELS: Record<Role, string> = {
+  owner: 'Proprietário',
+  admin: 'Administrador',
+  member: 'Membro',
+  viewer: 'Leitura',
+  billing: 'Financeiro',
+};
+
+/** Espelho, só para a interface, da regra do servidor (a API sempre revalida). */
+export function canManageMembers(role: Role): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
+/** Papéis que o usuário atual pode atribuir a outro membro. */
+export function assignableRoles(actor: Role): Role[] {
+  if (actor === 'owner') return ['owner', 'admin', 'member', 'viewer', 'billing'];
+  if (actor === 'admin') return ['admin', 'member', 'viewer', 'billing'];
+  return [];
+}
