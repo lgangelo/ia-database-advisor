@@ -1,4 +1,4 @@
-import { baseEnvSchema, loadConfig, redisUrlSchema, z } from '@advisor/config';
+import { baseEnvSchema, loadConfig, postgresUrlSchema, redisUrlSchema, z } from '@advisor/config';
 import { QUEUE_PREFIX } from '@advisor/notifications';
 
 /** Variáveis de ambiente do worker (validadas na partida; falha rápido se algo estiver errado). */
@@ -13,6 +13,10 @@ export const workerEnvSchema = baseEnvSchema.extend({
   EMAIL_OUTBOX_DIR: z.string().min(1).default('var/email-outbox'),
   EMAIL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
   /** Tempo máximo para o job em andamento terminar no shutdown antes de forçar o fechamento. */
+  /** PostgreSQL com o papel advisor_app (expurgo de organizações). Opcional: sem ele, expurgo desligado. */
+  DATABASE_URL: postgresUrlSchema.optional(),
+  /** Intervalo do expurgo de organizações encerradas (padrão: 1 h). */
+  PURGE_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(3_600_000),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
 });
 

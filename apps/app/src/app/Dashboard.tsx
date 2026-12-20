@@ -1,9 +1,15 @@
 'use client';
 
-import type { MeResponse, OrganizationWithRole } from '@advisor/contracts';
-import { type FormEvent, useEffect, useState } from 'react';
+import type {
+  ClosedOrganization,
+  ListClosedOrganizationsResponse,
+  MeResponse,
+  OrganizationWithRole,
+} from '@advisor/contracts';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { formatDateTime } from '@/lib/device';
 import { ROLE_LABELS } from '@/lib/roles';
 
 export function Dashboard() {
@@ -11,13 +17,33 @@ export function Dashboard() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
+  const [closed, setClosed] = useState<ClosedOrganization[]>([]);
+  const [reopenError, setReopenError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setMe(await api.get<MeResponse>('/me'));
+      setClosed((await api.get<ListClosedOrganizationsResponse>('/closed-orgs')).items);
+    } catch (err) {
+      setLoadError(errorMessage(err));
+    }
+  }, []);
 
   useEffect(() => {
-    api
-      .get<MeResponse>('/me')
-      .then(setMe)
-      .catch((err: unknown) => setLoadError(errorMessage(err)));
-  }, []);
+    void load();
+  }, [load]);
+
+  async function reopen(c: ClosedOrganization) {
+    setBusy(true);
+    setReopenError(null);
+    try {
+      await api.post(`/closed-orgs/${encodeURIComponent(c.organization.id)}/reopen`);
+      window.location.assign(`/orgs/${c.organization.id}`);
+    } catch (err) {
+      setReopenError(errorMessage(err));
+      setBusy(false);
+    }
+  }
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -83,6 +109,43 @@ export function Dashboard() {
             </li>
           ))}
         </ul>
+      )}
+
+      {closed.length > 0 && (
+        <section className="panel" aria-labelledby="encerradas">
+          <h2 id="encerradas">Organizações encerradas</h2>
+          <p className="muted">
+            Bloqueadas para todos os membros. Os dados são apagados de vez na data indicada; até lá,
+            você pode reabrir.
+          </p>
+          {reopenError && <Notice kind="error">{reopenError}</Notice>}
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Organização</th>
+                  <th scope="col">Encerrada em</th>
+                  <th scope="col">Apagada em</th>
+                  <th scope="col">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {closed.map((c) => (
+                  <tr key={c.organization.id}>
+                    <td>{c.organization.name}</td>
+                    <td>{formatDateTime(c.closedAt)}</td>
+                    <td>{formatDateTime(c.purgeAfter)}</td>
+                    <td>
+                      <button className="secondary" disabled={busy} onClick={() => reopen(c)}>
+                        Reabrir
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       <section className="panel" aria-labelledby="nova-org">

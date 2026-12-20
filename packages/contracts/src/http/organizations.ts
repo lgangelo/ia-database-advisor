@@ -35,6 +35,23 @@ export type CreateOrganizationRequest = z.infer<typeof createOrganizationRequest
 export const updateOrganizationRequestSchema = z.object({ name: orgName });
 export type UpdateOrganizationRequest = z.infer<typeof updateOrganizationRequestSchema>;
 
+/** Encerramento (E01-23): o owner digita o nome da organização para confirmar. */
+export const closeOrganizationRequestSchema = z.object({ confirmName: z.string().trim().max(80) });
+export type CloseOrganizationRequest = z.infer<typeof closeOrganizationRequestSchema>;
+
+export const closedOrganizationSchema = z.object({
+  organization: organizationSchema,
+  closedAt: z.string(),
+  /** A partir desta data os dados são apagados de vez; até lá o owner pode reabrir. */
+  purgeAfter: z.string(),
+});
+export type ClosedOrganization = z.infer<typeof closedOrganizationSchema>;
+
+export const listClosedOrganizationsResponseSchema = z.object({
+  items: z.array(closedOrganizationSchema),
+});
+export type ListClosedOrganizationsResponse = z.infer<typeof listClosedOrganizationsResponseSchema>;
+
 export const organizationWithRoleSchema = z.object({
   organization: organizationSchema,
   role: roleSchema,

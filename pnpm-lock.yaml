@@ -335,6 +335,9 @@ importers:
       '@advisor/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@advisor/database':
+        specifier: workspace:*
+        version: link:../../packages/database
       '@advisor/notifications':
         specifier: workspace:*
         version: link:../../packages/notifications
@@ -350,12 +353,19 @@ importers:
       ioredis:
         specifier: ^6.2.0
         version: 6.2.0
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
 
   packages/audit:
     dependencies:

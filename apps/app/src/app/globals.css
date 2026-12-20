@@ -703,3 +703,8 @@ td.mono {
 .current-chip {
   margin-left: var(--space-2);
 }
+
+/* ---------------------------------------------------------------- Zona de perigo */
+.danger-zone {
+  border-color: var(--color-danger-border);
+}

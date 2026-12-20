@@ -5,6 +5,7 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { assignableRoles, canManageMembers, ROLE_LABELS } from '@/lib/roles';
+import { CloseOrganization } from './CloseOrganization';
 
 const INVITABLE: Role[] = ['admin', 'member', 'viewer', 'billing'];
 
@@ -250,6 +251,9 @@ export function OrgDetail({ orgId }: { orgId: string }) {
             )}
           </section>
         </>
+      )}
+      {org.role === 'owner' && (
+        <CloseOrganization orgId={org.organization.id} orgName={org.organization.name} />
       )}
     </>
   );

@@ -4,7 +4,7 @@
  * todos os papéis. Nenhum acesso cruzado pode passar.
  */
 import type { EmailJob } from '@advisor/contracts';
-import { runMigrations } from '@advisor/database';
+import { purgeClosedOrganizations, runMigrations } from '@advisor/database';
 import { resetSchema, testPools } from '@advisor/database/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -320,5 +320,145 @@ describe('criação de organização', () => {
       .send({ name: 'Acme Indústria' })
       .expect(201);
     expect(auto.body.organization.slug).toMatch(/^acme-industria-[0-9a-f]{4}$/);
+  });
+});
+
+describe('encerramento e expurgo de organização (E01-23)', () => {
+  /** Como dono das tabelas, sem o FORCE do RLS, numa transação desfeita no fim (só teste). */
+  async function countAsOwner(sql: string, params: unknown[]): Promise<number> {
+    const c = await migrator.connect();
+    try {
+      await c.query('BEGIN');
+      for (const t of ['organizations', 'memberships', 'invitations', 'audit_logs']) {
+        await c.query(`ALTER TABLE advisor.${t} NO FORCE ROW LEVEL SECURITY`);
+      }
+      const { rows } = await c.query<{ n: string }>(sql, params);
+      return Number(rows[0]!.n);
+    } finally {
+      await c.query('ROLLBACK');
+      c.release();
+    }
+  }
+
+  async function makePurgeDue(orgId: string) {
+    const c = await migrator.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('app.org_id', $1, true)", [orgId]);
+      await c.query(
+        "UPDATE advisor.organizations SET purge_after = now() - interval '1 minute' WHERE id = $1",
+        [orgId],
+      );
+      await c.query('COMMIT');
+    } finally {
+      c.release();
+    }
+  }
+
+  it('toda tabela com organization_id tem política de expurgo (senão o DELETE falharia)', async () => {
+    const { rows } = await migrator.query<{ table_name: string }>(
+      `SELECT c.table_name FROM information_schema.columns c
+        WHERE c.table_schema = 'advisor' AND c.column_name = 'organization_id'
+          AND NOT EXISTS (SELECT 1 FROM pg_policies p
+                           WHERE p.schemaname = 'advisor' AND p.tablename = c.table_name
+                             AND p.cmd = 'DELETE')`,
+    );
+    expect(rows.map((r) => r.table_name)).toEqual([]);
+  });
+
+  it('encerrar, bloquear, reabrir e apagar após o prazo', async () => {
+    const orgG = await createOrg(ownerB, 'Gama Encerrada');
+    await invite(ownerB, orgG, 'member-a@exemplo.test', 'member', memberA);
+    // Convite pendente: deve ser revogado no encerramento.
+    await http()
+      .post(`/api/v1/orgs/${orgG}/invitations`)
+      .set(headers(ownerB))
+      .send({ email: 'viewer-a@exemplo.test', role: 'viewer' })
+      .expect(201);
+    const pendingToken = lastLink('invitationUrl');
+
+    // Só owner, e digitando o nome certo.
+    await http()
+      .post(`/api/v1/orgs/${orgG}/close`)
+      .set(headers(memberA))
+      .send({ confirmName: 'Gama Encerrada' })
+      .expect(403);
+    await http()
+      .post(`/api/v1/orgs/${orgG}/close`)
+      .set(headers(ownerB))
+      .send({ confirmName: 'gama' })
+      .expect(400);
+    const closed = await http()
+      .post(`/api/v1/orgs/${orgG}/close`)
+      .set(headers(ownerB))
+      .send({ confirmName: 'Gama Encerrada' })
+      .expect(200);
+    const days =
+      (Date.parse(closed.body.purgeAfter) - Date.parse(closed.body.closedAt)) / 86_400_000;
+    expect(days).toBe(30);
+
+    // Bloqueada para todos, inclusive o owner; some das listas.
+    await http().get(`/api/v1/orgs/${orgG}`).set(headers(memberA)).expect(404);
+    await http().get(`/api/v1/orgs/${orgG}`).set(headers(ownerB)).expect(404);
+    const listed = await http().get('/api/v1/orgs').set(headers(memberA)).expect(200);
+    expect(
+      listed.body.items.map((i: { organization: { id: string } }) => i.organization.id),
+    ).not.toContain(orgG);
+    await http()
+      .post('/api/v1/invitations/accept')
+      .set(headers(viewerA))
+      .send({ token: pendingToken })
+      .expect(400);
+
+    // Só o owner vê na lista de encerradas e pode reabrir.
+    const mine = await http().get('/api/v1/closed-orgs').set(headers(ownerB)).expect(200);
+    expect(
+      mine.body.items.map((i: { organization: { id: string } }) => i.organization.id),
+    ).toContain(orgG);
+    const notMine = await http().get('/api/v1/closed-orgs').set(headers(memberA)).expect(200);
+    expect(notMine.body.items).toEqual([]);
+    await http().post(`/api/v1/closed-orgs/${orgG}/reopen`).set(headers(memberA)).expect(404);
+
+    // Dentro do prazo, o expurgo não apaga.
+    expect(await purgeClosedOrganizations(appPool)).not.toContain(orgG);
+
+    await http().post(`/api/v1/closed-orgs/${orgG}/reopen`).set(headers(ownerB)).expect(200);
+    await http().get(`/api/v1/orgs/${orgG}`).set(headers(memberA)).expect(200);
+
+    // Encerra de novo e vence o prazo.
+    await http()
+      .post(`/api/v1/orgs/${orgG}/close`)
+      .set(headers(ownerB))
+      .send({ confirmName: 'Gama Encerrada' })
+      .expect(200);
+    await makePurgeDue(orgG);
+    await http().post(`/api/v1/closed-orgs/${orgG}/reopen`).set(headers(ownerB)).expect(404);
+
+    // O papel da aplicação não apaga diretamente; só pela função de expurgo.
+    await expect(
+      appPool.query('DELETE FROM advisor.organizations WHERE id = $1', [orgG]),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    expect(await purgeClosedOrganizations(appPool)).toEqual([orgG]);
+    for (const t of [
+      'organizations WHERE id',
+      'memberships WHERE organization_id',
+      'invitations WHERE organization_id',
+      'audit_logs WHERE organization_id',
+    ]) {
+      expect(await countAsOwner(`SELECT count(*) AS n FROM advisor.${t} = $1`, [orgG])).toBe(0);
+    }
+    expect(
+      await countAsOwner(
+        `SELECT count(*) AS n FROM advisor.audit_logs
+          WHERE action = 'organization.purged' AND target_id = $1 AND organization_id IS NULL`,
+        [orgG],
+      ),
+    ).toBe(1);
+
+    // As demais organizações seguem intactas.
+    await http().get(`/api/v1/orgs/${orgA}`).set(headers(ownerA)).expect(200);
+    await http().get(`/api/v1/orgs/${orgB}`).set(headers(ownerB)).expect(200);
+    expect(await purgeClosedOrganizations(appPool)).toEqual([]);
   });
 });

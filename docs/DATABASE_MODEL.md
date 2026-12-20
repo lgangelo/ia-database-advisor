@@ -102,8 +102,17 @@ CREATE TABLE organizations (
   status      text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','closed')),
   created_by  uuid NOT NULL REFERENCES users(id),
   created_at  timestamptz NOT NULL DEFAULT now(),
-  updated_at  timestamptz NOT NULL DEFAULT now()
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  -- Encerramento (migration 0003, E01-23, D-12); obrigatórios quando status = 'closed'
+  closed_at   timestamptz NULL,
+  closed_by   uuid NULL REFERENCES users(id),
+  purge_after timestamptz NULL
 );
+-- Expurgo: advisor.purge_closed_organizations(limit) — SECURITY DEFINER, chamada pelo worker a cada
+-- hora. Apaga audit_logs, invitations, memberships e a organização quando status = 'closed' e
+-- purge_after <= now(). As políticas de DELETE (TO advisor_migrator) repetem essa condição, então
+-- nem a própria função apaga dado de organização ativa. Tabela nova com organization_id precisa de
+-- política de expurgo e de entrar na função (um teste de integração confere).
 -- RLS em organizations: USING (id = current_setting('app.org_id', true)::uuid)
 -- A listagem "minhas organizações" é feita via memberships (papel advisor_app com política por user).
 

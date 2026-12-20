@@ -59,6 +59,9 @@ Defesa em profundidade, com três camadas independentes:
    aparece. Detalhes por tabela em [DATABASE_MODEL.md §1.1](DATABASE_MODEL.md).
 3. **Papéis de banco:** a API conecta como `advisor_app` — sem `BYPASSRLS`, sem `DELETE` em nenhuma
    tabela, só `SELECT`/`INSERT` em `audit_logs`. Migrations rodam com `advisor_migrator`, separado.
+   A única exclusão de dados é o expurgo de organizações encerradas há 30 dias (D-12): função
+   `SECURITY DEFINER` com `EXECUTE` concedido ao `advisor_app`, e políticas de `DELETE` que só
+   alcançam linhas de organização encerrada e vencida.
 
 Provas automatizadas (rodam na VM a cada entrega):
 
@@ -92,7 +95,9 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
 
 ## 6. Auditoria e logs
 
-- `audit_logs` é append-only para a aplicação (sem `UPDATE`/`DELETE`). Eventos: cadastro, verificação,
+- `audit_logs` é append-only para a aplicação (sem `UPDATE`/`DELETE`). A exceção é o expurgo de uma
+  organização encerrada há 30 dias, que apaga a auditoria dela e deixa só um evento global
+  `organization.purged` (id e contagens). Eventos: cadastro, verificação,
   login (sucesso; falha com o motivo, inclusive conta bloqueada), logout, reuso de refresh; criação/alteração de organização,
   mudança de papel, remoção, convite criado/revogado/aceito.
 - `recordAudit` **recusa** metadados cujo nome pareça segredo (`password`, `token`, `secret`, `hash`,

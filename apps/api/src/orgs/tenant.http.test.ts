@@ -11,6 +11,7 @@ const ORG = '0193f6c2-0000-7000-8000-00000000000a';
 const OTHER = '0193f6c2-0000-7000-8000-00000000000b';
 const roles: Record<string, Role> = {
   'access-owner': 'owner',
+  'access-admin': 'admin',
   'access-viewer': 'viewer',
   'access-billing': 'billing',
 };
@@ -36,6 +37,24 @@ const fakeOrgs = {
   update: async () => (calls.push('update'), { id: ORG }),
   listMembers: async () => ({ items: [], nextCursor: null }),
   listAuditLogs: async () => ({ items: [], nextCursor: null }),
+  close: async (_a: unknown, input: { confirmName: string }) => {
+    if (input.confirmName !== 'Acme') {
+      throw new AppError(
+        'validation',
+        ErrorCodes.ORG_CLOSE_CONFIRMATION_MISMATCH,
+        'Nome não confere.',
+      );
+    }
+    calls.push('close');
+    return { organization: { id: ORG }, closedAt: 'x', purgeAfter: 'y' };
+  },
+  listClosedForUser: async () => [],
+  reopen: async (_userId: string, orgId: string) => {
+    if (orgId !== ORG)
+      throw new AppError('not_found', ErrorCodes.NOT_FOUND, 'Organização não encontrada.');
+    calls.push('reopen');
+    return { organization: { id: ORG }, role: 'owner' };
+  },
 } as unknown as Pick<OrganizationsService, keyof OrganizationsService>;
 
 let h: Harness;
@@ -95,5 +114,52 @@ describe('TenantGuard', () => {
 
   it('paginação valida o limite', async () => {
     await http().get(`/api/v1/orgs/${ORG}/members?limit=1000`).set(as('access-owner')).expect(400);
+  });
+});
+
+describe('encerramento de organização (E01-23)', () => {
+  it('só owner encerra: admin → 403 e o serviço nem é chamado', async () => {
+    await http()
+      .post(`/api/v1/orgs/${ORG}/close`)
+      .set(as('access-admin'))
+      .send({ confirmName: 'Acme' })
+      .expect(403);
+    expect(calls).not.toContain('close');
+  });
+
+  it('sem CSRF → 403', async () => {
+    await http()
+      .post(`/api/v1/orgs/${ORG}/close`)
+      .set('Cookie', 'adv_access=access-owner; adv_csrf=c')
+      .send({ confirmName: 'Acme' })
+      .expect(403);
+  });
+
+  it('nome que não confere → 400 ORG_CLOSE_CONFIRMATION_MISMATCH', async () => {
+    const res = await http()
+      .post(`/api/v1/orgs/${ORG}/close`)
+      .set(as('access-owner'))
+      .send({ confirmName: 'Outra' })
+      .expect(400);
+    expect(res.body.code).toBe('ORG_CLOSE_CONFIRMATION_MISMATCH');
+  });
+
+  it('owner encerra → 200 com o prazo do expurgo', async () => {
+    const res = await http()
+      .post(`/api/v1/orgs/${ORG}/close`)
+      .set(as('access-owner'))
+      .send({ confirmName: 'Acme' })
+      .expect(200);
+    expect(res.body.purgeAfter).toBe('y');
+    expect(calls).toContain('close');
+  });
+
+  it('lista e reabre pelas rotas de organizações encerradas', async () => {
+    await http().get('/api/v1/closed-orgs').expect(401);
+    const list = await http().get('/api/v1/closed-orgs').set(as('access-owner')).expect(200);
+    expect(list.body).toEqual({ items: [] });
+    await http().post(`/api/v1/closed-orgs/${OTHER}/reopen`).set(as('access-owner')).expect(404);
+    await http().post(`/api/v1/closed-orgs/${ORG}/reopen`).set(as('access-owner')).expect(200);
+    expect(calls).toContain('reopen');
   });
 });

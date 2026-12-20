@@ -12,7 +12,12 @@ import type { ApiConfig } from './config';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
 import { HealthController } from './health/health.controller';
-import { InvitationsController, OrgController, OrgsRootController } from './orgs/orgs.controller';
+import {
+  ClosedOrgsController,
+  InvitationsController,
+  OrgController,
+  OrgsRootController,
+} from './orgs/orgs.controller';
 import { TenantGuard } from './orgs/tenant.guard';
 import { accessLog } from './http/access-log';
 import { ProblemFilter } from './http/problem.filter';
@@ -59,6 +64,7 @@ export class AppModule {
         AuthController,
         MeController,
         OrgsRootController,
+        ClosedOrgsController,
         OrgController,
         InvitationsController,
       ],

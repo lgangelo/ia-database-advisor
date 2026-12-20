@@ -3,6 +3,7 @@ import { recordAudit } from '@advisor/audit';
 import { type EmailOutbox, generateToken, hashToken, type RequestMeta } from '@advisor/auth';
 import {
   type AuditLogEntry,
+  type ClosedOrganization,
   type CreateInvitationRequest,
   type CreateOrganizationRequest,
   ErrorCodes,
@@ -21,6 +22,8 @@ import { can, canChangeRole, canRemoveMember, type Permission } from './permissi
 import { slugify, slugWithSuffix } from './slug';
 
 export const INVITATION_TTL_SEC = 7 * 24 * 60 * 60;
+/** Encerrada, a organização é apagada após este prazo (DECISIONS D-12). Até lá, o owner reabre. */
+export const ORGANIZATION_PURGE_DELAY_SEC = 30 * 24 * 60 * 60;
 
 /** Quem age sobre a organização: vem do TenantGuard (membership validada no servidor). */
 export interface Actor {
@@ -243,6 +246,127 @@ export class OrganizationsService {
         return toOrganization(rows[0]);
       },
     );
+  }
+
+  /**
+   * Encerra a organização (só owner, confirmando o nome). Ela some para todos os membros na hora,
+   * os convites pendentes são revogados e os dados são apagados após ORGANIZATION_PURGE_DELAY_SEC
+   * pelo expurgo (advisor.purge_closed_organizations, chamado pelo worker).
+   */
+  async close(
+    actor: Actor,
+    input: { confirmName: string },
+    meta: RequestMeta = {},
+  ): Promise<ClosedOrganization> {
+    this.assert(actor, 'org.close');
+    const now = this.now();
+    const purgeAfter = new Date(now.getTime() + ORGANIZATION_PURGE_DELAY_SEC * 1000);
+    return withTenant(
+      this.deps.pool,
+      { orgId: actor.orgId, userId: actor.userId },
+      async ({ client }) => {
+        const { rows } = await client.query<OrgRow>(
+          `SELECT id, name, slug, status, created_at FROM organizations
+            WHERE id = $1 AND status = 'active' FOR UPDATE`,
+          [actor.orgId],
+        );
+        const org = rows[0];
+        if (!org) throw notFound();
+        if (input.confirmName.trim() !== org.name) {
+          throw new AppError(
+            'validation',
+            ErrorCodes.ORG_CLOSE_CONFIRMATION_MISMATCH,
+            'Digite o nome da organização exatamente como aparece para confirmar.',
+          );
+        }
+        const { rows: closed } = await client.query<OrgRow>(
+          `UPDATE organizations
+              SET status = 'closed', closed_at = $2, closed_by = $3, purge_after = $4, updated_at = $2
+            WHERE id = $1
+            RETURNING id, name, slug, status, created_at`,
+          [actor.orgId, now, actor.userId, purgeAfter],
+        );
+        const { rowCount: revoked } = await client.query(
+          `UPDATE invitations SET revoked_at = $2
+            WHERE organization_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL`,
+          [actor.orgId, now],
+        );
+        await recordAudit(client, {
+          organizationId: actor.orgId,
+          actorType: 'user',
+          actorId: actor.userId,
+          action: 'organization.closed',
+          targetType: 'organization',
+          targetId: actor.orgId,
+          requestId: meta.requestId ?? null,
+          ip: meta.ip ?? null,
+          metadata: { purgeAfter: purgeAfter.toISOString(), invitationsRevoked: revoked ?? 0 },
+        });
+        return {
+          organization: toOrganization(closed[0]!),
+          closedAt: now.toISOString(),
+          purgeAfter: purgeAfter.toISOString(),
+        };
+      },
+    );
+  }
+
+  /** Organizações encerradas, ainda dentro do prazo, em que o usuário é owner (podem ser reabertas). */
+  async listClosedForUser(userId: string): Promise<ClosedOrganization[]> {
+    return withTenant(this.deps.pool, { userId }, async ({ client }) => {
+      const { rows } = await client.query<OrgRow & { closed_at: Date; purge_after: Date }>(
+        `SELECT o.id, o.name, o.slug, o.status, o.created_at, o.closed_at, o.purge_after
+           FROM memberships m JOIN organizations o ON o.id = m.organization_id
+          WHERE m.user_id = $1 AND m.status = 'active' AND m.role = 'owner'
+            AND o.status = 'closed' AND o.purge_after > $2
+          ORDER BY o.purge_after`,
+        [userId, this.now()],
+      );
+      return rows.map((r) => ({
+        organization: toOrganization(r),
+        closedAt: r.closed_at.toISOString(),
+        purgeAfter: r.purge_after.toISOString(),
+      }));
+    });
+  }
+
+  /** Reabre uma organização encerrada dentro do prazo. Só owner; fora disso, 404. */
+  async reopen(
+    userId: string,
+    orgId: string,
+    meta: RequestMeta = {},
+  ): Promise<OrganizationWithRole> {
+    if (!isUuid(orgId)) throw notFound();
+    const now = this.now();
+    return withTenant(this.deps.pool, { orgId, userId }, async ({ client }) => {
+      const { rows: owner } = await client.query(
+        `SELECT 1 FROM memberships m JOIN organizations o ON o.id = m.organization_id
+          WHERE m.organization_id = $1 AND m.user_id = $2 AND m.status = 'active'
+            AND m.role = 'owner' AND o.status = 'closed' AND o.purge_after > $3
+          FOR UPDATE OF o`,
+        [orgId, userId, now],
+      );
+      if (!owner.length) throw notFound();
+      const { rows } = await client.query<OrgRow>(
+        `UPDATE organizations
+            SET status = 'active', closed_at = NULL, closed_by = NULL, purge_after = NULL,
+                updated_at = $2
+          WHERE id = $1
+          RETURNING id, name, slug, status, created_at`,
+        [orgId, now],
+      );
+      await recordAudit(client, {
+        organizationId: orgId,
+        actorType: 'user',
+        actorId: userId,
+        action: 'organization.reopened',
+        targetType: 'organization',
+        targetId: orgId,
+        requestId: meta.requestId ?? null,
+        ip: meta.ip ?? null,
+      });
+      return { organization: toOrganization(rows[0]!), role: 'owner' };
+    });
   }
 
   async listMembers(actor: Actor, q: PageQuery): Promise<Page<Member>> {

@@ -66,7 +66,7 @@ Formato: `ID — tarefa → critério de aceite principal`. Testes seguem a DoD 
 Sprint 1 acima. Sprint 2:
 - E01-21 — Reset de senha → token uso único, expira, invalida sessões.
 - E01-22 — Gestão de sessões (listar/revogar dispositivos) → revogação imediata no próximo refresh.
-- E01-23 — Encerramento de organização (soft) → dados preservados, acesso bloqueado, auditado.
+- E01-23 — Encerramento de organização → acesso bloqueado na hora, dados apagados após 30 dias (D-12), auditado.
 - E01-24 — Observabilidade base da plataforma (métricas HTTP/filas do próprio sistema no VM interno) → latência e backlog visíveis.
 - E01-25 — Imagens Docker de produção (api, worker, app, marketing) + compose de staging → build reprodutível.
 - E01-26 — MFA (TOTP) → **[APROVAR escopo — não está no documento mestre]**.
@@ -273,8 +273,8 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 |---|---|---|
 | E01-21 Reset de senha | ✔ validado na VM | migration `0002`; `POST /auth/password/forgot` (neutro, 1 e-mail/min por conta) e `/reset` (uso único, 1 h, encerra todas as sessões, desbloqueia); template `password_reset`; telas `/esqueci-senha` e `/redefinir-senha`; 5 testes HTTP, 6 de integração, 1 de template, 1 do cliente; fluxo no `vm-test.sh`.  |
 | Redesign visual (site e app, tema provisório) | ✔ feito | tema escuro em `tokens.css` (provisório, P-10); site conferido no túnel |
-| E01-22 Gestão de sessões | ✔ código pronto | `GET /me/sessions`, `DELETE /me/sessions/:id`, `POST /me/sessions/revoke-others`; tela `/conta/sessoes` com link no cabeçalho; 6 testes HTTP, 5 de integração, 1 do cliente; fluxo no `vm-test.sh`. **Aguardando VM** |
-| E01-23 Encerramento de organização | pendente | — |
+| E01-22 Gestão de sessões | ✔ validado na VM | `GET /me/sessions`, `DELETE /me/sessions/:id`, `POST /me/sessions/revoke-others`; tela `/conta/sessoes` com link no cabeçalho; 6 testes HTTP, 5 de integração, 1 do cliente; fluxo no `vm-test.sh`.  |
+| E01-23 Encerramento de organização | ✔ código pronto | migration `0003` (colunas de encerramento, função de expurgo, políticas de DELETE restritas); `POST /orgs/:id/close`, `GET /closed-orgs`, `POST /closed-orgs/:id/reopen`; expurgo no worker a cada hora; zona de encerramento na organização e lista de encerradas no painel; 5 testes HTTP, 2 de integração (inclui expurgo real e a cobertura de políticas). **Aguardando VM** |
 | E01-24 Observabilidade base | pendente | — |
 | E01-25 Imagens de produção + compose de staging | pendente | — |
 | E01-26 MFA (TOTP) | ⛔ escopo a aprovar | — |

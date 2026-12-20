@@ -1,6 +1,8 @@
 import {
   type AcceptInvitationRequest,
   acceptInvitationRequestSchema,
+  type CloseOrganizationRequest,
+  closeOrganizationRequestSchema,
   type CreateInvitationRequest,
   createInvitationRequestSchema,
   type CreateOrganizationRequest,
@@ -62,6 +64,26 @@ export class OrgsRootController {
   }
 }
 
+/**
+ * Organizações encerradas ainda dentro do prazo (E01-23). Fora de /orgs/:orgId porque o
+ * TenantGuard só aceita organização ativa; aqui o serviço confere que o usuário é owner.
+ */
+@Controller('api/v1/closed-orgs')
+export class ClosedOrgsController {
+  constructor(@Inject(ORGS_SERVICE) private readonly orgs: OrganizationsService) {}
+
+  @Get()
+  async list(@CurrentAuth() auth: AuthContext) {
+    return { items: await this.orgs.listClosedForUser(auth.userId) };
+  }
+
+  @Post(':orgId/reopen')
+  @HttpCode(200)
+  reopen(@CurrentAuth() auth: AuthContext, @Param('orgId') orgId: string, @Req() req: Request) {
+    return this.orgs.reopen(auth.userId, orgId, requestMeta(req));
+  }
+}
+
 /** Rotas de uma organização: TenantGuard + @Can em todas. */
 @Controller('api/v1/orgs/:orgId')
 @UseGuards(TenantGuard)
@@ -83,6 +105,19 @@ export class OrgController {
     @Req() req: Request,
   ) {
     return { organization: await this.orgs.update(actorOf(auth, t), body, requestMeta(req)) };
+  }
+
+  /** Encerra a organização (só owner, digitando o nome). Dados apagados após 30 dias. */
+  @Post('close')
+  @HttpCode(200)
+  @Can('org.close')
+  close(
+    @CurrentAuth() auth: AuthContext,
+    @CurrentTenant() t: TenantContextHttp,
+    @Body(new ZodPipe(closeOrganizationRequestSchema)) body: CloseOrganizationRequest,
+    @Req() req: Request,
+  ) {
+    return this.orgs.close(actorOf(auth, t), body, requestMeta(req));
   }
 
   @Get('members')

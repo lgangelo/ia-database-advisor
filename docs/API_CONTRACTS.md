@@ -43,6 +43,7 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 | `POST /auth/password/forgot` | público | `{ email }` → `202` sempre (não revela se a conta existe). No máximo 1 e-mail por conta por minuto. **Sprint 2 (E01-21)** |
 | `POST /auth/password/reset` | público | `{ token, password }` → `204` e cookies apagados. Token de uso único, 1 h; encerra todas as sessões, desbloqueia a conta e confirma o e-mail. `AUTH_TOKEN_INVALID` se inválido/expirado. **Sprint 2 (E01-21)** |
 | `POST /auth/login` | público | `{ email, password }` → `200 { user }` + cookies. Erro genérico `AUTH_INVALID_CREDENTIALS`. Bloqueio progressivo. |
+| (qualquer escrita) | — | Deadlock ou falha de serialização no banco → `409 CONCURRENT_UPDATE` (nada foi gravado; repetir resolve). |
 | `POST /auth/refresh` | cookie refresh | → `204` + cookies rotacionados. Reuso de refresh já rotacionado → revoga a família inteira (`401 AUTH_SESSION_REVOKED`), **exceto** nos primeiros 30 s após a rotação: aí é corrida entre abas, responde `409 AUTH_REFRESH_CONCURRENT`, não revoga e não apaga cookies (o cliente repete a chamada original). Cookies só são apagados em `401`. |
 | `POST /auth/logout` | sessão | → `204`, revoga a sessão. |
 | `GET /me` | sessão | `{ user, memberships: [{ organization: {id,name,slug}, role }] }` |
@@ -53,6 +54,9 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 | `POST /orgs` | sessão + e-mail verificado | `{ name }` → `201 { organization }`; criador vira `owner`; audit |
 | `GET /orgs/:orgId` | membro | `{ organization, role }` |
 | `PATCH /orgs/:orgId` | owner/admin | `{ name }` |
+| `POST /orgs/:orgId/close` | owner + CSRF | `{ confirmName }` (nome exato da organização) → `200 { organization, closedAt, purgeAfter }`. Bloqueia na hora; dados apagados após 30 dias. Nome diferente → `400 ORG_CLOSE_CONFIRMATION_MISMATCH`. **E01-23** |
+| `GET /closed-orgs` | sessão | `{ items: [{ organization, closedAt, purgeAfter }] }`: encerradas dentro do prazo em que o usuário é owner. **E01-23** |
+| `POST /closed-orgs/:orgId/reopen` | owner + CSRF | `200 { organization, role }`. Fora do prazo, não owner ou não encerrada → `404`. **E01-23** |
 | `GET /orgs/:orgId/members` | membro | lista paginada |
 | `PATCH /orgs/:orgId/members/:membershipId` | owner/admin | `{ role }` (respeita invariante de owner) |
 | `DELETE /orgs/:orgId/members/:membershipId` | owner/admin | soft remove |

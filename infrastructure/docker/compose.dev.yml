@@ -91,9 +91,12 @@ services:
       LOG_LEVEL: ${WORKER_LOG_LEVEL:-info}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       EMAIL_OUTBOX_DIR: /var/lib/advisor/email-outbox
+      # Expurgo de organizações encerradas há 30 dias (E01-23); papel advisor_app, sem DELETE direto.
+      DATABASE_URL: postgres://advisor_app:${ADVISOR_APP_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/advisor_dev
     volumes:
       - email-outbox:/var/lib/advisor/email-outbox
-    networks: [backend]
+    extra_hosts: ['host.docker.internal:host-gateway']
+    networks: [backend, backend-egress]
     depends_on:
       redis:
         condition: service_healthy

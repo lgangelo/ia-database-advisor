@@ -234,6 +234,14 @@ worker_running() {
   for _ in $(seq 1 30); do
     if [[ "$("${COMPOSE[@]}" logs worker 2>&1)" == *'consumidor iniciado'* ]]; then
       echo "worker: consumidor iniciado"
+      # Expurgo de organizações (E01-23): roda na partida, com acesso ao PostgreSQL da VM.
+      sleep 3
+      local logs; logs="$("${COMPOSE[@]}" logs worker 2>&1)"
+      if [[ "$logs" == *'expurgo de organizações encerradas desligado'* || "$logs" == *'falha no expurgo'* ]]; then
+        grep -E 'expurgo' <<<"$logs" | tail -n 5
+        return 1
+      fi
+      echo "worker: expurgo de organizações ativo"
       return 0
     fi
     sleep 1
@@ -295,7 +303,7 @@ step "postgresql da VM acessível pelos contêineres" postgres_from_containers
 step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
 step "migrations no banco advisor_dev (contêiner migrate)" migrations
 step "redis, victoriametrics, worker, api e app sem porta publicada" no_public_ports
-step "worker: consumidor da fila notifications.email iniciado" worker_running
+step "worker: fila de e-mail e expurgo de organizações iniciados" worker_running
 step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
