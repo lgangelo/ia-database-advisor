@@ -85,8 +85,8 @@ describe('renderização', () => {
   it('cabeçalho tem o nome do produto e links Entrar/Criar conta para o app', () => {
     const html = renderToStaticMarkup(<SiteHeader />);
     expect(html).toContain(PRODUCT_NAME);
-    expect(html).toContain(`href="${appUrl()}/login"`);
-    expect(html).toContain(`href="${appUrl()}/register"`);
+    expect(html).toContain(`href="${appUrl()}/entrar"`);
+    expect(html).toContain(`href="${appUrl()}/cadastro"`);
     expect(html).toContain('Entrar');
     expect(html).toContain('Criar conta');
   });
@@ -126,7 +126,7 @@ describe('URLs do app', () => {
       'https://app.exemplo.test',
     );
     expect(pilotUrl({ NEXT_PUBLIC_APP_URL: 'https://app.exemplo.test' })).toBe(
-      'https://app.exemplo.test/register?origem=piloto',
+      'https://app.exemplo.test/cadastro?origem=piloto',
     );
   });
 });

@@ -29,11 +29,11 @@ export function siteUrl(env: Record<string, string | undefined> = process.env): 
 }
 
 export function loginUrl(env?: Record<string, string | undefined>): string {
-  return `${appUrl(env)}/login`;
+  return `${appUrl(env)}/entrar`;
 }
 
 export function registerUrl(env?: Record<string, string | undefined>): string {
-  return `${appUrl(env)}/register`;
+  return `${appUrl(env)}/cadastro`;
 }
 
 /**
@@ -41,7 +41,7 @@ export function registerUrl(env?: Record<string, string | undefined>): string {
  * lista de acesso antecipado) não for respondida, leva ao cadastro no app com a origem marcada.
  */
 export function pilotUrl(env?: Record<string, string | undefined>): string {
-  return `${appUrl(env)}/register?origem=piloto`;
+  return `${appUrl(env)}/cadastro?origem=piloto`;
 }
 
 export interface SitePage {
