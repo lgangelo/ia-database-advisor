@@ -14,11 +14,25 @@ import { LOGGER, WORKER_CONFIG } from '../tokens';
  * Expurgo periódico das organizações encerradas há mais de 30 dias (E01-23, D-12).
  * Roda na partida e a cada PURGE_INTERVAL_MS. Sem DATABASE_URL, fica desligado (com aviso).
  * Vários workers podem rodar juntos: a função SQL usa um advisory lock e os demais saem.
+ * Se o worker subir antes da migration 0003 (função ainda inexistente), avisa e tenta de novo
+ * em PENDING_MIGRATION_RETRY_MS, sem esperar a próxima hora.
  */
+export const PENDING_MIGRATION_RETRY_MS = 15_000;
+
+/** Erros do PostgreSQL que indicam migration ainda não aplicada. */
+const PENDING_MIGRATION_CODES = new Set(['42883', '3F000', '42P01']);
+
+function pgCode(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+    ? err.code
+    : undefined;
+}
+
 @Injectable()
 export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApplicationShutdown {
   private pool: pg.Pool | undefined;
   private timer: NodeJS.Timeout | undefined;
+  private retry: NodeJS.Timeout | undefined;
   private running: Promise<void> | undefined;
   private readonly logger: Logger;
 
@@ -34,11 +48,18 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
       this.logger.warn('DATABASE_URL ausente: expurgo de organizações encerradas desligado');
       return;
     }
-    this.pool = createPool({
-      connectionString: this.config.DATABASE_URL,
-      max: 2,
-      applicationName: 'advisor-worker',
-    });
+    this.start(
+      createPool({
+        connectionString: this.config.DATABASE_URL,
+        max: 2,
+        applicationName: 'advisor-worker',
+      }),
+    );
+  }
+
+  /** Separado do bootstrap para os testes injetarem um pool falso. */
+  start(pool: pg.Pool): void {
+    this.pool = pool;
     void this.runOnce();
     this.timer = setInterval(() => void this.runOnce(), this.config.PURGE_INTERVAL_MS);
     this.timer.unref();
@@ -52,8 +73,21 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
         if (ids.length) {
           this.logger.info({ organizations: ids }, 'organizações encerradas apagadas');
         }
+        this.logger.info({ purged: ids.length }, 'expurgo de organizações verificado');
       })
       .catch((err: unknown) => {
+        if (PENDING_MIGRATION_CODES.has(pgCode(err) ?? '')) {
+          this.logger.warn(
+            { retryInMs: PENDING_MIGRATION_RETRY_MS },
+            'expurgo aguardando a migration 0003; nova tentativa em instantes',
+          );
+          this.retry ??= setTimeout(() => {
+            this.retry = undefined;
+            void this.runOnce();
+          }, PENDING_MIGRATION_RETRY_MS);
+          this.retry.unref();
+          return;
+        }
         this.logger.error(
           { err: err instanceof Error ? { message: err.message } : String(err) },
           'falha no expurgo de organizações',
@@ -67,6 +101,7 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
 
   async onApplicationShutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    if (this.retry) clearTimeout(this.retry);
     await this.running;
     await this.pool?.end();
   }

@@ -8,7 +8,7 @@ import type pg from 'pg';
  */
 export async function purgeClosedOrganizations(pool: pg.Pool, limit = 100): Promise<string[]> {
   const { rows } = await pool.query<{ organization_id: string }>(
-    'SELECT organization_id FROM advisor.purge_closed_organizations($1)',
+    'SELECT organization_id FROM advisor.purge_closed_organizations($1::int)',
     [limit],
   );
   return rows.map((r) => r.organization_id);

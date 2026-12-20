@@ -235,14 +235,22 @@ worker_running() {
     if [[ "$("${COMPOSE[@]}" logs worker 2>&1)" == *'consumidor iniciado'* ]]; then
       echo "worker: consumidor iniciado"
       # Expurgo de organizações (E01-23): roda na partida, com acesso ao PostgreSQL da VM.
-      sleep 3
-      local logs; logs="$("${COMPOSE[@]}" logs worker 2>&1)"
-      if [[ "$logs" == *'expurgo de organizações encerradas desligado'* || "$logs" == *'falha no expurgo'* ]]; then
-        grep -E 'expurgo' <<<"$logs" | tail -n 5
-        return 1
-      fi
-      echo "worker: expurgo de organizações ativo"
-      return 0
+      # Se o worker subiu antes da migration 0003, ele tenta de novo a cada 15 s.
+      local logs i
+      for i in $(seq 1 40); do
+        logs="$("${COMPOSE[@]}" logs worker 2>&1)"
+        if [[ "$logs" == *'expurgo de organizações encerradas desligado'* || "$logs" == *'falha no expurgo'* ]]; then
+          grep -E 'expurgo' <<<"$logs" | tail -n 5
+          return 1
+        fi
+        if [[ "$logs" == *'expurgo de organizações verificado'* ]]; then
+          echo "worker: expurgo de organizações ativo"
+          return 0
+        fi
+        sleep 1
+      done
+      grep -E 'expurgo' <<<"$logs" | tail -n 5
+      return 1
     fi
     sleep 1
   done
