@@ -273,6 +273,7 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 |---|---|---|
 | E01-21 Reset de senha | ✔ validado na VM | migration `0002`; `POST /auth/password/forgot` (neutro, 1 e-mail/min por conta) e `/reset` (uso único, 1 h, encerra todas as sessões, desbloqueia); template `password_reset`; telas `/esqueci-senha` e `/redefinir-senha`; 5 testes HTTP, 6 de integração, 1 de template, 1 do cliente; fluxo no `vm-test.sh`.  |
 | Redesign visual (site e app, tema provisório) | ✔ feito | tema escuro em `tokens.css` (provisório, P-10); site conferido no túnel |
+| Direção visual A + C (D-13) | código pronto, Aguardando VM | paleta âmbar, fontes locais, tour do produto e bento na home; app com os mesmos tokens |
 | E01-22 Gestão de sessões | ✔ validado na VM | `GET /me/sessions`, `DELETE /me/sessions/:id`, `POST /me/sessions/revoke-others`; tela `/conta/sessoes` com link no cabeçalho; 6 testes HTTP, 5 de integração, 1 do cliente; fluxo no `vm-test.sh`.  |
 | E01-23 Encerramento de organização | ✔ código pronto | migration `0003` (colunas de encerramento, função de expurgo, políticas de DELETE restritas); `POST /orgs/:id/close`, `GET /closed-orgs`, `POST /closed-orgs/:id/reopen`; expurgo no worker a cada hora; zona de encerramento na organização e lista de encerradas no painel; 5 testes HTTP, 2 de integração (inclui expurgo real e a cobertura de políticas). **Aguardando VM** |
 | E01-24 Observabilidade base | pendente | — |

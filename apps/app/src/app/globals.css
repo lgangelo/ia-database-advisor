@@ -1,4 +1,4 @@
-/* Estilos base do app. Valores visuais vêm de tokens.css (tema provisório, P-10). */
+/* Estilos base do app. Valores visuais vêm de tokens.css (direção A + C, D-13). */
 @import './tokens.css';
 
 *,
@@ -16,10 +16,8 @@ body {
   position: relative;
   margin: 0;
   min-height: 100vh;
-  background:
-    radial-gradient(50rem 32rem at 90% -10%, var(--color-glow-2), transparent 70%),
-    radial-gradient(44rem 30rem at 0% -10%, var(--color-glow), transparent 70%), var(--color-bg);
-  background-repeat: no-repeat;
+  background: var(--color-bg);
+  font-feature-settings: 'ss01', 'cv11';
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--font-size-base);

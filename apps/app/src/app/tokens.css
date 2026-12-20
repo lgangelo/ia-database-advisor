@@ -1,36 +1,38 @@
 /*
  * Tokens de tema — ÚNICO lugar com cores, tipografia, raios, sombras e movimento do app.
  *
- * TEMA PROVISÓRIO: a identidade visual definitiva (nome, marca, paleta) está pendente (P-10).
+ * Direção visual aprovada: A + C (console técnico escuro + produto em primeiro plano, D-13).
+ * Nome e logotipo definitivos seguem pendentes (P-10).
  * Mesmos valores do site público (apps/marketing/src/app/tokens.css); mantenha os dois em
  * sincronia até a identidade definitiva. Para trocar o tema, altere só este arquivo.
  *
- * Sem fontes externas: apenas pilhas de fontes do sistema (nada de CDN ou Google Fonts).
+ * Sem CDN nem Google Fonts: as fontes vêm de pacotes npm (@fontsource-variable, licença OFL) e
+ * são servidas pelo próprio app.
  */
 :root {
   color-scheme: dark;
 
-  /* Superfícies (escuro por padrão) */
-  --color-bg: #060a13;
-  --color-bg-soft: #0a1020;
-  --color-surface: #0d1526;
-  --color-surface-2: #121c31;
-  --color-border: #1c2840;
-  --color-border-strong: #2b3b5c;
+  /* Superfícies: preto neutro, sem tom azulado (direção A, "console técnico") */
+  --color-bg: #09090b;
+  --color-bg-soft: #0d0d10;
+  --color-surface: #111114;
+  --color-surface-2: #17171b;
+  --color-border: #222228;
+  --color-border-strong: #34343c;
 
   /* Texto (contraste AA sobre --color-bg e --color-surface) */
-  --color-text: #e7edf7;
-  --color-text-muted: #a3b0c5;
-  --color-text-subtle: #8494ad;
+  --color-text: #ededef;
+  --color-text-muted: #a1a1aa;
+  --color-text-subtle: #8b8b95;
 
-  /* Destaque */
-  --color-accent: #2fd4ee;
-  --color-accent-strong: #67e3f5;
-  --color-accent-contrast: #031318;
-  --color-accent-soft: rgb(47 212 238 / 0.12);
-  --color-accent-2: #7c8cff;
-  --color-glow: rgb(47 212 238 / 0.18);
-  --color-glow-2: rgb(124 140 255 / 0.16);
+  /* Destaque único: âmbar/laranja */
+  --color-accent: #ff8a3d;
+  --color-accent-strong: #ffa466;
+  --color-accent-contrast: #1c0d02;
+  --color-accent-soft: rgb(255 138 61 / 0.12);
+  --color-accent-2: #ffc46b;
+  --color-glow: rgb(255 138 61 / 0.14);
+  --color-glow-2: rgb(255 196 107 / 0.08);
 
   /* Compatibilidade com nomes anteriores */
   --color-primary: var(--color-accent);
@@ -38,60 +40,60 @@
   --color-primary-contrast: var(--color-accent-contrast);
 
   /* Estados */
-  --color-success: #3ddc97;
-  --color-warning: #f5c04d;
-  --color-danger: #ff7a85;
-  --color-notice-bg: rgb(245 192 77 / 0.08);
-  --color-notice-border: rgb(245 192 77 / 0.35);
-  --color-notice-text: #f8d98a;
-  --color-focus: #67e3f5;
+  --color-success: #4ade80;
+  --color-warning: #facc15;
+  --color-danger: #ff6b6b;
+  --color-notice-bg: rgb(250 204 21 / 0.06);
+  --color-notice-border: rgb(250 204 21 / 0.3);
+  --color-notice-text: #fde68a;
+  --color-focus: #ffa466;
 
   /* Tons derivados (transparências, gradientes, bordas) */
   --color-heading-from: #ffffff;
-  --color-heading-to: #a9bad6;
-  --color-explain-label: #b7c0ff;
-  --color-notice-strong: #fde7b0;
-  --color-panel-from: rgb(18 28 49 / 0.92);
-  --color-panel-to: rgb(10 16 32 / 0.96);
-  --color-accent-2-faint: rgb(124 140 255 / 0.03);
-  --color-accent-2-soft: rgb(124 140 255 / 0.09);
-  --color-accent-2-border: rgb(124 140 255 / 0.28);
-  --color-accent-2-edge: rgb(124 140 255 / 0.5);
-  --color-surface-fade: rgb(13 21 38 / 0.6);
-  --color-muted-ring: rgb(132 148 173 / 0.18);
-  --color-warning-faint: rgb(245 192 77 / 0.05);
-  --color-warning-soft: rgb(245 192 77 / 0.1);
-  --color-warning-ring: rgb(245 192 77 / 0.18);
-  --color-warning-border: rgb(245 192 77 / 0.3);
+  --color-heading-to: #ffffff;
+  --color-explain-label: #ffb27f;
+  --color-notice-strong: #fef3c7;
+  --color-panel-from: rgb(20 20 24 / 0.96);
+  --color-panel-to: rgb(12 12 14 / 0.98);
+  --color-accent-2-faint: rgb(255 196 107 / 0.03);
+  --color-accent-2-soft: rgb(255 196 107 / 0.08);
+  --color-accent-2-border: rgb(255 196 107 / 0.25);
+  --color-accent-2-edge: rgb(255 196 107 / 0.35);
+  --color-surface-fade: rgb(17 17 20 / 0.7);
+  --color-muted-ring: rgb(139 139 149 / 0.18);
+  --color-warning-faint: rgb(250 204 21 / 0.05);
+  --color-warning-soft: rgb(250 204 21 / 0.1);
+  --color-warning-ring: rgb(250 204 21 / 0.18);
+  --color-warning-border: rgb(250 204 21 / 0.3);
   --color-overlay-1: rgb(255 255 255 / 0.02);
   --color-overlay-2: rgb(255 255 255 / 0.03);
   --color-overlay-hover: rgb(255 255 255 / 0.06);
-  --color-inset: rgb(255 255 255 / 0.12);
-  --color-inset-strong: rgb(255 255 255 / 0.2);
-  --color-accent-faint: rgb(47 212 238 / 0.07);
-  --color-accent-border: rgb(47 212 238 / 0.3);
-  --color-glow-strong: rgb(47 212 238 / 0.45);
-  --color-accent-edge: rgb(47 212 238 / 0.6);
-  --color-well: rgb(6 10 19 / 0.55);
-  --color-header-bg: rgb(6 10 19 / 0.94);
+  --color-inset: rgb(255 255 255 / 0.14);
+  --color-inset-strong: rgb(255 255 255 / 0.24);
+  --color-accent-faint: rgb(255 138 61 / 0.06);
+  --color-accent-border: rgb(255 138 61 / 0.3);
+  --color-glow-strong: rgb(255 138 61 / 0.4);
+  --color-accent-edge: rgb(255 138 61 / 0.55);
+  --color-well: rgb(9 9 11 / 0.6);
+  --color-header-bg: rgb(9 9 11 / 0.82);
 
-  /* Tipografia (somente fontes do sistema) */
+  /* Tipografia: fontes empacotadas via npm (@fontsource-variable), servidas pelo próprio app */
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    'Noto Sans', sans-serif;
+    'Inter Tight Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial,
+    sans-serif;
   --font-mono:
-    ui-monospace, 'Cascadia Code', 'Cascadia Mono', 'SFMono-Regular', 'JetBrains Mono', Menlo,
-    Consolas, 'Liberation Mono', monospace;
+    'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas,
+    monospace;
   --font-size-base: 1rem;
   --font-size-small: 0.875rem;
   --font-size-xs: 0.75rem;
   --font-size-lead: clamp(1.05rem, 1.6vw, 1.2rem);
-  --font-size-h1: clamp(2.2rem, 6vw, 3.9rem);
+  --font-size-h1: clamp(2.6rem, 6.4vw, 4.75rem);
   --font-size-page-title: clamp(2rem, 5vw, 3rem);
   --font-size-h2: clamp(1.6rem, 3.4vw, 2.25rem);
   --font-size-h3: 1.125rem;
   --line-height: 1.65;
-  --tracking-tight: -0.025em;
+  --tracking-tight: -0.035em;
 
   /* Espaçamento */
   --space-1: 0.25rem;
@@ -108,7 +110,7 @@
   --radius-lg: 1rem;
   --radius-pill: 999px;
   --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 12px 32px -16px rgb(0 0 0 / 0.6);
-  --shadow-panel: 0 0 0 1px rgb(47 212 238 / 0.08), 0 30px 80px -30px rgb(47 212 238 / 0.25);
+  --shadow-panel: 0 0 0 1px rgb(255 255 255 / 0.04), 0 40px 120px -40px rgb(255 138 61 / 0.22);
 
   /* Layout */
   --content-width: 74rem;
@@ -122,13 +124,13 @@
   --duration-enter: 600ms;
 
   /* Formulários */
-  --color-input-bg: rgb(6 10 19 / 0.6);
-  --color-danger-soft: rgb(255 122 133 / 0.08);
-  --color-danger-border: rgb(255 122 133 / 0.4);
-  --color-success-soft: rgb(61 220 151 / 0.08);
-  --color-success-border: rgb(61 220 151 / 0.35);
+  --color-input-bg: rgb(9 9 11 / 0.6);
+  --color-danger-soft: rgb(255 107 107 / 0.08);
+  --color-danger-border: rgb(255 107 107 / 0.4);
+  --color-success-soft: rgb(74 222 128 / 0.08);
+  --color-success-border: rgb(74 222 128 / 0.35);
 
   /* Fundo em grade (decorativo) */
-  --grid-line: rgb(120 150 200 / 0.07);
+  --grid-line: rgb(255 255 255 / 0.04);
   --grid-size: 48px;
 }

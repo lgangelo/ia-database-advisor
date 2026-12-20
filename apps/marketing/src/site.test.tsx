@@ -13,7 +13,9 @@ import robots from './app/robots';
 import SegurancaPage from './app/seguranca/page';
 import sitemap from './app/sitemap';
 import TermosPage from './app/termos/page';
+import { FindingExample } from '@/components/FindingExample';
 import { PILOT_CTA_LABEL, PilotCta } from '@/components/PilotCta';
+import { TOUR_STEPS } from '@/components/ProductTour';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import { PAGES, PRODUCT_NAME, appUrl, pilotUrl } from '@/lib/site';
@@ -128,5 +130,31 @@ describe('URLs do app', () => {
     expect(pilotUrl({ NEXT_PUBLIC_APP_URL: 'https://app.exemplo.test' })).toBe(
       'https://app.exemplo.test/cadastro?origem=piloto',
     );
+  });
+});
+
+describe('tour do produto na home', () => {
+  it('mostra as 4 etapas, começa em Coletar e é marcado como exemplo ilustrativo', () => {
+    const html = render(HomePage);
+    for (const step of TOUR_STEPS) expect(html).toContain(step.label);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>.*?Coletar/);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(html).toContain('Exemplo ilustrativo');
+    expect(html).toContain('dados fictícios');
+  });
+
+  it('a etapa "Agir" não promete correção automática', () => {
+    const agir = TOUR_STEPS.find((s) => s.id === 'act')!;
+    const texto = [agir.title, ...agir.lines.map((l) => l.text)].join(' ');
+    expect(texto).not.toMatch(/corrig|execut/i);
+  });
+
+  it('destaca só a parte da etapa atual do achado', () => {
+    const html = renderToStaticMarkup(<FindingExample focus="explain" bare />);
+    expect(html.match(/is-focus/g)).toHaveLength(1);
+    expect(html).toMatch(
+      /data-part="explain"[^>]*class="explain is-focus"|class="explain is-focus"[^>]*data-part="explain"/,
+    );
+    expect(html.match(/is-dim/g)).toHaveLength(3);
   });
 });

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { DraftNotice } from '@/components/DraftNotice';
-import { FindingExample } from '@/components/FindingExample';
+import { ProductTour } from '@/components/ProductTour';
 import { PILOT_CTA_LABEL, PilotCta } from '@/components/PilotCta';
 import { pageMetadata } from '@/lib/metadata';
 import { PRODUCT_NAME, TAGLINE, pilotUrl } from '@/lib/site';
@@ -17,30 +17,51 @@ export const metadata = {
 /** Evita quebrar "caixa-preta" no meio do título grande. */
 const NON_BREAKING_HYPHEN = '\u2011';
 
-const HIGHLIGHTS = [
+/** Bento da arquitetura: cada bloco tem um pequeno visual próprio, não um ícone genérico. */
+const HIGHLIGHTS: { title: string; text: string; size: 'wide' | 'narrow'; visual?: string[] }[] = [
   {
     title: 'Agente local somente leitura',
     text: 'O agente roda na sua rede e usa um usuário de monitoramento com permissão apenas de leitura. Ele não altera dados, configurações nem objetos do banco.',
+    size: 'wide',
+    visual: [
+      'usuário: monitoramento (somente leitura)',
+      'altera dados: não',
+      'altera configurações ou objetos: não',
+    ],
   },
   {
-    title: 'Só conexões de saída, por HTTPS',
-    text: 'O agente envia os dados para a plataforma por HTTPS (porta 443). Não é preciso abrir nenhuma porta de entrada no seu firewall.',
+    title: 'Só conexões de saída',
+    text: 'O agente envia os dados por HTTPS (porta 443). Nenhuma porta de entrada no seu firewall.',
+    size: 'narrow',
+    visual: ['agente ──▶ 443 ──▶ plataforma', 'entrada: nenhuma porta aberta'],
+  },
+  {
+    title: 'IA que explica, sem acesso ao banco',
+    text: 'A IA explica achados já calculados. Ela não acessa o seu banco, não vê credenciais e não executa correções.',
+    size: 'narrow',
+    visual: ['ia.acesso_ao_banco = false', 'ia.executa_correcoes = false'],
   },
   {
     title: 'Diagnóstico baseado em evidências',
     text: 'Cada achado mostra as métricas e os fatos que o sustentam, para que você e seu especialista possam conferir antes de agir.',
-  },
-  {
-    title: 'IA que explica, sem acesso ao banco',
-    text: 'A inteligência artificial ajuda a explicar os achados em linguagem clara. Ela não acessa o seu banco, não vê credenciais e não executa correções.',
+    size: 'wide',
+    visual: [
+      'achado: sessões bloqueadas recorrentes',
+      'evidência: pico de 14 sessões · espera LCK_M_X',
+      'origem: métricas coletadas pelo agente',
+    ],
   },
   {
     title: 'Sem recursos pagos das engines',
     text: 'A coleta usa apenas o que já vem nas edições suportadas. No Oracle, nada de AWR, ASH ou outros objetos dos Diagnostics e Tuning Packs.',
+    size: 'wide',
+    visual: ['oracle: sem AWR, ASH ou Tuning Pack', 'coleta: só o que vem na edição'],
   },
   {
     title: 'Instalação com um comando',
     text: 'Você cadastra o agente no app e recebe um comando pronto para Linux ou Windows, com token de uso único.',
+    size: 'narrow',
+    visual: ['comando gerado no app', 'token de uso único · Linux ou Windows'],
   },
 ];
 
@@ -71,8 +92,13 @@ export default function HomePage() {
   return (
     <>
       <section className="hero hero-home" aria-labelledby="titulo">
-        <div className="container hero-grid">
-          <div>
+        <div className="hero-beams" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
+        <div className="container">
+          <div className="hero-copy">
             <p className="chip reveal">
               <span className="dot pulse" aria-hidden="true" />
               Produto em desenvolvimento · piloto em formação
@@ -80,30 +106,32 @@ export default function HomePage() {
             <h1 id="titulo" className="reveal reveal-2">
               {TAGLINE.replaceAll('-', NON_BREAKING_HYPHEN)}
             </h1>
-            <p className="lead reveal reveal-3">
-              O {PRODUCT_NAME} mostra, com evidências, o que está acontecendo no seu SQL Server,
-              Oracle ou PostgreSQL. Sua empresa passa a entender o próprio ambiente e a saber quando
-              — e o que — pedir a um especialista.
-            </p>
-            <p className="actions reveal reveal-3">
-              <a href={pilotUrl()} className="button button-primary">
-                {PILOT_CTA_LABEL}
-                <span className="arrow" aria-hidden="true">
-                  →
-                </span>
-              </a>
-              <Link href="/plataforma" className="button button-secondary">
-                Conheça a plataforma
-              </Link>
-            </p>
-            <div className="reveal reveal-4">
-              <DraftNotice>
-                <strong>Produto em desenvolvimento.</strong> Este site é uma versão inicial e o
-                produto ainda não está disponível comercialmente. Estamos formando o grupo de
-                empresas piloto.
-              </DraftNotice>
+            <div className="hero-side reveal reveal-3">
+              <p className="lead">
+                O {PRODUCT_NAME} mostra, com evidências, o que está acontecendo no seu SQL Server,
+                Oracle ou PostgreSQL. Sua empresa passa a entender o próprio ambiente e a saber
+                quando — e o que — pedir a um especialista.
+              </p>
+              <p className="actions">
+                <a href={pilotUrl()} className="button button-primary">
+                  {PILOT_CTA_LABEL}
+                  <span className="arrow" aria-hidden="true">
+                    →
+                  </span>
+                </a>
+                <Link href="/plataforma" className="button button-secondary">
+                  Conheça a plataforma
+                </Link>
+              </p>
             </div>
-            <ul className="engines-line reveal reveal-4" aria-label="Engines previstas">
+          </div>
+
+          <div className="hero-product reveal reveal-4">
+            <ProductTour />
+          </div>
+
+          <div className="hero-foot reveal reveal-4">
+            <ul className="engines-line" aria-label="Engines previstas">
               <li>
                 <span className="dot dot-accent" aria-hidden="true" />
                 SQL Server
@@ -120,9 +148,11 @@ export default function HomePage() {
                 <Link href="/bancos">Ver estado de cada engine</Link>
               </li>
             </ul>
-          </div>
-          <div className="reveal reveal-3">
-            <FindingExample />
+            <DraftNotice>
+              <strong>Produto em desenvolvimento.</strong> Este site é uma versão inicial e o
+              produto ainda não está disponível comercialmente. Estamos formando o grupo de empresas
+              piloto.
+            </DraftNotice>
           </div>
         </div>
       </section>
@@ -173,14 +203,16 @@ export default function HomePage() {
               </li>
             ))}
           </ol>
-          <ul className="grid">
-            {HIGHLIGHTS.map((item, index) => (
-              <li key={item.title} className="card">
-                <span className="card-index" aria-hidden="true">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
+          <ul className="bento">
+            {HIGHLIGHTS.map((item) => (
+              <li key={item.title} className={`card bento-${item.size}`}>
                 <h3>{item.title}</h3>
                 <p>{item.text}</p>
+                {item.visual ? (
+                  <pre className="bento-code" aria-hidden="true">
+                    {item.visual.join('\n')}
+                  </pre>
+                ) : null}
               </li>
             ))}
           </ul>
