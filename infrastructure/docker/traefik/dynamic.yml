@@ -7,6 +7,10 @@ http:
       headers:
         customRequestHeaders:
           X-Forwarded-Proto: https
+        # Ambiente de testes (D-11): marca e nome ainda não definidos, então nada pode ser indexado.
+        # Remover só quando o domínio definitivo do produto for publicado.
+        customResponseHeaders:
+          X-Robots-Tag: 'noindex, nofollow'
     # Entrypoint "web" (localhost, sem Cloudflare): ninguém pode forjar o IP do cliente.
     strip-cf-ip:
       headers:

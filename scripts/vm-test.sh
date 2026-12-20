@@ -166,6 +166,11 @@ app_flow() {
   else
     echo "entrada do túnel: cookie adv_access SEM Secure"; return 1
   fi
+  if grep -qi '^x-robots-tag: noindex' <<<"$hdr"; then
+    echo "entrada do túnel: X-Robots-Tag noindex"
+  else
+    echo "entrada do túnel: falta X-Robots-Tag noindex"; return 1
+  fi
 }
 public_hosts() {
   # Só quando a publicação está configurada no .env. Passa se a Cloudflare alcançou a origem:
@@ -177,6 +182,11 @@ public_hosts() {
     echo "$url → $code"
     [[ "$code" =~ ^(200|302|401|403)$ ]] || ok=1
   done
+  if curl -sS -o /dev/null -D - --max-time 15 "https://${SITE_PUBLIC_HOST}/" | grep -qi '^x-robots-tag: noindex'; then
+    echo "site público com X-Robots-Tag noindex"
+  else
+    echo "site público SEM X-Robots-Tag noindex"; ok=1
+  fi
   return "$ok"
 }
 worker_running() {

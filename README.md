@@ -132,15 +132,10 @@ Telas: entrar, criar conta, confirmar e-mail, organizações, membros (papel e r
 | `advisor.btechsecurity.com.br`     | site público             |
 | `advisor-app.btechsecurity.com.br` | app, com a API em `/api` |
 
-1. No painel da Cloudflare: **Zero Trust → Networks → Tunnels → Create a tunnel** (Cloudflared).
-   Copie o token. Em **Public hostnames**, crie os dois hostnames acima apontando para
-   `http://traefik:8081` (cloudflared em contêiner) ou `http://127.0.0.1:8081` (cloudflared já
-   instalado na VM).
-2. No `infrastructure/docker/.env` da VM, preencha o bloco "Publicação pelo Cloudflare Tunnel" do
-   `.env.example` (hostnames, URLs, `COMPOSE_PROFILES=tunnel` e `CLOUDFLARE_TUNNEL_TOKEN`).
-3. `bash scripts/vm-test.sh` — sobe tudo (inclusive o `cloudflared`) e testa os hostnames públicos.
+Túnel **gerenciado localmente** pelo `cloudflared` instalado na VM: sem painel Zero Trust, o próprio
+`cloudflared` cria os registros DNS (CNAME) na zona. Ele entrega tudo na entrada exclusiva do túnel
+no Traefik (`127.0.0.1:8081`), que trata as requisições como HTTPS (cookies `Secure`) e acrescenta
+`X-Robots-Tag: noindex, nofollow` (nada indexado enquanto a marca não for definida). Passo a passo
+em [docs/TUNNEL.md](docs/TUNNEL.md).
 
-A entrada `:8081` do Traefik é exclusiva do túnel: ali toda requisição é tratada como HTTPS e os
-cookies saem com `Secure`. **Recomendado:** proteger os dois hostnames com **Cloudflare Access**
-(Zero Trust → Access → Applications, política por e-mail) enquanto for ambiente de teste. Ainda não
-há provedor de e-mail: os links de confirmação e de convite ficam no outbox do worker.
+Ainda não há provedor de e-mail: os links de confirmação e de convite ficam no outbox do worker.
