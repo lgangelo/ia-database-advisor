@@ -78,6 +78,23 @@ services:
       - 'traefik.http.routers.whoami.rule=Host(`whoami.localhost`)'
       - 'traefik.http.routers.whoami.entrypoints=web'
 
+  # Site público (S1-18). Sem porta publicada: só o Traefik o alcança, pela rede edge.
+  marketing:
+    build:
+      context: ../..
+      dockerfile: apps/marketing/Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: ${MARKETING_APP_URL:-http://app.localhost}
+        NEXT_PUBLIC_SITE_URL: ${MARKETING_SITE_URL:-http://localhost}
+    image: advisor-dev-marketing
+    networks: [edge]
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.http.routers.marketing.rule=Host(`localhost`) || Host(`www.localhost`)'
+      - 'traefik.http.routers.marketing.entrypoints=web'
+      - 'traefik.http.services.marketing.loadbalancer.server.port=3000'
+    restart: unless-stopped
+
 networks:
   edge:
   backend:
