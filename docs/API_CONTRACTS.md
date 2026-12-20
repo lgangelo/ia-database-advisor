@@ -45,6 +45,9 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 | `POST /auth/refresh` | cookie refresh | → `204` + cookies rotacionados. Reuso de refresh revogado → revoga a família inteira. |
 | `POST /auth/logout` | sessão | → `204`, revoga a sessão. |
 | `GET /me` | sessão | `{ user, memberships: [{ organization: {id,name,slug}, role }] }` |
+| `GET /me/sessions` | sessão | `{ items: [{ id, current, userAgent, ip, createdAt, lastSeenAt, expiresAt }] }`: uma linha por aparelho; o `id` é o da família de rotação e não muda no refresh. **E01-22** |
+| `DELETE /me/sessions/:id` | sessão + CSRF | `204`. Encerra a sessão na hora (access e refresh). Se for a atual, apaga os cookies. Sessão de outro usuário ou já encerrada → `404`. **E01-22** |
+| `POST /me/sessions/revoke-others` | sessão + CSRF | `{ revoked }`: encerra todas menos a atual. **E01-22** |
 | `GET /orgs` | sessão | organizações do usuário |
 | `POST /orgs` | sessão + e-mail verificado | `{ name }` → `201 { organization }`; criador vira `owner`; audit |
 | `GET /orgs/:orgId` | membro | `{ organization, role }` |

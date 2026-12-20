@@ -324,6 +324,95 @@ describe('redefinição de senha (E01-21)', () => {
   });
 });
 
+describe('sessões ativas (E01-22)', () => {
+  async function userWithTwoDevices(email: string) {
+    await auth.register({ email, password: 'senha-muito-segura', name: 'Eva' });
+    const notebook = await auth.login(
+      { email, password: 'senha-muito-segura' },
+      { userAgent: 'Notebook', ip: '203.0.113.10' },
+    );
+    const celular = await auth.login(
+      { email, password: 'senha-muito-segura' },
+      { userAgent: 'Celular', ip: '203.0.113.20' },
+    );
+    return { notebook, celular };
+  }
+
+  it('lista uma linha por aparelho, marca a atual e mantém o id após o refresh', async () => {
+    const { notebook } = await userWithTwoDevices('eva@exemplo.test');
+    const list = await auth.listSessions(notebook.user.id, notebook.sessionId);
+    expect(list.items).toHaveLength(2);
+    expect(list.items[0]).toMatchObject({
+      current: true,
+      userAgent: 'Notebook',
+      ip: '203.0.113.10',
+    });
+    expect(list.items[1]).toMatchObject({ current: false, userAgent: 'Celular' });
+
+    const rotated = await auth.refresh(notebook.refreshToken, { userAgent: 'Notebook' });
+    const after = await auth.listSessions(rotated.user.id, rotated.sessionId);
+    expect(after.items).toHaveLength(2);
+    expect(after.items.find((i) => i.current)!.id).toBe(list.items[0]!.id);
+  });
+
+  it('encerrar outro aparelho derruba access e refresh dele, não o atual', async () => {
+    const { notebook, celular } = await userWithTwoDevices('ivo@exemplo.test');
+    const other = (await auth.listSessions(notebook.user.id, notebook.sessionId)).items.find(
+      (i) => !i.current,
+    )!;
+    const res = await auth.revokeSession(notebook.user.id, other.id, notebook.sessionId);
+    expect(res.current).toBe(false);
+    await expect(auth.authenticate(celular.accessToken)).rejects.toMatchObject({
+      code: 'AUTH_UNAUTHENTICATED',
+    });
+    await expect(auth.refresh(celular.refreshToken)).rejects.toMatchObject({
+      code: 'AUTH_SESSION_REVOKED',
+    });
+    await expect(auth.authenticate(notebook.accessToken)).resolves.toBeTruthy();
+    // Já encerrada → NOT_FOUND.
+    await expect(
+      auth.revokeSession(notebook.user.id, other.id, notebook.sessionId),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('não encerra sessão de outro usuário', async () => {
+    const a = await userWithTwoDevices('lia@exemplo.test');
+    const b = await userWithTwoDevices('rui@exemplo.test');
+    const ofB = (await auth.listSessions(b.notebook.user.id, b.notebook.sessionId)).items[0]!;
+    await expect(
+      auth.revokeSession(a.notebook.user.id, ofB.id, a.notebook.sessionId),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      auth.revokeSession(a.notebook.user.id, 'nao-e-uuid', a.notebook.sessionId),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(auth.authenticate(b.notebook.accessToken)).resolves.toBeTruthy();
+  });
+
+  it('encerrar a sessão atual informa current=true', async () => {
+    const { notebook } = await userWithTwoDevices('teo@exemplo.test');
+    const mine = (await auth.listSessions(notebook.user.id, notebook.sessionId)).items.find(
+      (i) => i.current,
+    )!;
+    const res = await auth.revokeSession(notebook.user.id, mine.id, notebook.sessionId);
+    expect(res.current).toBe(true);
+    await expect(auth.authenticate(notebook.accessToken)).rejects.toMatchObject({
+      code: 'AUTH_UNAUTHENTICATED',
+    });
+  });
+
+  it('sair dos outros aparelhos mantém só a sessão atual', async () => {
+    const { notebook, celular } = await userWithTwoDevices('ana.s@exemplo.test');
+    const res = await auth.revokeOtherSessions(notebook.user.id, notebook.sessionId);
+    expect(res.revoked).toBe(1);
+    await expect(auth.authenticate(celular.accessToken)).rejects.toMatchObject({
+      code: 'AUTH_UNAUTHENTICATED',
+    });
+    await expect(auth.authenticate(notebook.accessToken)).resolves.toBeTruthy();
+    const list = await auth.listSessions(notebook.user.id, notebook.sessionId);
+    expect(list.items.map((i) => i.current)).toEqual([true]);
+  });
+});
+
 describe('auditoria', () => {
   it('registra cadastro, login, falha e logout sem dados sensíveis', async () => {
     const actions = await auditActions();
@@ -335,6 +424,8 @@ describe('auditoria', () => {
       'auth.logout',
       'auth.password_reset_requested',
       'auth.password_reset',
+      'auth.session_revoked',
+      'auth.sessions_revoked_others',
     ]) {
       expect(actions).toContain(a);
     }

@@ -8,15 +8,28 @@ import {
   resetPasswordRequestSchema,
   verifyEmailRequestSchema,
   type ForgotPasswordRequest,
+  type ListSessionsResponse,
   type LoginRequest,
   type MeResponse,
   type RegisterRequest,
   type ResetPasswordRequest,
+  type RevokeOtherSessionsResponse,
   type User,
   type VerifyEmailRequest,
 } from '@advisor/contracts';
 import { AppError, type Clock } from '@advisor/core';
-import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { ApiConfig } from '../config';
 import { RateLimit } from '../http/rate-limit';
@@ -146,10 +159,47 @@ export class AuthController {
 
 @Controller('api/v1/me')
 export class MeController {
-  constructor(@Inject(AUTH_SERVICE) private readonly auth: AuthService) {}
+  constructor(
+    @Inject(AUTH_SERVICE) private readonly auth: AuthService,
+    @Inject(CONFIG) private readonly config: ApiConfig,
+  ) {}
 
   @Get()
   me(@CurrentAuth() auth: AuthContext): Promise<MeResponse> {
     return this.auth.me(auth.userId);
+  }
+
+  /** Sessões ativas (E01-22). */
+  @Get('sessions')
+  sessions(@CurrentAuth() auth: AuthContext): Promise<ListSessionsResponse> {
+    return this.auth.listSessions(auth.userId, auth.sessionId);
+  }
+
+  /** Encerra os outros aparelhos; a sessão atual continua. */
+  @Post('sessions/revoke-others')
+  @HttpCode(200)
+  revokeOthers(
+    @CurrentAuth() auth: AuthContext,
+    @Req() req: Request,
+  ): Promise<RevokeOtherSessionsResponse> {
+    return this.auth.revokeOtherSessions(auth.userId, auth.sessionId, requestMeta(req));
+  }
+
+  /** Encerra uma sessão; se for a atual, apaga também os cookies deste navegador. */
+  @Delete('sessions/:sessionId')
+  @HttpCode(204)
+  async revoke(
+    @CurrentAuth() auth: AuthContext,
+    @Param('sessionId') sessionId: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    const { current } = await this.auth.revokeSession(
+      auth.userId,
+      sessionId,
+      auth.sessionId,
+      requestMeta(req),
+    );
+    if (current) clearSessionCookies(res, cookieSecure(this.config, req));
   }
 }

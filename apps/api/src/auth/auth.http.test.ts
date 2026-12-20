@@ -21,6 +21,8 @@ const session = (n: number): IssuedSession => ({
   refreshExpiresAt: new Date('2027-01-19T12:00:00Z'),
 });
 const calls: string[] = [];
+const FAMILY_OTHER = '0193a000-0000-7000-8000-000000000001';
+const FAMILY_CURRENT = '0193a000-0000-7000-8000-000000000002';
 const fakeAuth: Pick<AuthService, keyof AuthService> = {
   register: async () => void calls.push('register'),
   verifyEmail: async () => void calls.push('verify'),
@@ -58,6 +60,30 @@ const fakeAuth: Pick<AuthService, keyof AuthService> = {
     return { userId: user.id, sessionId: `s${token.slice(7)}` };
   },
   me: async () => ({ user, memberships: [] }),
+  listSessions: async (_userId, current) => ({
+    items: [
+      {
+        id: 'f-atual',
+        current: current === 's1',
+        userAgent: 'Mozilla/5.0',
+        ip: '203.0.113.7',
+        createdAt: '2026-12-01T12:00:00.000Z',
+        lastSeenAt: '2026-12-01T12:00:00.000Z',
+        expiresAt: '2026-12-31T12:00:00.000Z',
+      },
+    ],
+  }),
+  revokeSession: async (_userId, familyId) => {
+    if (familyId !== FAMILY_OTHER && familyId !== FAMILY_CURRENT) {
+      throw new AppError('not_found', ErrorCodes.NOT_FOUND, 'Sessão não encontrada.');
+    }
+    calls.push(`revoke:${familyId}`);
+    return { current: familyId === FAMILY_CURRENT };
+  },
+  revokeOtherSessions: async (_userId, current) => {
+    calls.push(`revoke-others:${current}`);
+    return { revoked: 2 };
+  },
 };
 
 let h: Harness;
@@ -224,6 +250,70 @@ describe('CSRF', () => {
       .expect(204);
     expect(calls).toContain('logout:s1');
     expect(cookieMap(res).adv_access).toMatch(/Expires=Thu, 01 Jan 1970/);
+  });
+});
+
+describe('sessões ativas (E01-22)', () => {
+  // Cookies de uma sessão já aberta, sem passar pelo login (que tem rate limit de 10/min).
+  const asLoggedIn = () => ({
+    cookie: 'adv_access=access-1; adv_refresh=refresh-1; adv_csrf=csrf-teste',
+    csrf: 'csrf-teste',
+  });
+
+  it('lista as sessões e marca a atual; sem login → 401', async () => {
+    await http().get('/api/v1/me/sessions').expect(401);
+    const { cookie } = asLoggedIn();
+    const res = await http().get('/api/v1/me/sessions').set('Cookie', cookie).expect(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0].current).toBe(true);
+  });
+
+  it('encerrar sessão exige CSRF', async () => {
+    const { cookie } = asLoggedIn();
+    await http().delete(`/api/v1/me/sessions/${FAMILY_OTHER}`).set('Cookie', cookie).expect(403);
+    await http().post('/api/v1/me/sessions/revoke-others').set('Cookie', cookie).expect(403);
+  });
+
+  it('encerrar outra sessão → 204 sem apagar os cookies deste navegador', async () => {
+    const { cookie, csrf } = asLoggedIn();
+    const res = await http()
+      .delete(`/api/v1/me/sessions/${FAMILY_OTHER}`)
+      .set('Cookie', cookie)
+      .set('X-CSRF-Token', csrf)
+      .expect(204);
+    expect(calls).toContain(`revoke:${FAMILY_OTHER}`);
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('encerrar a sessão atual apaga os cookies', async () => {
+    const { cookie, csrf } = asLoggedIn();
+    const res = await http()
+      .delete(`/api/v1/me/sessions/${FAMILY_CURRENT}`)
+      .set('Cookie', cookie)
+      .set('X-CSRF-Token', csrf)
+      .expect(204);
+    expect(cookieMap(res).adv_access).toMatch(/Expires=Thu, 01 Jan 1970/);
+  });
+
+  it('sessão desconhecida → 404', async () => {
+    const { cookie, csrf } = asLoggedIn();
+    const res = await http()
+      .delete('/api/v1/me/sessions/nao-existe')
+      .set('Cookie', cookie)
+      .set('X-CSRF-Token', csrf)
+      .expect(404);
+    expect(res.body.code).toBe('NOT_FOUND');
+  });
+
+  it('sair dos outros aparelhos mantém a sessão atual', async () => {
+    const { cookie, csrf } = asLoggedIn();
+    const res = await http()
+      .post('/api/v1/me/sessions/revoke-others')
+      .set('Cookie', cookie)
+      .set('X-CSRF-Token', csrf)
+      .expect(200);
+    expect(res.body).toEqual({ revoked: 2 });
+    expect(calls).toContain('revoke-others:s1');
   });
 });
 

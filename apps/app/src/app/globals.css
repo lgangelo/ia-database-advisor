@@ -152,6 +152,23 @@ a:hover {
   text-overflow: ellipsis;
 }
 
+.app-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+
+.app-header-actions a {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  text-decoration: none;
+}
+
+.app-header-actions a:hover {
+  color: var(--color-text);
+}
+
 .app-header button {
   min-height: 2.25rem;
   padding: 0.35rem 0.9rem;
@@ -674,4 +691,14 @@ td select {
 main > *,
 .page-head > * {
   min-width: 0;
+}
+
+/* ---------------------------------------------------------------- Sessões */
+td.mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+}
+
+.current-chip {
+  margin-left: var(--space-2);
 }

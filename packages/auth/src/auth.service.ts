@@ -7,8 +7,10 @@ import {
   type RegisterRequest,
   type ResetPasswordRequest,
   type User,
+  type ListSessionsResponse,
+  type RevokeOtherSessionsResponse,
 } from '@advisor/contracts';
-import { AppError, type Clock, type Logger, newId } from '@advisor/core';
+import { AppError, type Clock, type Logger, isUuid, newId } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type pg from 'pg';
 import {
@@ -61,6 +63,9 @@ const invalidCredentials = () =>
   );
 const unauthenticated = () =>
   new AppError('unauthenticated', ErrorCodes.AUTH_UNAUTHENTICATED, 'Sessão inválida ou expirada.');
+
+const sessionNotFound = () =>
+  new AppError('not_found', ErrorCodes.NOT_FOUND, 'Sessão não encontrada.');
 
 function toUser(row: Pick<UserRow, 'id' | 'email' | 'name' | 'email_verified_at'>): User {
   return {
@@ -463,6 +468,98 @@ export class AuthService {
         requestId: meta.requestId ?? null,
         ip: meta.ip ?? null,
       });
+    });
+  }
+
+  /** Sessões ativas do usuário, uma por família de rotação; a atual vem marcada. */
+  async listSessions(userId: string, currentSessionId: string): Promise<ListSessionsResponse> {
+    const { rows } = await this.deps.pool.query<{
+      id: string;
+      family_id: string;
+      user_agent: string | null;
+      ip: string | null;
+      started_at: Date;
+      last_seen_at: Date;
+      expires_at: Date;
+    }>(
+      `SELECT s.id, s.family_id, s.user_agent, host(s.ip) AS ip,
+              coalesce(s.last_used_at, s.created_at) AS last_seen_at, s.expires_at,
+              (SELECT min(f.created_at) FROM sessions f WHERE f.family_id = s.family_id) AS started_at
+         FROM sessions s
+        WHERE s.user_id = $1 AND s.revoked_at IS NULL AND s.expires_at > $2
+        ORDER BY s.id = $3 DESC, last_seen_at DESC`,
+      [userId, this.now(), currentSessionId],
+    );
+    return {
+      items: rows.map((r) => ({
+        id: r.family_id,
+        current: r.id === currentSessionId,
+        userAgent: r.user_agent,
+        ip: r.ip,
+        createdAt: r.started_at.toISOString(),
+        lastSeenAt: r.last_seen_at.toISOString(),
+        expiresAt: r.expires_at.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Encerra uma sessão (família) do próprio usuário. Retorna se era a sessão atual, para a API
+   * apagar os cookies deste navegador. Família alheia ou já encerrada → NOT_FOUND.
+   */
+  async revokeSession(
+    userId: string,
+    familyId: string,
+    currentSessionId: string,
+    meta: RequestMeta = {},
+  ): Promise<{ current: boolean }> {
+    if (!isUuid(familyId)) throw sessionNotFound();
+    return withTenant(this.deps.pool, {}, async ({ client }) => {
+      const { rows } = await client.query<{ id: string }>(
+        `UPDATE sessions SET revoked_at = $3, revoked_reason = 'user_revoked'
+          WHERE family_id = $1 AND user_id = $2 AND revoked_at IS NULL
+          RETURNING id`,
+        [familyId, userId, this.now()],
+      );
+      if (!rows.length) throw sessionNotFound();
+      await recordAudit(client, {
+        actorType: 'user',
+        actorId: userId,
+        action: 'auth.session_revoked',
+        targetType: 'session',
+        targetId: familyId,
+        requestId: meta.requestId ?? null,
+        ip: meta.ip ?? null,
+      });
+      return { current: rows.some((r) => r.id === currentSessionId) };
+    });
+  }
+
+  /** Encerra todas as sessões do usuário menos a atual ("sair dos outros aparelhos"). */
+  async revokeOtherSessions(
+    userId: string,
+    currentSessionId: string,
+    meta: RequestMeta = {},
+  ): Promise<RevokeOtherSessionsResponse> {
+    return withTenant(this.deps.pool, {}, async ({ client }) => {
+      const { rowCount } = await client.query(
+        `UPDATE sessions SET revoked_at = $3, revoked_reason = 'user_revoked_others'
+          WHERE user_id = $1 AND revoked_at IS NULL
+            AND family_id <> (SELECT family_id FROM sessions WHERE id = $2 AND user_id = $1)`,
+        [userId, currentSessionId, this.now()],
+      );
+      const revoked = rowCount ?? 0;
+      await recordAudit(client, {
+        actorType: 'user',
+        actorId: userId,
+        action: 'auth.sessions_revoked_others',
+        targetType: 'user',
+        targetId: userId,
+        requestId: meta.requestId ?? null,
+        ip: meta.ip ?? null,
+        metadata: { revoked },
+      });
+      return { revoked };
     });
   }
 

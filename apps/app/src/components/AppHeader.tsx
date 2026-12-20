@@ -22,9 +22,12 @@ export function AppHeader() {
         <BrandMark />
         {PRODUCT_NAME}
       </a>
-      <button className="secondary" onClick={logout} disabled={leaving}>
-        Sair
-      </button>
+      <nav className="app-header-actions" aria-label="Conta">
+        <a href="/conta/sessoes">Sessões</a>
+        <button className="secondary" onClick={logout} disabled={leaving}>
+          Sair
+        </button>
+      </nav>
     </header>
   );
 }

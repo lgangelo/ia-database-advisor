@@ -49,3 +49,25 @@ export const meResponseSchema = z.object({
   memberships: z.array(membershipSummarySchema),
 });
 export type MeResponse = z.infer<typeof meResponseSchema>;
+
+/**
+ * Sessão ativa do usuário (E01-22). O id é o da família de rotação: continua o mesmo enquanto o
+ * refresh token é trocado, então serve para encerrar a sessão em outro aparelho.
+ */
+export const activeSessionSchema = z.object({
+  id: z.string(),
+  current: z.boolean(),
+  userAgent: z.string().nullable(),
+  ip: z.string().nullable(),
+  createdAt: z.string(),
+  /** Último login ou refresh neste aparelho. */
+  lastSeenAt: z.string(),
+  expiresAt: z.string(),
+});
+export type ActiveSession = z.infer<typeof activeSessionSchema>;
+
+export const listSessionsResponseSchema = z.object({ items: z.array(activeSessionSchema) });
+export type ListSessionsResponse = z.infer<typeof listSessionsResponseSchema>;
+
+export const revokeOtherSessionsResponseSchema = z.object({ revoked: z.number().int() });
+export type RevokeOtherSessionsResponse = z.infer<typeof revokeOtherSessionsResponseSchema>;

@@ -21,6 +21,7 @@ Até lá, fale diretamente com o responsável pelo repositório; não abra issue
 | Verificação de e-mail | token aleatório de 256 bits, guardado só como SHA-256, uso único, 24 h | `auth.service.ts` |
 | Criar organização, aceitar convite | exigem e-mail verificado | `packages/organizations` |
 
+| Sessões ativas (E01-22) | o usuário lista os aparelhos (navegador, IP, datas) e encerra um ou todos os outros; vale na hora, porque cada requisição confere se a sessão foi revogada; só enxerga e encerra as próprias sessões; auditado (`auth.session_revoked`, `auth.sessions_revoked_others`) | `auth.service.ts`, `/conta/sessoes` |
 | Redefinição de senha (E01-21) | pedido com resposta neutra (`202`); link de uso único válido por 1 h, só o SHA-256 no banco; no máximo 1 e-mail por conta por minuto e cada pedido invalida os links anteriores; ao trocar, **todas** as sessões são encerradas, a conta é desbloqueada e o e-mail é dado como confirmado | `auth.service.ts`, migration `0002` |
 
 Pendente: MFA, SSO.

@@ -271,9 +271,9 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 
 | Tarefa | Status | Validação |
 |---|---|---|
-| E01-21 Reset de senha | ✔ código pronto | migration `0002`; `POST /auth/password/forgot` (neutro, 1 e-mail/min por conta) e `/reset` (uso único, 1 h, encerra todas as sessões, desbloqueia); template `password_reset`; telas `/esqueci-senha` e `/redefinir-senha`; 5 testes HTTP, 6 de integração, 1 de template, 1 do cliente; fluxo no `vm-test.sh`. **Aguardando VM** |
-| Redesign visual (site e app, tema provisório) | em andamento | — |
-| E01-22 Gestão de sessões | pendente | — |
+| E01-21 Reset de senha | ✔ validado na VM | migration `0002`; `POST /auth/password/forgot` (neutro, 1 e-mail/min por conta) e `/reset` (uso único, 1 h, encerra todas as sessões, desbloqueia); template `password_reset`; telas `/esqueci-senha` e `/redefinir-senha`; 5 testes HTTP, 6 de integração, 1 de template, 1 do cliente; fluxo no `vm-test.sh`.  |
+| Redesign visual (site e app, tema provisório) | ✔ feito | tema escuro em `tokens.css` (provisório, P-10); site conferido no túnel |
+| E01-22 Gestão de sessões | ✔ código pronto | `GET /me/sessions`, `DELETE /me/sessions/:id`, `POST /me/sessions/revoke-others`; tela `/conta/sessoes` com link no cabeçalho; 6 testes HTTP, 5 de integração, 1 do cliente; fluxo no `vm-test.sh`. **Aguardando VM** |
 | E01-23 Encerramento de organização | pendente | — |
 | E01-24 Observabilidade base | pendente | — |
 | E01-25 Imagens de produção + compose de staging | pendente | — |

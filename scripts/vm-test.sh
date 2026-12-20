@@ -164,6 +164,15 @@ app_flow() {
   echo "membros ok; sem CSRF a escrita é recusada:"
   local code; code="$("${c[@]/-fsS/-sS}" -o /dev/null -w '%{http_code}' -X PATCH "$base/orgs/$org" -d '{"name":"Sem CSRF"}')"
   echo "  PATCH sem X-CSRF-Token → $code"
+  # Sessões (E01-22): um segundo login abre outra sessão; "sair dos outros aparelhos" encerra só ela.
+  curl -fsS --resolve "app.localhost:${port}:${host}" -H 'Content-Type: application/json' -o /dev/null \
+    -X POST "$base/auth/login" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\"}" || return 1
+  local sessions; sessions="$("${c[@]}" "$base/me/sessions")" || return 1
+  [[ "$(grep -o '"current":' <<<"$sessions" | wc -l)" -eq 2 && "$sessions" == *'"current":true'* ]] \
+    || { echo "sessões: esperava 2, sendo uma a atual: $sessions"; return 1; }
+  local others; others="$("${c[@]}" -X POST "$base/me/sessions/revoke-others" -H "X-CSRF-Token: $csrf")" || return 1
+  [[ "$others" == '{"revoked":1}' ]] || { echo "sair dos outros aparelhos: $others"; return 1; }
+  echo "sessões: 2 abertas; sair dos outros aparelhos encerrou 1 e manteve a atual"
   # Entrada do túnel (8081): a mesma sessão sai com cookies Secure (COOKIE_SECURE=auto).
   local tunnel; tunnel="$(grep -E '^TRAEFIK_TUNNEL_BIND=' infrastructure/docker/.env | cut -d= -f2)"
   tunnel="${tunnel:-127.0.0.1:8081}"
@@ -288,7 +297,7 @@ step "worker: consumidor da fila notifications.email iniciado" worker_running
 step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
-step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → redefinir senha" app_flow
+step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → sessões → redefinir senha" app_flow
 if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
   step "publicação pela Cloudflare (hostnames públicos)" public_hosts
 fi

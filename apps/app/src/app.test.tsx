@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, errorMessage, safeNext } from '@/lib/api';
+import { deviceLabel } from '@/lib/device';
 import { assignableRoles, canManageMembers } from '@/lib/roles';
 
 function jsonResponse(status: number, body?: unknown): Response {
@@ -145,5 +146,25 @@ describe('papéis na interface', () => {
     expect(assignableRoles('admin')).not.toContain('owner');
     expect(assignableRoles('owner')).toContain('owner');
     expect(assignableRoles('member')).toEqual([]);
+  });
+});
+
+describe('rótulo do aparelho nas sessões', () => {
+  it('reconhece navegador e sistema comuns', () => {
+    expect(
+      deviceLabel(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0',
+      ),
+    ).toBe('Edge no Windows');
+    expect(
+      deviceLabel(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      ),
+    ).toBe('Safari no iOS');
+    expect(
+      deviceLabel('Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'),
+    ).toBe('Firefox no Linux');
+    expect(deviceLabel('curl/8.11.0')).toBe('curl');
+    expect(deviceLabel(null)).toBe('Aparelho desconhecido');
   });
 });
