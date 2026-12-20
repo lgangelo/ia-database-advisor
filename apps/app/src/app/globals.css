@@ -708,3 +708,9 @@ td.mono {
 .danger-zone {
   border-color: var(--color-danger-border);
 }
+
+.notice-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

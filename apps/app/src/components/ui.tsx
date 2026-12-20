@@ -54,7 +54,8 @@ export function Notice({
       className={kind === 'error' ? 'notice error' : 'notice'}
       role={kind === 'error' ? 'alert' : 'status'}
     >
-      {children}
+      {/* Um só filho flex: texto, negrito e links fluem juntos (sem virar colunas). */}
+      <div className="notice-body">{children}</div>
     </div>
   );
 }
