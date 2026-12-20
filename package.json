@@ -14,7 +14,8 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "test:integration": "turbo run test:integration"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

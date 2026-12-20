@@ -11,6 +11,7 @@ O modelo é entregue em camadas. A **Camada 1** é detalhada (entra na Sprint 1)
 
 | Regra | Implementação |
 |---|---|
+| Schema | Tabelas da aplicação no schema `advisor`; `public` só para extensões (T-16). |
 | Identificador | `id uuid PRIMARY KEY` gerado na aplicação (UUIDv7). Sem IDs sequenciais expostos. |
 | Tenant | `organization_id uuid NOT NULL REFERENCES organizations(id)` em toda tabela de negócio com tenant. Exceções explícitas: `users`, catálogo global (`products`, `plans`, `plan_versions`…), tabelas de identidade. |
 | Tempo | `timestamptz`, sempre UTC. `created_at`/`updated_at NOT NULL DEFAULT now()`; `updated_at` mantido pela aplicação. |
@@ -34,7 +35,17 @@ CREATE POLICY tenant_isolation ON <t>
   WITH CHECK (organization_id = current_setting('app.org_id', true)::uuid);
 ```
 
-   A API abre uma transação por request com `SET LOCAL app.org_id = $1`. Sem a variável, a política não retorna linhas (falha fechada).
+   A API abre uma transação por request (`withTenant`) e define `app.org_id`, `app.user_id` e, no aceite de convite, `app.invitation_token_hash` com `set_config(..., true)` (equivale a `SET LOCAL`). As políticas leem esses valores pelas funções `advisor.current_org_id()`, `advisor.current_user_id()` e `advisor.current_invitation_token_hash()`, que devolvem NULL quando o valor está ausente ou vazio: sem contexto, nenhuma linha (falha fechada).
+
+   **Implementado** em `packages/database/migrations/0001_identity_orgs_audit.sql`, com políticas separadas por operação:
+
+   | Tabela | SELECT | INSERT / UPDATE |
+   |---|---|---|
+   | organizations | org ativa **ou** membro ativo (`app.user_id`) | só a org ativa |
+   | memberships | org ativa **ou** as do próprio usuário | só a org ativa |
+   | invitations | org ativa **ou** quem tem o hash do token | org ativa (UPDATE também pelo hash, para o aceite) |
+   | audit_logs | org ativa | org ativa ou evento global (`organization_id` NULL); sem UPDATE/DELETE |
+   | users, sessions, email_verification_tokens | sem RLS (identidade global); acesso restrito ao módulo `auth` | — |
 3. **Papéis de banco**: `advisor_migrator` (dono do schema, roda migrations) e `advisor_app` (DML apenas, **sem** `BYPASSRLS`). Operações sistêmicas cross-tenant (ex.: job de expiração de trial) usam um papel `advisor_system` dedicado, auditado, usado somente pelo worker.
 4. **Testes**: suíte `tenant-isolation` cria duas organizações e verifica, para cada endpoint e cada repositório, que a org A não lê/altera dados da org B — inclusive com o RLS sendo a única barreira (teste que desliga o filtro da aplicação).
 

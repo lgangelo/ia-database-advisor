@@ -237,3 +237,19 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | 7 | Começar a rascunhar os scripts de coleta SQL Server e Oracle em paralelo às Sprints 1–4 (seu conhecimento + revisão minha), já no formato `agent/scripts/` | você + eu | Sprints 5 e 7 |
 | 8 | Listar 5–10 empresas candidatas a piloto (com SQL Server, de preferência com ERP nacional) e agendar as entrevistas sugeridas na pesquisa | você | piloto na Sprint 6 |
 | 9 | Iniciar a Sprint 1 (S1-01 em diante) | eu | — |
+
+---
+
+## 5. Status da Sprint 1
+
+| Tarefa | Status | Validação |
+|---|---|---|
+| S1-01 Monorepo | ✔ feito | `pnpm verify` local e CI |
+| S1-02 Lint de fronteiras | ✔ feito | 4 testes + execução no `pnpm lint` |
+| S1-03 Compose de desenvolvimento | ✔ feito | VM: compose sobe, healthchecks e Traefik ok (rodada `f1fe351`) |
+| S1-04 `packages/config` | ✔ feito | 3 testes |
+| S1-05 `packages/core` | ✔ feito | 8 testes |
+| S1-06 `packages/database` (pool, migrations, `withTenant`) | ✔ código pronto | 3 testes unitários; integração **aguardando VM** |
+| S1-07 Migration da Camada 1 + RLS | ✔ código pronto | validado em PostgreSQL embutido (PGlite); suíte de integração **aguardando VM** |
+| S1-19 CI | ✔ feito | GitHub Actions (`pnpm verify`) |
+| S1-08 a S1-18, S1-20 | pendente | — |

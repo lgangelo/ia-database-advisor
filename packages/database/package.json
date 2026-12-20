@@ -1,0 +1,29 @@
+{
+  "name": "@advisor/database",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Acesso ao PostgreSQL: pool, migrations SQL versionadas, contexto de tenant (RLS) e schema Drizzle.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\"",
+    "test:integration": "vitest run int.test --no-file-parallelism",
+    "migrate": "node dist/cli/migrate.js"
+  },
+  "dependencies": {
+    "@advisor/config": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

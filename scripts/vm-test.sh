@@ -41,10 +41,32 @@ unit_tests()    {
     pnpm install --frozen-lockfile
     pnpm verify"
 }
+integration_tests() {
+  # Testes de integração contra o PostgreSQL da VM (banco advisor_test, recriado a cada execução).
+  # --network host: o contêiner alcança o PostgreSQL em 127.0.0.1 como o próprio host.
+  set -a; . infrastructure/docker/.env; set +a
+  git archive --format=tar HEAD | docker run --rm -i --network host \
+    -e PGHOST="${PGHOST:-127.0.0.1}" -e PGPORT="${PGPORT:-5432}" -e ADVISOR_TEST_DB=advisor_test \
+    -e ADVISOR_MIGRATOR_PASSWORD -e ADVISOR_APP_PASSWORD \
+    "$NODE_IMAGE" bash -euo pipefail -c "
+    mkdir /repo && cd /repo && tar -x
+    npm i -g pnpm@${PNPM_VERSION} >/dev/null 2>&1
+    pnpm install --frozen-lockfile
+    pnpm test:integration"
+}
 compose_up()    { "${COMPOSE[@]}" up -d --wait --wait-timeout 120; }
 no_public_ports() {
   # Redis e VictoriaMetrics não podem ter porta publicada no host.
-  ! "${COMPOSE[@]}" port redis 6379 && ! "${COMPOSE[@]}" port victoriametrics 8428
+  # (O "docker compose port" de versões recentes imprime ":0" e sai com 0 quando não há porta,
+  #  por isso olhamos as portas publicadas do contêiner diretamente.)
+  local svc cid published
+  for svc in redis victoriametrics; do
+    cid="$("${COMPOSE[@]}" ps -q "$svc")"
+    [[ -n "$cid" ]] || { echo "serviço $svc não está rodando"; return 1; }
+    published="$(docker port "$cid")"
+    if [[ -n "$published" ]]; then echo "$svc publica portas: $published"; return 1; fi
+    echo "$svc: nenhuma porta publicada"
+  done
 }
 traefik_route() {
   local bind; bind="$(grep -E '^TRAEFIK_BIND=' infrastructure/docker/.env | cut -d= -f2)"
@@ -57,8 +79,12 @@ postgres_checks() {
     -U advisor_migrator -d advisor_test -v ON_ERROR_STOP=1 -Atc 'select version()' &&
   PGPASSWORD="$ADVISOR_APP_PASSWORD" psql -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" \
     -U advisor_app -d advisor_test -v ON_ERROR_STOP=1 -Atc \
-    "select case when rolbypassrls or rolsuper then 'ERRO: advisor_app ignora RLS' else 'ok' end from pg_roles where rolname = current_user" |
-    tee /dev/stderr | grep -qx ok
+    "select case when rolbypassrls or rolsuper then 'ERRO: advisor_app ignora RLS' else 'ok' end from pg_roles where rolname = current_user" \
+    >"$LOG.pg" 2>&1
+  # Não usar "tee /dev/stderr": reabrir /dev/stderr trunca o arquivo de log.
+  local out; out="$(cat "$LOG.pg")"; rm -f "$LOG.pg"
+  echo "advisor_app: $out"
+  [[ "$out" == "ok" ]]
 }
 
 # --- execução ---
@@ -70,6 +96,7 @@ step "docker compose up (redis, victoriametrics, traefik)" compose_up
 step "redis e victoriametrics sem porta publicada" no_public_ports
 step "roteamento do traefik (whoami.localhost)" traefik_route
 step "postgresql: conexão e papel advisor_app sem BYPASSRLS" postgres_checks
+step "testes de integração (migrations, RLS e permissões no PostgreSQL)" integration_tests
 
 echo
 echo "===== RESUMO vm-test ($(git rev-parse --short HEAD 2>/dev/null)) ====="
