@@ -43,6 +43,7 @@ unit_tests()    {
 }
 integration_tests() {
   # Testes de integração contra o PostgreSQL da VM (banco advisor_test, recriado a cada execução).
+  # Os testes que precisam de Redis ficam "skipped" aqui (sem REDIS_URL): ver redis_integration_tests.
   # --network host: o contêiner alcança o PostgreSQL em 127.0.0.1 como o próprio host.
   set -a; . infrastructure/docker/.env; set +a
   git archive --format=tar HEAD | docker run --rm -i --network host \
@@ -54,13 +55,44 @@ integration_tests() {
     pnpm install --frozen-lockfile
     pnpm test:integration"
 }
-compose_up()    { "${COMPOSE[@]}" up -d --wait --wait-timeout 120; }
+redis_integration_tests() {
+  # O Redis do compose não publica porta e a rede advisor-dev_backend é interna (sem internet);
+  # um contêiner também não pode usar --network host junto com outra rede. Solução mais simples:
+  # o contêiner de testes nasce na rede padrão (bridge, com internet para o pnpm install) e é
+  # conectado TAMBÉM à advisor-dev_backend antes de iniciar; lá o nome "redis" resolve pelo DNS
+  # do Docker. Os testes usam prefixo de chaves aleatório: não disputam jobs com o worker do compose.
+  set -a; . infrastructure/docker/.env; set +a
+  local cid
+  cid="$(REDIS_URL="redis://:${REDIS_PASSWORD}@redis:6379" docker create -i --rm -e REDIS_URL "$NODE_IMAGE" \
+    bash -euo pipefail -c "
+      mkdir /repo && cd /repo && tar -x
+      npm i -g pnpm@${PNPM_VERSION} >/dev/null 2>&1
+      pnpm install --frozen-lockfile
+      pnpm turbo run test:integration --filter @advisor/notifications --filter @advisor/worker")" ||
+    return 1
+  docker network connect advisor-dev_backend "$cid" || { docker rm -f "$cid"; return 1; }
+  git archive --format=tar HEAD | docker start -ai "$cid"
+}
+compose_up()    { "${COMPOSE[@]}" up -d --build --wait --wait-timeout 180; }
+worker_running() {
+  # O worker do compose conectou no Redis e iniciou o consumidor da fila de e-mail.
+  local _
+  for _ in $(seq 1 30); do
+    if "${COMPOSE[@]}" logs worker 2>&1 | grep -q 'consumidor iniciado'; then
+      echo "worker: consumidor iniciado"
+      return 0
+    fi
+    sleep 1
+  done
+  "${COMPOSE[@]}" logs --tail 30 worker
+  return 1
+}
 no_public_ports() {
-  # Redis e VictoriaMetrics não podem ter porta publicada no host.
+  # Redis, VictoriaMetrics e worker não podem ter porta publicada no host.
   # (O "docker compose port" de versões recentes imprime ":0" e sai com 0 quando não há porta,
   #  por isso olhamos as portas publicadas do contêiner diretamente.)
   local svc cid published
-  for svc in redis victoriametrics; do
+  for svc in redis victoriametrics worker; do
     cid="$("${COMPOSE[@]}" ps -q "$svc")"
     [[ -n "$cid" ]] || { echo "serviço $svc não está rodando"; return 1; }
     published="$(docker port "$cid")"
@@ -92,11 +124,13 @@ postgres_checks() {
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
 step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
-step "docker compose up (redis, victoriametrics, traefik)" compose_up
-step "redis e victoriametrics sem porta publicada" no_public_ports
+step "docker compose up --build (redis, victoriametrics, traefik, worker)" compose_up
+step "redis, victoriametrics e worker sem porta publicada" no_public_ports
+step "worker: consumidor da fila notifications.email iniciado" worker_running
 step "roteamento do traefik (whoami.localhost)" traefik_route
 step "postgresql: conexão e papel advisor_app sem BYPASSRLS" postgres_checks
-step "testes de integração (migrations, RLS e permissões no PostgreSQL)" integration_tests
+step "testes de integração PostgreSQL (migrations, RLS e permissões)" integration_tests
+step "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests
 
 echo
 echo "===== RESUMO vm-test ($(git rev-parse --short HEAD 2>/dev/null)) ====="

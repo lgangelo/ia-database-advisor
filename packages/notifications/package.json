@@ -1,0 +1,24 @@
+{
+  "name": "@advisor/notifications",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Notificações: porta de e-mail, adapter de desenvolvimento, templates pt-BR e fila notifications.email.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\"",
+    "test:integration": "vitest run int.test --no-file-parallelism"
+  },
+  "dependencies": {
+    "@advisor/contracts": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "bullmq": "^6.9.0",
+    "ioredis": "^6.2.0"
+  }
+}

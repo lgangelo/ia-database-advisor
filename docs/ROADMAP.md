@@ -252,4 +252,6 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | S1-06 `packages/database` (pool, migrations, `withTenant`) | ✔ código pronto | 3 testes unitários; integração **aguardando VM** |
 | S1-07 Migration da Camada 1 + RLS | ✔ código pronto | validado em PostgreSQL embutido (PGlite); suíte de integração **aguardando VM** |
 | S1-19 CI | ✔ feito | GitHub Actions (`pnpm verify`) |
-| S1-08 a S1-18, S1-20 | pendente | — |
+| S1-10 Porta de e-mail + fila `notifications.email` (`packages/notifications`) | ✔ código pronto | 9 testes unitários (templates pt-BR com escape de HTML, validação do job, adapter de arquivo); integração com Redis **aguardando VM** |
+| S1-11 `apps/worker` (Nest application context + BullMQ, DLQ, graceful shutdown, Dockerfile) | ✔ código pronto | 11 testes unitários (roteamento para DLQ, processor, config); integração com Redis (outbox, DLQ, shutdown) **aguardando VM** |
+| S1-08, S1-09, S1-12 a S1-18, S1-20 | pendente | — |

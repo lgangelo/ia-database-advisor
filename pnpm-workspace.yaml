@@ -1,3 +1,8 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+# Scripts de instalação de dependências: negados por padrão; aqui ficam as decisões explícitas.
+# msgpackr-extract (opcional do bullmq) é só aceleração nativa; o msgpackr funciona em JS puro.
+allowBuilds:
+  msgpackr-extract: false
