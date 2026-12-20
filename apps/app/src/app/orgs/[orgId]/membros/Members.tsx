@@ -2,15 +2,19 @@
 
 import type { Invitation, Member, OrganizationWithRole, Page, Role } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useWorkspace } from '@/components/AppShell';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { assignableRoles, canManageMembers, ROLE_LABELS } from '@/lib/roles';
-import { CloseOrganization } from './CloseOrganization';
 
 const INVITABLE: Role[] = ['admin', 'member', 'viewer', 'billing'];
 
-export function OrgDetail({ orgId }: { orgId: string }) {
+/** Membros e convites da organização (convidar só para proprietário e administrador). */
+export function Members() {
+  const ws = useWorkspace();
+  const orgId = ws.org?.id ?? '';
   const [org, setOrg] = useState<OrganizationWithRole | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +44,10 @@ export function OrgDetail({ orgId }: { orgId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (window.location.hash === '#convidar') setInviteOpen(true);
+  }, []);
 
   async function act(fn: () => Promise<unknown>, done: string) {
     setBusy(true);
@@ -82,27 +90,64 @@ export function OrgDetail({ orgId }: { orgId: string }) {
 
   return (
     <>
-      <nav aria-label="Trilha" className="breadcrumb">
-        <ol>
-          <li>
-            <a href="/">Organizações</a>
-          </li>
-          <li aria-current="page">{org.organization.name}</li>
-        </ol>
-      </nav>
       <div className="page-head">
         <div>
-          <h1>{org.organization.name}</h1>
+          <p className="eyebrow">{org.organization.name}</p>
+          <h1>Membros</h1>
           <p className="muted">
-            Seu papel: <span className="role-chip">{ROLE_LABELS[org.role]}</span>
+            {members.length} {members.length === 1 ? 'pessoa' : 'pessoas'} com acesso. Seu papel:{' '}
+            <span className="role-chip">{ROLE_LABELS[org.role]}</span>
           </p>
         </div>
+        {manage && (
+          <button
+            type="button"
+            aria-expanded={inviteOpen}
+            aria-controls="convidar"
+            onClick={() => setInviteOpen((v) => !v)}
+          >
+            {inviteOpen ? 'Fechar' : 'Convidar pessoa'}
+          </button>
+        )}
       </div>
       {notice && <Notice>{notice}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
 
-      <section className="panel" aria-labelledby="membros">
-        <h2 id="membros">Membros</h2>
+      {manage && inviteOpen && (
+        <section className="panel panel-accent" id="convidar" aria-labelledby="convidar-titulo">
+          <h2 id="convidar-titulo">Convidar pessoa</h2>
+          <p className="muted">A pessoa recebe um link por e-mail, válido por 7 dias.</p>
+          <form onSubmit={invite} className="row" noValidate>
+            <Field
+              label="E-mail"
+              name="email"
+              type="email"
+              required
+              error={inviteApiErr?.fieldError('email')}
+            />
+            <div className="field">
+              <label htmlFor="role">Papel</label>
+              <select id="role" name="role" defaultValue="member">
+                {INVITABLE.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <button type="submit" disabled={busy}>
+                Enviar convite
+              </button>
+            </div>
+          </form>
+          {inviteError && !inviteApiErr?.fieldError('email') && (
+            <Notice kind="error">{errorMessage(inviteError)}</Notice>
+          )}
+        </section>
+      )}
+
+      <section className="panel panel-flush" aria-label="Lista de membros">
         <div className="table-wrap">
           <table>
             <thead>
@@ -177,37 +222,6 @@ export function OrgDetail({ orgId }: { orgId: string }) {
 
       {manage && (
         <>
-          <section className="panel" aria-labelledby="convidar">
-            <h2 id="convidar">Convidar pessoa</h2>
-            <form onSubmit={invite} className="row" noValidate>
-              <Field
-                label="E-mail"
-                name="email"
-                type="email"
-                required
-                error={inviteApiErr?.fieldError('email')}
-              />
-              <div className="field">
-                <label htmlFor="role">Papel</label>
-                <select id="role" name="role" defaultValue="member">
-                  {INVITABLE.map((r) => (
-                    <option key={r} value={r}>
-                      {ROLE_LABELS[r]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <button type="submit" disabled={busy}>
-                  Enviar convite
-                </button>
-              </div>
-            </form>
-            {inviteError && !inviteApiErr?.fieldError('email') && (
-              <Notice kind="error">{errorMessage(inviteError)}</Notice>
-            )}
-          </section>
-
           <section className="panel" aria-labelledby="pendentes">
             <h2 id="pendentes">Convites pendentes</h2>
             {invitations.length === 0 ? (
@@ -251,9 +265,6 @@ export function OrgDetail({ orgId }: { orgId: string }) {
             )}
           </section>
         </>
-      )}
-      {org.role === 'owner' && (
-        <CloseOrganization orgId={org.organization.id} orgName={org.organization.name} />
       )}
     </>
   );

@@ -1,0 +1,69 @@
+import type { MeResponse, Role } from '@advisor/contracts';
+
+/** Guarda a última organização aberta, para o app voltar direto para ela. */
+export const LAST_ORG_KEY = 'adv:ultima-org';
+
+type Membership = MeResponse['memberships'][number];
+
+/** O papel Financeiro não lê a organização (o faturamento ainda não existe, D-01). */
+export function readableMemberships(me: MeResponse): Membership[] {
+  return me.memberships.filter((m) => m.role !== 'billing');
+}
+
+/** Organização a abrir: a preferida, se o usuário ainda tiver acesso; senão a primeira. */
+export function pickCurrentOrg(me: MeResponse, preferredId?: string | null): Membership | null {
+  const readable = readableMemberships(me);
+  return readable.find((m) => m.organization.id === preferredId) ?? readable[0] ?? null;
+}
+
+export type NavKey =
+  'visao-geral' | 'servidores' | 'diagnosticos' | 'membros' | 'atividade' | 'configuracoes';
+
+export interface NavItem {
+  key: NavKey;
+  label: string;
+  /** Sem href: a área ainda não existe e aparece como "em breve" (nada fictício como pronto). */
+  href: string | null;
+}
+
+/** Menu da organização conforme o papel (a API sempre revalida). */
+export function orgNav(orgId: string, role: Role): NavItem[] {
+  const base = `/orgs/${encodeURIComponent(orgId)}`;
+  const items: NavItem[] = [
+    { key: 'visao-geral', label: 'Visão geral', href: base },
+    { key: 'servidores', label: 'Servidores e agentes', href: null },
+    { key: 'diagnosticos', label: 'Diagnósticos', href: null },
+    { key: 'membros', label: 'Membros', href: `${base}/membros` },
+  ];
+  if (role === 'owner' || role === 'admin') {
+    items.push({ key: 'atividade', label: 'Atividade', href: `${base}/atividade` });
+  }
+  items.push({ key: 'configuracoes', label: 'Configurações', href: `${base}/configuracoes` });
+  return items;
+}
+
+/** Item ativo a partir do caminho da URL. */
+export function activeNav(pathname: string, orgId: string): NavKey | null {
+  const base = `/orgs/${encodeURIComponent(orgId)}`;
+  if (pathname === base || pathname === `${base}/`) return 'visao-geral';
+  const rest = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1).split('/')[0] : '';
+  const keys: NavKey[] = ['membros', 'atividade', 'configuracoes'];
+  return (keys as string[]).includes(rest ?? '') ? (rest as NavKey) : null;
+}
+
+/** Ações da auditoria em português; ação desconhecida aparece como veio. */
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'organization.created': 'Organização criada',
+  'organization.updated': 'Organização alterada',
+  'organization.closed': 'Organização encerrada',
+  'organization.reopened': 'Organização reaberta',
+  'invitation.created': 'Convite enviado',
+  'invitation.revoked': 'Convite revogado',
+  'invitation.accepted': 'Convite aceito',
+  'member.role_changed': 'Papel alterado',
+  'member.removed': 'Membro removido',
+};
+
+export function auditActionLabel(action: string): string {
+  return AUDIT_ACTION_LABELS[action] ?? action;
+}

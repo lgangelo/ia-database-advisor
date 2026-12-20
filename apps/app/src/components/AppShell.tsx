@@ -1,0 +1,258 @@
+'use client';
+
+import type { MeResponse, Role } from '@advisor/contracts';
+import { usePathname } from 'next/navigation';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { api, errorMessage } from '@/lib/api';
+import { PRODUCT_NAME } from '@/lib/product';
+import { ROLE_LABELS } from '@/lib/roles';
+import {
+  activeNav,
+  LAST_ORG_KEY,
+  orgNav,
+  pickCurrentOrg,
+  readableMemberships,
+} from '@/lib/workspace';
+import { BrandMark } from './Brand';
+import { Notice } from './ui';
+
+interface Workspace {
+  me: MeResponse;
+  /** Organização aberta (da URL) e o papel do usuário nela; null fora de uma organização. */
+  org: { id: string; name: string; role: Role } | null;
+  reload: () => Promise<void>;
+}
+
+const WorkspaceContext = createContext<Workspace | null>(null);
+
+export function useWorkspace(): Workspace {
+  const ws = useContext(WorkspaceContext);
+  if (!ws) throw new Error('useWorkspace usado fora do AppShell');
+  return ws;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return (
+    (parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')
+  ).toUpperCase();
+}
+
+/**
+ * Estrutura das telas autenticadas: barra lateral (organização, menu, conta) + conteúdo.
+ * Com `orgId`, o conteúdo é de uma organização; sem ele (conta, lista de organizações), o menu
+ * aponta para a última organização aberta.
+ */
+export function AppShell({ orgId, children }: { orgId?: string; children: ReactNode }) {
+  const pathname = usePathname();
+  const [me, setMe] = useState<MeResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+
+  const reload = useCallback(async () => {
+    try {
+      setMe(await api.get<MeResponse>('/me'));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  useEffect(() => {
+    if (orgId) window.localStorage.setItem(LAST_ORG_KEY, orgId);
+  }, [orgId]);
+
+  // Fecha o menu do celular ao navegar.
+  useEffect(() => setMenuOpen(false), [pathname]);
+
+  async function logout() {
+    setLeaving(true);
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // Sessão já inválida: segue para a tela de entrada de qualquer forma.
+    }
+    window.location.assign('/entrar');
+  }
+
+  if (error) {
+    return (
+      <main id="conteudo">
+        <Notice kind="error">{error}</Notice>
+      </main>
+    );
+  }
+  if (!me) {
+    return (
+      <main id="conteudo">
+        <p className="loading">Carregando…</p>
+      </main>
+    );
+  }
+
+  const urlMembership = orgId
+    ? me.memberships.find((m) => m.organization.id === orgId && m.role !== 'billing')
+    : undefined;
+  const current =
+    urlMembership ??
+    (orgId
+      ? null
+      : pickCurrentOrg(
+          me,
+          typeof window === 'undefined' ? null : window.localStorage.getItem(LAST_ORG_KEY),
+        ));
+  const org = urlMembership
+    ? {
+        id: urlMembership.organization.id,
+        name: urlMembership.organization.name,
+        role: urlMembership.role,
+      }
+    : null;
+  const others = readableMemberships(me).filter(
+    (m) => m.organization.id !== current?.organization.id,
+  );
+  const nav = current ? orgNav(current.organization.id, current.role) : [];
+  const active = orgId ? activeNav(pathname, orgId) : null;
+
+  return (
+    <WorkspaceContext.Provider value={{ me, org, reload }}>
+      <div className={menuOpen ? 'shell menu-open' : 'shell'}>
+        <aside className="sidebar" aria-label="Navegação">
+          <div className="sidebar-top">
+            <a className="brand" href="/">
+              <BrandMark />
+              {PRODUCT_NAME}
+            </a>
+            <button
+              type="button"
+              className="secondary menu-toggle"
+              aria-expanded={menuOpen}
+              aria-controls="menu-app"
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              Menu
+            </button>
+          </div>
+
+          <div id="menu-app" className="sidebar-body">
+            {current && (
+              <details className="org-switcher">
+                <summary>
+                  <span className="org-avatar" aria-hidden="true">
+                    {initials(current.organization.name)}
+                  </span>
+                  <span className="org-switcher-text">
+                    <span className="org-switcher-name">{current.organization.name}</span>
+                    <span className="org-switcher-role">{ROLE_LABELS[current.role]}</span>
+                  </span>
+                  <span className="org-switcher-caret" aria-hidden="true">
+                    ⌄
+                  </span>
+                </summary>
+                <div className="org-switcher-menu">
+                  {others.length > 0 && (
+                    <ul aria-label="Trocar de organização">
+                      {others.map((m) => (
+                        <li key={m.organization.id}>
+                          <a href={`/orgs/${m.organization.id}`}>
+                            <span className="org-avatar small" aria-hidden="true">
+                              {initials(m.organization.name)}
+                            </span>
+                            {m.organization.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <a href="/organizacoes">Todas as organizações</a>
+                  <a href="/organizacoes#nova">+ Nova organização</a>
+                </div>
+              </details>
+            )}
+
+            {nav.length > 0 && (
+              <nav aria-label="Organização">
+                <ul className="nav-list">
+                  {nav.map((item) =>
+                    item.href ? (
+                      <li key={item.key}>
+                        <a
+                          className="nav-item"
+                          href={item.href}
+                          aria-current={active === item.key ? 'page' : undefined}
+                        >
+                          <span className={`nav-icon nav-icon-${item.key}`} aria-hidden="true" />
+                          {item.label}
+                        </a>
+                      </li>
+                    ) : (
+                      <li key={item.key}>
+                        <span className="nav-item is-soon" aria-disabled="true">
+                          <span className={`nav-icon nav-icon-${item.key}`} aria-hidden="true" />
+                          {item.label}
+                          <span className="soon">em breve</span>
+                        </span>
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </nav>
+            )}
+
+            <nav aria-label="Conta" className="sidebar-account">
+              <ul className="nav-list">
+                <li>
+                  <a
+                    className="nav-item"
+                    href="/organizacoes"
+                    aria-current={pathname === '/organizacoes' ? 'page' : undefined}
+                  >
+                    <span className="nav-icon nav-icon-orgs" aria-hidden="true" />
+                    Organizações
+                  </a>
+                </li>
+                <li>
+                  <a
+                    className="nav-item"
+                    href="/conta/sessoes"
+                    aria-current={pathname === '/conta/sessoes' ? 'page' : undefined}
+                  >
+                    <span className="nav-icon nav-icon-sessoes" aria-hidden="true" />
+                    Sessões
+                  </a>
+                </li>
+              </ul>
+              <div className="user-card">
+                <span className="user-avatar" aria-hidden="true">
+                  {initials(me.user.name)}
+                </span>
+                <span className="user-text">
+                  <span className="user-name">{me.user.name}</span>
+                  <span className="user-email">{me.user.email}</span>
+                </span>
+                <button type="button" className="secondary" onClick={logout} disabled={leaving}>
+                  Sair
+                </button>
+              </div>
+            </nav>
+          </div>
+        </aside>
+
+        <main id="conteudo" className="shell-main">
+          {orgId && !urlMembership ? (
+            <Notice kind="error">
+              Organização não encontrada ou sem acesso.{' '}
+              <a href="/organizacoes">Ver suas organizações</a>
+            </Notice>
+          ) : (
+            children
+          )}
+        </main>
+      </div>
+    </WorkspaceContext.Provider>
+  );
+}

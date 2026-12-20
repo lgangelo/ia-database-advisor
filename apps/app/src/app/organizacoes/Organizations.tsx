@@ -12,7 +12,8 @@ import { api, ApiError, errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/device';
 import { ROLE_LABELS } from '@/lib/roles';
 
-export function Dashboard() {
+/** Lista de organizações do usuário, encerradas (para reabrir) e criação de uma nova. */
+export function Organizations() {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<Error | null>(null);
@@ -67,9 +68,11 @@ export function Dashboard() {
     <>
       <div className="page-head">
         <div>
-          <p className="eyebrow">Painel</p>
-          <h1>Olá, {me.user.name}</h1>
-          <p className="muted">{me.user.email}</p>
+          <p className="eyebrow">Conta</p>
+          <h1>Organizações</h1>
+          <p className="muted">
+            Empresas em que você participa. Cada uma tem seus membros e dados.
+          </p>
         </div>
       </div>
       {!me.user.emailVerified && (
@@ -79,7 +82,6 @@ export function Dashboard() {
         </Notice>
       )}
 
-      <h2>Suas organizações</h2>
       {me.memberships.length === 0 ? (
         <p className="muted empty">
           Você ainda não participa de nenhuma organização. Crie uma ou peça um convite.
@@ -148,7 +150,7 @@ export function Dashboard() {
         </section>
       )}
 
-      <section className="panel" aria-labelledby="nova-org">
+      <section className="panel" id="nova" aria-labelledby="nova-org">
         <h2 id="nova-org">Nova organização</h2>
         <form onSubmit={create} className="row" noValidate>
           <Field

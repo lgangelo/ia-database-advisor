@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, errorMessage, safeNext } from '@/lib/api';
 import { deviceLabel } from '@/lib/device';
+import type { MeResponse, Role } from '@advisor/contracts';
 import { assignableRoles, canManageMembers } from '@/lib/roles';
+import { activeNav, auditActionLabel, orgNav, pickCurrentOrg } from '@/lib/workspace';
 
 function jsonResponse(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -188,5 +190,51 @@ describe('rótulo do aparelho nas sessões', () => {
     ).toBe('Firefox no Linux');
     expect(deviceLabel('curl/8.11.0')).toBe('curl');
     expect(deviceLabel(null)).toBe('Aparelho desconhecido');
+  });
+});
+
+describe('navegação do app', () => {
+  const ORG_A = '0190f000-0000-7000-8000-0000000000a1';
+  const ORG_B = '0190f000-0000-7000-8000-0000000000a2';
+  const me = (roles: [string, Role][]): MeResponse => ({
+    user: { id: 'u', name: 'Ana', email: 'ana@exemplo.test', emailVerified: true },
+    memberships: roles.map(([id, role]) => ({
+      organization: { id, name: id, slug: id },
+      role,
+    })),
+  });
+
+  it('abre a última organização se ainda houver acesso; senão a primeira; Financeiro não conta', () => {
+    const m = me([
+      [ORG_A, 'billing'],
+      [ORG_B, 'viewer'],
+    ]);
+    expect(pickCurrentOrg(m, ORG_B)?.organization.id).toBe(ORG_B);
+    expect(pickCurrentOrg(m, ORG_A)?.organization.id).toBe(ORG_B);
+    expect(pickCurrentOrg(m, null)?.organization.id).toBe(ORG_B);
+    expect(pickCurrentOrg(me([[ORG_A, 'billing']]), null)).toBeNull();
+  });
+
+  it('áreas que não existem aparecem sem link ("em breve"); Atividade só para owner e admin', () => {
+    const owner = orgNav(ORG_A, 'owner');
+    expect(owner.filter((i) => i.href === null).map((i) => i.key)).toEqual([
+      'servidores',
+      'diagnosticos',
+    ]);
+    expect(owner.map((i) => i.key)).toContain('atividade');
+    expect(orgNav(ORG_A, 'member').map((i) => i.key)).not.toContain('atividade');
+    expect(orgNav(ORG_A, 'viewer').map((i) => i.key)).toContain('configuracoes');
+  });
+
+  it('marca o item ativo pelo caminho', () => {
+    expect(activeNav(`/orgs/${ORG_A}`, ORG_A)).toBe('visao-geral');
+    expect(activeNav(`/orgs/${ORG_A}/membros`, ORG_A)).toBe('membros');
+    expect(activeNav(`/orgs/${ORG_A}/configuracoes`, ORG_A)).toBe('configuracoes');
+    expect(activeNav(`/orgs/${ORG_A}/outra`, ORG_A)).toBeNull();
+  });
+
+  it('ações da auditoria em português; desconhecida aparece como veio', () => {
+    expect(auditActionLabel('organization.created')).toBe('Organização criada');
+    expect(auditActionLabel('x.y')).toBe('x.y');
   });
 });

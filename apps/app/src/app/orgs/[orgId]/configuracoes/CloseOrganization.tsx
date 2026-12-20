@@ -34,7 +34,7 @@ export function CloseOrganization({ orgId, orgName }: { orgId: string; orgName: 
     return (
       <Notice>
         Organização encerrada. Os dados serão apagados em {formatDateTime(closed.purgeAfter)}. Até
-        lá, você pode reabri-la pelo painel. <a href="/">Voltar ao painel</a>
+        lá, você pode reabri-la em Organizações. <a href="/organizacoes">Ir para Organizações</a>
       </Notice>
     );
   }
@@ -46,7 +46,7 @@ export function CloseOrganization({ orgId, orgName }: { orgId: string; orgName: 
       <p className="muted">
         A organização fica bloqueada na hora para todos os membros e os convites pendentes são
         cancelados. Depois de <strong>30 dias</strong>, os dados são apagados de vez, inclusive o
-        histórico de auditoria dela. Até lá, só um owner pode reabrir.
+        histórico de auditoria dela. Até lá, só um proprietário pode reabrir.
       </p>
       {error && <Notice kind="error">{errorMessage(error)}</Notice>}
       <form onSubmit={submit} noValidate>
