@@ -166,7 +166,7 @@ Sprint 1 acima. Sprint 2:
 - E10-05 Retenção e agregação (vmalert → VM de longa retenção) → ⛔ política por plano.
 
 ### Épico 11 — Intelligence Engine
-- E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro.
+- E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro. ✔ código pronto (T-51..T-53).
 - E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes).
 - E11-11 Deduplicação e lifecycle (resolução automática só com evidência).
 - E11-12 Baseline histórica.
@@ -287,6 +287,7 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | Tarefa | Status | Validação |
 |---|---|---|
 | E10-01 Catálogo de métricas normalizadas | ✔ código pronto | `packages/contracts/src/metrics/` (T-50): 15 métricas, tipo, unidade, labels permitidos e engines; `validateMetricSample` para a ingestão; 12 testes no pacote `contracts` |
+| E11-01 Rule engine + DB-010 | ✔ código pronto | `packages/diagnostics` (T-51..T-53, [DIAGNOSTICS.md](DIAGNOSTICS.md)): avaliação pura por janela, regras e conjunto versionados, parâmetros provisórios sobreponíveis, findings com evidências; DB-010 por coletor (silêncio e falha explícita); 23 testes (engine + fixtures positivo, negativo, borda e dados ausentes). Limiares provisórios → P-29 |
 
 ## 8. Status da Sprint 3
 

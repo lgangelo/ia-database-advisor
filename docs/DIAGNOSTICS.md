@@ -1,0 +1,59 @@
+# DIAGNOSTICS — Rule engine e regras DB-xxx
+
+**Status:** E11-01 (rule engine + DB-010) com código pronto. Só lógica pura e testes unitários: ainda sem persistência de findings, sem migrations, sem endpoints e sem leitura do VictoriaMetrics.
+**Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
+
+## 1. Onde fica
+
+| Peça | Local |
+|---|---|
+| Catálogo de métricas (E10-01) | `packages/contracts/src/metrics/catalog.ts` |
+| Tipos (regra, finding, evidência) | `packages/diagnostics/src/types.ts` |
+| Entrada e helpers de série | `packages/diagnostics/src/series.ts` |
+| Engine, registro de versões, parâmetros | `packages/diagnostics/src/engine.ts` |
+| Regras | `packages/diagnostics/src/rules/db-0NN.ts` |
+| Fixtures de teste | `packages/diagnostics/src/__fixtures__/builder.ts` (fora do build) |
+
+`diagnostics` depende só de `@advisor/contracts` (catálogo) e de `zod`. Não depende de `telemetry`: quem chama (no futuro, o worker com o `MetricsQueryService`) monta a entrada.
+
+## 2. Como funciona
+
+```text
+EvaluationInput (instância, windowEnd, séries, coletores esperados)
+  → validação (zod, métricas do catálogo) → pontos ordenados, sem repetidos e só finitos
+  → para cada regra do RuleSet:
+       engine fora de `engines` ou capability ausente → not_applicable
+       parâmetros = padrão da regra + sobreposição da chamada
+       séries cortadas em [windowEnd − windowMs, windowEnd]
+       regra.evaluate → ok | insufficient_data | triggered (FindingDraft[])
+  → Finding: dedupKey, templates renderizados, evidências com ref E1..En, parâmetros usados
+```
+
+- **Função pura:** sem relógio, rede ou banco; a mesma entrada dá a mesma saída (testado).
+- **Versionamento:** cada regra tem `version`; `RuleRegistry` guarda várias versões e devolve a maior; o `RuleSet` tem versão própria (`DEFAULT_RULE_SET.version`), que vai no relatório (`ruleSetVersion`, o mesmo campo do job `diagnostics.evaluate`).
+- **Dado ausente nunca é violação:** um buraco maior que o permitido entre amostras quebra o trecho contínuo; métrica sem amostras na janela dá `insufficient_data`, não `ok`. Ausência de coleta é assunto da DB-010.
+- **Evidências:** todo finding precisa de pelo menos uma (o engine recusa finding sem evidência). Tipos: `series` (pontos que sustentam a conclusão), `absence` (silêncio de coleta), `threshold` (limiar aplicado). No máximo 120 pontos por evidência (início e fim do trecho, `truncated: true`).
+- **Deduplicação:** `dedupKey = regra:instância:assunto`, sem tempo. A deduplicação e o lifecycle em si são da E11-11.
+- **Health Score:** cada regra declara a dimensão que afeta (§11). O cálculo fica no pacote `intelligence` (E11-13).
+
+## 3. Regras implementadas
+
+Parâmetros marcados **provisório** não estão definidos no documento mestre: valem até o responsável decidir (pendência P-29) e podem ser trocados por chamada (`evaluate(…, { params: { 'DB-010': { … } } })`). O finding registra o valor usado e se ele era o padrão provisório.
+
+### DB-010 — Falha de coleta (v1) · dimensão: saúde operacional
+
+Por coletor (label reservado `collector`):
+1. **Silêncio:** coletor esperado (`expectedCollectors`) sem nenhuma amostra, de qualquer métrica, há mais de `intervalo × missedIntervals`. Severidade **HIGH** (provisório).
+2. **Falha explícita:** `db_collector_up = 0` em `minConsecutiveFailures` coletas seguidas. Severidade **MEDIUM** (provisório).
+
+| Parâmetro | Padrão | Provisório |
+|---|---|---|
+| `windowMs` | 15 min | sim |
+| `missedIntervals` | 3 | sim |
+| `minConsecutiveFailures` | 3 | sim |
+
+Borda: silêncio exatamente igual ao limite não dispara (precisa ser maior). Sem coletores esperados nem séries `db_collector_up` → `insufficient_data`.
+
+## 4. Pendências para o responsável (P-29)
+
+Valores provisórios, severidades e janelas de cada regra (tabelas da §3), e a versão mínima de engine de cada regra (`minEngineVersion: null`, depende de P-27).

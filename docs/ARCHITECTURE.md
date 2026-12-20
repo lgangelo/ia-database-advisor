@@ -2,7 +2,7 @@
 
 **Status:** aprovado (T-01..T-11, ADR-0001..0005). Sprint 1 implementada e validada na VM — ver [ROADMAP.md §5](ROADMAP.md) e [SECURITY.md](SECURITY.md).
 **Fonte da verdade do produto:** [PRODUCT.md](PRODUCT.md) (documento mestre v1.0)
-**Documentos relacionados:** [DATABASE_MODEL.md](DATABASE_MODEL.md) · [API_CONTRACTS.md](API_CONTRACTS.md) · [ROADMAP.md](ROADMAP.md) · [DECISIONS.md](DECISIONS.md)
+**Documentos relacionados:** [DIAGNOSTICS.md](DIAGNOSTICS.md) · [DATABASE_MODEL.md](DATABASE_MODEL.md) · [API_CONTRACTS.md](API_CONTRACTS.md) · [ROADMAP.md](ROADMAP.md) · [DECISIONS.md](DECISIONS.md)
 
 Este documento registra a análise técnica do documento mestre, as inconsistências encontradas, dependências e riscos, a estrutura definitiva proposta do monorepo e a responsabilidade de cada módulo.
 

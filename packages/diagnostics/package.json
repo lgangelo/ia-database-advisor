@@ -1,0 +1,21 @@
+{
+  "name": "@advisor/diagnostics",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Rule engine determinístico: regras DB-001..DB-010 versionadas, avaliação por janela e findings com evidências.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@advisor/contracts": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

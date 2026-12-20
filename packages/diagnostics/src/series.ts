@@ -1,0 +1,145 @@
+import { engineSchema, metricNameSchema } from '@advisor/contracts';
+import { z } from 'zod';
+import type { EpochMs, Point, Series } from './types';
+
+/**
+ * Entrada do rule engine: séries já lidas (pelo telemetry, no futuro) e o fim da janela.
+ * O engine não consulta o VictoriaMetrics; quem chama monta esta estrutura.
+ */
+export const evaluationInputSchema = z.object({
+  instance: z.object({
+    instanceId: z.string().min(1),
+    engine: engineSchema,
+    engineVersion: z.string().min(1).optional(),
+    capabilities: z.array(z.string().min(1)).default([]),
+  }),
+  /** Fim da janela de avaliação (epoch ms, UTC). Cada regra olha `windowMs` para trás. */
+  windowEnd: z.number().int().nonnegative(),
+  series: z.array(
+    z.object({
+      metric: metricNameSchema,
+      labels: z.record(z.string(), z.string()).default({}),
+      samples: z.array(z.object({ t: z.number().int().nonnegative(), v: z.number() })),
+    }),
+  ),
+  /** Coletores que deveriam estar enviando dados (base da DB-010). */
+  expectedCollectors: z
+    .array(z.object({ collector: z.string().min(1), intervalMs: z.number().int().positive() }))
+    .default([]),
+});
+export type EvaluationInput = z.input<typeof evaluationInputSchema>;
+export type ParsedEvaluationInput = z.output<typeof evaluationInputSchema>;
+
+/** Ordena por tempo e descarta repetidos no mesmo instante (fica o último informado). */
+export function normalizePoints(samples: readonly Point[]): Point[] {
+  const byTime = new Map<EpochMs, number>();
+  for (const s of samples) if (Number.isFinite(s.v)) byTime.set(s.t, s.v);
+  return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(([t, v]) => ({ t, v }));
+}
+
+export function sliceSeries(series: Series, start: EpochMs, end: EpochMs): Series {
+  return { ...series, points: series.points.filter((p) => p.t >= start && p.t <= end) };
+}
+
+/** Une várias séries num ponto por instante, combinando os valores do mesmo `t`. */
+export function combineByTime(
+  series: readonly Series[],
+  combine: (values: number[]) => number,
+): Point[] {
+  const byTime = new Map<EpochMs, number[]>();
+  for (const s of series) {
+    for (const p of s.points) {
+      const list = byTime.get(p.t);
+      if (list) list.push(p.v);
+      else byTime.set(p.t, [p.v]);
+    }
+  }
+  return [...byTime.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([t, vs]) => ({ t, v: combine(vs) }));
+}
+
+export const sum = (vs: number[]): number => vs.reduce((a, b) => a + b, 0);
+export const min = (vs: number[]): number => Math.min(...vs);
+
+export interface Run {
+  readonly start: EpochMs;
+  readonly end: EpochMs;
+  readonly durationMs: number;
+  readonly points: readonly Point[];
+}
+
+/**
+ * Trechos contínuos em que `predicate` vale. Um buraco maior que `maxGapMs`
+ * entre duas amostras quebra o trecho: dado ausente nunca conta como violação.
+ */
+export function runs(
+  points: readonly Point[],
+  predicate: (p: Point) => boolean,
+  maxGapMs: number,
+): Run[] {
+  const out: Run[] = [];
+  let current: Point[] = [];
+  const close = (): void => {
+    const first = current[0];
+    const last = current[current.length - 1];
+    if (first && last) {
+      out.push({ start: first.t, end: last.t, durationMs: last.t - first.t, points: current });
+    }
+    current = [];
+  };
+  for (const p of points) {
+    const prev = current[current.length - 1];
+    if (!predicate(p)) {
+      close();
+      continue;
+    }
+    if (prev && p.t - prev.t > maxGapMs) close();
+    current.push(p);
+  }
+  close();
+  return out;
+}
+
+/** O trecho mais longo; no empate, o mais recente. */
+export function longestRun(list: readonly Run[]): Run | undefined {
+  let best: Run | undefined;
+  for (const r of list) if (!best || r.durationMs >= best.durationMs) best = r;
+  return best;
+}
+
+/** Valor mais recente com `t` ≤ `at`. */
+export function valueAt(points: readonly Point[], at: EpochMs): number | undefined {
+  let found: number | undefined;
+  for (const p of points) {
+    if (p.t > at) break;
+    found = p.v;
+  }
+  return found;
+}
+
+export function peak(points: readonly Point[]): number {
+  return points.reduce((m, p) => Math.max(m, p.v), Number.NEGATIVE_INFINITY);
+}
+
+/** Duração legível em pt-BR (ex.: `45 s`, `3 min`, `1 h 5 min`). */
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.round(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds} s`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (totalMinutes < 60)
+    return seconds ? `${totalMinutes} min ${seconds} s` : `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+}
+
+/** Proporção como porcentagem pt-BR com uma casa (ex.: `92,5%`). */
+export function formatPercent(ratio: number): string {
+  return `${(ratio * 100).toFixed(1).replace('.', ',')}%`;
+}
+
+export function isoUtc(t: EpochMs): string {
+  return new Date(t).toISOString();
+}

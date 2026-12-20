@@ -1,0 +1,170 @@
+import type { Engine, MetricName } from '@advisor/contracts';
+
+/** PRODUCT §10.3. */
+export const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+/** Dimensões do Health Score (PRODUCT §11); o cálculo é do pacote intelligence. */
+export type HealthDimension =
+  'disponibilidade' | 'performance' | 'concorrencia' | 'capacidade' | 'saude_operacional';
+
+export type RuleId =
+  | 'DB-001'
+  | 'DB-002'
+  | 'DB-003'
+  | 'DB-004'
+  | 'DB-005'
+  | 'DB-006'
+  | 'DB-007'
+  | 'DB-008'
+  | 'DB-009'
+  | 'DB-010';
+
+/** Instante em milissegundos desde a época Unix (UTC). */
+export type EpochMs = number;
+
+export interface Point {
+  readonly t: EpochMs;
+  readonly v: number;
+}
+
+export interface Series {
+  readonly metric: MetricName;
+  /** Inclui os labels reservados injetados pela plataforma (ex.: `collector`). */
+  readonly labels: Readonly<Record<string, string>>;
+  /** Ordenados por `t`, sem duplicatas, só valores finitos. */
+  readonly points: readonly Point[];
+}
+
+export interface InstanceInfo {
+  readonly instanceId: string;
+  readonly engine: Engine;
+  readonly engineVersion?: string | undefined;
+  readonly capabilities: readonly string[];
+}
+
+export interface ExpectedCollector {
+  readonly collector: string;
+  /** Intervalo configurado do coletor (PRODUCT §7.5). */
+  readonly intervalMs: number;
+}
+
+/**
+ * Parâmetro de regra (limiar, janela, duração). `provisional: true` marca valores
+ * que o documento mestre não define: valem até o responsável decidir e podem
+ * ser trocados por chamada (`EvaluateOptions.params`).
+ */
+export interface ParamSpec {
+  readonly value: number;
+  readonly unit: 'ms' | 'ratio' | 'sessions' | 'count';
+  readonly provisional: boolean;
+  readonly description: string;
+}
+
+export type ParamSpecs = Readonly<Record<string, ParamSpec>> & { readonly windowMs: ParamSpec };
+
+export interface EvidenceInput {
+  readonly kind: 'series' | 'absence' | 'threshold';
+  readonly description: string;
+  readonly metric?: MetricName;
+  readonly labels?: Readonly<Record<string, string>>;
+  readonly points?: readonly Point[];
+  readonly values?: Readonly<Record<string, number | string | boolean | null>>;
+}
+
+export interface Evidence extends EvidenceInput {
+  /** Referência estável dentro do finding (ex.: `E1`), citada pela IA em `evidence_refs`. */
+  readonly ref: string;
+  /** true quando `points` foi cortado para caber no limite de evidência. */
+  readonly truncated?: boolean;
+}
+
+/** O que a regra devolve para cada problema encontrado; o engine completa o resto. */
+export interface FindingDraft {
+  /** O que foi afetado (ex.: nome do coletor, `instance`). Compõe a chave de deduplicação. */
+  readonly subject: string;
+  readonly severity: Severity;
+  /** Valores para os templates de finding e recomendação. */
+  readonly vars: Readonly<Record<string, string | number>>;
+  readonly evidence: readonly EvidenceInput[];
+}
+
+export type RuleEvaluation =
+  | { readonly status: 'ok'; readonly reason: string }
+  | { readonly status: 'insufficient_data'; readonly reason: string }
+  | { readonly status: 'triggered'; readonly findings: readonly FindingDraft[] };
+
+export interface RuleContext<K extends string = string> {
+  readonly instance: InstanceInfo;
+  readonly windowStart: EpochMs;
+  readonly windowEnd: EpochMs;
+  readonly params: Readonly<Record<K | 'windowMs', number>>;
+  readonly expectedCollectors: readonly ExpectedCollector[];
+  /** Séries da métrica já cortadas para a janela da regra ([start, end]). */
+  series(metric: MetricName): readonly Series[];
+}
+
+export interface RuleDefinition<P extends ParamSpecs = ParamSpecs> {
+  readonly id: RuleId;
+  /** Sobe a cada mudança de lógica, limiar padrão ou template. */
+  readonly version: number;
+  readonly title: string;
+  readonly dimension: HealthDimension;
+  readonly engines: readonly Engine[];
+  /** null = sem versão mínima definida (pendência P-27). */
+  readonly minEngineVersion: Readonly<Partial<Record<Engine, string>>> | null;
+  readonly requiredCapabilities: readonly string[];
+  readonly metrics: readonly MetricName[];
+  readonly params: P;
+  readonly defaultSeverity: Severity;
+  /** true enquanto a severidade não for confirmada pelo responsável. */
+  readonly severityProvisional: boolean;
+  /** Placeholders `{nome}` preenchidos com `FindingDraft.vars`. */
+  readonly findingTemplate: string;
+  readonly recommendationTemplate: string;
+  evaluate(ctx: RuleContext<Extract<keyof P, string>>): RuleEvaluation;
+}
+
+export interface Finding {
+  readonly ruleId: RuleId;
+  readonly ruleVersion: number;
+  readonly instanceId: string;
+  readonly engine: Engine;
+  readonly severity: Severity;
+  readonly dimension: HealthDimension;
+  /** `regra:instância:assunto`, sem tempo: o mesmo problema gera a mesma chave (E11-11). */
+  readonly dedupKey: string;
+  readonly subject: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly recommendation: string;
+  readonly window: { readonly start: EpochMs; readonly end: EpochMs };
+  readonly evidence: readonly Evidence[];
+  /** Parâmetros efetivamente usados, para rastrear limiares provisórios. */
+  readonly params: Readonly<
+    Record<string, { readonly value: number; readonly provisional: boolean }>
+  >;
+}
+
+export type RuleResult =
+  | {
+      readonly ruleId: RuleId;
+      readonly ruleVersion: number;
+      readonly status: 'not_applicable' | 'ok' | 'insufficient_data';
+      readonly reason: string;
+      readonly findings: readonly [];
+    }
+  | {
+      readonly ruleId: RuleId;
+      readonly ruleVersion: number;
+      readonly status: 'triggered';
+      readonly findings: readonly Finding[];
+    };
+
+export interface EvaluationReport {
+  readonly ruleSetVersion: number;
+  readonly instanceId: string;
+  readonly windowEnd: EpochMs;
+  readonly results: readonly RuleResult[];
+  readonly findings: readonly Finding[];
+}
