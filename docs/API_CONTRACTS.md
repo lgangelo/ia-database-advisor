@@ -19,13 +19,13 @@ Mudanças incompatíveis exigem nova versão (`/api/v2`, `schemaVersion: 2`). Mu
 
 | Tema | Regra |
 |---|---|
-| Base | `https://api.<dominio>/api/v1` |
+| Base | `https://app.<dominio>/api/v1` — mesma origem do app, roteada pelo Traefik (T-23). Implementado na Sprint 1. |
 | Autenticação | Cookies `__Host-`/domínio da API, `HttpOnly; Secure; SameSite=Lax`: `access` (JWT curto, 10 min) e `refresh` (opaco, rotativo, 30 dias, `Path=/api/v1/auth`). Nomes: `adv_access` (Path=/, Lax), `adv_refresh` (Path=/api/v1/auth, Strict), `adv_csrf` (legível pelo JS). ADR-0005 aprovado. |
 | CSRF | Métodos mutáveis exigem header `X-CSRF-Token` igual ao cookie `adv_csrf` (double submit). Só exigido quando a requisição traz cookie de sessão; cadastro, login e verificação de e-mail dispensam. |
-| CORS | Somente origens configuradas (`app.<dominio>`), `credentials: true`. |
+| CORS | Desnecessário para o app (mesma origem). A API mantém allowlist (`CORS_ORIGINS`, `credentials: true`) para outros clientes. |
 | Tenant | Recursos de organização sob `/orgs/:orgId/...`. Membership validada no servidor a cada request. Não-membro recebe **404** (não revela existência). **[APROVAR]** ADR-0003 |
 | Erros | `application/problem+json`: `{ type, title, status, code, detail?, requestId, errors?[] }`. `code` estável, ex.: `AUTH_INVALID_CREDENTIALS`, `ORG_FORBIDDEN`, `ENTITLEMENT_FEATURE_LOCKED`, `ENTITLEMENT_LIMIT_EXCEEDED`. |
-| Paginação | Cursor: `?limit=50&cursor=...` → `{ data: [], nextCursor: string \| null }`. |
+| Paginação | Cursor: `?limit=50&cursor=...` (1–100) → `{ items: [], nextCursor: string \| null }` (`Page<T>` em `packages/contracts`). |
 | Idempotência | `POST` sensíveis aceitam `Idempotency-Key` (obrigatório em checkout). |
 | Datas | ISO-8601 UTC (`2026-12-20T14:00:00Z`). |
 | Rate limit | Por IP + por usuário; `429` com `Retry-After`. Login com limite mais agressivo. |
@@ -33,9 +33,11 @@ Mudanças incompatíveis exigem nova versão (`/api/v2`, `schemaVersion: 2`). Mu
 
 ### 1.2 Endpoints da Sprint 1
 
+Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); schemas zod em `packages/contracts/src/http`. Listas sem paginação (`GET /orgs`, convites) respondem `{ items }`.
+
 | Método e rota | Auth | Corpo / resposta (resumo) |
 |---|---|---|
-| `POST /auth/register` | público | `{ email, password, name }` → `201 { user }`. E-mail já existente → mesma resposta (`202`) para não enumerar contas. **[APROVAR]** |
+| `POST /auth/register` | público | `{ email, password, name }` → `202` sempre (e-mail novo ou existente), para não enumerar contas. Senha ≥ 12. |
 | `POST /auth/verify-email` | público | `{ token }` → `204` |
 | `POST /auth/login` | público | `{ email, password }` → `200 { user }` + cookies. Erro genérico `AUTH_INVALID_CREDENTIALS`. Bloqueio progressivo. |
 | `POST /auth/refresh` | cookie refresh | → `204` + cookies rotacionados. Reuso de refresh revogado → revoga a família inteira. |

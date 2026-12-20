@@ -1,0 +1,109 @@
+# SECURITY — AI Database Advisor
+
+**Status:** v0.1 — o que está **implementado** ao fim da Sprint 1 (2026-12-20). Itens futuros ficam
+marcados como tal e não devem ser tratados como prontos.
+**Relacionados:** [ARCHITECTURE.md](ARCHITECTURE.md) · [DATABASE_MODEL.md](DATABASE_MODEL.md) ·
+[API_CONTRACTS.md](API_CONTRACTS.md) · [DECISIONS.md](DECISIONS.md)
+
+Para relatar uma vulnerabilidade: o canal oficial ainda não foi definido (pendência de negócio).
+Até lá, fale diretamente com o responsável pelo repositório; não abra issue pública.
+
+---
+
+## 1. Autenticação
+
+| Item | Implementação | Onde |
+|---|---|---|
+| Senha | argon2id (19 MiB, 2 iterações, 1 thread — mínimo OWASP); mínimo de 12 caracteres (contrato) | `packages/auth/src/crypto.ts` |
+| Usuário inexistente | o login gasta o mesmo tempo de uma verificação real (`burnPasswordCheck`) e devolve o mesmo erro `AUTH_INVALID_CREDENTIALS` | `auth.service.ts` |
+| Bloqueio | 5 falhas seguidas → conta bloqueada por 15 min | `packages/auth/src/policy.ts` |
+| Cadastro | resposta idêntica (`202`) para e-mail novo ou já existente: não enumera contas | `auth.controller.ts` |
+| Verificação de e-mail | token aleatório de 256 bits, guardado só como SHA-256, uso único, 24 h | `auth.service.ts` |
+| Criar organização, aceitar convite | exigem e-mail verificado | `packages/organizations` |
+
+Pendente: redefinição de senha (Sprint 2), MFA, SSO.
+
+## 2. Sessões e cookies
+
+- **Access token:** JWT HS256 (`jose`), 10 min, no cookie `adv_access` (`HttpOnly; Secure; SameSite=Lax; Path=/`).
+  Cada request autenticado confere também a linha da sessão no banco: logout e revogação valem na hora,
+  sem esperar o JWT expirar.
+- **Refresh token:** opaco (256 bits), guardado só como SHA-256, 30 dias, no cookie `adv_refresh`
+  (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`). Toda renovação **rotaciona** o token;
+  reapresentar um token já rotacionado revoga a família inteira (sinal de roubo).
+- **CSRF:** double submit. O cookie `adv_csrf` (legível pelo JS) tem de ser repetido no header
+  `X-CSRF-Token` em todo método mutável que traga cookie de sessão. Cadastro, login e verificação de
+  e-mail dispensam (não há sessão a proteger).
+- **Rotas protegidas por padrão:** o `AuthGuard` é global; rota pública precisa de `@Public()` explícito.
+- **Mesma origem (T-23):** app e API respondem no mesmo host (`app.<domínio>` e `app.<domínio>/api`),
+  então os cookies são first-party e o navegador não precisa de CORS.
+- `COOKIE_SECURE=false` existe **só** para o compose de desenvolvimento em HTTP; o padrão é `true`.
+
+## 3. Isolamento entre organizações (multi-tenant)
+
+Defesa em profundidade, com três camadas independentes:
+
+1. **Aplicação:** a organização vem na URL (`/api/v1/orgs/:orgId`). O `TenantGuard` confere a
+   membership ativa a cada request: quem não é membro recebe **404** (não revela que a organização
+   existe); membro sem permissão recebe **403**. Rota de organização sem `@Can(...)` falha fechada (erro).
+2. **Banco (RLS):** tabelas de tenant com `ENABLE` + `FORCE ROW LEVEL SECURITY`. A API abre uma
+   transação por operação e define o contexto com `set_config(..., true)`; sem contexto, nenhuma linha
+   aparece. Detalhes por tabela em [DATABASE_MODEL.md §1.1](DATABASE_MODEL.md).
+3. **Papéis de banco:** a API conecta como `advisor_app` — sem `BYPASSRLS`, sem `DELETE` em nenhuma
+   tabela, só `SELECT`/`INSERT` em `audit_logs`. Migrations rodam com `advisor_migrator`, separado.
+
+Provas automatizadas (rodam na VM a cada entrega):
+
+- `packages/database/src/rls.int.test.ts` — o RLS sozinho, sem a aplicação: sem contexto não vê nada,
+  a org A não lê nem altera a B, o contexto não vaza entre transações, `advisor_app` não apaga nada.
+- `apps/api/src/tenant-isolation.int.test.ts` — HTTP + PostgreSQL reais: os 5 papéis da org A contra
+  9 endpoints da org B, sempre 404; regras de papel; convites só para o e-mail certo.
+
+## 4. Autorização (RBAC)
+
+Matriz em código, versionada e testada: `packages/organizations/src/permissions.ts`
+(tabela em [DATABASE_MODEL.md §2.1](DATABASE_MODEL.md)). Invariantes:
+
+- admin não promove a owner nem altera ou remove um owner;
+- uma organização nunca fica sem owner ativo (verificado com `SELECT ... FOR UPDATE`, sem corrida);
+- removido perde o acesso imediatamente (a membership é conferida a cada request).
+
+Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail convidado e já verificado.
+
+## 5. Proteções HTTP
+
+- **Rate limit** (Redis, por IP): cadastro 5/min, login 10/min, verificação 10/min, refresh 30/min,
+  aceite de convite 10/min, criar organização 10/h, convites 30/h. Resposta `429` com `Retry-After`.
+- **IP real:** `CF-Connecting-IP` só é aceito quando `TRUST_CF_CONNECTING_IP=true` (atrás do
+  `cloudflared`); caso contrário vale o `trust proxy` configurado.
+- **Cabeçalhos:** `helmet` na API; no app, cabeçalhos de segurança no `next.config.ts`
+  (`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`); páginas do app com `noindex`.
+- **Erros:** `application/problem+json` com `code` estável e `requestId`; sem stack trace para o cliente.
+- **Redirecionamento pós-login:** só para caminhos internos (sem open redirect).
+
+## 6. Auditoria e logs
+
+- `audit_logs` é append-only para a aplicação (sem `UPDATE`/`DELETE`). Eventos: cadastro, verificação,
+  login (sucesso; falha com o motivo, inclusive conta bloqueada), logout, reuso de refresh; criação/alteração de organização,
+  mudança de papel, remoção, convite criado/revogado/aceito.
+- `recordAudit` **recusa** metadados cujo nome pareça segredo (`password`, `token`, `secret`, `hash`,
+  `cookie`, `authorization`). Há teste que procura senhas e tokens no conteúdo gravado.
+- Logs da API em JSON (pino) com `requestId`; o log de acesso não registra corpo, cookies nem cabeçalhos sensíveis.
+- Pendente: quem pode ler eventos de identidade sem organização (`organization_id` NULL) — hoje ninguém
+  pelo app; será decidido junto com a tela de auditoria.
+
+## 7. Segredos e infraestrutura
+
+- Segredos só por variável de ambiente (`JWT_SECRET` com mínimo de 32 caracteres, senhas do PostgreSQL
+  e do Redis); `.env` fora do git. Nada de segredo em imagem Docker.
+- PostgreSQL, Redis e VictoriaMetrics não publicam porta; API, app e worker também não. Só o Traefik
+  escuta, e no desenvolvimento apenas em `127.0.0.1`. O `vm-test.sh` verifica isso a cada rodada.
+- Em produção a entrada é pela Cloudflare Tunnel (D-10): nenhuma porta de entrada aberta na VM.
+- Contêineres de runtime rodam como usuário sem privilégio (`node`).
+- Telemetria de ferramentas (Turborepo, Next.js) desligada em scripts e imagens (T-24).
+
+## 8. IA e bancos dos clientes (princípio, ainda não implementado)
+
+A IA **nunca** acessa bancos de clientes. O agente local coleta, mascara literais de SQL e envia por
+HTTPS de saída; o motor de regras gera os achados; a IA só explica achados já calculados. A
+implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.md](ROADMAP.md)).

@@ -1,6 +1,6 @@
 # DATABASE_MODEL — AI Database Advisor
 
-**Status:** proposta para aprovação (v0.1 — 2026-12-20)
+**Status:** Camada 1 implementada (`packages/database/migrations/0001_identity_orgs_audit.sql`) e validada na VM; Camadas 2 e 3 seguem lógicas.
 **Banco:** PostgreSQL (dados de negócio, configuração, findings, estados, auditoria). Séries temporais ficam no VictoriaMetrics (§9.3 do documento mestre).
 
 O modelo é entregue em camadas. A **Camada 1** é detalhada (entra na Sprint 1). As demais estão em nível lógico e serão detalhadas no início do respectivo épico.
@@ -46,8 +46,8 @@ CREATE POLICY tenant_isolation ON <t>
    | invitations | org ativa **ou** quem tem o hash do token | org ativa (UPDATE também pelo hash, para o aceite) |
    | audit_logs | org ativa | org ativa ou evento global (`organization_id` NULL); sem UPDATE/DELETE |
    | users, sessions, email_verification_tokens | sem RLS (identidade global); acesso restrito ao módulo `auth` | — |
-3. **Papéis de banco**: `advisor_migrator` (dono do schema, roda migrations) e `advisor_app` (DML apenas, **sem** `BYPASSRLS`). Operações sistêmicas cross-tenant (ex.: job de expiração de trial) usam um papel `advisor_system` dedicado, auditado, usado somente pelo worker.
-4. **Testes**: suíte `tenant-isolation` cria duas organizações e verifica, para cada endpoint e cada repositório, que a org A não lê/altera dados da org B — inclusive com o RLS sendo a única barreira (teste que desliga o filtro da aplicação).
+3. **Papéis de banco**: `advisor_migrator` (dono do schema, roda migrations) e `advisor_app` (DML apenas, **sem** `BYPASSRLS`). Operações sistêmicas cross-tenant (ex.: job de expiração de trial) usarão um papel `advisor_system` dedicado, auditado, usado somente pelo worker (**ainda não criado**).
+4. **Testes**: `packages/database/src/rls.int.test.ts` prova o RLS como única barreira (consultas diretas como `advisor_app`, sem a aplicação); `apps/api/src/tenant-isolation.int.test.ts` prova, por HTTP, que os 5 papéis da org A recebem 404 em todos os endpoints da org B.
 
 ---
 

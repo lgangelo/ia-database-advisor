@@ -2,8 +2,9 @@
 
 Plataforma SaaS B2B de inteligência e diagnóstico de bancos de dados (SQL Server, PostgreSQL, Oracle).
 
-**Estado atual:** Sprint 1 em andamento — base do monorepo, `packages/database` (RLS), contratos,
-porta de e-mail e `apps/worker`. Ainda não há API, app nem agente.
+**Estado atual:** Sprint 1 concluída — cadastro, verificação de e-mail, login, organizações, membros,
+convites, RBAC, auditoria e isolamento entre organizações (RLS), com API, app web, worker e site
+público. Ainda não há agente, diagnóstico, IA nem billing (ver [docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## Documentação
 
@@ -16,6 +17,7 @@ porta de e-mail e `apps/worker`. Ainda não há API, app nem agente.
 | [docs/ONBOARDING.md](docs/ONBOARDING.md)         | Instalação do agente em 2–3 cliques                                 |
 | [docs/ROADMAP.md](docs/ROADMAP.md)               | Definition of Done, Sprint 1, backlog e primeiros passos            |
 | [docs/DECISIONS.md](docs/DECISIONS.md)           | Decisões, pendências e ADRs ([docs/adr](docs/adr))                  |
+| [docs/SECURITY.md](docs/SECURITY.md)             | Autenticação, sessões, isolamento (RLS), RBAC, auditoria            |
 
 ## Desenvolvimento local (Windows/macOS/Linux)
 
@@ -83,8 +85,8 @@ Sem `REDIS_URL`, esses testes são ignorados (skipped).
 ## Estrutura
 
 ```text
-apps/            # api (S1-08/09), worker (S1-11), marketing (S1-18); app na S1-17
-packages/        # core, config, contracts, database, audit, auth, notifications; demais domínios a seguir
+apps/            # api, app (web autenticado), worker, marketing (site público)
+packages/        # core, config, contracts, database, audit, auth, organizations, notifications
 agent/           # agente Go (Sprint 4)
 infrastructure/  # docker compose de desenvolvimento
 scripts/         # fronteiras entre pacotes, vm-test.sh, setup do PostgreSQL
@@ -109,3 +111,16 @@ O nome do produto é provisório e fica numa única constante (`apps/marketing/s
 os tokens visuais ficam em `apps/marketing/src/app/tokens.css` (identidade visual pendente, P-10).
 No compose de desenvolvimento, o serviço `marketing` responde via Traefik em `localhost` e
 `www.localhost`, sem porta publicada.
+
+## App web (`apps/app`)
+
+Next.js com `output: 'standalone'`, servido em `app.<domínio>`; a API responde no mesmo host em
+`/api` (Traefik). Em desenvolvimento local, o `next dev` repassa `/api/*` para `API_INTERNAL_URL`
+(padrão `http://localhost:3000`):
+
+```bash
+pnpm --filter @advisor/app dev     # http://localhost:3001 (precisa da API rodando)
+```
+
+Telas: entrar, criar conta, confirmar e-mail, organizações, membros (papel e remoção) e convites
+(enviar, revogar, aceitar). A autorização é sempre da API; o app só esconde o que o papel não permite.

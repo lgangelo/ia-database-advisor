@@ -1,6 +1,6 @@
 # ARCHITECTURE — AI Database Advisor
 
-**Status:** proposta para aprovação (v0.1 — 2026-12-20)
+**Status:** aprovado (T-01..T-11, ADR-0001..0005). Sprint 1 implementada e validada na VM — ver [ROADMAP.md §5](ROADMAP.md) e [SECURITY.md](SECURITY.md).
 **Fonte da verdade do produto:** [PRODUCT.md](PRODUCT.md) (documento mestre v1.0)
 **Documentos relacionados:** [DATABASE_MODEL.md](DATABASE_MODEL.md) · [API_CONTRACTS.md](API_CONTRACTS.md) · [ROADMAP.md](ROADMAP.md) · [DECISIONS.md](DECISIONS.md)
 
@@ -177,9 +177,9 @@ entitlements (recalcula snapshot) ──> notifications
 ## 5. Visão de runtime
 
 ```text
-Internet ──> Traefik v3 ──┬──> marketing (Next.js)
-                          ├──> app (Next.js) ──fetch──> api
-                          └──> api (NestJS) ──> PostgreSQL (RLS)
+Internet ──> Traefik v3 ──┬──> marketing (Next.js)          [<domínio>, www]
+                          ├──> app (Next.js)               [app.<domínio>]
+                          └──> api (NestJS) ──> PostgreSQL  [app.<domínio>/api/* — mesma origem, T-23]
                                     │      ├──> Redis (BullMQ, rate limit, idempotência)
                                     │      └──> VictoriaMetrics (somente rede interna)
                                     │
