@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** E11-01 (rule engine + DB-010) com código pronto. Só lógica pura e testes unitários: ainda sem persistência de findings, sem migrations, sem endpoints e sem leitura do VictoriaMetrics.
+**Status:** E11-01 (rule engine + DB-010) e DB-001 com código pronto. Só lógica pura e testes unitários: ainda sem persistência de findings, sem migrations, sem endpoints e sem leitura do VictoriaMetrics.
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -39,6 +39,18 @@ EvaluationInput (instância, windowEnd, séries, coletores esperados)
 ## 3. Regras implementadas
 
 Parâmetros marcados **provisório** não estão definidos no documento mestre: valem até o responsável decidir (pendência P-29) e podem ser trocados por chamada (`evaluate(…, { params: { 'DB-010': { … } } })`). O finding registra o valor usado e se ele era o padrão provisório.
+
+### DB-001 — Banco indisponível (v1) · dimensão: disponibilidade
+
+`db_up = 0` contínuo por pelo menos `minDownMs` (da primeira à última amostra em falha). Várias séries de `db_up` no mesmo instante: vale a pior. Um buraco maior que `maxGapMs` quebra o trecho. Vale o trecho mais longo da janela; o finding diz se a instância continuava caída na última coleta ou quando voltou. Severidade **CRITICAL** (provisório). Sem `db_up` na janela → `insufficient_data` (o silêncio é da DB-010).
+
+| Parâmetro | Padrão | Provisório |
+|---|---|---|
+| `windowMs` | 15 min | sim |
+| `minDownMs` | 60 s | sim |
+| `maxGapMs` | 2 min | sim |
+
+Borda: exatamente `minDownMs` dispara.
 
 ### DB-010 — Falha de coleta (v1) · dimensão: saúde operacional
 
