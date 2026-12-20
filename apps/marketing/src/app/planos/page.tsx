@@ -12,7 +12,7 @@ export const metadata = pageMetadata(
 export default function PlanosPage() {
   return (
     <>
-      <PageIntro title="Planos">
+      <PageIntro title="Planos" eyebrow="Condições comerciais">
         <p>Em breve — fale conosco.</p>
       </PageIntro>
       <section className="section" aria-label="Situação dos planos">

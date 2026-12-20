@@ -109,6 +109,12 @@ pnpm --filter @advisor/marketing dev     # http://localhost:3000
 
 O nome do produto é provisório e fica numa única constante (`apps/marketing/src/lib/site.ts`);
 os tokens visuais ficam em `apps/marketing/src/app/tokens.css` (identidade visual pendente, P-10).
+
+**Tema visual provisório.** Visual escuro ("dark-first") com destaque ciano, só com fontes do
+sistema e CSS puro (sem fontes, imagens ou scripts externos). Cores, fontes, raios e movimento são
+variáveis em `tokens.css` — o mesmo conjunto em `apps/app/src/app/tokens.css`; trocar a identidade
+(P-10) é trocar esses dois arquivos. A ilustração do hero é marcada como "Exemplo ilustrativo".
+
 No compose de desenvolvimento, o serviço `marketing` responde via Traefik em `localhost` e
 `www.localhost`, sem porta publicada.
 

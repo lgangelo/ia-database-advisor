@@ -11,7 +11,7 @@ export const metadata = pageMetadata(
 export default function PrivacidadePage() {
   return (
     <>
-      <PageIntro title="Política de privacidade" />
+      <PageIntro title="Política de privacidade" eyebrow="Documento legal" />
       <section className="section">
         <div className="container prose">
           <DraftNotice>

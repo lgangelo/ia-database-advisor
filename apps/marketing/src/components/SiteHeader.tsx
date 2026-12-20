@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { PAGES, PRODUCT_NAME, loginUrl, registerUrl } from '@/lib/site';
+import { BrandMark } from './BrandMark';
 
 export function SiteHeader() {
   const navPages = PAGES.filter((page) => page.nav);
@@ -7,6 +8,7 @@ export function SiteHeader() {
     <header className="site-header">
       <div className="container">
         <Link href="/" className="brand">
+          <BrandMark />
           {PRODUCT_NAME}
         </Link>
         <nav aria-label="Principal" className="main-nav">

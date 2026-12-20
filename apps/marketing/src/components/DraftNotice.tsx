@@ -7,7 +7,7 @@ interface DraftNoticeProps {
 export function DraftNotice({ children }: DraftNoticeProps) {
   return (
     <div className="notice" role="note">
-      {children}
+      <p>{children}</p>
     </div>
   );
 }
