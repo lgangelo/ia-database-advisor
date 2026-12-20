@@ -2,3 +2,4 @@ export * from './http/auth';
 export * from './http/organizations';
 export * from './http/problem';
 export * from './queues/notifications';
+export * from './metrics';

@@ -159,7 +159,7 @@ Sprint 1 acima. Sprint 2:
 - E09-24 Guarda de licenciamento: teste em CI que falha se qualquer script do agente referenciar objeto de pack pago (lista negada em `agent/scripts/licensing/denylist.txt`).
 
 ### Épico 10 — Métricas e Dashboard
-- E10-01 Catálogo de métricas normalizadas (nome, tipo, unidade, labels permitidos, engines).
+- E10-01 Catálogo de métricas normalizadas (nome, tipo, unidade, labels permitidos, engines). ✔ código pronto (T-50).
 - E10-02 `MetricsQueryService` com escopo de tenant → teste de isolamento no VM.
 - E10-03 Dashboard por instância (sessões, locks, waits, capacidade, coletores, cobertura).
 - E10-04 Dashboard global.
@@ -280,3 +280,11 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | E01-24 Observabilidade base | código pronto, Aguardando VM | `packages/monitoring` (registro Prometheus próprio, sem dependência nova); api: contagem e latência por rota normalizada e status; worker: backlog das filas e da DLQ, jobs processados/falhos, duração, envios à DLQ; memória e event loop dos dois processos; envio por push ao VictoriaMetrics interno (T-26), sem endpoint de métricas; 16 testes do pacote, 4 HTTP na api, 5 no worker + 1 de integração com Redis; passo novo no `vm-test.sh` que consulta o VM pela rede interna e recusa UUID no rótulo `route`. **Aguardando VM** |
 | E01-25 Imagens de produção + compose de staging | código pronto, Aguardando VM | 4 Dockerfiles com Node em versão exata (26.15.1), pnpm do `packageManager`, rótulos OCI (versão, commit, data do commit), usuário `node`; `scripts/build-images.sh` (contexto = `git archive`, tag = commit); `compose.staging.yml` só com imagens (read-only, `cap_drop: ALL`, no-new-privileges, init, limites de memória, rotação de logs, versões de terceiros obrigatórias); projeto, rede, Traefik (`:8180`) e banco (`advisor_staging`) próprios; Traefik do dev e do staging restritos ao próprio projeto (T-27); 23 testes estáticos em `scripts/images.test.mjs`; passos novos no `vm-test.sh`. **Aguardando VM** (e `.env.staging` preenchido pelo responsável) |
 | E01-26 MFA (TOTP) | ⛔ escopo a aprovar | — |
+
+## 7. Status dos diagnósticos (E10-01, E11)
+
+Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. Persistência de findings, deduplicação e lifecycle ficam para E11-11.
+
+| Tarefa | Status | Validação |
+|---|---|---|
+| E10-01 Catálogo de métricas normalizadas | ✔ código pronto | `packages/contracts/src/metrics/` (T-50): 15 métricas, tipo, unidade, labels permitidos e engines; `validateMetricSample` para a ingestão; 12 testes no pacote `contracts` |

@@ -144,6 +144,7 @@ Respostas relevantes: `202` aceito, `409` lote duplicado (tratado como sucesso p
 Regras (validadas no servidor):
 - `type` obrigatório (`gauge` | `counter`). Counters vão crus; deltas, resets e taxas são calculados na consulta (`increase()`/`rate()` no MetricsQL).
 - `instanceRef` precisa pertencer ao agente autenticado.
+- Métrica, tipo, unidade e labels conferidos contra o catálogo `METRIC_CATALOG` de `@advisor/contracts` (`validateMetricSample`, T-50).
 - Labels: whitelist por métrica no catálogo; labels reservados (`organization_id`, `instance_id`, `engine`, `environment`, `collector`) são **injetados** pelo backend e rejeitados se enviados. Proibido SQL, texto de consulta, parâmetros, session IDs ou dados de negócio em labels.
 - Limites: corpo ≤ 1 MiB comprimido (gzip), ≤ 5 000 amostras por lote, ≤ N séries ativas por instância (controle de cardinalidade). **[APROVAR valores]**
 - Idempotência: `batchId` único por agente (`ingestion_batches`) + deduplicação nativa do VictoriaMetrics para amostras repetidas.

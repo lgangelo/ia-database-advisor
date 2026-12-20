@@ -1,0 +1,275 @@
+import { z } from 'zod';
+
+/**
+ * Catálogo de métricas normalizadas (E10-01, PRODUCT §8.4 e §20, API_CONTRACTS §2.3).
+ *
+ * Fonte única para o agente (o que pode enviar), para a ingestão (o que aceitar)
+ * e para o diagnostics (o que as regras leem). Mudar o significado de uma métrica
+ * exige subir METRIC_CATALOG_VERSION; acrescentar métrica nova não muda as existentes.
+ */
+export const METRIC_CATALOG_VERSION = 1;
+
+export const engineSchema = z.enum(['sqlserver', 'oracle', 'postgresql']);
+export type Engine = z.infer<typeof engineSchema>;
+export const ENGINES: readonly Engine[] = engineSchema.options;
+
+/** Counters vão crus; deltas, resets e taxas são calculados na consulta (API_CONTRACTS §2.3). */
+export const metricTypeSchema = z.enum(['gauge', 'counter']);
+export type MetricType = z.infer<typeof metricTypeSchema>;
+
+/**
+ * Unidades aceitas. `bool` só admite 0 ou 1; `ratio` fica entre 0 e 1;
+ * as demais são não negativas.
+ */
+export const metricUnitSchema = z.enum([
+  'bool',
+  'count',
+  'sessions',
+  'connections',
+  'bytes',
+  'ratio',
+  'ms',
+]);
+export type MetricUnit = z.infer<typeof metricUnitSchema>;
+
+/**
+ * Labels injetados pelo backend a partir do lote e da credencial do agente.
+ * Se o agente enviar algum deles, a amostra é rejeitada.
+ */
+export const RESERVED_LABELS = [
+  'organization_id',
+  'instance_id',
+  'engine',
+  'environment',
+  'collector',
+] as const;
+export type ReservedLabel = (typeof RESERVED_LABELS)[number];
+
+/** Labels que o agente pode enviar, sempre de baixa cardinalidade (nunca SQL, session id ou dado de negócio). */
+export const metricLabelSchema = z.enum(['database', 'wait_class']);
+export type MetricLabel = z.infer<typeof metricLabelSchema>;
+
+export interface MetricDefinition {
+  readonly name: string;
+  readonly type: MetricType;
+  readonly unit: MetricUnit;
+  /** Labels que o agente pode enviar além dos reservados. */
+  readonly labels: readonly MetricLabel[];
+  readonly engines: readonly Engine[];
+  readonly description: string;
+}
+
+const ALL = ENGINES;
+
+function metric<const N extends string>(
+  name: N,
+  def: Omit<MetricDefinition, 'name' | 'engines'> & { engines?: readonly Engine[] },
+): MetricDefinition & { readonly name: N } {
+  return { name, engines: def.engines ?? ALL, ...def };
+}
+
+export const METRIC_CATALOG = [
+  metric('db_up', {
+    type: 'gauge',
+    unit: 'bool',
+    labels: [],
+    description: '1 se o agente conseguiu conectar e consultar a instância nesta coleta; 0 se não.',
+  }),
+  metric('db_collector_up', {
+    type: 'gauge',
+    unit: 'bool',
+    labels: [],
+    description:
+      '1 se o coletor (label reservado `collector`) terminou a coleta sem erro; 0 se falhou (timeout, permissão, erro de consulta).',
+  }),
+  metric('db_connections_total', {
+    type: 'gauge',
+    unit: 'connections',
+    labels: [],
+    description:
+      'Conexões abertas na instância no momento da coleta. Apesar do sufixo `_total` (nome do documento mestre), é gauge.',
+  }),
+  metric('db_connections_max', {
+    type: 'gauge',
+    unit: 'connections',
+    labels: [],
+    description:
+      'Limite de conexões configurado na instância (SQL Server: user connections efetivo; PostgreSQL: max_connections; Oracle: sessions).',
+  }),
+  metric('db_active_sessions', {
+    type: 'gauge',
+    unit: 'sessions',
+    labels: ['database'],
+    description: 'Sessões executando trabalho no momento da coleta.',
+  }),
+  metric('db_blocked_sessions', {
+    type: 'gauge',
+    unit: 'sessions',
+    labels: ['database'],
+    description: 'Sessões esperando um lock mantido por outra sessão no momento da coleta.',
+  }),
+  metric('db_deadlocks_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: [],
+    description: 'Deadlocks detectados desde o início da instância (ou desde o reset do contador).',
+  }),
+  metric('db_transactions_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: ['database'],
+    description: 'Transações confirmadas e desfeitas desde o reset do contador.',
+  }),
+  metric('db_database_size_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: ['database'],
+    description: 'Tamanho alocado do banco (dados + log) em bytes.',
+  }),
+  metric('db_cache_hit_ratio', {
+    type: 'gauge',
+    unit: 'ratio',
+    labels: [],
+    description: 'Proporção de leituras atendidas pelo cache de dados (0 a 1).',
+  }),
+  metric('db_query_duration_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database'],
+    description: 'Duração média das execuções concluídas no intervalo da coleta.',
+  }),
+  metric('db_wait_duration_ms', {
+    type: 'counter',
+    unit: 'ms',
+    labels: ['wait_class'],
+    description: 'Tempo acumulado de espera por classe de wait desde o reset do contador.',
+  }),
+  metric('db_cpu_usage_ratio', {
+    type: 'gauge',
+    unit: 'ratio',
+    labels: [],
+    description: 'Uso de CPU atribuído à instância (0 a 1).',
+  }),
+  metric('db_io_read_bytes_total', {
+    type: 'counter',
+    unit: 'bytes',
+    labels: ['database'],
+    description: 'Bytes lidos do disco desde o reset do contador.',
+  }),
+  metric('db_io_write_bytes_total', {
+    type: 'counter',
+    unit: 'bytes',
+    labels: ['database'],
+    description: 'Bytes escritos em disco desde o reset do contador.',
+  }),
+] as const;
+
+export type MetricName = (typeof METRIC_CATALOG)[number]['name'];
+
+export const metricNameSchema = z.enum(
+  METRIC_CATALOG.map((m) => m.name) as [MetricName, ...MetricName[]],
+);
+
+const BY_NAME: ReadonlyMap<string, MetricDefinition> = new Map(
+  METRIC_CATALOG.map((m) => [m.name, m]),
+);
+
+export function getMetricDefinition(name: string): MetricDefinition | undefined {
+  return BY_NAME.get(name);
+}
+
+export function isMetricName(name: string): name is MetricName {
+  return BY_NAME.has(name);
+}
+
+/** Tamanho máximo do valor de um label. */
+export const MAX_LABEL_VALUE_LENGTH = 128;
+// Sem caracteres de controle; nada de quebra de linha ou tab.
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Amostra como o agente envia (API_CONTRACTS §2.3). */
+export const metricSampleSchema = z.object({
+  name: z.string().min(1).max(100),
+  type: metricTypeSchema,
+  value: z.number(),
+  unit: metricUnitSchema,
+  labels: z.record(z.string(), z.string()).default({}),
+});
+export type MetricSample = z.infer<typeof metricSampleSchema>;
+
+export type MetricSampleIssueCode =
+  | 'unknown_metric'
+  | 'engine_not_supported'
+  | 'type_mismatch'
+  | 'unit_mismatch'
+  | 'reserved_label'
+  | 'label_not_allowed'
+  | 'invalid_label_value'
+  | 'invalid_value';
+
+export interface MetricSampleIssue {
+  readonly code: MetricSampleIssueCode;
+  readonly message: string;
+}
+
+function valueIssue(def: MetricDefinition, value: number): string | undefined {
+  if (!Number.isFinite(value)) return 'o valor precisa ser um número finito';
+  if (value < 0) return 'o valor não pode ser negativo';
+  if (def.unit === 'bool' && value !== 0 && value !== 1) return 'o valor precisa ser 0 ou 1';
+  if (def.unit === 'ratio' && value > 1) return 'a proporção precisa estar entre 0 e 1';
+  return undefined;
+}
+
+/**
+ * Confere uma amostra contra o catálogo. Lista vazia = amostra válida.
+ * Usada pela ingestão (rejeitar) e pelos testes do agente (garantir aderência).
+ */
+export function validateMetricSample(sample: MetricSample, engine: Engine): MetricSampleIssue[] {
+  const def = getMetricDefinition(sample.name);
+  if (!def) {
+    return [{ code: 'unknown_metric', message: `métrica fora do catálogo: ${sample.name}` }];
+  }
+  const issues: MetricSampleIssue[] = [];
+  if (!def.engines.includes(engine)) {
+    issues.push({
+      code: 'engine_not_supported',
+      message: `${def.name} não é coletada em ${engine}`,
+    });
+  }
+  if (sample.type !== def.type) {
+    issues.push({
+      code: 'type_mismatch',
+      message: `${def.name} é ${def.type}, recebido ${sample.type}`,
+    });
+  }
+  if (sample.unit !== def.unit) {
+    issues.push({
+      code: 'unit_mismatch',
+      message: `${def.name} usa a unidade ${def.unit}, recebido ${sample.unit}`,
+    });
+  }
+  const bad = valueIssue(def, sample.value);
+  if (bad) issues.push({ code: 'invalid_value', message: `${def.name}: ${bad}` });
+
+  for (const [key, value] of Object.entries(sample.labels)) {
+    if ((RESERVED_LABELS as readonly string[]).includes(key)) {
+      issues.push({
+        code: 'reserved_label',
+        message: `o label ${key} é preenchido pela plataforma e não pode ser enviado`,
+      });
+    } else if (!(def.labels as readonly string[]).includes(key)) {
+      issues.push({ code: 'label_not_allowed', message: `${def.name} não aceita o label ${key}` });
+    } else if (
+      value.length === 0 ||
+      value.length > MAX_LABEL_VALUE_LENGTH ||
+      CONTROL_CHARS.test(value)
+    ) {
+      issues.push({
+        code: 'invalid_label_value',
+        message: `valor inválido no label ${key} (1 a ${MAX_LABEL_VALUE_LENGTH} caracteres, sem caracteres de controle)`,
+      });
+    }
+  }
+  return issues;
+}
