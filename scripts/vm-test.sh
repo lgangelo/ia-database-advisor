@@ -68,7 +68,7 @@ redis_integration_tests() {
       mkdir /repo && cd /repo && tar -x
       npm i -g pnpm@${PNPM_VERSION} >/dev/null 2>&1
       pnpm install --frozen-lockfile
-      pnpm turbo run test:integration --filter @advisor/notifications --filter @advisor/worker")" ||
+      node scripts/turbo.mjs run test:integration --filter @advisor/notifications --filter @advisor/worker")" ||
     return 1
   docker network connect advisor-dev_backend "$cid" || { docker rm -f "$cid"; return 1; }
   git archive --format=tar HEAD | docker start -ai "$cid"

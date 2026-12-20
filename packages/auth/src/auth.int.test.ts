@@ -238,6 +238,8 @@ describe('auditoria', () => {
       expect(actions).toContain(a);
     }
     const rows = await readAllAudit();
-    expect(rows.map((r) => r.metadata).join(' ')).not.toMatch(/senha|password|token/i);
+    // Nenhuma senha usada nos testes, hash ou token aparece na auditoria ("wrong_password" é só o motivo).
+    const all = rows.map((r) => r.metadata).join(' ');
+    expect(all).not.toMatch(/senha-muito-segura|outra-senha|errada-|\$argon2|token/i);
   });
 });

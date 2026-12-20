@@ -6,6 +6,7 @@ ARG NODE_IMAGE=node:26-slim
 
 # --- 1. build: instala o monorepo, compila o worker e suas dependências internas ---
 FROM ${NODE_IMAGE} AS build
+ENV TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1
 WORKDIR /repo
 RUN npm install -g pnpm@12.30.1
 COPY . .
