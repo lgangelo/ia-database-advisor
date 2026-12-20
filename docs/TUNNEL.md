@@ -44,6 +44,10 @@ O comando mostra um link. Abra-o no navegador do seu computador, entre na Cloudf
 
 Se já existir um `cert.pem` (outro app), o comando avisa. Se ele for da mesma conta, pode reutilizar.
 
+> **Antes do passo 3:** se `/etc/cloudflared/config.yml` já existe (outro app), o `cloudflared`
+> usa o túnel dessa config, e não o nome passado no comando. Foi o que aconteceu na VM de testes: os
+> CNAMEs foram para o túnel do outro app. Nesse caso, pule o passo 3, rode o passo 4 e siga o **5b**.
+
 ## 3. Criar o túnel
 
 ```bash
