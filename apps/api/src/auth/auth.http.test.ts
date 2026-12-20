@@ -24,6 +24,13 @@ const calls: string[] = [];
 const fakeAuth: Pick<AuthService, keyof AuthService> = {
   register: async () => void calls.push('register'),
   verifyEmail: async () => void calls.push('verify'),
+  requestPasswordReset: async (input) => void calls.push(`forgot:${input.email}`),
+  resetPassword: async (input) => {
+    if (input.token !== 'r'.repeat(43)) {
+      throw new AppError('validation', ErrorCodes.AUTH_TOKEN_INVALID, 'Link inválido ou expirado.');
+    }
+    calls.push('reset');
+  },
   login: async (input) => {
     if (input.password !== 'senha-correta') {
       throw new AppError(
@@ -103,6 +110,49 @@ describe('cadastro e verificação', () => {
       .post('/api/v1/auth/verify-email')
       .send({ token: 'x'.repeat(43) })
       .expect(204);
+  });
+});
+
+describe('redefinição de senha', () => {
+  it('pedido responde 202 neutro e normaliza o e-mail', async () => {
+    await http()
+      .post('/api/v1/auth/password/forgot')
+      .send({ email: '  Ana@X.com ' })
+      .expect(202, { status: 'reset_requested' });
+    expect(calls).toContain('forgot:ana@x.com');
+  });
+
+  it('pedido com e-mail inválido → 400', async () => {
+    const res = await http().post('/api/v1/auth/password/forgot').send({ email: 'nao-e-email' });
+    expect(res.status).toBe(400);
+    expect(res.body.errors[0].path).toBe('email');
+  });
+
+  it('nova senha curta → 400 com o campo, sem chamar o serviço', async () => {
+    const before = calls.length;
+    const res = await http()
+      .post('/api/v1/auth/password/reset')
+      .send({ token: 'r'.repeat(43), password: 'curta' });
+    expect(res.status).toBe(400);
+    expect(res.body.errors[0].path).toBe('password');
+    expect(calls.length).toBe(before);
+  });
+
+  it('token inválido → 400 AUTH_TOKEN_INVALID', async () => {
+    const res = await http()
+      .post('/api/v1/auth/password/reset')
+      .send({ token: 'x'.repeat(43), password: 'nova-senha-bem-longa' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('AUTH_TOKEN_INVALID');
+  });
+
+  it('redefinição ok → 204 e apaga os cookies deste navegador', async () => {
+    const res = await http()
+      .post('/api/v1/auth/password/reset')
+      .send({ token: 'r'.repeat(43), password: 'nova-senha-bem-longa' })
+      .expect(204);
+    expect(cookieMap(res).adv_access).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect(cookieMap(res).adv_refresh).toMatch(/Expires=Thu, 01 Jan 1970/);
   });
 });
 

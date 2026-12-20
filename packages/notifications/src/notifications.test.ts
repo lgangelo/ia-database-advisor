@@ -53,6 +53,29 @@ describe('templates', () => {
     expect(msg.html).toContain('href="https://app.exemplo.test/verify?token=abc&amp;x=1"');
   });
 
+  it('renderiza a redefinição de senha com o link e o aviso de sessões', () => {
+    const msg = renderEmail({
+      template: 'password_reset',
+      to: 'ana@exemplo.test',
+      locale: 'pt-BR',
+      data: { name: 'Ana', resetUrl: 'https://app.exemplo.test/redefinir-senha?token=abc' },
+    });
+    expect(msg.subject).toBe('Redefinição de senha no AI Database Advisor');
+    expect(msg.text).toContain(
+      'Definir nova senha: https://app.exemplo.test/redefinir-senha?token=abc',
+    );
+    expect(msg.text).toContain('1 hora');
+    expect(msg.text).toContain('sessões abertas');
+    expect(() =>
+      renderEmail({
+        template: 'password_reset',
+        to: 'ana@exemplo.test',
+        locale: 'pt-BR',
+        data: { name: 'Ana', resetUrl: 'javascript:alert(1)' },
+      }),
+    ).toThrow(/Link do template inválido/);
+  });
+
   it('escapa dados do job no HTML do convite e traduz o papel', () => {
     const msg = renderEmail(invitation);
     expect(msg.html).not.toContain('<script>');

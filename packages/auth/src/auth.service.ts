@@ -1,9 +1,11 @@
 import { recordAudit } from '@advisor/audit';
 import {
   ErrorCodes,
+  type ForgotPasswordRequest,
   type LoginRequest,
   type MeResponse,
   type RegisterRequest,
+  type ResetPasswordRequest,
   type User,
 } from '@advisor/contracts';
 import { AppError, type Clock, type Logger, newId } from '@advisor/core';
@@ -181,6 +183,139 @@ export class AuthService {
         targetId: userId,
         requestId: meta.requestId ?? null,
         ip: meta.ip ?? null,
+      });
+    });
+  }
+
+  /**
+   * Pede a redefinição de senha. A resposta é sempre a mesma (não revela se a conta existe).
+   * No máximo um e-mail por conta a cada `passwordResetCooldownSec`; um pedido novo invalida
+   * os links anteriores ainda abertos.
+   */
+  async requestPasswordReset(input: ForgotPasswordRequest, meta: RequestMeta = {}): Promise<void> {
+    const now = this.now();
+    const issued = await withTenant(this.deps.pool, {}, async ({ client }) => {
+      const { rows } = await client.query<{ id: string; name: string; email: string }>(
+        `SELECT id, name, email FROM users WHERE email = $1 AND status = 'active' FOR UPDATE`,
+        [input.email],
+      );
+      const user = rows[0];
+      if (!user) return null;
+      const recent = await client.query(
+        `SELECT 1 FROM password_reset_tokens
+          WHERE user_id = $1 AND used_at IS NULL AND created_at > $2 LIMIT 1`,
+        [user.id, new Date(now.getTime() - this.policy.passwordResetCooldownSec * 1000)],
+      );
+      if (recent.rowCount) return { user, token: null };
+      await client.query(
+        `UPDATE password_reset_tokens SET used_at = $2 WHERE user_id = $1 AND used_at IS NULL`,
+        [user.id, now],
+      );
+      const token = generateToken();
+      await client.query(
+        `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [newId(), user.id, hashToken(token), this.addSec(this.policy.passwordResetTtlSec), now],
+      );
+      await recordAudit(client, {
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.password_reset_requested',
+        targetType: 'user',
+        targetId: user.id,
+        requestId: meta.requestId ?? null,
+        ip: meta.ip ?? null,
+      });
+      return { user, token };
+    });
+
+    if (!issued) {
+      this.deps.logger.info(
+        { requestId: meta.requestId },
+        'redefinição para e-mail desconhecido (resposta neutra)',
+      );
+      return;
+    }
+    if (!issued.token) {
+      this.deps.logger.info(
+        { requestId: meta.requestId },
+        'redefinição ignorada: pedido recente para a mesma conta',
+      );
+      return;
+    }
+    try {
+      await this.deps.outbox.enqueue({
+        template: 'password_reset',
+        to: issued.user.email,
+        locale: 'pt-BR',
+        data: {
+          name: issued.user.name,
+          resetUrl: `${this.deps.appUrl}/redefinir-senha?token=${encodeURIComponent(issued.token)}`,
+        },
+      });
+    } catch (err) {
+      this.deps.logger.error(
+        { err, requestId: meta.requestId },
+        'falha ao enfileirar e-mail de redefinição',
+      );
+    }
+  }
+
+  /**
+   * Define a nova senha a partir do link. Token de uso único e com validade curta.
+   * Efeitos: desbloqueia a conta, confirma o e-mail (quem abriu o link controla a caixa postal)
+   * e encerra TODAS as sessões abertas, inclusive a de quem eventualmente roubou a senha antiga.
+   */
+  async resetPassword(input: ResetPasswordRequest, meta: RequestMeta = {}): Promise<void> {
+    const now = this.now();
+    await withTenant(this.deps.pool, {}, async ({ client }) => {
+      const { rows } = await client.query<{ user_id: string }>(
+        `UPDATE password_reset_tokens SET used_at = $2
+          WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2
+          RETURNING user_id`,
+        [hashToken(input.token), now],
+      );
+      const userId = rows[0]?.user_id;
+      if (!userId) {
+        throw new AppError(
+          'validation',
+          ErrorCodes.AUTH_TOKEN_INVALID,
+          'Link inválido ou expirado.',
+        );
+      }
+      const passwordHash = await hashPassword(input.password);
+      const updated = await client.query(
+        `UPDATE users
+            SET password_hash = $2, failed_login_count = 0, locked_until = NULL,
+                email_verified_at = COALESCE(email_verified_at, $3), updated_at = $3
+          WHERE id = $1 AND status = 'active'`,
+        [userId, passwordHash, now],
+      );
+      if (!updated.rowCount) {
+        throw new AppError(
+          'validation',
+          ErrorCodes.AUTH_TOKEN_INVALID,
+          'Link inválido ou expirado.',
+        );
+      }
+      await client.query(
+        `UPDATE password_reset_tokens SET used_at = $2 WHERE user_id = $1 AND used_at IS NULL`,
+        [userId, now],
+      );
+      const revoked = await client.query(
+        `UPDATE sessions SET revoked_at = $2, revoked_reason = 'password_reset'
+          WHERE user_id = $1 AND revoked_at IS NULL`,
+        [userId, now],
+      );
+      await recordAudit(client, {
+        actorType: 'user',
+        actorId: userId,
+        action: 'auth.password_reset',
+        targetType: 'user',
+        targetId: userId,
+        requestId: meta.requestId ?? null,
+        ip: meta.ip ?? null,
+        metadata: { sessionsRevoked: revoked.rowCount ?? 0 },
       });
     });
   }

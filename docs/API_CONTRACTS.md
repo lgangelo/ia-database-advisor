@@ -39,6 +39,8 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 |---|---|---|
 | `POST /auth/register` | público | `{ email, password, name }` → `202` sempre (e-mail novo ou existente), para não enumerar contas. Senha ≥ 12. |
 | `POST /auth/verify-email` | público | `{ token }` → `204` |
+| `POST /auth/password/forgot` | público | `{ email }` → `202` sempre (não revela se a conta existe). No máximo 1 e-mail por conta por minuto. **Sprint 2 (E01-21)** |
+| `POST /auth/password/reset` | público | `{ token, password }` → `204` e cookies apagados. Token de uso único, 1 h; encerra todas as sessões, desbloqueia a conta e confirma o e-mail. `AUTH_TOKEN_INVALID` se inválido/expirado. **Sprint 2 (E01-21)** |
 | `POST /auth/login` | público | `{ email, password }` → `200 { user }` + cookies. Erro genérico `AUTH_INVALID_CREDENTIALS`. Bloqueio progressivo. |
 | `POST /auth/refresh` | cookie refresh | → `204` + cookies rotacionados. Reuso de refresh revogado → revoga a família inteira. |
 | `POST /auth/logout` | sessão | → `204`, revoga a sessão. |

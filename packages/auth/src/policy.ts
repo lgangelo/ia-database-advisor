@@ -3,6 +3,10 @@ export const AuthPolicy = {
   accessTokenTtlSec: 10 * 60,
   refreshTokenTtlSec: 30 * 24 * 60 * 60,
   emailVerificationTtlSec: 24 * 60 * 60,
+  /** Link de redefinição de senha: curto, porque dá acesso à conta. */
+  passwordResetTtlSec: 60 * 60,
+  /** Intervalo mínimo entre e-mails de redefinição para a mesma conta (evita bombardeio). */
+  passwordResetCooldownSec: 60,
   maxFailedLogins: 5,
   lockoutSec: 15 * 60,
 } as const;

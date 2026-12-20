@@ -21,7 +21,9 @@ Até lá, fale diretamente com o responsável pelo repositório; não abra issue
 | Verificação de e-mail | token aleatório de 256 bits, guardado só como SHA-256, uso único, 24 h | `auth.service.ts` |
 | Criar organização, aceitar convite | exigem e-mail verificado | `packages/organizations` |
 
-Pendente: redefinição de senha (Sprint 2), MFA, SSO.
+| Redefinição de senha (E01-21) | pedido com resposta neutra (`202`); link de uso único válido por 1 h, só o SHA-256 no banco; no máximo 1 e-mail por conta por minuto e cada pedido invalida os links anteriores; ao trocar, **todas** as sessões são encerradas, a conta é desbloqueada e o e-mail é dado como confirmado | `auth.service.ts`, migration `0002` |
+
+Pendente: MFA, SSO.
 
 ## 2. Sessões e cookies
 
@@ -74,6 +76,7 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
 ## 5. Proteções HTTP
 
 - **Rate limit** (Redis, por IP): cadastro 5/min, login 10/min, verificação 10/min, refresh 30/min,
+  pedido de redefinição de senha 5/min, redefinição 10/min,
   aceite de convite 10/min, criar organização 10/h, convites 30/h. Resposta `429` com `Retry-After`.
 - **IP real:** `CF-Connecting-IP` só é aceito quando `TRUST_CF_CONNECTING_IP=true` e a requisição veio
   de um proxy confiável. No compose, a entrada local do Traefik apaga esse cabeçalho; só a Cloudflare o define.

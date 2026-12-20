@@ -28,6 +28,9 @@ export function LoginForm() {
   return (
     <form onSubmit={submit} noValidate>
       {params.get('verificado') === '1' && <Notice>E-mail confirmado. Agora é só entrar.</Notice>}
+      {params.get('senha') === 'redefinida' && (
+        <Notice>Senha redefinida. Entre com a nova senha.</Notice>
+      )}
       {error && <Notice kind="error">{errorMessage(error)}</Notice>}
       <Field
         label="E-mail"
@@ -47,6 +50,9 @@ export function LoginForm() {
       <button type="submit" disabled={busy}>
         {busy ? 'Entrando…' : 'Entrar'}
       </button>
+      <p className="muted">
+        <a href="/esqueci-senha">Esqueci minha senha</a>
+      </p>
       <p className="muted">
         Não tem conta? <a href="/cadastro">Criar conta</a>
       </p>

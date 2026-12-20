@@ -46,7 +46,13 @@ export function readBrowserCookie(name: string): string | undefined {
 
 const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 /** Rotas em que um 401 é resposta esperada (não adianta tentar refresh). */
-const NO_REFRESH = ['/auth/login', '/auth/register', '/auth/verify-email', '/auth/refresh'];
+const NO_REFRESH = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/verify-email',
+  '/auth/refresh',
+  '/auth/password/',
+];
 
 export class ApiClient {
   private readonly baseUrl: string;

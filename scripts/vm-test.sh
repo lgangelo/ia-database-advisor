@@ -181,6 +181,23 @@ app_flow() {
   else
     echo "entrada do túnel: falta X-Robots-Tag noindex"; return 1
   fi
+  # Redefinição de senha (E01-21): pedido → e-mail no outbox → nova senha → login com ela.
+  local plain=(curl -fsS --resolve "app.localhost:${port}:${host}" -H 'Content-Type: application/json')
+  "${plain[@]}" -X POST "$base/auth/password/forgot" -d "{\"email\":\"$email\"}" >/dev/null || return 1
+  local reset=""
+  for _ in $(seq 1 30); do
+    reset="$("${COMPOSE[@]}" exec -T worker sh -c "grep -l 'redefinir-senha' \$(grep -l '\"$email\"' /var/lib/advisor/email-outbox/*.json) 2>/dev/null | head -n1 | xargs -r cat" \
+      | grep -o 'redefinir-senha?token=[A-Za-z0-9_-]*' | head -n1 | cut -d= -f2)"
+    [[ -n "$reset" ]] && break
+    sleep 1
+  done
+  [[ -n "$reset" ]] || { echo "e-mail de redefinição não chegou ao outbox do worker"; return 1; }
+  "${plain[@]}" -X POST "$base/auth/password/reset" -d "{\"token\":\"$reset\",\"password\":\"nova-senha-de-teste-vm\"}" >/dev/null || return 1
+  local old new
+  old="$("${plain[@]/-fsS/-sS}" -o /dev/null -w '%{http_code}' -X POST "$base/auth/login" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\"}")"
+  new="$("${plain[@]/-fsS/-sS}" -o /dev/null -w '%{http_code}' -X POST "$base/auth/login" -d "{\"email\":\"$email\",\"password\":\"nova-senha-de-teste-vm\"}")"
+  echo "redefinição de senha: senha antiga → $old, nova → $new"
+  [[ "$old" == "401" && "$new" == "200" ]]
 }
 public_hosts() {
   # Só quando a publicação está configurada no .env. Passa se a Cloudflare alcançou a origem:
@@ -271,7 +288,7 @@ step "worker: consumidor da fila notifications.email iniciado" worker_running
 step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
-step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros" app_flow
+step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → redefinir senha" app_flow
 if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
   step "publicação pela Cloudflare (hostnames públicos)" public_hosts
 fi

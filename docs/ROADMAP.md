@@ -266,3 +266,15 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | S1-18 `apps/marketing` (site público inicial) | ✔ feito | 20 testes (sitemap, ausência de preços, renderização); build standalone local; imagem e rota do Traefik validadas na VM |
 | S1-17 `apps/app` | ✔ feito | entrar, criar conta, confirmar e-mail, organizações, membros (papel, remoção), convites (enviar, revogar, aceitar); 12 testes do cliente HTTP (CSRF, refresh único, sem open redirect); app e API na mesma origem pelo Traefik; fluxo ponta a ponta no `vm-test.sh` (curl) **validado na VM**: migrations no `advisor_dev`, cadastro → e-mail pelo worker → login → organização → membros, escrita sem CSRF recusada. **Pendente:** e2e de navegador (Playwright) |
 | S1-20 Documentação | ✔ feito | README (setup local, VM, app, site), ARCHITECTURE/DATABASE_MODEL/API_CONTRACTS atualizados com o implementado, `docs/SECURITY.md` inicial |
+
+## 6. Status da Sprint 2
+
+| Tarefa | Status | Validação |
+|---|---|---|
+| E01-21 Reset de senha | ✔ código pronto | migration `0002`; `POST /auth/password/forgot` (neutro, 1 e-mail/min por conta) e `/reset` (uso único, 1 h, encerra todas as sessões, desbloqueia); template `password_reset`; telas `/esqueci-senha` e `/redefinir-senha`; 5 testes HTTP, 6 de integração, 1 de template, 1 do cliente; fluxo no `vm-test.sh`. **Aguardando VM** |
+| Redesign visual (site e app, tema provisório) | em andamento | — |
+| E01-22 Gestão de sessões | pendente | — |
+| E01-23 Encerramento de organização | pendente | — |
+| E01-24 Observabilidade base | pendente | — |
+| E01-25 Imagens de produção + compose de staging | pendente | — |
+| E01-26 MFA (TOTP) | ⛔ escopo a aprovar | — |

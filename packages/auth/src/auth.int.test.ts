@@ -225,6 +225,105 @@ describe('me', () => {
   });
 });
 
+describe('redefinição de senha (E01-21)', () => {
+  const resetTokenFromLastEmail = () =>
+    new URL(sent.at(-1)!.data.resetUrl!).searchParams.get('token')!;
+
+  async function newUser(email: string) {
+    await auth.register({ email, password: 'senha-muito-segura', name: 'Duda' });
+    sent.length = 0;
+  }
+
+  it('e-mail desconhecido: resposta neutra e nenhum e-mail', async () => {
+    await auth.requestPasswordReset({ email: 'ninguem@exemplo.test' });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('troca a senha, encerra todas as sessões, desbloqueia e confirma o e-mail', async () => {
+    await newUser('duda@exemplo.test');
+    const before = await auth.login({ email: 'duda@exemplo.test', password: 'senha-muito-segura' });
+    expect(before.user.emailVerified).toBe(false);
+
+    await auth.requestPasswordReset({ email: 'duda@exemplo.test' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.template).toBe('password_reset');
+    expect(sent[0]!.data.resetUrl).toMatch(/^http:\/\/app\.localhost\/redefinir-senha\?token=/);
+
+    await auth.resetPassword({ token: resetTokenFromLastEmail(), password: 'nova-senha-da-duda' });
+
+    // Sessão anterior (inclusive o refresh) deixou de valer.
+    await expect(auth.authenticate(before.accessToken)).rejects.toMatchObject({
+      code: 'AUTH_UNAUTHENTICATED',
+    });
+    await expect(auth.refresh(before.refreshToken)).rejects.toMatchObject({
+      code: 'AUTH_SESSION_REVOKED',
+    });
+    await expect(
+      auth.login({ email: 'duda@exemplo.test', password: 'senha-muito-segura' }),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+    const after = await auth.login({ email: 'duda@exemplo.test', password: 'nova-senha-da-duda' });
+    expect(after.user.emailVerified).toBe(true);
+  });
+
+  it('o link vale uma vez só', async () => {
+    await newUser('edu@exemplo.test');
+    await auth.requestPasswordReset({ email: 'edu@exemplo.test' });
+    const token = resetTokenFromLastEmail();
+    await auth.resetPassword({ token, password: 'nova-senha-do-edu-1' });
+    await expect(
+      auth.resetPassword({ token, password: 'nova-senha-do-edu-2' }),
+    ).rejects.toMatchObject({ code: 'AUTH_TOKEN_INVALID' });
+  });
+
+  it('link expirado é recusado', async () => {
+    await newUser('fabi@exemplo.test');
+    await auth.requestPasswordReset({ email: 'fabi@exemplo.test' });
+    const token = resetTokenFromLastEmail();
+    clock.advance((AuthPolicy.passwordResetTtlSec + 1) * 1000);
+    try {
+      await expect(
+        auth.resetPassword({ token, password: 'nova-senha-da-fabi' }),
+      ).rejects.toMatchObject({ code: 'AUTH_TOKEN_INVALID' });
+    } finally {
+      clock.set('2026-12-20T12:00:00Z');
+    }
+  });
+
+  it('um pedido por minuto; o pedido novo invalida o link anterior', async () => {
+    await newUser('gabi@exemplo.test');
+    await auth.requestPasswordReset({ email: 'gabi@exemplo.test' });
+    const first = resetTokenFromLastEmail();
+    await auth.requestPasswordReset({ email: 'gabi@exemplo.test' });
+    expect(sent).toHaveLength(1); // dentro do intervalo: nenhum e-mail novo
+
+    clock.advance((AuthPolicy.passwordResetCooldownSec + 1) * 1000);
+    try {
+      await auth.requestPasswordReset({ email: 'gabi@exemplo.test' });
+      expect(sent).toHaveLength(2);
+      const second = resetTokenFromLastEmail();
+      await expect(
+        auth.resetPassword({ token: first, password: 'nova-senha-da-gabi' }),
+      ).rejects.toMatchObject({ code: 'AUTH_TOKEN_INVALID' });
+      await auth.resetPassword({ token: second, password: 'nova-senha-da-gabi' });
+    } finally {
+      clock.set('2026-12-20T12:00:00Z');
+    }
+  });
+
+  it('desbloqueia a conta bloqueada por senhas erradas', async () => {
+    await newUser('hugo@exemplo.test');
+    for (let i = 0; i < AuthPolicy.maxFailedLogins; i++) {
+      await auth.login({ email: 'hugo@exemplo.test', password: `errada-${i}` }).catch(() => {});
+    }
+    await expect(
+      auth.login({ email: 'hugo@exemplo.test', password: 'senha-muito-segura' }),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+    await auth.requestPasswordReset({ email: 'hugo@exemplo.test' });
+    await auth.resetPassword({ token: resetTokenFromLastEmail(), password: 'nova-senha-do-hugo' });
+    await auth.login({ email: 'hugo@exemplo.test', password: 'nova-senha-do-hugo' });
+  });
+});
+
 describe('auditoria', () => {
   it('registra cadastro, login, falha e logout sem dados sensíveis', async () => {
     const actions = await auditActions();
@@ -234,12 +333,14 @@ describe('auditoria', () => {
       'auth.login',
       'auth.login_failed',
       'auth.logout',
+      'auth.password_reset_requested',
+      'auth.password_reset',
     ]) {
       expect(actions).toContain(a);
     }
     const rows = await readAllAudit();
     // Nenhuma senha usada nos testes, hash ou token aparece na auditoria ("wrong_password" é só o motivo).
     const all = rows.map((r) => r.metadata).join(' ');
-    expect(all).not.toMatch(/senha-muito-segura|outra-senha|errada-|\$argon2|token/i);
+    expect(all).not.toMatch(/senha-muito-segura|outra-senha|errada-|nova-senha|\$argon2|token/i);
   });
 });

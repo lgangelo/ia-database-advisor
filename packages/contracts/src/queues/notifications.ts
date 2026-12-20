@@ -3,7 +3,11 @@ import { z } from 'zod';
 /** Fila de e-mails transacionais. O payload nunca carrega segredos além do link já assinado. */
 export const EMAIL_QUEUE = 'notifications.email';
 
-export const emailTemplateSchema = z.enum(['email_verification', 'organization_invitation']);
+export const emailTemplateSchema = z.enum([
+  'email_verification',
+  'organization_invitation',
+  'password_reset',
+]);
 export type EmailTemplate = z.infer<typeof emailTemplateSchema>;
 
 export const emailJobSchema = z.object({

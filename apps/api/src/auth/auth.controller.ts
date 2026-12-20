@@ -2,12 +2,16 @@ import { isIP } from 'node:net';
 import type { AuthService, RequestMeta } from '@advisor/auth';
 import {
   ErrorCodes,
+  forgotPasswordRequestSchema,
   loginRequestSchema,
   registerRequestSchema,
+  resetPasswordRequestSchema,
   verifyEmailRequestSchema,
+  type ForgotPasswordRequest,
   type LoginRequest,
   type MeResponse,
   type RegisterRequest,
+  type ResetPasswordRequest,
   type User,
   type VerifyEmailRequest,
 } from '@advisor/contracts';
@@ -53,6 +57,35 @@ export class AuthController {
   ): Promise<{ status: 'pending_verification' }> {
     await this.auth.register(body, requestMeta(req));
     return { status: 'pending_verification' };
+  }
+
+  /** Sempre 202: não revela se o e-mail tem conta. */
+  @Post('password/forgot')
+  @Public()
+  @SkipCsrf()
+  @HttpCode(202)
+  @RateLimit({ name: 'auth-password-forgot', limit: 5, windowSec: 60 })
+  async forgotPassword(
+    @Body(new ZodPipe(forgotPasswordRequestSchema)) body: ForgotPasswordRequest,
+    @Req() req: Request,
+  ): Promise<{ status: 'reset_requested' }> {
+    await this.auth.requestPasswordReset(body, requestMeta(req));
+    return { status: 'reset_requested' };
+  }
+
+  /** Troca a senha e encerra todas as sessões; os cookies deste navegador também são apagados. */
+  @Post('password/reset')
+  @Public()
+  @SkipCsrf()
+  @HttpCode(204)
+  @RateLimit({ name: 'auth-password-reset', limit: 10, windowSec: 60 })
+  async resetPassword(
+    @Body(new ZodPipe(resetPasswordRequestSchema)) body: ResetPasswordRequest,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    await this.auth.resetPassword(body, requestMeta(req));
+    clearSessionCookies(res, cookieSecure(this.config, req));
   }
 
   @Post('verify-email')

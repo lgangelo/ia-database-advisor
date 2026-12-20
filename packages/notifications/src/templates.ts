@@ -51,6 +51,21 @@ const TEMPLATES: Readonly<Record<EmailTemplate, TemplateDefinition>> = {
       footer: 'Se você não criou esta conta, ignore esta mensagem.',
     }),
   },
+  password_reset: {
+    required: ['name', 'resetUrl'],
+    urls: ['resetUrl'],
+    render: (d) => ({
+      subject: 'Redefinição de senha no AI Database Advisor',
+      paragraphs: [
+        `Olá, ${d.name}!`,
+        'Recebemos um pedido para redefinir a senha da sua conta. O link vale por 1 hora e só pode ser usado uma vez.',
+        'Ao definir a nova senha, todas as sessões abertas da sua conta serão encerradas.',
+      ],
+      action: { label: 'Definir nova senha', url: d.resetUrl! },
+      footer:
+        'Se você não pediu a redefinição, ignore esta mensagem: sua senha atual continua valendo.',
+    }),
+  },
   organization_invitation: {
     required: ['inviterName', 'organizationName', 'invitationUrl'],
     urls: ['invitationUrl'],

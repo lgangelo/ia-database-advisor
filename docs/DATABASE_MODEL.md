@@ -92,7 +92,7 @@ CREATE TABLE email_verification_tokens (
   used_at     timestamptz NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
--- password_reset_tokens: mesma forma (Sprint 2)
+-- password_reset_tokens: mesma forma — implementada na migration 0002 (E01-21)
 
 -- Tenant
 CREATE TABLE organizations (

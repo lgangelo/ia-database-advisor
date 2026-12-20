@@ -75,6 +75,19 @@ describe('ApiClient', () => {
     expect(paths).toEqual(['/api/v1/auth/login']);
   });
 
+  it('rotas de senha (pública, sem sessão) também não tentam refresh', async () => {
+    const paths: string[] = [];
+    const client = new ApiClient({
+      fetch: async (url) => (
+        paths.push(String(url)),
+        jsonResponse(401, { code: 'AUTH_UNAUTHENTICATED' })
+      ),
+    });
+    await expect(client.post('/auth/password/reset', {})).rejects.toBeInstanceOf(ApiError);
+    await expect(client.post('/auth/password/forgot', {})).rejects.toBeInstanceOf(ApiError);
+    expect(paths).toEqual(['/api/v1/auth/password/reset', '/api/v1/auth/password/forgot']);
+  });
+
   it('várias chamadas com 401 ao mesmo tempo fazem um só refresh', async () => {
     let refreshes = 0;
     const seen = new Set<string>();

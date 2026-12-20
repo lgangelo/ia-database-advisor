@@ -22,6 +22,15 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>;
 export const verifyEmailRequestSchema = z.object({ token: z.string().min(20).max(200) });
 export type VerifyEmailRequest = z.infer<typeof verifyEmailRequestSchema>;
 
+export const forgotPasswordRequestSchema = z.object({ email });
+export type ForgotPasswordRequest = z.infer<typeof forgotPasswordRequestSchema>;
+
+export const resetPasswordRequestSchema = z.object({
+  token: z.string().min(20).max(200),
+  password: passwordSchema,
+});
+export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;
+
 export const userSchema = z.object({
   id: z.string().uuid(),
   email: z.string(),
