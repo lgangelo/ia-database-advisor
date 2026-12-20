@@ -20,8 +20,8 @@ Mudanças incompatíveis exigem nova versão (`/api/v2`, `schemaVersion: 2`). Mu
 | Tema | Regra |
 |---|---|
 | Base | `https://api.<dominio>/api/v1` |
-| Autenticação | Cookies `__Host-`/domínio da API, `HttpOnly; Secure; SameSite=Lax`: `access` (JWT curto, 10 min) e `refresh` (opaco, rotativo, 30 dias, `Path=/api/v1/auth`). **[APROVAR]** ADR-0005 |
-| CSRF | Métodos mutáveis exigem header `X-CSRF-Token` igual ao cookie `csrf` (double submit). |
+| Autenticação | Cookies `__Host-`/domínio da API, `HttpOnly; Secure; SameSite=Lax`: `access` (JWT curto, 10 min) e `refresh` (opaco, rotativo, 30 dias, `Path=/api/v1/auth`). Nomes: `adv_access` (Path=/, Lax), `adv_refresh` (Path=/api/v1/auth, Strict), `adv_csrf` (legível pelo JS). ADR-0005 aprovado. |
+| CSRF | Métodos mutáveis exigem header `X-CSRF-Token` igual ao cookie `adv_csrf` (double submit). Só exigido quando a requisição traz cookie de sessão; cadastro, login e verificação de e-mail dispensam. |
 | CORS | Somente origens configuradas (`app.<dominio>`), `credentials: true`. |
 | Tenant | Recursos de organização sob `/orgs/:orgId/...`. Membership validada no servidor a cada request. Não-membro recebe **404** (não revela existência). **[APROVAR]** ADR-0003 |
 | Erros | `application/problem+json`: `{ type, title, status, code, detail?, requestId, errors?[] }`. `code` estável, ex.: `AUTH_INVALID_CREDENTIALS`, `ORG_FORBIDDEN`, `ENTITLEMENT_FEATURE_LOCKED`, `ENTITLEMENT_LIMIT_EXCEEDED`. |

@@ -25,5 +25,15 @@
   },
   "devDependencies": {
     "@types/pg": "^8.23.1"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/test/env.d.ts",
+      "default": "./dist/test/env.js"
+    }
   }
 }

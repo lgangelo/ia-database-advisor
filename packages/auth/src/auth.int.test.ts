@@ -1,0 +1,226 @@
+import type { EmailJob } from '@advisor/contracts';
+import { FixedClock, createLogger, newId } from '@advisor/core';
+import { runMigrations, withTenant } from '@advisor/database';
+import { resetSchema, testPools } from '@advisor/database/testing';
+import { Writable } from 'node:stream';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AuthService } from './auth.service';
+import { AuthPolicy } from './policy';
+
+const { migrator, app } = testPools();
+const clock = new FixedClock('2026-12-20T12:00:00Z');
+const sent: EmailJob[] = [];
+const auth = new AuthService({
+  pool: app,
+  clock,
+  logger: createLogger({
+    name: 'auth-test',
+    destination: new Writable({ write: (_c, _e, cb) => cb() }),
+  }),
+  outbox: { enqueue: async (job) => void sent.push(job) },
+  jwtSecret: 'segredo-de-teste-com-mais-de-32-caracteres',
+  appUrl: 'http://app.localhost',
+});
+
+const tokenFromLastEmail = () => new URL(sent.at(-1)!.data.link!).searchParams.get('token')!;
+
+async function auditActions(): Promise<string[]> {
+  const { rows } = await migrator.query<{ action: string }>(
+    // O migrator também está sujeito ao RLS (FORCE); eventos globais têm organization_id NULL.
+    `SELECT action FROM advisor.audit_logs ORDER BY occurred_at, action`,
+  );
+  return rows.map((r) => r.action);
+}
+
+beforeAll(async () => {
+  await resetSchema(migrator);
+  await runMigrations(migrator);
+});
+afterAll(async () => {
+  await app.end();
+  await migrator.end();
+});
+beforeEach(() => {
+  sent.length = 0;
+});
+
+describe('cadastro e verificação de e-mail', () => {
+  it('cria o usuário e enfileira o e-mail de verificação com link', async () => {
+    await auth.register({ email: 'ana@exemplo.test', password: 'senha-muito-segura', name: 'Ana' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.template).toBe('email_verification');
+    expect(sent[0]!.data.link).toMatch(/^http:\/\/app\.localhost\/verificar-email\?token=/);
+  });
+
+  it('e-mail repetido: resposta neutra, sem novo e-mail e sem alterar a conta', async () => {
+    await auth.register({
+      email: 'ana@exemplo.test',
+      password: 'outra-senha-qualquer',
+      name: 'Outra',
+    });
+    expect(sent).toHaveLength(0);
+    await expect(
+      auth.login({ email: 'ana@exemplo.test', password: 'outra-senha-qualquer' }),
+    ).rejects.toMatchObject({
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+  });
+
+  it('verifica o e-mail uma única vez', async () => {
+    await auth.register({ email: 'bia@exemplo.test', password: 'senha-muito-segura', name: 'Bia' });
+    const token = tokenFromLastEmail();
+    await auth.verifyEmail(token);
+    await expect(auth.verifyEmail(token)).rejects.toMatchObject({ code: 'AUTH_TOKEN_INVALID' });
+    const s = await auth.login({ email: 'bia@exemplo.test', password: 'senha-muito-segura' });
+    expect(s.user.emailVerified).toBe(true);
+  });
+
+  it('link expirado não verifica', async () => {
+    await auth.register({
+      email: 'caio@exemplo.test',
+      password: 'senha-muito-segura',
+      name: 'Caio',
+    });
+    const token = tokenFromLastEmail();
+    clock.advance((AuthPolicy.emailVerificationTtlSec + 1) * 1000);
+    try {
+      await expect(auth.verifyEmail(token)).rejects.toMatchObject({ code: 'AUTH_TOKEN_INVALID' });
+    } finally {
+      clock.set('2026-12-20T12:00:00Z');
+    }
+  });
+});
+
+describe('login, bloqueio e sessão', () => {
+  it('login devolve sessão válida e senha errada dá erro genérico', async () => {
+    const s = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
+    expect(await auth.authenticate(s.accessToken)).toEqual({
+      userId: s.user.id,
+      sessionId: s.sessionId,
+    });
+    await expect(
+      auth.login({ email: 'ana@exemplo.test', password: 'errada-123456' }),
+    ).rejects.toMatchObject({
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+    await expect(
+      auth.login({ email: 'ninguem@exemplo.test', password: 'qualquer-1234' }),
+    ).rejects.toMatchObject({
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+  });
+
+  it('bloqueia após 5 senhas erradas, inclusive para a senha certa, e libera após 15 min', async () => {
+    await auth.register({
+      email: 'duda@exemplo.test',
+      password: 'senha-muito-segura',
+      name: 'Duda',
+    });
+    for (let i = 0; i < AuthPolicy.maxFailedLogins; i++) {
+      await expect(
+        auth.login({ email: 'duda@exemplo.test', password: `errada-${i}-xxxxx` }),
+      ).rejects.toBeTruthy();
+    }
+    await expect(
+      auth.login({ email: 'duda@exemplo.test', password: 'senha-muito-segura' }),
+    ).rejects.toMatchObject({
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+    clock.advance((AuthPolicy.lockoutSec + 1) * 1000);
+    try {
+      const s = await auth.login({ email: 'duda@exemplo.test', password: 'senha-muito-segura' });
+      expect(s.user.email).toBe('duda@exemplo.test');
+    } finally {
+      clock.set('2026-12-20T12:00:00Z');
+    }
+  });
+
+  it('refresh rotaciona: o token antigo deixa de valer', async () => {
+    const s1 = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
+    const s2 = await auth.refresh(s1.refreshToken);
+    expect(s2.refreshToken).not.toBe(s1.refreshToken);
+    await expect(auth.authenticate(s1.accessToken)).rejects.toMatchObject({
+      code: 'AUTH_UNAUTHENTICATED',
+    });
+    expect((await auth.authenticate(s2.accessToken)).sessionId).toBe(s2.sessionId);
+  });
+
+  it('reuso de refresh já rotacionado revoga a família inteira', async () => {
+    const s1 = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
+    const s2 = await auth.refresh(s1.refreshToken);
+    await expect(auth.refresh(s1.refreshToken)).rejects.toMatchObject({
+      code: 'AUTH_SESSION_REVOKED',
+    });
+    // A sessão legítima mais nova também caiu (o atacante e a vítima precisam logar de novo).
+    await expect(auth.authenticate(s2.accessToken)).rejects.toMatchObject({
+      code: 'AUTH_UNAUTHENTICATED',
+    });
+    await expect(auth.refresh(s2.refreshToken)).rejects.toMatchObject({
+      code: 'AUTH_SESSION_REVOKED',
+    });
+    expect(await auditActions()).toContain('auth.refresh_reuse_detected');
+  });
+
+  it('logout encerra a sessão na hora (access token deixa de valer)', async () => {
+    const s = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
+    await auth.logout(s.sessionId, s.user.id);
+    await expect(auth.authenticate(s.accessToken)).rejects.toMatchObject({
+      code: 'AUTH_UNAUTHENTICATED',
+    });
+    await expect(auth.refresh(s.refreshToken)).rejects.toMatchObject({
+      code: 'AUTH_SESSION_REVOKED',
+    });
+  });
+
+  it('refresh expirado é recusado', async () => {
+    const s = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
+    clock.advance((AuthPolicy.refreshTokenTtlSec + 1) * 1000);
+    try {
+      await expect(auth.refresh(s.refreshToken)).rejects.toMatchObject({
+        code: 'AUTH_UNAUTHENTICATED',
+      });
+    } finally {
+      clock.set('2026-12-20T12:00:00Z');
+    }
+  });
+});
+
+describe('me', () => {
+  it('lista só as organizações ativas do usuário', async () => {
+    const s = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
+    const orgId = newId();
+    await withTenant(app, { orgId, userId: s.user.id }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO organizations (id, name, slug, created_by) VALUES ($1, 'Acme', 'acme', $2)`,
+        [orgId, s.user.id],
+      );
+      await client.query(
+        `INSERT INTO memberships (id, organization_id, user_id, role) VALUES ($1, $2, $3, 'owner')`,
+        [newId(), orgId, s.user.id],
+      );
+    });
+    const me = await auth.me(s.user.id);
+    expect(me.memberships).toEqual([
+      { organization: { id: orgId, name: 'Acme', slug: 'acme' }, role: 'owner' },
+    ]);
+  });
+});
+
+describe('auditoria', () => {
+  it('registra cadastro, login, falha e logout sem dados sensíveis', async () => {
+    const actions = await auditActions();
+    for (const a of [
+      'user.registered',
+      'user.email_verified',
+      'auth.login',
+      'auth.login_failed',
+      'auth.logout',
+    ]) {
+      expect(actions).toContain(a);
+    }
+    const { rows } = await migrator.query<{ m: string }>(
+      `SELECT metadata::text AS m FROM advisor.audit_logs`,
+    );
+    expect(rows.map((r) => r.m).join(' ')).not.toMatch(/senha|password|token/i);
+  });
+});

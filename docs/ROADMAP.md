@@ -249,7 +249,10 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | S1-03 Compose de desenvolvimento | ✔ feito | VM: compose sobe, healthchecks e Traefik ok (rodada `f1fe351`) |
 | S1-04 `packages/config` | ✔ feito | 3 testes |
 | S1-05 `packages/core` | ✔ feito | 8 testes |
-| S1-06 `packages/database` (pool, migrations, `withTenant`) | ✔ código pronto | 3 testes unitários; integração **aguardando VM** |
-| S1-07 Migration da Camada 1 + RLS | ✔ código pronto | validado em PostgreSQL embutido (PGlite); suíte de integração **aguardando VM** |
+| S1-06 `packages/database` (pool, migrations, `withTenant`) | ✔ feito | 3 unitários + 17 de integração na VM (rodada `54cf472`) |
+| S1-07 Migration da Camada 1 + RLS | ✔ feito | suíte de integração RLS na VM (rodada `54cf472`) |
 | S1-19 CI | ✔ feito | GitHub Actions (`pnpm verify`) |
-| S1-08 a S1-18, S1-20 | pendente | — |
+| S1-08 Esqueleto da API | ✔ código pronto | 14 testes HTTP (health, problem+json, requestId, helmet, CORS, rate limit, log sem segredos). **OpenAPI ainda não gerado** (será gerado dos schemas zod) |
+| S1-09 Autenticação | ✔ código pronto | 7 unitários (argon2id, JWT, bloqueio) + 13 HTTP (cookies, CSRF, rotas protegidas por padrão) + 13 de integração **aguardando VM**. E-mail de verificação ainda **só vai para o log** até a fila (S1-10) ser ligada à API |
+| S1-15 `packages/audit` | parcial | gravação append-only + recusa de metadata sensível (2 testes); usado no cadastro, login, falha de login, refresh reutilizado e logout. Faltam os eventos de organização (S1-12/S1-13) |
+| S1-10 a S1-14, S1-16 a S1-18, S1-20 | pendente / em andamento | — |

@@ -1,0 +1,30 @@
+{
+  "name": "@advisor/auth",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Identidade: cadastro, verificação de e-mail, login, sessões com refresh rotativo.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\"",
+    "test:integration": "vitest run int.test --no-file-parallelism"
+  },
+  "dependencies": {
+    "@advisor/audit": "workspace:*",
+    "@advisor/config": "workspace:*",
+    "@advisor/contracts": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "@advisor/database": "workspace:*",
+    "@node-rs/argon2": "^2.2.2",
+    "jose": "^6.3.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

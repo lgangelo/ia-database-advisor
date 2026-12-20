@@ -1,0 +1,14 @@
+/** Tokens de injeção explícitos: não dependemos de emitDecoratorMetadata (funciona igual em testes). */
+export const CONFIG = Symbol('CONFIG');
+export const LOGGER = Symbol('LOGGER');
+export const PG_POOL = Symbol('PG_POOL');
+export const REDIS = Symbol('REDIS');
+export const CLOCK = Symbol('CLOCK');
+export const RATE_LIMIT_STORE = Symbol('RATE_LIMIT_STORE');
+
+/** O mínimo de Redis que a API usa diretamente (facilita testes sem Redis). */
+export interface RedisLike {
+  ping(): Promise<string>;
+  quit?(): Promise<unknown>;
+}
+export const AUTH_SERVICE = Symbol('AUTH_SERVICE');
