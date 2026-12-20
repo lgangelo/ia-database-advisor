@@ -49,6 +49,9 @@ export async function withTenant<T>(
   const invitation = ctx.invitationTokenHash ?? '';
 
   const client = await pool.connect();
+  // Se o ROLLBACK falhar, a conexão pode estar morta ou presa numa transação abortada: ela é
+  // descartada (release com erro) em vez de voltar ao pool.
+  let broken: Error | undefined;
   try {
     await client.query('BEGIN');
     await client.query(
@@ -61,9 +64,11 @@ export async function withTenant<T>(
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
+    await client.query('ROLLBACK').catch((rollbackErr: unknown) => {
+      broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
+    });
     throw err;
   } finally {
-    client.release();
+    client.release(broken);
   }
 }

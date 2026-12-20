@@ -25,6 +25,10 @@ export type VerifyEmailRequest = z.infer<typeof verifyEmailRequestSchema>;
 export const forgotPasswordRequestSchema = z.object({ email });
 export type ForgotPasswordRequest = z.infer<typeof forgotPasswordRequestSchema>;
 
+/** Reenvio do e-mail de verificação; a resposta é sempre a mesma. */
+export const resendVerificationRequestSchema = z.object({ email });
+export type ResendVerificationRequest = z.infer<typeof resendVerificationRequestSchema>;
+
 export const resetPasswordRequestSchema = z.object({
   token: z.string().min(20).max(200),
   password: passwordSchema,

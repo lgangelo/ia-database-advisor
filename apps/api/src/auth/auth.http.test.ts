@@ -26,6 +26,7 @@ const FAMILY_CURRENT = '0193a000-0000-7000-8000-000000000002';
 const fakeAuth: Pick<AuthService, keyof AuthService> = {
   register: async () => void calls.push('register'),
   verifyEmail: async () => void calls.push('verify'),
+  resendVerification: async (input) => void calls.push(`resend:${input.email}`),
   requestPasswordReset: async (input) => void calls.push(`forgot:${input.email}`),
   resetPassword: async (input) => {
     if (input.token !== 'r'.repeat(43)) {
@@ -44,6 +45,10 @@ const fakeAuth: Pick<AuthService, keyof AuthService> = {
     return session(1);
   },
   refresh: async (token) => {
+    if (token === 'refresh-corrida') {
+      throw new AppError('conflict', ErrorCodes.AUTH_REFRESH_CONCURRENT, 'Renovada em outra aba.');
+    }
+    if (token === 'refresh-falha-infra') throw new Error('banco fora do ar');
     if (token !== 'refresh-1')
       throw new AppError('unauthenticated', ErrorCodes.AUTH_SESSION_REVOKED, 'Sessão encerrada.');
     return session(2);
@@ -136,6 +141,21 @@ describe('cadastro e verificação', () => {
       .post('/api/v1/auth/verify-email')
       .send({ token: 'x'.repeat(43) })
       .expect(204);
+  });
+});
+
+describe('reenvio da verificação', () => {
+  it('sempre 202 e normaliza o e-mail', async () => {
+    const res = await http()
+      .post('/api/v1/auth/verify-email/resend')
+      .send({ email: ' Bia@Exemplo.test ' })
+      .expect(202);
+    expect(res.body).toEqual({ status: 'verification_resent' });
+    expect(calls).toContain('resend:bia@exemplo.test');
+  });
+
+  it('e-mail inválido → 400', async () => {
+    await http().post('/api/v1/auth/verify-email/resend').send({ email: 'x' }).expect(400);
   });
 });
 
@@ -241,6 +261,14 @@ describe('CSRF', () => {
       .expect(403);
   });
 
+  it('CSRF com bytes não ASCII e mesmo tamanho em caracteres → 403, não 500', async () => {
+    await http()
+      .post('/api/v1/auth/logout')
+      .set('Cookie', 'adv_access=access-1; adv_csrf=abcd')
+      .set('X-CSRF-Token', 'abc\u00e9')
+      .expect(403);
+  });
+
   it('logout com CSRF correto → 204 e cookies apagados', async () => {
     const { cookie, csrf } = await loggedIn();
     const res = await http()
@@ -337,6 +365,25 @@ describe('refresh', () => {
       .expect(401);
     expect(res.body.code).toBe('AUTH_SESSION_REVOKED');
     expect(cookieMap(res).adv_refresh).toMatch(/Expires=Thu, 01 Jan 1970/);
+  });
+
+  it('corrida entre abas → 409 sem apagar os cookies novos', async () => {
+    const res = await http()
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', 'adv_refresh=refresh-corrida; adv_csrf=x')
+      .set('X-CSRF-Token', 'x')
+      .expect(409);
+    expect(res.body.code).toBe('AUTH_REFRESH_CONCURRENT');
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('erro de infraestrutura → 500 sem deslogar', async () => {
+    const res = await http()
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', 'adv_refresh=refresh-falha-infra; adv_csrf=x')
+      .set('X-CSRF-Token', 'x')
+      .expect(500);
+    expect(res.headers['set-cookie']).toBeUndefined();
   });
 });
 

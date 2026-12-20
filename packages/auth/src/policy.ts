@@ -2,7 +2,14 @@
 export const AuthPolicy = {
   accessTokenTtlSec: 10 * 60,
   refreshTokenTtlSec: 30 * 24 * 60 * 60,
+  /**
+   * Janela em que reapresentar um refresh token recém-rotacionado é tratado como corrida entre
+   * abas (não como roubo): a família não é revogada.
+   */
+  refreshReuseGraceSec: 30,
   emailVerificationTtlSec: 24 * 60 * 60,
+  /** Intervalo mínimo entre e-mails de verificação para a mesma conta (reenvio). */
+  emailVerificationResendCooldownSec: 60,
   /** Link de redefinição de senha: curto, porque dá acesso à conta. */
   passwordResetTtlSec: 60 * 60,
   /** Intervalo mínimo entre e-mails de redefinição para a mesma conta (evita bombardeio). */

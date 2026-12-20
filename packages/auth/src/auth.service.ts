@@ -5,6 +5,7 @@ import {
   type LoginRequest,
   type MeResponse,
   type RegisterRequest,
+  type ResendVerificationRequest,
   type ResetPasswordRequest,
   type User,
   type ListSessionsResponse,
@@ -21,7 +22,7 @@ import {
   verifyPassword,
 } from './crypto';
 import { AccessTokenService } from './jwt';
-import { AuthPolicy, nextLockoutState } from './policy';
+import { AuthPolicy } from './policy';
 import type { EmailOutbox, RequestMeta } from './ports';
 
 export interface AuthServiceDeps {
@@ -152,10 +153,80 @@ export class AuthService {
         },
       });
     } catch (err) {
-      // O usuário já existe; ele poderá pedir reenvio. Não falha o cadastro por causa do e-mail.
+      // O usuário já existe; ele pode pedir reenvio (resendVerification). Não falha o cadastro.
       this.deps.logger.error(
         { err, requestId: meta.requestId },
         'falha ao enfileirar e-mail de verificação',
+      );
+    }
+  }
+
+  /**
+   * Reenvia o e-mail de verificação (link expirado ou e-mail perdido). Resposta sempre neutra;
+   * só age para conta ativa ainda não verificada, no máximo uma vez por
+   * `emailVerificationResendCooldownSec`, e invalida os links anteriores.
+   */
+  async resendVerification(
+    input: ResendVerificationRequest,
+    meta: RequestMeta = {},
+  ): Promise<void> {
+    const now = this.now();
+    const issued = await withTenant(this.deps.pool, {}, async ({ client }) => {
+      const { rows } = await client.query<{ id: string; name: string; email: string }>(
+        `SELECT id, name, email FROM users
+          WHERE email = $1 AND status = 'active' AND email_verified_at IS NULL FOR UPDATE`,
+        [input.email],
+      );
+      const user = rows[0];
+      if (!user) return null;
+      const recent = await client.query(
+        `SELECT 1 FROM email_verification_tokens
+          WHERE user_id = $1 AND used_at IS NULL AND created_at > $2 LIMIT 1`,
+        [user.id, new Date(now.getTime() - this.policy.emailVerificationResendCooldownSec * 1000)],
+      );
+      if (recent.rowCount) return null;
+      await client.query(
+        `UPDATE email_verification_tokens SET used_at = $2 WHERE user_id = $1 AND used_at IS NULL`,
+        [user.id, now],
+      );
+      const token = generateToken();
+      await client.query(
+        `INSERT INTO email_verification_tokens (id, user_id, token_hash, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [newId(), user.id, hashToken(token), this.addSec(this.policy.emailVerificationTtlSec), now],
+      );
+      await recordAudit(client, {
+        actorType: 'user',
+        actorId: user.id,
+        action: 'user.email_verification_resent',
+        targetType: 'user',
+        targetId: user.id,
+        requestId: meta.requestId ?? null,
+        ip: meta.ip ?? null,
+      });
+      return { user, token };
+    });
+    if (!issued) {
+      this.deps.logger.info(
+        { requestId: meta.requestId },
+        'reenvio de verificação ignorado (conta inexistente, já verificada ou pedido recente)',
+      );
+      return;
+    }
+    try {
+      await this.deps.outbox.enqueue({
+        template: 'email_verification',
+        to: issued.user.email,
+        locale: 'pt-BR',
+        data: {
+          name: issued.user.name,
+          verificationUrl: `${this.deps.appUrl}/verificar-email?token=${encodeURIComponent(issued.token)}`,
+        },
+      });
+    } catch (err) {
+      this.deps.logger.error(
+        { err, requestId: meta.requestId },
+        'falha ao enfileirar reenvio do e-mail de verificação',
       );
     }
   }
@@ -358,12 +429,20 @@ export class AuthService {
       throw await fail(user.status !== 'active' ? 'account_inactive' : 'account_locked', user.id);
     }
     if (!(await verifyPassword(user.password_hash, input.password))) {
-      const next = nextLockoutState(user.failed_login_count, now, this.policy);
-      await this.deps.pool.query(
-        `UPDATE users SET failed_login_count = $2, locked_until = $3, updated_at = $4 WHERE id = $1`,
-        [user.id, next.failedCount, next.lockedUntil, now],
+      // Incremento atômico no banco: tentativas em paralelo não se sobrescrevem (mesma regra de
+      // nextLockoutState: ao atingir o limite, bloqueia e zera o contador).
+      const lockedUntil = new Date(now.getTime() + this.policy.lockoutSec * 1000);
+      const { rows: upd } = await this.deps.pool.query<{ locked: boolean }>(
+        `UPDATE users
+            SET failed_login_count = CASE WHEN failed_login_count + 1 >= $2 THEN 0
+                                          ELSE failed_login_count + 1 END,
+                locked_until = CASE WHEN failed_login_count + 1 >= $2 THEN $3 ELSE locked_until END,
+                updated_at = $4
+          WHERE id = $1
+          RETURNING locked_until IS NOT NULL AND locked_until > $4 AS locked`,
+        [user.id, this.policy.maxFailedLogins, lockedUntil, now],
       );
-      throw await fail(next.lockedUntil ? 'wrong_password_locked' : 'wrong_password', user.id);
+      throw await fail(upd[0]?.locked ? 'wrong_password_locked' : 'wrong_password', user.id);
     }
 
     return withTenant(this.deps.pool, {}, async ({ client }) => {
@@ -408,6 +487,17 @@ export class AuthService {
       if (!s) return { error: unauthenticated() };
 
       if (s.revoked_at) {
+        const graceUntil = s.revoked_at.getTime() + this.policy.refreshReuseGraceSec * 1000;
+        if (s.revoked_reason === 'rotated' && this.now().getTime() <= graceUntil) {
+          // Duas abas renovaram ao mesmo tempo: a primeira já trocou os cookies do navegador.
+          return {
+            error: new AppError(
+              'conflict',
+              ErrorCodes.AUTH_REFRESH_CONCURRENT,
+              'A sessão acabou de ser renovada em outra aba.',
+            ),
+          };
+        }
         if (s.revoked_reason === 'rotated') {
           await client.query(
             `UPDATE sessions SET revoked_at = $2, revoked_reason = 'reuse_detected'

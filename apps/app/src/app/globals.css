@@ -601,7 +601,8 @@ td select {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
 }
 
-.cards a {
+.cards a,
+.cards .card-static {
   position: relative;
   display: flex;
   flex-direction: column;

@@ -42,7 +42,7 @@ export function checkBoundaries(rootDir, allowed = ALLOWED) {
       continue;
     }
     for (const dep of internalDeps(pkg)) {
-      if (appNames.has(`${SCOPE}${dep}`) || dep.startsWith('app')) {
+      if (appNames.has(`${SCOPE}${dep}`)) {
         errors.push(`packages/${folder}: pacotes não podem depender de apps (${SCOPE}${dep})`);
       } else if (!rule.includes(dep)) {
         errors.push(`packages/${folder}: dependência proibida em ${SCOPE}${dep}`);

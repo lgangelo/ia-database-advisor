@@ -58,7 +58,7 @@ export class ApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly readCookie: (name: string) => string | undefined;
-  private refreshing: Promise<boolean> | undefined;
+  private refreshing: Promise<'renewed' | 'concurrent' | 'expired'> | undefined;
 
   constructor(private readonly opts: ApiClientOptions = {}) {
     this.baseUrl = opts.baseUrl ?? '/api/v1';
@@ -94,7 +94,9 @@ export class ApiClient {
     });
 
     if (res.status === 401 && !retried && !NO_REFRESH.some((p) => path.startsWith(p))) {
-      if (await this.refresh()) return this.request<T>(method, path, body, true);
+      const outcome = await this.refresh();
+      // 'concurrent': outra aba renovou primeiro e os cookies novos já valem; repete também.
+      if (outcome !== 'expired') return this.request<T>(method, path, body, true);
       this.opts.onSessionExpired?.();
     }
     if (!res.ok) throw new ApiError(await parseProblem(res));
@@ -103,11 +105,14 @@ export class ApiClient {
   }
 
   /** Uma renovação por vez, mesmo com várias chamadas recebendo 401 ao mesmo tempo. */
-  private refresh(): Promise<boolean> {
+  private refresh(): Promise<'renewed' | 'concurrent' | 'expired'> {
     this.refreshing ??= this.request<void>('POST', '/auth/refresh', undefined, true)
       .then(
-        () => true,
-        () => false,
+        () => 'renewed' as const,
+        (err: unknown) =>
+          err instanceof ApiError && err.code === 'AUTH_REFRESH_CONCURRENT'
+            ? ('concurrent' as const)
+            : ('expired' as const),
       )
       .finally(() => {
         this.refreshing = undefined;
@@ -166,9 +171,17 @@ export const api = new ApiClient({
   },
 });
 
-/** Só aceita caminhos internos como destino pós-login (evita open redirect). */
+/**
+ * Só aceita caminhos internos como destino pós-login (evita open redirect). Resolve como o
+ * navegador faria (que remove TAB/CR/LF e trata "\\" como "/") e exige a mesma origem.
+ */
 export function safeNext(next: string | null | undefined): string {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
-    ? next
-    : '/';
+  if (!next || !next.startsWith('/')) return '/';
+  const base = 'https://origem.invalid';
+  try {
+    const url = new URL(next, base);
+    return url.origin === base ? url.pathname + url.search + url.hash : '/';
+  } catch {
+    return '/';
+  }
 }

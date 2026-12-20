@@ -67,10 +67,11 @@ export class CsrfGuard implements CanActivate {
     if (!cookies[COOKIE_ACCESS] && !cookies[COOKIE_REFRESH]) return true;
     const expected = cookies[COOKIE_CSRF] ?? '';
     const got = req.header(CSRF_HEADER) ?? '';
-    const ok =
-      expected.length > 0 &&
-      expected.length === got.length &&
-      timingSafeEqual(Buffer.from(expected), Buffer.from(got));
+    // Compara bytes, não caracteres: um cabeçalho com acento tem o mesmo .length e mais bytes,
+    // e timingSafeEqual lançaria (500) em vez de recusar (403).
+    const a = Buffer.from(expected);
+    const b = Buffer.from(got);
+    const ok = a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
     if (!ok)
       throw new AppError('forbidden', ErrorCodes.CSRF_INVALID, 'Token CSRF ausente ou inválido.');
     return true;

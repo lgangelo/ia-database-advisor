@@ -154,6 +154,22 @@ describe('login, bloqueio e sessão', () => {
     }
   });
 
+  it('tentativas erradas em paralelo também contam todas para o bloqueio', async () => {
+    await auth.register({
+      email: 'paralelo@exemplo.test',
+      password: 'senha-muito-segura',
+      name: 'P',
+    });
+    await Promise.allSettled(
+      Array.from({ length: AuthPolicy.maxFailedLogins }, (_, i) =>
+        auth.login({ email: 'paralelo@exemplo.test', password: `errada-${i}-paralela` }),
+      ),
+    );
+    await expect(
+      auth.login({ email: 'paralelo@exemplo.test', password: 'senha-muito-segura' }),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+  });
+
   it('refresh rotaciona: o token antigo deixa de valer', async () => {
     const s1 = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
     const s2 = await auth.refresh(s1.refreshToken);
@@ -164,12 +180,27 @@ describe('login, bloqueio e sessão', () => {
     expect((await auth.authenticate(s2.accessToken)).sessionId).toBe(s2.sessionId);
   });
 
-  it('reuso de refresh já rotacionado revoga a família inteira', async () => {
+  it('duas abas renovando juntas: a segunda recebe 409 e a família continua valendo', async () => {
     const s1 = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
     const s2 = await auth.refresh(s1.refreshToken);
     await expect(auth.refresh(s1.refreshToken)).rejects.toMatchObject({
-      code: 'AUTH_SESSION_REVOKED',
+      code: 'AUTH_REFRESH_CONCURRENT',
     });
+    await expect(auth.authenticate(s2.accessToken)).resolves.toBeTruthy();
+    await expect(auth.refresh(s2.refreshToken)).resolves.toBeTruthy();
+  });
+
+  it('reuso de refresh já rotacionado (fora da janela) revoga a família inteira', async () => {
+    const s1 = await auth.login({ email: 'ana@exemplo.test', password: 'senha-muito-segura' });
+    const s2 = await auth.refresh(s1.refreshToken);
+    clock.advance((AuthPolicy.refreshReuseGraceSec + 1) * 1000);
+    try {
+      await expect(auth.refresh(s1.refreshToken)).rejects.toMatchObject({
+        code: 'AUTH_SESSION_REVOKED',
+      });
+    } finally {
+      clock.set('2026-12-20T12:00:00Z');
+    }
     // A sessão legítima mais nova também caiu (o atacante e a vítima precisam logar de novo).
     await expect(auth.authenticate(s2.accessToken)).rejects.toMatchObject({
       code: 'AUTH_UNAUTHENTICATED',
@@ -324,6 +355,42 @@ describe('redefinição de senha (E01-21)', () => {
   });
 });
 
+describe('reenvio da verificação', () => {
+  it('reenvia para conta não verificada, respeita o intervalo e invalida o link antigo', async () => {
+    await auth.register({ email: 'gil@exemplo.test', password: 'senha-muito-segura', name: 'Gil' });
+    const first = tokenFromLastEmail();
+    sent.length = 0;
+
+    // Logo após o cadastro: dentro do intervalo, nada é enviado.
+    await auth.resendVerification({ email: 'gil@exemplo.test' });
+    expect(sent).toHaveLength(0);
+
+    clock.advance((AuthPolicy.emailVerificationResendCooldownSec + 1) * 1000);
+    try {
+      await auth.resendVerification({ email: 'gil@exemplo.test' });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.template).toBe('email_verification');
+      const second = tokenFromLastEmail();
+      expect(second).not.toBe(first);
+      await expect(auth.verifyEmail(first)).rejects.toMatchObject({ code: 'AUTH_TOKEN_INVALID' });
+      await auth.verifyEmail(second);
+    } finally {
+      clock.set('2026-12-20T12:00:00Z');
+    }
+  });
+
+  it('conta já verificada ou inexistente: resposta neutra e nenhum e-mail', async () => {
+    clock.advance((AuthPolicy.emailVerificationResendCooldownSec + 1) * 1000);
+    try {
+      await auth.resendVerification({ email: 'gil@exemplo.test' });
+      await auth.resendVerification({ email: 'ninguem@exemplo.test' });
+      expect(sent).toHaveLength(0);
+    } finally {
+      clock.set('2026-12-20T12:00:00Z');
+    }
+  });
+});
+
 describe('sessões ativas (E01-22)', () => {
   async function userWithTwoDevices(email: string) {
     await auth.register({ email, password: 'senha-muito-segura', name: 'Eva' });
@@ -425,6 +492,7 @@ describe('auditoria', () => {
       'auth.password_reset_requested',
       'auth.password_reset',
       'auth.session_revoked',
+      'user.email_verification_resent',
       'auth.sessions_revoked_others',
     ]) {
       expect(actions).toContain(a);

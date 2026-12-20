@@ -195,7 +195,7 @@ app_flow() {
   "${plain[@]}" -X POST "$base/auth/password/forgot" -d "{\"email\":\"$email\"}" >/dev/null || return 1
   local reset=""
   for _ in $(seq 1 30); do
-    reset="$("${COMPOSE[@]}" exec -T worker sh -c "grep -l 'redefinir-senha' \$(grep -l '\"$email\"' /var/lib/advisor/email-outbox/*.json) 2>/dev/null | head -n1 | xargs -r cat" \
+    reset="$("${COMPOSE[@]}" exec -T worker sh -c "grep -l 'redefinir-senha' \$(grep -l '\"$email\"' /var/lib/advisor/email-outbox/*.json) /dev/null 2>/dev/null | head -n1 | xargs -r cat" \
       | grep -o 'redefinir-senha?token=[A-Za-z0-9_-]*' | head -n1 | cut -d= -f2)"
     [[ -n "$reset" ]] && break
     sleep 1
@@ -212,6 +212,8 @@ public_hosts() {
   # Só quando a publicação está configurada no .env. Passa se a Cloudflare alcançou a origem:
   # 200 (site/app), 401 (API sem sessão) ou redirecionamento do Cloudflare Access.
   set -a; . infrastructure/docker/.env; set +a
+  # Com set -u, variável ausente abortaria o script inteiro sem o RESUMO.
+  [[ -n "${SITE_PUBLIC_HOST:-}" ]] || { echo "APP_PUBLIC_HOST definido, mas falta SITE_PUBLIC_HOST no .env"; return 1; }
   local ok=0 url code
   for url in "https://${SITE_PUBLIC_HOST}/" "https://${APP_PUBLIC_HOST}/entrar" "https://${APP_PUBLIC_HOST}/api/v1/me"; do
     code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$url")"

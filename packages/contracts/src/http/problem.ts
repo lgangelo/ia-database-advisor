@@ -32,5 +32,9 @@ export const ErrorCodes = {
   INVITATION_INVALID: 'INVITATION_INVALID',
   INVITATION_EMAIL_MISMATCH: 'INVITATION_EMAIL_MISMATCH',
   INVITATION_ALREADY_PENDING: 'INVITATION_ALREADY_PENDING',
+  /** Outra aba acabou de renovar a mesma sessão; os cookies novos já estão no navegador. */
+  AUTH_REFRESH_CONCURRENT: 'AUTH_REFRESH_CONCURRENT',
+  /** Duas operações simultâneas colidiram no banco (deadlock/serialização); repetir resolve. */
+  CONCURRENT_UPDATE: 'CONCURRENT_UPDATE',
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

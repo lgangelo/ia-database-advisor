@@ -39,10 +39,11 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 |---|---|---|
 | `POST /auth/register` | público | `{ email, password, name }` → `202` sempre (e-mail novo ou existente), para não enumerar contas. Senha ≥ 12. |
 | `POST /auth/verify-email` | público | `{ token }` → `204` |
+| `POST /auth/verify-email/resend` | público | `{ email }` → `202` sempre. Só envia para conta ativa não verificada, no máximo 1 por minuto; invalida os links anteriores |
 | `POST /auth/password/forgot` | público | `{ email }` → `202` sempre (não revela se a conta existe). No máximo 1 e-mail por conta por minuto. **Sprint 2 (E01-21)** |
 | `POST /auth/password/reset` | público | `{ token, password }` → `204` e cookies apagados. Token de uso único, 1 h; encerra todas as sessões, desbloqueia a conta e confirma o e-mail. `AUTH_TOKEN_INVALID` se inválido/expirado. **Sprint 2 (E01-21)** |
 | `POST /auth/login` | público | `{ email, password }` → `200 { user }` + cookies. Erro genérico `AUTH_INVALID_CREDENTIALS`. Bloqueio progressivo. |
-| `POST /auth/refresh` | cookie refresh | → `204` + cookies rotacionados. Reuso de refresh revogado → revoga a família inteira. |
+| `POST /auth/refresh` | cookie refresh | → `204` + cookies rotacionados. Reuso de refresh já rotacionado → revoga a família inteira (`401 AUTH_SESSION_REVOKED`), **exceto** nos primeiros 30 s após a rotação: aí é corrida entre abas, responde `409 AUTH_REFRESH_CONCURRENT`, não revoga e não apaga cookies (o cliente repete a chamada original). Cookies só são apagados em `401`. |
 | `POST /auth/logout` | sessão | → `204`, revoga a sessão. |
 | `GET /me` | sessão | `{ user, memberships: [{ organization: {id,name,slug}, role }] }` |
 | `GET /me/sessions` | sessão | `{ items: [{ id, current, userAgent, ip, createdAt, lastSeenAt, expiresAt }] }`: uma linha por aparelho; o `id` é o da família de rotação e não muda no refresh. **E01-22** |

@@ -16,11 +16,11 @@ Até lá, fale diretamente com o responsável pelo repositório; não abra issue
 |---|---|---|
 | Senha | argon2id (19 MiB, 2 iterações, 1 thread — mínimo OWASP); mínimo de 12 caracteres (contrato) | `packages/auth/src/crypto.ts` |
 | Usuário inexistente | o login gasta o mesmo tempo de uma verificação real (`burnPasswordCheck`) e devolve o mesmo erro `AUTH_INVALID_CREDENTIALS` | `auth.service.ts` |
-| Bloqueio | 5 falhas seguidas → conta bloqueada por 15 min | `packages/auth/src/policy.ts` |
+| Bloqueio | 5 falhas seguidas → conta bloqueada por 15 min. O contador sobe numa única instrução SQL, então tentativas em paralelo contam todas | `packages/auth/src/policy.ts`, `auth.service.ts` |
 | Cadastro | resposta idêntica (`202`) para e-mail novo ou já existente: não enumera contas | `auth.controller.ts` |
-| Verificação de e-mail | token aleatório de 256 bits, guardado só como SHA-256, uso único, 24 h | `auth.service.ts` |
+| Verificação de e-mail | token aleatório de 256 bits, guardado só como SHA-256, uso único, 24 h. Reenvio com resposta neutra, no máximo 1 por minuto por conta, invalida os links anteriores | `auth.service.ts` |
 | Criar organização, aceitar convite | exigem e-mail verificado | `packages/organizations` |
-
+| Destino após o login (`?proximo=`) | resolvido como o navegador faz (remove TAB/CR/LF, trata `\` como `/`) e aceito só se continuar na mesma origem: sem open redirect | `apps/app/src/lib/api.ts` (`safeNext`) |
 | Sessões ativas (E01-22) | o usuário lista os aparelhos (navegador, IP, datas) e encerra um ou todos os outros; vale na hora, porque cada requisição confere se a sessão foi revogada; só enxerga e encerra as próprias sessões; auditado (`auth.session_revoked`, `auth.sessions_revoked_others`) | `auth.service.ts`, `/conta/sessoes` |
 | Redefinição de senha (E01-21) | pedido com resposta neutra (`202`); link de uso único válido por 1 h, só o SHA-256 no banco; no máximo 1 e-mail por conta por minuto e cada pedido invalida os links anteriores; ao trocar, **todas** as sessões são encerradas, a conta é desbloqueada e o e-mail é dado como confirmado | `auth.service.ts`, migration `0002` |
 
@@ -33,7 +33,11 @@ Pendente: MFA, SSO.
   sem esperar o JWT expirar.
 - **Refresh token:** opaco (256 bits), guardado só como SHA-256, 30 dias, no cookie `adv_refresh`
   (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`). Toda renovação **rotaciona** o token;
-  reapresentar um token já rotacionado revoga a família inteira (sinal de roubo).
+  reapresentar um token já rotacionado revoga a família inteira (sinal de roubo). Exceção: nos
+  primeiros 30 s depois da rotação é tratado como duas abas renovando juntas (`409`, sem revogar).
+  O custo é que um token roubado e usado nesses 30 s não derruba a família, mas também não gera
+  sessão nova. Falha de infraestrutura no refresh não apaga os cookies.
+- **CSRF:** a comparação é feita em bytes; um cabeçalho com caracteres não ASCII é recusado (`403`).
 - **CSRF:** double submit. O cookie `adv_csrf` (legível pelo JS) tem de ser repetido no header
   `X-CSRF-Token` em todo método mutável que traga cookie de sessão. Cadastro, login e verificação de
   e-mail dispensam (não há sessão a proteger).

@@ -5,6 +5,7 @@ import {
   forgotPasswordRequestSchema,
   loginRequestSchema,
   registerRequestSchema,
+  resendVerificationRequestSchema,
   resetPasswordRequestSchema,
   verifyEmailRequestSchema,
   type ForgotPasswordRequest,
@@ -12,6 +13,7 @@ import {
   type LoginRequest,
   type MeResponse,
   type RegisterRequest,
+  type ResendVerificationRequest,
   type ResetPasswordRequest,
   type RevokeOtherSessionsResponse,
   type User,
@@ -70,6 +72,20 @@ export class AuthController {
   ): Promise<{ status: 'pending_verification' }> {
     await this.auth.register(body, requestMeta(req));
     return { status: 'pending_verification' };
+  }
+
+  /** Reenvia o link de verificação. Sempre 202: não revela se o e-mail tem conta. */
+  @Post('verify-email/resend')
+  @Public()
+  @SkipCsrf()
+  @HttpCode(202)
+  @RateLimit({ name: 'auth-verify-resend', limit: 5, windowSec: 60 })
+  async resendVerification(
+    @Body(new ZodPipe(resendVerificationRequestSchema)) body: ResendVerificationRequest,
+    @Req() req: Request,
+  ): Promise<{ status: 'verification_resent' }> {
+    await this.auth.resendVerification(body, requestMeta(req));
+    return { status: 'verification_resent' };
   }
 
   /** Sempre 202: não revela se o e-mail tem conta. */
@@ -140,7 +156,11 @@ export class AuthController {
       const session = await this.auth.refresh(token, requestMeta(req));
       setSessionCookies(res, session, cookieSecure(this.config, req), this.clock.now());
     } catch (err) {
-      clearSessionCookies(res, cookieSecure(this.config, req));
+      // Só apaga os cookies quando a sessão acabou de fato. Erro de infraestrutura (500) ou
+      // corrida entre abas (409, os cookies novos já foram gravados) não devem deslogar.
+      if (err instanceof AppError && err.kind === 'unauthenticated') {
+        clearSessionCookies(res, cookieSecure(this.config, req));
+      }
       throw err;
     }
   }

@@ -26,6 +26,11 @@ class ProbeController {
     throw new Error('segredo interno');
   }
 
+  @Get('deadlock')
+  deadlock() {
+    throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+  }
+
   @Get('limited')
   @RateLimit({ name: 'test', limit: 2, windowSec: 60 })
   limited() {
@@ -87,6 +92,12 @@ describe('erros em problem+json', () => {
     expect(res.body.code).toBe('INTERNAL');
     expect(JSON.stringify(res.body)).not.toContain('segredo interno');
     expect(h.logs.some((l) => l.msg === 'erro não tratado')).toBe(true);
+  });
+
+  it('deadlock do Postgres → 409 CONCURRENT_UPDATE (pode repetir), sem vazar a mensagem', async () => {
+    const res = await http().get('/test/deadlock').expect(409);
+    expect(res.body.code).toBe('CONCURRENT_UPDATE');
+    expect(JSON.stringify(res.body)).not.toContain('deadlock detected');
   });
 
   it('validação zod → 400 com a lista de campos', async () => {

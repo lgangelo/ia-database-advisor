@@ -26,6 +26,14 @@ function problem(status: number, code: string, detail?: string, extra?: Partial<
   };
 }
 
+/** SQLSTATE de deadlock e de falha de serialização: a transação foi desfeita e pode ser repetida. */
+const RETRYABLE_PG_CODES = new Set(['40P01', '40001']);
+
+function isRetryablePgError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && RETRYABLE_PG_CODES.has(code);
+}
+
 /** Converte qualquer erro em application/problem+json (RFC 9457), sem vazar detalhes internos. */
 @Catch()
 export class ProblemFilter implements ExceptionFilter {
@@ -52,6 +60,17 @@ export class ProblemFilter implements ExceptionFilter {
         status,
         status === 404 ? ErrorCodes.NOT_FOUND : `HTTP_${status}`,
         status < 500 ? err.message : undefined,
+      );
+    } else if (isRetryablePgError(err)) {
+      // Ex.: dois owners alterando o papel um do outro ao mesmo tempo. Nada foi gravado.
+      this.logger.warn(
+        { err, requestId: req.requestId, path: req.path },
+        'conflito de concorrência',
+      );
+      body = problem(
+        409,
+        ErrorCodes.CONCURRENT_UPDATE,
+        'Outra alteração aconteceu ao mesmo tempo. Tente de novo.',
       );
     } else {
       body = problem(500, ErrorCodes.INTERNAL);

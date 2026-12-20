@@ -64,6 +64,24 @@ describe('ApiClient', () => {
     expect(expired).toHaveBeenCalledTimes(1);
   });
 
+  it('outra aba renovou primeiro (409): repete a chamada com os cookies novos, sem deslogar', async () => {
+    const expired = vi.fn();
+    let calls = 0;
+    const client = new ApiClient({
+      onSessionExpired: expired,
+      fetch: async (url) => {
+        if (String(url).endsWith('/auth/refresh')) {
+          return jsonResponse(409, { code: 'AUTH_REFRESH_CONCURRENT' });
+        }
+        return ++calls === 1
+          ? jsonResponse(401, { code: 'AUTH_UNAUTHENTICATED' })
+          : jsonResponse(200, { user: 'ana' });
+      },
+    });
+    expect(await client.get('/me')).toEqual({ user: 'ana' });
+    expect(expired).not.toHaveBeenCalled();
+  });
+
   it('login com senha errada não tenta refresh', async () => {
     const paths: string[] = [];
     const client = new ApiClient({
@@ -133,6 +151,10 @@ describe('safeNext (sem open redirect)', () => {
     ['https://malicioso.example', '/'],
     ['//malicioso.example', '/'],
     ['/\\malicioso.example', '/'],
+    ['/\t/malicioso.example', '/'],
+    ['/\n/malicioso.example', '/'],
+    ['/\r/malicioso.example', '/'],
+    ['/orgs/1?aba=membros#convites', '/orgs/1?aba=membros#convites'],
     [null, '/'],
   ])('%s → %s', (input, expected) => {
     expect(safeNext(input)).toBe(expected);

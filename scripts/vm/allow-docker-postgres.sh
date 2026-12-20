@@ -17,12 +17,18 @@ RULE="host    advisor_dev,advisor_test    advisor_app,advisor_migrator    172.16
 
 echo "docker0: $GATEWAY | listen_addresses atual: $CURRENT | pg_hba: $HBA"
 
+# Descobre o serviço ANTES de mudar qualquer coisa ("--plain" evita o "●" de unidades com falha).
+SERVICE="$(systemctl list-units --type=service --all --no-legend --plain 'postgresql*' | awk 'NF {print $1; exit}')"
+[[ -n "$SERVICE" ]] || { echo "serviço postgresql*.service não encontrado no systemd" >&2; exit 1; }
+
 restart=0
 # Só ACRESCENTA o IP da docker0; nunca remove o que já existe (outros apps podem depender).
 # "*" e "0.0.0.0" já cobrem a docker0: nada a mudar, nada a reiniciar.
 list=",${CURRENT// /},"
 if [[ "$list" != *",*,"* && "$list" != *",0.0.0.0,"* && "$list" != *",${GATEWAY},"* ]]; then
-  "${PSQL[@]}" -c "ALTER SYSTEM SET listen_addresses = '${CURRENT// /},${GATEWAY}'"
+  NEW="${CURRENT// /}"
+  NEW="${NEW:+$NEW,}${GATEWAY}"
+  "${PSQL[@]}" -c "ALTER SYSTEM SET listen_addresses = '${NEW}'"
   restart=1
 fi
 if ! grep -qF "$RULE" "$HBA"; then
@@ -30,7 +36,6 @@ if ! grep -qF "$RULE" "$HBA"; then
   printf '\n# Advisor: contêineres do docker compose (scripts/vm/allow-docker-postgres.sh)\n%s\n' "$RULE" >>"$HBA"
 fi
 
-SERVICE="$(systemctl list-units --type=service --all --no-legend 'postgresql*' | awk '{print $1}' | head -n1)"
 if [[ "$restart" == 1 ]]; then
   echo "reiniciando $SERVICE (listen_addresses mudou)"
   systemctl restart "$SERVICE"
