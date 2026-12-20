@@ -1,0 +1,25 @@
+import { baseEnvSchema, loadConfig, redisUrlSchema, z } from '@advisor/config';
+import { QUEUE_PREFIX } from '@advisor/notifications';
+
+/** Variáveis de ambiente do worker (validadas na partida; falha rápido se algo estiver errado). */
+export const workerEnvSchema = baseEnvSchema.extend({
+  REDIS_URL: redisUrlSchema,
+  /** Prefixo das chaves do BullMQ; só se altera em testes de integração. */
+  QUEUE_PREFIX: z
+    .string()
+    .regex(/^[a-z0-9-]+$/)
+    .default(QUEUE_PREFIX),
+  /** Pasta do outbox do adapter de e-mail de desenvolvimento (DECISIONS T-11/P-08). */
+  EMAIL_OUTBOX_DIR: z.string().min(1).default('var/email-outbox'),
+  EMAIL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+  /** Tempo máximo para o job em andamento terminar no shutdown antes de forçar o fechamento. */
+  SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
+});
+
+export type WorkerConfig = z.infer<typeof workerEnvSchema>;
+
+export function loadWorkerConfig(
+  env: Record<string, string | undefined> = process.env,
+): WorkerConfig {
+  return loadConfig(workerEnvSchema, env);
+}

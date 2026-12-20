@@ -5,6 +5,8 @@ dist/
 next-env.d.ts
 .turbo/
 coverage/
+# Outbox do adapter de e-mail de desenvolvimento (apps/worker, EMAIL_OUTBOX_DIR padrão)
+var/
 *.tsbuildinfo
 
 # Segredos e configuração local (nunca versionar)

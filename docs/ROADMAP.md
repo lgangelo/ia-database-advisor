@@ -254,6 +254,8 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 | S1-19 CI | ✔ feito | GitHub Actions (`pnpm verify`) |
 | S1-08 Esqueleto da API | ✔ código pronto | 14 testes HTTP (health, problem+json, requestId, helmet, CORS, rate limit, log sem segredos). **OpenAPI ainda não gerado** (será gerado dos schemas zod) |
 | S1-09 Autenticação | ✔ código pronto | 7 unitários (argon2id, JWT, bloqueio) + 13 HTTP (cookies, CSRF, rotas protegidas por padrão) + 13 de integração **aguardando VM**. E-mail de verificação ainda **só vai para o log** até a fila (S1-10) ser ligada à API |
+| S1-10 Porta de e-mail + fila `notifications.email` (`packages/notifications`) | ✔ código pronto | 9 testes unitários (templates pt-BR com escape de HTML, validação do job, adapter de arquivo); integração com Redis **aguardando VM** |
+| S1-11 `apps/worker` (Nest application context + BullMQ, DLQ, graceful shutdown, Dockerfile) | ✔ código pronto | 11 testes unitários (roteamento para DLQ, processor, config); integração com Redis (outbox, DLQ, shutdown) **aguardando VM** |
 | S1-15 `packages/audit` | parcial | gravação append-only + recusa de metadata sensível (2 testes); usado no cadastro, login, falha de login, refresh reutilizado e logout. Faltam os eventos de organização (S1-12/S1-13) |
 | S1-18 `apps/marketing` (site público inicial) | ✔ código pronto | 20 testes (sitemap, ausência de preços, renderização); build standalone local; imagem e rota do Traefik **aguardando VM** |
-| S1-10 a S1-14, S1-16, S1-17, S1-20 | pendente / em andamento | — |
+| S1-12 a S1-14, S1-16, S1-17, S1-20 | pendente | — |

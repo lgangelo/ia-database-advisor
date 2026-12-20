@@ -23,7 +23,8 @@
         "PGPORT",
         "ADVISOR_MIGRATOR_PASSWORD",
         "ADVISOR_APP_PASSWORD",
-        "ADVISOR_TEST_DB"
+        "ADVISOR_TEST_DB",
+        "REDIS_URL"
       ]
     }
   }

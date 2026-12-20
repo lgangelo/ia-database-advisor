@@ -1,0 +1,15 @@
+# Contexto de build das imagens (raiz do repositório).
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+.git
+.env
+**/.env
+**/.env.*
+!**/.env.example
+reports
+research_notes
+var

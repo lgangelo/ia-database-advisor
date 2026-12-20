@@ -2,7 +2,8 @@
 
 Plataforma SaaS B2B de inteligência e diagnóstico de bancos de dados (SQL Server, PostgreSQL, Oracle).
 
-**Estado atual:** Sprint 1 em andamento — base do monorepo (S1-01 a S1-05). Ainda não há API, app nem agente.
+**Estado atual:** Sprint 1 em andamento — base do monorepo, `packages/database` (RLS), contratos,
+porta de e-mail e `apps/worker`. Ainda não há API, app nem agente.
 
 ## Documentação
 
@@ -41,13 +42,39 @@ A cada rodada:
 bash scripts/vm-test.sh
 ```
 
-O script imprime um resumo `PASS/FAIL` curto, pronto para colar no chat.
+O script imprime um resumo `PASS/FAIL` curto, pronto para colar no chat. Ele também sobe o `worker`
+(imagem de `apps/worker/Dockerfile`) e roda os testes de integração em duas etapas: PostgreSQL
+(contêiner com `--network host`) e Redis (contêiner conectado à rede interna `advisor-dev_backend`,
+com `REDIS_URL=redis://:<senha>@redis:6379`). A `REDIS_PASSWORD` precisa ser segura para URL
+(ex.: `openssl rand -hex 32`).
+
+## Worker e e-mails em desenvolvimento
+
+O `apps/worker` consome a fila `notifications.email` (BullMQ). Ainda não há provedor de e-mail
+(DECISIONS P-08): cada e-mail é gravado como JSON na pasta `EMAIL_OUTBOX_DIR`. No compose:
+
+```bash
+docker compose -f infrastructure/docker/compose.dev.yml --env-file infrastructure/docker/.env \
+  exec worker ls /var/lib/advisor/email-outbox
+```
+
+Jobs que esgotam as 5 tentativas (backoff exponencial) ou têm payload inválido vão para a fila
+`notifications.email.dlq` com o motivo.
+
+Testes de integração com um Redis local (fora da VM):
+
+```bash
+REDIS_URL=redis://:<senha>@localhost:6379 pnpm turbo run test:integration \
+  --filter @advisor/notifications --filter @advisor/worker
+```
+
+Sem `REDIS_URL`, esses testes são ignorados (skipped).
 
 ## Estrutura
 
 ```text
-apps/            # marketing (site público, Next.js — S1-18); app, api, worker a partir da S1-08
-packages/        # core, config (prontos); demais domínios nas próximas tarefas
+apps/            # api (S1-08/09), worker (S1-11), marketing (S1-18); app na S1-17
+packages/        # core, config, contracts, database, audit, auth, notifications; demais domínios a seguir
 agent/           # agente Go (Sprint 4)
 infrastructure/  # docker compose de desenvolvimento
 scripts/         # fronteiras entre pacotes, vm-test.sh, setup do PostgreSQL

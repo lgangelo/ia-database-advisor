@@ -1,0 +1,30 @@
+{
+  "name": "@advisor/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Processos assíncronos (BullMQ) em NestJS application context, sem HTTP.",
+  "main": "dist/main.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\"",
+    "test:integration": "vitest run int.test --no-file-parallelism",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@advisor/config": "workspace:*",
+    "@advisor/contracts": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "@advisor/notifications": "workspace:*",
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/core": "^12.7.3",
+    "bullmq": "^6.9.0",
+    "ioredis": "^6.2.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  }
+}
