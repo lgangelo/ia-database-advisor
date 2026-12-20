@@ -1,0 +1,24 @@
+{
+  "name": "@advisor/marketing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Site público (Next.js, App Router). Login e cadastro vivem só no app (I-11).",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0"
+  }
+}

@@ -1,0 +1,15 @@
+# Usado pelo BuildKit para apps/marketing/Dockerfile (contexto = raiz do repositório).
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/next-env.d.ts
+.git
+.github
+docs
+reports
+research_notes
+**/.env
+**/.env.*

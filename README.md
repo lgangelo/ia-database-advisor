@@ -46,10 +46,29 @@ O script imprime um resumo `PASS/FAIL` curto, pronto para colar no chat.
 ## Estrutura
 
 ```text
-apps/            # marketing, app, api, worker (a partir da S1-08)
+apps/            # marketing (site público, Next.js — S1-18); app, api, worker a partir da S1-08
 packages/        # core, config (prontos); demais domínios nas próximas tarefas
 agent/           # agente Go (Sprint 4)
 infrastructure/  # docker compose de desenvolvimento
 scripts/         # fronteiras entre pacotes, vm-test.sh, setup do PostgreSQL
 docs/            # documentação técnica e decisões
 ```
+
+## Site público (`apps/marketing`)
+
+Next.js (App Router) com `output: 'standalone'`. Login e cadastro **não** ficam aqui: os links
+"Entrar" e "Criar conta" apontam para o app (`NEXT_PUBLIC_APP_URL`, padrão `http://app.localhost`).
+
+```bash
+pnpm --filter @advisor/marketing dev     # http://localhost:3000
+```
+
+| Variável               | Padrão                 | Uso                                  |
+| ---------------------- | ---------------------- | ------------------------------------ |
+| `NEXT_PUBLIC_APP_URL`  | `http://app.localhost` | links Entrar/Criar conta e CTA       |
+| `NEXT_PUBLIC_SITE_URL` | `http://localhost`     | URLs absolutas do sitemap e metadata |
+
+O nome do produto é provisório e fica numa única constante (`apps/marketing/src/lib/site.ts`);
+os tokens visuais ficam em `apps/marketing/src/app/tokens.css` (identidade visual pendente, P-10).
+No compose de desenvolvimento, o serviço `marketing` responde via Traefik em `localhost` e
+`www.localhost`, sem porta publicada.

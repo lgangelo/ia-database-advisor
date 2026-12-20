@@ -54,7 +54,7 @@ integration_tests() {
     pnpm install --frozen-lockfile
     pnpm test:integration"
 }
-compose_up()    { "${COMPOSE[@]}" up -d --wait --wait-timeout 120; }
+compose_up()    { "${COMPOSE[@]}" up -d --build --wait --wait-timeout 300; }
 no_public_ports() {
   # Redis e VictoriaMetrics não podem ter porta publicada no host.
   # (O "docker compose port" de versões recentes imprime ":0" e sai com 0 quando não há porta,
@@ -72,6 +72,18 @@ traefik_route() {
   local bind; bind="$(grep -E '^TRAEFIK_BIND=' infrastructure/docker/.env | cut -d= -f2)"
   bind="${bind:-127.0.0.1:8080}"
   curl -fsS -H 'Host: whoami.localhost' "http://${bind}/" | grep -q 'Hostname'
+}
+marketing_route() {
+  # Site público (S1-18) servido pelo Traefik em Host(localhost), sem porta própria publicada.
+  local bind cid; bind="$(grep -E '^TRAEFIK_BIND=' infrastructure/docker/.env | cut -d= -f2)"
+  bind="${bind:-127.0.0.1:8080}"
+  cid="$("${COMPOSE[@]}" ps -q marketing)"
+  [[ -n "$cid" ]] || { echo "serviço marketing não está rodando"; return 1; }
+  [[ -z "$(docker port "$cid")" ]] || { echo "marketing publica portas"; return 1; }
+  local home sitemap  # em variável: grep -q fecharia o pipe cedo e o pipefail acusaria o curl
+  home="$(curl -fsS -H 'Host: localhost' "http://${bind}/")" || return 1
+  sitemap="$(curl -fsS -H 'Host: localhost' "http://${bind}/sitemap.xml")" || return 1
+  [[ "$home" == *'lang="pt-BR"'* && "$sitemap" == *'/planos'* ]]
 }
 postgres_checks() {
   set -a; . infrastructure/docker/.env; set +a
@@ -92,9 +104,10 @@ postgres_checks() {
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
 step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
-step "docker compose up (redis, victoriametrics, traefik)" compose_up
+step "docker compose up (redis, victoriametrics, traefik, marketing)" compose_up
 step "redis e victoriametrics sem porta publicada" no_public_ports
 step "roteamento do traefik (whoami.localhost)" traefik_route
+step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "postgresql: conexão e papel advisor_app sem BYPASSRLS" postgres_checks
 step "testes de integração (migrations, RLS e permissões no PostgreSQL)" integration_tests
 

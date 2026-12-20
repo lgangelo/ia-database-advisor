@@ -1,0 +1,66 @@
+import { PageIntro } from '@/components/PageIntro';
+import { PilotCta } from '@/components/PilotCta';
+import { pageMetadata } from '@/lib/metadata';
+
+export const metadata = pageMetadata(
+  '/seguranca',
+  'Segurança',
+  'Como o agente e a plataforma protegem o seu ambiente: somente leitura, só conexões de saída, IA sem acesso ao banco e isolamento entre organizações.',
+);
+
+const PRINCIPLES = [
+  {
+    title: 'Somente leitura',
+    text: 'O agente usa um usuário de monitoramento com permissões de leitura, criado por um script que o app mostra antes de você executar. O agente não altera dados, configurações nem objetos do banco.',
+  },
+  {
+    title: 'Nenhuma porta de entrada',
+    text: 'Toda a comunicação parte do agente para a plataforma, por HTTPS na porta 443. Não é preciso liberar acesso de fora para dentro da sua rede. O suporte a proxy corporativo está previsto.',
+  },
+  {
+    title: 'Credencial do banco fica com você',
+    text: 'Por padrão, a senha do usuário de monitoramento é cadastrada localmente, no próprio servidor do agente. O instalador não pede credencial de banco.',
+  },
+  {
+    title: 'Instalação com token de uso único',
+    text: 'O comando de instalação traz um token que expira e só pode ser usado uma vez. Cada agente recebe a sua própria credencial, que pode ser revogada a qualquer momento.',
+  },
+  {
+    title: 'IA sem acesso ao banco',
+    text: 'A IA trabalha apenas sobre o diagnóstico já calculado. Ela não se conecta ao seu banco, não vê credenciais e não executa correções: quem decide e age é a sua equipe.',
+  },
+  {
+    title: 'Isolamento entre organizações',
+    text: 'Os dados de cada organização são isolados no banco da plataforma com Row-Level Security do PostgreSQL, além das verificações da aplicação.',
+  },
+];
+
+export default function SegurancaPage() {
+  return (
+    <>
+      <PageIntro title="Segurança">
+        <p>
+          Monitorar um banco de dados exige confiança. Estes são os princípios que orientam a
+          construção do agente e da plataforma.
+        </p>
+      </PageIntro>
+      <section className="section" aria-label="Princípios de segurança">
+        <div className="container">
+          <ul className="grid">
+            {PRINCIPLES.map((item) => (
+              <li key={item.title} className="card">
+                <h2>{item.title}</h2>
+                <p>{item.text}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="prose">
+            A documentação de segurança detalhada será publicada junto com a primeira versão do
+            agente.
+          </p>
+        </div>
+      </section>
+      <PilotCta />
+    </>
+  );
+}
