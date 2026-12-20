@@ -13,7 +13,8 @@ GATEWAY="$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'
 PSQL=(sudo -u postgres psql -v ON_ERROR_STOP=1 -Atq)
 HBA="$("${PSQL[@]}" -c 'show hba_file')"
 CURRENT="$("${PSQL[@]}" -c 'show listen_addresses')"
-RULE="host    advisor_dev,advisor_test    advisor_app,advisor_migrator    172.16.0.0/12    scram-sha-256"
+# advisor_staging: compose de staging (E01-25). Uma regra antiga sem ele continua no arquivo (só acrescentamos).
+RULE="host    advisor_dev,advisor_test,advisor_staging    advisor_app,advisor_migrator    172.16.0.0/12    scram-sha-256"
 
 echo "docker0: $GATEWAY | listen_addresses atual: $CURRENT | pg_hba: $HBA"
 

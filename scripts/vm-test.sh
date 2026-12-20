@@ -29,6 +29,10 @@ step() { # step "<nome>" <comando...>
   fi
 }
 
+skip() { # skip "<nome>" "<motivo>" — aparece no resumo; não conta como falha nem como sucesso
+  RESULTS+=("SKIP  $1 ($2)")
+}
+
 # --- verificações individuais ---
 git_pull()      { git pull --ff-only; }
 prereqs()       { command -v docker && docker compose version && command -v psql && command -v curl; }
@@ -241,6 +245,72 @@ platform_metrics() {
   echo "app.localhost/api/v1/import/prometheus via Traefik → $code (esperado 404: a API não tem essa rota)"
   [[ "$code" == "404" ]]
 }
+STAGING_ENV=infrastructure/docker/.env.staging
+STAGING=(docker compose -f infrastructure/docker/compose.staging.yml --env-file "$STAGING_ENV")
+staging_images() {
+  # Imagens de produção do commit testado (E01-25): contexto = git archive, tag = commit.
+  local args=() tag rev user svc head
+  [[ -f "$STAGING_ENV" ]] && args=(--env-file "$STAGING_ENV")
+  bash scripts/build-images.sh "${args[@]}" || return 1
+  head="$(git rev-parse HEAD)"; tag="$(git rev-parse --short=12 HEAD)"
+  for svc in api worker app marketing; do
+    rev="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "advisor-$svc:$tag")" || return 1
+    user="$(docker image inspect -f '{{.Config.User}}' "advisor-$svc:$tag")"
+    echo "advisor-$svc:$tag → revision $rev, usuário $user"
+    [[ "$rev" == "$head" && "$user" == node ]] || { echo "rótulo de revisão ou usuário errado"; return 1; }
+  done
+  # O staging só usa imagens prontas: nenhum "build:" e versões de terceiros obrigatórias.
+  if grep -Eq '^[[:space:]]+build:' infrastructure/docker/compose.staging.yml; then
+    echo "compose.staging.yml não pode ter build:"; return 1
+  fi
+  # Ambiente limpo (env -i): só os segredos com valor fictício; as imagens de terceiros ficam vazias.
+  local out; out="$(env -i PATH="$PATH" HOME="$HOME" ADVISOR_VERSION="$tag" REDIS_PASSWORD=x JWT_SECRET=x \
+    ADVISOR_APP_PASSWORD=x ADVISOR_MIGRATOR_PASSWORD=x \
+    docker compose -f infrastructure/docker/compose.staging.yml --env-file /dev/null config -q 2>&1)" && { echo "o compose de staging aceitou subir sem versões fixas"; return 1; }
+  [[ "$out" == *'fixe a versão'* ]] || { echo "$out"; return 1; }
+  echo "compose de staging recusa imagens de terceiros sem versão fixa"
+}
+staging_up() {
+  # Sobe o staging com as imagens recém-geradas, aplica as migrations no advisor_staging e
+  # confere o endurecimento. Fica no ar depois do teste (projeto advisor-staging).
+  set -a; . "$STAGING_ENV"; set +a
+  export ADVISOR_VERSION; ADVISOR_VERSION="$(git rev-parse --short=12 HEAD)"
+  local out; out="$("${STAGING[@]}" run --rm migrate 2>&1)"; local rc=$?
+  echo "$out" | tail -n 5
+  if [[ $rc -ne 0 ]]; then
+    [[ "$out" == *"pg_hba.conf"* || "$out" == *"does not exist"* ]] && {
+      echo "Prepare o banco advisor_staging uma vez, como root:"
+      echo "  sudo -u postgres psql -v migrator_pw=\"'<senha>'\" -v app_pw=\"'<senha>'\" -f scripts/vm/setup-postgres.sql"
+      echo "  bash scripts/vm/allow-docker-postgres.sh"
+    }
+    return 1
+  fi
+  if ! "${STAGING[@]}" up -d --wait --wait-timeout 300; then
+    "${STAGING[@]}" ps; "${STAGING[@]}" logs --tail 20; return 1
+  fi
+  local bind="${STAGING_TRAEFIK_BIND:-127.0.0.1:8180}" app="${STAGING_APP_HOST:-app.staging.localhost}"
+  local site="${STAGING_SITE_HOST:-staging.localhost}" page code home
+  page="$(curl -fsS -H "Host: $app" "http://${bind}/entrar")" && [[ "$page" == *'lang="pt-BR"'* ]] ||
+    { echo "app do staging não respondeu em $app"; return 1; }
+  code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: $app" "http://${bind}/api/v1/me")"
+  [[ "$code" == 401 ]] || { echo "api do staging: /api/v1/me → $code (esperado 401)"; return 1; }
+  home="$(curl -fsS -H "Host: $site" "http://${bind}/")" && [[ "$home" == *'lang="pt-BR"'* ]] ||
+    { echo "site do staging não respondeu em $site"; return 1; }
+  echo "staging no ar: app, api (/api/v1/me → 401) e site via Traefik em $bind"
+  # Endurecimento: sistema de arquivos read-only, sem porta publicada (exceto o Traefik), imagem do commit.
+  local svc cid
+  for svc in api worker app marketing redis victoriametrics; do
+    cid="$("${STAGING[@]}" ps -q "$svc")"
+    [[ -n "$cid" ]] || { echo "staging: $svc não está rodando"; return 1; }
+    [[ -z "$(docker port "$cid")" ]] || { echo "staging: $svc publica portas"; return 1; }
+    [[ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$cid")" == true ]] ||
+      { echo "staging: $svc sem read_only"; return 1; }
+  done
+  if "${STAGING[@]}" exec -T api sh -c 'touch /app/gravavel' 2>/dev/null; then
+    echo "staging: a api conseguiu gravar em /app"; return 1
+  fi
+  echo "staging: read-only e sem portas publicadas (api, worker, app, marketing, redis, victoriametrics)"
+}
 public_hosts() {
   # Só quando a publicação está configurada no .env. Passa se a Cloudflare alcançou a origem:
   # 200 (site/app), 401 (API sem sessão) ou redirecionamento do Cloudflare Access.
@@ -350,6 +420,12 @@ step "site público via traefik (localhost, sem porta publicada)" marketing_rout
 step "app e api na mesma origem via traefik (app.localhost)" app_route
 step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → sessões → redefinir senha" app_flow
 step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics
+step "imagens de produção do commit (api, worker, app, marketing: rótulos, usuário, staging sem build)" staging_images
+if [[ -f "$STAGING_ENV" ]]; then
+  step "staging: migrations no advisor_staging, subida e endurecimento (compose.staging.yml)" staging_up
+else
+  skip "staging: subida do compose.staging.yml" "falta $STAGING_ENV; copie de .env.staging.example"
+fi
 if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
   step "publicação pela Cloudflare (hostnames públicos)" public_hosts
 fi

@@ -270,3 +270,29 @@ Consultas úteis (MetricsQL, de dentro da rede interna):
 Fora do escopo do E01-24: painéis (Grafana não é tecnologia aprovada) e alertas (`vmalert`, T-10,
 entra com as regras de alerta). Até lá, as consultas acima rodam pela API HTTP do VM, de dentro da
 rede interna.
+
+---
+
+## 9. Imagens de produção e staging (E01-25)
+
+```text
+commit ──git archive──> scripts/build-images.sh ──> advisor-{api,worker,app,marketing}:<commit-12>
+                                                         │ (Docker da VM; sem registry por ora — P-28)
+compose.staging.yml (projeto advisor-staging) ──────────┘
+  Traefik 127.0.0.1:8180/8181 ─> app.staging.localhost (app + /api), staging.localhost (site)
+  redis, victoriametrics, worker: só rede interna        PostgreSQL da VM: banco advisor_staging
+```
+
+- **Imagens**: multi-stage; Node em versão exata (`26.15.1`, digest opcional); pnpm do
+  `packageManager`; `--frozen-lockfile`; api e worker com `pnpm deploy --prod`; app e site com o
+  standalone do Next.js. Runtime com arquivos do root e usuário `node`. Rótulos
+  `org.opencontainers.image.{title,version,revision,created}`: `docker inspect` leva do contêiner ao commit.
+- **Staging**: as mesmas imagens que iriam para produção, nenhum `build:`. Endurecimento comum
+  (`x-hardening`): read-only, `/tmp` em tmpfs, `cap_drop: ALL`, `no-new-privileges`, `init`, rotação
+  de logs; limites de memória por serviço. Única pasta gravável do Next.js: `.next/cache` (tmpfs).
+- **Convivência com o dev**: projeto, redes, volumes, banco, segredos e portas próprios. Os dois Traefiks
+  usam `providers.docker.constraints` com o rótulo `com.docker.compose.project`, para um não rotear os
+  contêineres do outro.
+- **Validação** (`vm-test.sh`): gera as imagens do commit testado e confere rótulo de commit e usuário;
+  confere que o compose de staging recusa subir sem versões fixas; com `.env.staging`, aplica as
+  migrations, sobe o staging e confere app, API, site, read-only e ausência de portas publicadas.

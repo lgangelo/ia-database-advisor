@@ -53,6 +53,8 @@ services:
       - '--providers.docker=true'
       - '--providers.docker.exposedbydefault=false'
       - '--providers.docker.network=advisor-dev_edge'
+      # Só enxerga os contêineres deste projeto (o staging pode rodar na mesma VM — E01-25).
+      - '--providers.docker.constraints=Label(`com.docker.compose.project`,`advisor-dev`)'
       - '--entrypoints.web.address=:80'
       - '--entrypoints.web.http.middlewares=strip-cf-ip@file'
       # Entrada exclusiva do Cloudflare Tunnel (D-10): toda requisição aqui veio por HTTPS na borda.

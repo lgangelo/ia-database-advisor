@@ -1,0 +1,206 @@
+# Staging (E01-25): roda as imagens de produção geradas por scripts/build-images.sh.
+# Diferenças em relação ao compose.dev.yml:
+#   - nenhum "build": só imagens com tag = commit (ADVISOR_VERSION), as mesmas que iriam para produção;
+#   - imagens de terceiros com versão obrigatória no .env.staging (nada de "latest");
+#   - contêineres endurecidos: sistema de arquivos read-only, sem capabilities, no-new-privileges,
+#     init (PID 1 repassa sinais), limites de memória e rotação de logs;
+#   - projeto e redes próprios (advisor-staging): convive com o ambiente dev na mesma VM sem
+#     compartilhar Redis, VictoriaMetrics, volumes nem banco (advisor_staging).
+# Uso (na VM, na raiz do repositório):
+#   bash scripts/build-images.sh --env-file infrastructure/docker/.env.staging   # imprime ADVISOR_VERSION
+#   docker compose -f infrastructure/docker/compose.staging.yml --env-file infrastructure/docker/.env.staging \
+#     run --rm migrate
+#   docker compose -f infrastructure/docker/compose.staging.yml --env-file infrastructure/docker/.env.staging \
+#     up -d --wait
+name: advisor-staging
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  init: true
+  tmpfs: ['/tmp:size=64m']
+  logging:
+    driver: json-file
+    options: { max-size: '10m', max-file: '5' }
+  restart: unless-stopped
+
+x-database: &database
+  extra_hosts: ['host.docker.internal:host-gateway']
+
+services:
+  redis:
+    image: ${REDIS_IMAGE:?fixe a versão no .env.staging (ex. redis:8.x.y-alpine)}
+    command:
+      [
+        'redis-server',
+        '--requirepass',
+        '${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env.staging}',
+        '--appendonly',
+        'yes',
+      ]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    networks: [backend]
+    <<: *hardening
+    # O entrypoint oficial do Redis acerta o dono de /data e troca de usuário (root → redis).
+    cap_add: [CHOWN, SETUID, SETGID]
+    deploy: { resources: { limits: { memory: 256m } } }
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Métricas da plataforma (E01-24, T-26): api e worker enviam por push; sem porta publicada.
+  victoriametrics:
+    image: ${VM_IMAGE:?fixe a versão no .env.staging (ex. victoriametrics/victoria-metrics:v1.x.y)}
+    command:
+      - '-storageDataPath=/storage'
+      - '-retentionPeriod=${VM_RETENTION:-30d}'
+      - '-httpListenAddr=:8428'
+    volumes:
+      - vm-data:/storage
+    networks: [backend]
+    <<: *hardening
+    deploy: { resources: { limits: { memory: 512m } } }
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8428/health']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  traefik:
+    image: ${TRAEFIK_IMAGE:?fixe a versão no .env.staging (ex. traefik:v3.x.y)}
+    command:
+      - '--providers.docker=true'
+      - '--providers.docker.exposedbydefault=false'
+      - '--providers.docker.network=advisor-staging_edge'
+      # Só enxerga os contêineres deste projeto (o dev roda na mesma VM).
+      - '--providers.docker.constraints=Label(`com.docker.compose.project`,`advisor-staging`)'
+      - '--entrypoints.web.address=:80'
+      - '--entrypoints.web.http.middlewares=strip-cf-ip@file'
+      - '--entrypoints.tunnel.address=:8081'
+      - '--entrypoints.tunnel.http.middlewares=tunnel-https@file'
+      - '--providers.file.filename=/etc/traefik/dynamic.yml'
+      - '--ping=true'
+      - '--api.dashboard=false'
+      - '--accesslog=true'
+      - '--accesslog.format=json'
+      - '--log.format=json'
+    ports:
+      # Só localhost; portas diferentes das do dev (8080/8081).
+      - '${STAGING_TRAEFIK_BIND:-127.0.0.1:8180}:80'
+      - '${STAGING_TRAEFIK_TUNNEL_BIND:-127.0.0.1:8181}:8081'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+    networks: [edge]
+    <<: *hardening
+    # Escuta em portas < 1024 dentro do contêiner.
+    cap_add: [NET_BIND_SERVICE]
+    deploy: { resources: { limits: { memory: 256m } } }
+    healthcheck:
+      test: ['CMD', 'traefik', 'healthcheck', '--ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    image: advisor-api:${ADVISOR_VERSION:?rode scripts/build-images.sh e defina ADVISOR_VERSION}
+    profiles: [tools]
+    command: ['node', 'node_modules/@advisor/database/dist/cli/migrate.js']
+    environment:
+      NODE_ENV: production
+      DATABASE_MIGRATOR_URL: postgres://advisor_migrator:${ADVISOR_MIGRATOR_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/${STAGING_DB:-advisor_staging}
+    networks: [backend-egress]
+    <<: [*hardening, *database]
+    restart: 'no'
+
+  api:
+    image: advisor-api:${ADVISOR_VERSION:?rode scripts/build-images.sh e defina ADVISOR_VERSION}
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${API_LOG_LEVEL:-info}
+      PORT: '3000'
+      DATABASE_URL: postgres://advisor_app:${ADVISOR_APP_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/${STAGING_DB:-advisor_staging}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env.staging (openssl rand -hex 32)}
+      APP_URL: ${APP_PUBLIC_URL:-http://app.staging.localhost}
+      CORS_ORIGINS: ${APP_PUBLIC_URL:-http://app.staging.localhost}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      TRUST_PROXY: 'loopback, uniquelocal'
+      TRUST_CF_CONNECTING_IP: 'true'
+      METRICS_PUSH_URL: http://victoriametrics:8428
+    networks: [edge, backend, backend-egress]
+    <<: [*hardening, *database]
+    deploy: { resources: { limits: { memory: 512m } } }
+    stop_grace_period: 20s
+    depends_on:
+      redis: { condition: service_healthy }
+      victoriametrics: { condition: service_healthy }
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=advisor-staging_edge'
+      - 'traefik.http.routers.stg-api.rule=Host(`${STAGING_APP_HOST:-app.staging.localhost}`) && PathPrefix(`/api/`)'
+      - 'traefik.http.routers.stg-api.entrypoints=web,tunnel'
+      - 'traefik.http.services.stg-api.loadbalancer.server.port=3000'
+
+  worker:
+    image: advisor-worker:${ADVISOR_VERSION:?rode scripts/build-images.sh e defina ADVISOR_VERSION}
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${WORKER_LOG_LEVEL:-info}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      EMAIL_OUTBOX_DIR: /var/lib/advisor/email-outbox
+      DATABASE_URL: postgres://advisor_app:${ADVISOR_APP_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/${STAGING_DB:-advisor_staging}
+      METRICS_PUSH_URL: http://victoriametrics:8428
+    volumes:
+      - email-outbox:/var/lib/advisor/email-outbox
+    networks: [backend, backend-egress]
+    <<: [*hardening, *database]
+    deploy: { resources: { limits: { memory: 512m } } }
+    stop_grace_period: 40s # > SHUTDOWN_TIMEOUT_MS (30s)
+    depends_on:
+      redis: { condition: service_healthy }
+      victoriametrics: { condition: service_healthy }
+
+  app:
+    image: advisor-app:${ADVISOR_VERSION:?rode scripts/build-images.sh e defina ADVISOR_VERSION}
+    networks: [edge]
+    <<: *hardening
+    # Única pasta gravável do Next.js standalone (cache de imagens/ISR), em memória.
+    tmpfs: ['/tmp:size=64m', '/app/apps/app/.next/cache:size=64m,uid=1000,gid=1000']
+    deploy: { resources: { limits: { memory: 512m } } }
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=advisor-staging_edge'
+      - 'traefik.http.routers.stg-app.rule=Host(`${STAGING_APP_HOST:-app.staging.localhost}`) && !PathPrefix(`/api/`)'
+      - 'traefik.http.routers.stg-app.entrypoints=web,tunnel'
+      - 'traefik.http.services.stg-app.loadbalancer.server.port=3000'
+
+  marketing:
+    image: advisor-marketing:${ADVISOR_VERSION:?rode scripts/build-images.sh e defina ADVISOR_VERSION}
+    networks: [edge]
+    <<: *hardening
+    tmpfs: ['/tmp:size=64m', '/app/apps/marketing/.next/cache:size=64m,uid=1000,gid=1000']
+    deploy: { resources: { limits: { memory: 512m } } }
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=advisor-staging_edge'
+      - 'traefik.http.routers.stg-marketing.rule=Host(`${STAGING_SITE_HOST:-staging.localhost}`)'
+      - 'traefik.http.routers.stg-marketing.entrypoints=web,tunnel'
+      - 'traefik.http.services.stg-marketing.loadbalancer.server.port=3000'
+
+networks:
+  edge:
+  backend:
+    internal: true
+  backend-egress:
+
+volumes:
+  redis-data:
+  vm-data:
+  email-outbox:

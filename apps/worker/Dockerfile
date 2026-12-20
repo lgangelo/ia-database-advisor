@@ -1,14 +1,20 @@
 # syntax=docker/dockerfile:1
-# Imagem do worker (BullMQ). Contexto de build: raiz do repositório.
+# Imagem de produção do worker (BullMQ). Contexto de build: raiz do repositório.
 #   docker build -f apps/worker/Dockerfile -t advisor-worker .
+# Imagens de staging/produção: scripts/build-images.sh (contexto = git archive do commit, tag = commit).
 
-ARG NODE_IMAGE=node:26-slim
+# Versão exata do Node (E01-25). Para fixar também o digest:
+#   --build-arg NODE_IMAGE=node:26.15.1-slim@sha256:<digest>
+ARG NODE_IMAGE=node:26.15.1-slim
 
 # --- 1. build: instala o monorepo, compila o worker e suas dependências internas ---
 FROM ${NODE_IMAGE} AS build
 ENV TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1
 WORKDIR /repo
-RUN npm install -g pnpm@12.30.1
+# pnpm na versão exata do "packageManager" do package.json.
+COPY package.json ./
+RUN PNPM_VERSION="$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' package.json)" \
+ && test -n "$PNPM_VERSION" && npm install -g "pnpm@${PNPM_VERSION}" >/dev/null 2>&1
 COPY . .
 # deploy: só dependências de produção, com os pacotes internos copiados (não linkados).
 # Mesmo caminho (/app) no runtime: os links internos do node_modules continuam válidos.
@@ -18,6 +24,14 @@ RUN pnpm install --frozen-lockfile \
 
 # --- 2. runtime: só o necessário, usuário sem privilégios ---
 FROM ${NODE_IMAGE} AS runtime
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CREATED=1970-01-01T00:00:00Z
+LABEL org.opencontainers.image.title="advisor-worker" \
+      org.opencontainers.image.description="AI Database Advisor — worker (filas BullMQ)" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}"
 ENV NODE_ENV=production \
     EMAIL_OUTBOX_DIR=/var/lib/advisor/email-outbox
 WORKDIR /app
@@ -25,6 +39,6 @@ RUN mkdir -p /var/lib/advisor/email-outbox && chown -R node:node /var/lib/adviso
 COPY --from=build --chown=root:root /app /app
 USER node
 VOLUME ["/var/lib/advisor/email-outbox"]
-# Sem porta exposta: o worker não tem HTTP. SIGTERM → encerramento gracioso.
+# Sem porta exposta: o worker não tem HTTP (métricas saem por push — T-26). SIGTERM → encerramento gracioso.
 STOPSIGNAL SIGTERM
 CMD ["node", "dist/main.js"]

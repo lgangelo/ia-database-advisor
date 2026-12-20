@@ -82,14 +82,30 @@ REDIS_URL=redis://:<senha>@localhost:6379 pnpm turbo run test:integration \
 
 Sem `REDIS_URL`, esses testes são ignorados (skipped).
 
+## Imagens de produção e staging (E01-25)
+
+As quatro imagens (`api`, `worker`, `app`, `marketing`) saem de um commit, com tag = commit:
+
+```bash
+bash scripts/build-images.sh --env-file infrastructure/docker/.env.staging   # imprime ADVISOR_VERSION
+```
+
+O staging (`infrastructure/docker/compose.staging.yml`) roda essas imagens na mesma VM, isolado do
+dev (projeto `advisor-staging`, banco `advisor_staging`, Traefik em `127.0.0.1:8180`). Preparação
+única: copie `infrastructure/docker/.env.staging.example` para `.env.staging`, preencha as versões
+fixas das imagens de terceiros e os segredos próprios, e rode de novo `scripts/vm/setup-postgres.sql`
+e `scripts/vm/allow-docker-postgres.sh` (criam e liberam o `advisor_staging`). Com o `.env.staging`
+presente, o `vm-test.sh` gera as imagens, aplica as migrations e sobe o staging; sem ele, o passo
+aparece como `SKIP`.
+
 ## Estrutura
 
 ```text
 apps/            # api, app (web autenticado), worker, marketing (site público)
-packages/        # core, config, contracts, database, audit, auth, organizations, notifications
+packages/        # core, config, contracts, database, audit, auth, organizations, notifications, monitoring
 agent/           # agente Go (Sprint 4)
-infrastructure/  # docker compose de desenvolvimento
-scripts/         # fronteiras entre pacotes, vm-test.sh, setup do PostgreSQL
+infrastructure/  # docker compose de desenvolvimento e de staging
+scripts/         # fronteiras entre pacotes, vm-test.sh, build-images.sh, setup do PostgreSQL
 docs/            # documentação técnica e decisões
 ```
 

@@ -114,6 +114,10 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
   escuta, e no desenvolvimento apenas em `127.0.0.1`. O `vm-test.sh` verifica isso a cada rodada.
 - Em produção a entrada é pela Cloudflare Tunnel (D-10): nenhuma porta de entrada aberta na VM.
 - Contêineres de runtime rodam como usuário sem privilégio (`node`).
+- Staging (E01-25, T-27): imagens só do commit (tag e rótulo OCI), sem `build:`; contêineres com sistema
+  de arquivos read-only, `cap_drop: ALL`, `no-new-privileges`, `init` e limites de memória; versões de
+  terceiros fixadas no `.env.staging` (o compose recusa subir sem elas); segredos próprios, separados
+  dos do dev. O Traefik de cada ambiente só enxerga os contêineres do próprio projeto.
 - Telemetria de ferramentas (Turborepo, Next.js) desligada em scripts e imagens (T-24).
 - Métricas da plataforma (E01-24) saem por push para o VictoriaMetrics interno: não existe endpoint de
   métricas nos apps, logo nada a publicar no Traefik ou no túnel. Rótulos sem `orgId`, `userId` ou ids
