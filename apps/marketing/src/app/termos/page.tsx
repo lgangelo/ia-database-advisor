@@ -11,7 +11,7 @@ export const metadata = pageMetadata(
 export default function TermosPage() {
   return (
     <>
-      <PageIntro title="Termos de uso" />
+      <PageIntro title="Termos de uso" eyebrow="Documento legal" />
       <section className="section">
         <div className="container prose">
           <DraftNotice>

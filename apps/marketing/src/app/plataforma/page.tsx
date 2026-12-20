@@ -39,7 +39,7 @@ const PARTS = [
 export default function PlataformaPage() {
   return (
     <>
-      <PageIntro title="Plataforma">
+      <PageIntro title="Plataforma" eyebrow="Como funciona por dentro">
         <p>
           O {PRODUCT_NAME} combina um agente local, uma análise baseada em regras e explicações com
           IA para mostrar o que acontece no seu banco de dados.
@@ -48,14 +48,17 @@ export default function PlataformaPage() {
       <section className="section" aria-label="Componentes da plataforma">
         <div className="container">
           <ul className="grid">
-            {PARTS.map((part) => (
+            {PARTS.map((part, index) => (
               <li key={part.title} className="card">
+                <span className="card-index" aria-hidden="true">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
                 <h2>{part.title}</h2>
                 <p>{part.text}</p>
               </li>
             ))}
           </ul>
-          <p className="prose">
+          <p className="section-note">
             A plataforma está em desenvolvimento. As funcionalidades acima estão sendo construídas e
             validadas com as empresas piloto, começando pelo SQL Server.
           </p>

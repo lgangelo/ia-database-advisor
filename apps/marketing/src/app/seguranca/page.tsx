@@ -38,7 +38,7 @@ const PRINCIPLES = [
 export default function SegurancaPage() {
   return (
     <>
-      <PageIntro title="Segurança">
+      <PageIntro title="Segurança" eyebrow="Princípios">
         <p>
           Monitorar um banco de dados exige confiança. Estes são os princípios que orientam a
           construção do agente e da plataforma.
@@ -49,12 +49,18 @@ export default function SegurancaPage() {
           <ul className="grid">
             {PRINCIPLES.map((item) => (
               <li key={item.title} className="card">
+                <span className="card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" />
+                    <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
                 <h2>{item.title}</h2>
                 <p>{item.text}</p>
               </li>
             ))}
           </ul>
-          <p className="prose">
+          <p className="section-note">
             A documentação de segurança detalhada será publicada junto com a primeira versão do
             agente.
           </p>

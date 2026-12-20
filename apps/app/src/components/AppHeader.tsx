@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { PRODUCT_NAME } from '@/lib/product';
+import { BrandMark } from './Brand';
 
 export function AppHeader() {
   const [leaving, setLeaving] = useState(false);
@@ -18,6 +19,7 @@ export function AppHeader() {
   return (
     <header className="app-header">
       <a className="brand" href="/">
+        <BrandMark />
         {PRODUCT_NAME}
       </a>
       <button className="secondary" onClick={logout} disabled={leaving}>

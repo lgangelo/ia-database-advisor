@@ -34,12 +34,18 @@ export function Dashboard() {
   }
 
   if (loadError) return <Notice kind="error">{loadError}</Notice>;
-  if (!me) return <p>Carregando…</p>;
+  if (!me) return <p className="loading">Carregando…</p>;
   const apiErr = createError instanceof ApiError ? createError : undefined;
 
   return (
     <>
-      <h1>Olá, {me.user.name}</h1>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Painel</p>
+          <h1>Olá, {me.user.name}</h1>
+          <p className="muted">{me.user.email}</p>
+        </div>
+      </div>
       {!me.user.emailVerified && (
         <Notice>
           Confirme seu e-mail pelo link que enviamos para {me.user.email} para criar organizações.
@@ -48,7 +54,7 @@ export function Dashboard() {
 
       <h2>Suas organizações</h2>
       {me.memberships.length === 0 ? (
-        <p className="muted">
+        <p className="muted empty">
           Você ainda não participa de nenhuma organização. Crie uma ou peça um convite.
         </p>
       ) : (
@@ -56,33 +62,39 @@ export function Dashboard() {
           {me.memberships.map((m) => (
             <li key={m.organization.id}>
               <a href={`/orgs/${m.organization.id}`}>
-                <strong>{m.organization.name}</strong>
-                <br />
-                <span className="muted">{ROLE_LABELS[m.role]}</span>
+                <span className="card-title">
+                  {m.organization.name}
+                  <span className="card-arrow" aria-hidden="true">
+                    →
+                  </span>
+                </span>
+                <span className="role-chip">{ROLE_LABELS[m.role]}</span>
               </a>
             </li>
           ))}
         </ul>
       )}
 
-      <h2>Nova organização</h2>
-      <form onSubmit={create} className="row" noValidate>
-        <Field
-          label="Nome da empresa"
-          name="name"
-          required
-          minLength={2}
-          error={apiErr?.fieldError('name')}
-        />
-        <div className="field">
-          <button type="submit" disabled={busy || !me.user.emailVerified}>
-            {busy ? 'Criando…' : 'Criar organização'}
-          </button>
-        </div>
-      </form>
-      {createError && !apiErr?.fieldError('name') && (
-        <Notice kind="error">{errorMessage(createError)}</Notice>
-      )}
+      <section className="panel" aria-labelledby="nova-org">
+        <h2 id="nova-org">Nova organização</h2>
+        <form onSubmit={create} className="row" noValidate>
+          <Field
+            label="Nome da empresa"
+            name="name"
+            required
+            minLength={2}
+            error={apiErr?.fieldError('name')}
+          />
+          <div className="field">
+            <button type="submit" disabled={busy || !me.user.emailVerified}>
+              {busy ? 'Criando…' : 'Criar organização'}
+            </button>
+          </div>
+        </form>
+        {createError && !apiErr?.fieldError('name') && (
+          <Notice kind="error">{errorMessage(createError)}</Notice>
+        )}
+      </section>
     </>
   );
 }

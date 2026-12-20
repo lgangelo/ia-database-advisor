@@ -51,7 +51,7 @@ const QUESTIONS = [
 export default function FaqPage() {
   return (
     <>
-      <PageIntro title="Perguntas frequentes" />
+      <PageIntro title="Perguntas frequentes" eyebrow="FAQ" />
       <section className="section" aria-label="Perguntas e respostas">
         <div className="container prose">
           <dl className="faq">

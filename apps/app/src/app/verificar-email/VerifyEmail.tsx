@@ -22,5 +22,9 @@ export function VerifyEmail() {
       .catch((err: unknown) => setError(errorMessage(err)));
   }, [token]);
 
-  return error ? <Notice kind="error">{error}</Notice> : <p>Confirmando seu e-mail…</p>;
+  return error ? (
+    <Notice kind="error">{error}</Notice>
+  ) : (
+    <p className="loading">Confirmando seu e-mail…</p>
+  );
 }

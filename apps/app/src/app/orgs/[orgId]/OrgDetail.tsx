@@ -74,157 +74,181 @@ export function OrgDetail({ orgId }: { orgId: string }) {
   }
 
   if (error && !org) return <Notice kind="error">{error}</Notice>;
-  if (!org) return <p>Carregando…</p>;
+  if (!org) return <p className="loading">Carregando…</p>;
   const manage = canManageMembers(org.role);
   const roles = assignableRoles(org.role);
   const inviteApiErr = inviteError instanceof ApiError ? inviteError : undefined;
 
   return (
     <>
-      <p className="muted">
-        <a href="/">Organizações</a> / {org.organization.name}
-      </p>
-      <h1>{org.organization.name}</h1>
-      <p className="muted">Seu papel: {ROLE_LABELS[org.role]}</p>
+      <nav aria-label="Trilha" className="breadcrumb">
+        <ol>
+          <li>
+            <a href="/">Organizações</a>
+          </li>
+          <li aria-current="page">{org.organization.name}</li>
+        </ol>
+      </nav>
+      <div className="page-head">
+        <div>
+          <h1>{org.organization.name}</h1>
+          <p className="muted">
+            Seu papel: <span className="role-chip">{ROLE_LABELS[org.role]}</span>
+          </p>
+        </div>
+      </div>
       {notice && <Notice>{notice}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
 
-      <h2>Membros</h2>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Nome</th>
-            <th scope="col">E-mail</th>
-            <th scope="col">Papel</th>
-            {manage && <th scope="col">Ações</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {members.map((m) => {
-            // Admin não mexe em owner (a API também recusa).
-            const editable = manage && (org.role === 'owner' || m.role !== 'owner');
-            return (
-              <tr key={m.membershipId}>
-                <td>{m.user.name}</td>
-                <td>{m.user.email}</td>
-                <td>
-                  {editable ? (
-                    <select
-                      aria-label={`Papel de ${m.user.name}`}
-                      value={m.role}
-                      disabled={busy}
-                      onChange={(e) =>
-                        act(
-                          () =>
-                            api.patch(`${base}/members/${m.membershipId}`, {
-                              role: e.target.value,
-                            }),
-                          `Papel de ${m.user.name} atualizado.`,
-                        )
-                      }
-                    >
-                      {roles.map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_LABELS[r]}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    ROLE_LABELS[m.role]
-                  )}
-                </td>
-                {manage && (
-                  <td>
-                    {editable && (
-                      <button
-                        className="danger"
-                        disabled={busy}
-                        onClick={() => {
-                          if (window.confirm(`Remover ${m.user.name} da organização?`)) {
-                            void act(
-                              () => api.delete(`${base}/members/${m.membershipId}`),
-                              `${m.user.name} removido.`,
-                            );
-                          }
-                        }}
-                      >
-                        Remover
-                      </button>
-                    )}
-                  </td>
-                )}
+      <section className="panel" aria-labelledby="membros">
+        <h2 id="membros">Membros</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Nome</th>
+                <th scope="col">E-mail</th>
+                <th scope="col">Papel</th>
+                {manage && <th scope="col">Ações</th>}
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {members.map((m) => {
+                // Admin não mexe em owner (a API também recusa).
+                const editable = manage && (org.role === 'owner' || m.role !== 'owner');
+                return (
+                  <tr key={m.membershipId}>
+                    <td>{m.user.name}</td>
+                    <td>{m.user.email}</td>
+                    <td>
+                      {editable ? (
+                        <select
+                          aria-label={`Papel de ${m.user.name}`}
+                          value={m.role}
+                          disabled={busy}
+                          onChange={(e) =>
+                            act(
+                              () =>
+                                api.patch(`${base}/members/${m.membershipId}`, {
+                                  role: e.target.value,
+                                }),
+                              `Papel de ${m.user.name} atualizado.`,
+                            )
+                          }
+                        >
+                          {roles.map((r) => (
+                            <option key={r} value={r}>
+                              {ROLE_LABELS[r]}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        ROLE_LABELS[m.role]
+                      )}
+                    </td>
+                    {manage && (
+                      <td>
+                        {editable && (
+                          <button
+                            className="danger"
+                            disabled={busy}
+                            onClick={() => {
+                              if (window.confirm(`Remover ${m.user.name} da organização?`)) {
+                                void act(
+                                  () => api.delete(`${base}/members/${m.membershipId}`),
+                                  `${m.user.name} removido.`,
+                                );
+                              }
+                            }}
+                          >
+                            Remover
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {manage && (
         <>
-          <h2>Convidar pessoa</h2>
-          <form onSubmit={invite} className="row" noValidate>
-            <Field
-              label="E-mail"
-              name="email"
-              type="email"
-              required
-              error={inviteApiErr?.fieldError('email')}
-            />
-            <div className="field">
-              <label htmlFor="role">Papel</label>
-              <select id="role" name="role" defaultValue="member">
-                {INVITABLE.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <button type="submit" disabled={busy}>
-                Enviar convite
-              </button>
-            </div>
-          </form>
-          {inviteError && !inviteApiErr?.fieldError('email') && (
-            <Notice kind="error">{errorMessage(inviteError)}</Notice>
-          )}
+          <section className="panel" aria-labelledby="convidar">
+            <h2 id="convidar">Convidar pessoa</h2>
+            <form onSubmit={invite} className="row" noValidate>
+              <Field
+                label="E-mail"
+                name="email"
+                type="email"
+                required
+                error={inviteApiErr?.fieldError('email')}
+              />
+              <div className="field">
+                <label htmlFor="role">Papel</label>
+                <select id="role" name="role" defaultValue="member">
+                  {INVITABLE.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <button type="submit" disabled={busy}>
+                  Enviar convite
+                </button>
+              </div>
+            </form>
+            {inviteError && !inviteApiErr?.fieldError('email') && (
+              <Notice kind="error">{errorMessage(inviteError)}</Notice>
+            )}
+          </section>
 
-          <h2>Convites pendentes</h2>
-          {invitations.length === 0 ? (
-            <p className="muted">Nenhum convite pendente.</p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">E-mail</th>
-                  <th scope="col">Papel</th>
-                  <th scope="col">Expira em</th>
-                  <th scope="col">Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invitations.map((i) => (
-                  <tr key={i.id}>
-                    <td>{i.email}</td>
-                    <td>{ROLE_LABELS[i.role]}</td>
-                    <td>{new Date(i.expiresAt).toLocaleString('pt-BR')}</td>
-                    <td>
-                      <button
-                        className="danger"
-                        disabled={busy}
-                        onClick={() =>
-                          act(() => api.delete(`${base}/invitations/${i.id}`), 'Convite revogado.')
-                        }
-                      >
-                        Revogar
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <section className="panel" aria-labelledby="pendentes">
+            <h2 id="pendentes">Convites pendentes</h2>
+            {invitations.length === 0 ? (
+              <p className="muted">Nenhum convite pendente.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">E-mail</th>
+                      <th scope="col">Papel</th>
+                      <th scope="col">Expira em</th>
+                      <th scope="col">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invitations.map((i) => (
+                      <tr key={i.id}>
+                        <td>{i.email}</td>
+                        <td>{ROLE_LABELS[i.role]}</td>
+                        <td>{new Date(i.expiresAt).toLocaleString('pt-BR')}</td>
+                        <td>
+                          <button
+                            className="danger"
+                            disabled={busy}
+                            onClick={() =>
+                              act(
+                                () => api.delete(`${base}/invitations/${i.id}`),
+                                'Convite revogado.',
+                              )
+                            }
+                          >
+                            Revogar
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
         </>
       )}
     </>

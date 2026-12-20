@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { DraftNotice } from '@/components/DraftNotice';
+import { FindingExample } from '@/components/FindingExample';
 import { PILOT_CTA_LABEL, PilotCta } from '@/components/PilotCta';
 import { pageMetadata } from '@/lib/metadata';
 import { PRODUCT_NAME, TAGLINE, pilotUrl } from '@/lib/site';
@@ -12,6 +13,9 @@ export const metadata = {
   ),
   title: { absolute: `${PRODUCT_NAME} — ${TAGLINE}` },
 };
+
+/** Evita quebrar "caixa-preta" no meio do título grande. */
+const NON_BREAKING_HYPHEN = '\u2011';
 
 const HIGHLIGHTS = [
   {
@@ -40,54 +44,141 @@ const HIGHLIGHTS = [
   },
 ];
 
+const FLOW = [
+  {
+    kicker: 'Sua rede',
+    title: 'Agente local',
+    text: 'Coleta métricas com um usuário somente leitura.',
+  },
+  {
+    kicker: 'HTTPS · 443 · saída',
+    title: 'Envio seguro',
+    text: 'Só conexões de dentro para fora. Nenhuma porta de entrada.',
+  },
+  {
+    kicker: 'Regras de análise',
+    title: 'Achados com evidências',
+    text: 'Regras identificam o problema e guardam os fatos que o sustentam.',
+  },
+  {
+    kicker: 'IA explicativa',
+    title: 'Explicação clara',
+    text: 'A IA explica o achado já calculado. Não acessa o banco.',
+  },
+];
+
 export default function HomePage() {
   return (
     <>
-      <section className="hero">
-        <div className="container">
-          <h1>{TAGLINE}</h1>
-          <p className="lead">
-            O {PRODUCT_NAME} mostra, com evidências, o que está acontecendo no seu SQL Server,
-            Oracle ou PostgreSQL. Sua empresa passa a entender o próprio ambiente e a saber quando —
-            e o que — pedir a um especialista.
-          </p>
-          <p className="actions">
-            <a href={pilotUrl()} className="button button-primary">
-              {PILOT_CTA_LABEL}
-            </a>
-            <Link href="/plataforma" className="button button-secondary">
-              Conheça a plataforma
-            </Link>
-          </p>
-          <DraftNotice>
-            <strong>Produto em desenvolvimento.</strong> Este site é uma versão inicial e o produto
-            ainda não está disponível comercialmente. Estamos formando o grupo de empresas piloto.
-          </DraftNotice>
+      <section className="hero hero-home" aria-labelledby="titulo">
+        <div className="container hero-grid">
+          <div>
+            <p className="chip reveal">
+              <span className="dot pulse" aria-hidden="true" />
+              Produto em desenvolvimento · piloto em formação
+            </p>
+            <h1 id="titulo" className="reveal reveal-2">
+              {TAGLINE.replaceAll('-', NON_BREAKING_HYPHEN)}
+            </h1>
+            <p className="lead reveal reveal-3">
+              O {PRODUCT_NAME} mostra, com evidências, o que está acontecendo no seu SQL Server,
+              Oracle ou PostgreSQL. Sua empresa passa a entender o próprio ambiente e a saber quando
+              — e o que — pedir a um especialista.
+            </p>
+            <p className="actions reveal reveal-3">
+              <a href={pilotUrl()} className="button button-primary">
+                {PILOT_CTA_LABEL}
+                <span className="arrow" aria-hidden="true">
+                  →
+                </span>
+              </a>
+              <Link href="/plataforma" className="button button-secondary">
+                Conheça a plataforma
+              </Link>
+            </p>
+            <div className="reveal reveal-4">
+              <DraftNotice>
+                <strong>Produto em desenvolvimento.</strong> Este site é uma versão inicial e o
+                produto ainda não está disponível comercialmente. Estamos formando o grupo de
+                empresas piloto.
+              </DraftNotice>
+            </div>
+            <ul className="engines-line reveal reveal-4" aria-label="Engines previstas">
+              <li>
+                <span className="dot dot-accent" aria-hidden="true" />
+                SQL Server
+              </li>
+              <li>
+                <span className="dot dot-muted" aria-hidden="true" />
+                Oracle
+              </li>
+              <li>
+                <span className="dot dot-muted" aria-hidden="true" />
+                PostgreSQL
+              </li>
+              <li>
+                <Link href="/bancos">Ver estado de cada engine</Link>
+              </li>
+            </ul>
+          </div>
+          <div className="reveal reveal-3">
+            <FindingExample />
+          </div>
         </div>
       </section>
 
       <section className="section section-alt" aria-labelledby="caixa-preta">
-        <div className="container prose">
-          <h2 id="caixa-preta">Banco de dados não precisa ser uma caixa-preta</h2>
-          <p>
-            Lentidão, travamentos e crescimento de disco costumam aparecer sem explicação clara. Sem
-            visibilidade, fica difícil saber se o problema é do banco, da aplicação ou da
-            infraestrutura — e mais difícil ainda descrever o problema para quem vai resolvê-lo.
-          </p>
-          <p>
-            A proposta é dar clareza: mostrar o que acontece, por que acontece e qual tipo de ajuda
-            faz sentido. DBAs e consultorias continuam essenciais; com um diagnóstico claro, a
-            conversa com eles fica mais objetiva.
-          </p>
+        <div className="container">
+          <div className="section-head">
+            <p className="eyebrow">O problema</p>
+            <h2 id="caixa-preta">Banco de dados não precisa ser uma caixa-preta</h2>
+          </div>
+          <div className="split">
+            <div className="card card-before">
+              <span className="card-index">Sem visibilidade</span>
+              <p>
+                Lentidão, travamentos e crescimento de disco costumam aparecer sem explicação clara.
+                Fica difícil saber se o problema é do banco, da aplicação ou da infraestrutura — e
+                mais difícil ainda descrever o problema para quem vai resolvê-lo.
+              </p>
+            </div>
+            <div className="card card-after">
+              <span className="card-index">Com clareza</span>
+              <p>
+                A proposta é mostrar o que acontece, por que acontece e qual tipo de ajuda faz
+                sentido. DBAs e consultorias continuam essenciais; com um diagnóstico claro, a
+                conversa com eles fica mais objetiva.
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
       <section className="section" aria-labelledby="destaques">
         <div className="container">
-          <h2 id="destaques">Como a plataforma foi pensada</h2>
+          <div className="section-head">
+            <p className="eyebrow">Arquitetura</p>
+            <h2 id="destaques">Como a plataforma foi pensada</h2>
+            <p>
+              Do agente na sua rede até a explicação em linguagem clara, cada etapa tem uma
+              responsabilidade bem definida.
+            </p>
+          </div>
+          <ol className="flow" aria-label="Caminho dos dados">
+            {FLOW.map((step) => (
+              <li key={step.title}>
+                <span className="flow-kicker">{step.kicker}</span>
+                <span className="flow-title">{step.title}</span>
+                <span className="flow-text">{step.text}</span>
+              </li>
+            ))}
+          </ol>
           <ul className="grid">
-            {HIGHLIGHTS.map((item) => (
+            {HIGHLIGHTS.map((item, index) => (
               <li key={item.title} className="card">
+                <span className="card-index" aria-hidden="true">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
                 <h3>{item.title}</h3>
                 <p>{item.text}</p>
               </li>
@@ -97,8 +188,11 @@ export default function HomePage() {
       </section>
 
       <section className="section section-alt" aria-labelledby="como-funciona">
-        <div className="container prose">
-          <h2 id="como-funciona">Como funciona</h2>
+        <div className="container">
+          <div className="section-head">
+            <p className="eyebrow">Primeiros passos</p>
+            <h2 id="como-funciona">Como funciona</h2>
+          </div>
           <ol className="steps">
             <li>
               <strong>Instale o agente.</strong> Copie o comando gerado no app e execute no servidor
