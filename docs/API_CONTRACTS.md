@@ -190,7 +190,7 @@ Regras (validadas no servidor):
 | `payments.webhook` | api (após persistir BillingEvent) | worker | `{ billingEventId }` | idempotente pelo BillingEvent |
 | `billing.lifecycle` | scheduler | worker | `{ kind: 'trial_expiry' \| 'grace_period' , at }` | job repetível, idempotente |
 | `entitlements.recompute` | worker (billing) | worker | `{ orgId, reason, subscriptionId }` | último vence (job id = orgId) |
-| `diagnostics.evaluate` | scheduler | worker | `{ orgId, instanceId, windowEnd, ruleSetVersion }` | job id determinístico (dedup) |
+| `diagnostics.evaluate` | worker (agendador, T-80) | worker | `{ orgId, instanceId, windowEnd (ISO), ruleSetVersion }` (`diagnosticsJobSchema`) | job id determinístico `diag-<instanceId>-<windowEnd ms>`; 3 tentativas exponenciais |
 | `ai.explain` | api | worker | `{ orgId, findingId, requestedBy, promptVersion }` | timeout, fallback, cota consumida antes |
 
 Regras: payload contém **IDs**, nunca dados sensíveis; todo job carrega `orgId` e o worker reabre o `TenantContext` a partir dele (o job é produzido apenas pelo backend). Chaves Redis prefixadas `adv:{orgId}:...`.

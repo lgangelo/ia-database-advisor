@@ -365,12 +365,18 @@ importers:
       '@advisor/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@advisor/diagnostics':
+        specifier: workspace:*
+        version: link:../../packages/diagnostics
       '@advisor/monitoring':
         specifier: workspace:*
         version: link:../../packages/monitoring
       '@advisor/notifications':
         specifier: workspace:*
         version: link:../../packages/notifications
+      '@advisor/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       '@nestjs/common':
         specifier: ^12.7.3
         version: 12.7.3(reflect-metadata@0.2.2)(rxjs@7.8.2)

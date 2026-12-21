@@ -25,6 +25,13 @@ export const workerEnvSchema = baseEnvSchema.extend({
   DATABASE_URL: postgresUrlSchema.optional(),
   /** Intervalo do expurgo de organizações encerradas (padrão: 1 h). */
   PURGE_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(3_600_000),
+  /** VictoriaMetrics interno (leitura das séries dos agentes). Sem ele, diagnósticos desligados. */
+  VICTORIAMETRICS_URL: z.string().url().optional(),
+  /** Intervalo do agendador de diagnósticos (provisório: 1 min; P-29). */
+  DIAGNOSTICS_INTERVAL_MS: z.coerce.number().int().min(15_000).max(3_600_000).default(60_000),
+  /** Atraso antes de avaliar uma janela, para os lotes do agente chegarem (provisório: 30 s). */
+  DIAGNOSTICS_INGEST_LAG_MS: z.coerce.number().int().min(0).max(600_000).default(30_000),
+  DIAGNOSTICS_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
 });
 

@@ -3,6 +3,7 @@ import { MetricsRegistry, QueueMetrics } from '@advisor/monitoring';
 import { FileEmailSender, type EmailSender } from '@advisor/notifications';
 import { Module, type DynamicModule } from '@nestjs/common';
 import type { WorkerConfig } from './config';
+import { DiagnosticsWorker } from './processors/diagnostics.worker';
 import { EmailWorker } from './processors/email.worker';
 import { OrganizationPurgeScheduler } from './processors/purge.scheduler';
 import { MetricsLifecycle, type MetricsPusherLike } from './metrics.lifecycle';
@@ -42,6 +43,7 @@ export class WorkerModule {
         MetricsLifecycle,
         EmailWorker,
         OrganizationPurgeScheduler,
+        DiagnosticsWorker,
       ],
     };
   }

@@ -110,6 +110,17 @@ Status manual (API, permissão `findings.update`): ACKNOWLEDGED, SUPPRESSED e de
 
 Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor), um coletor que volta ao normal só tem o achado resolvido quando a regra inteira devolve `ok` para o banco. É conservador: nunca resolve sem evidência, mas pode manter aberto por mais tempo.
 
-## 5. Pendências para o responsável (P-29)
+## 5. Avaliação no worker (T-80)
+
+```text
+agendador (a cada DIAGNOSTICS_INTERVAL_MS) → instances_due_for_evaluation() → job por banco (id = banco + janela)
+  → DiagnosticsEvaluator: banco e coletores esperados (último heartbeat) sob RLS
+  → MetricsQueryService.rawSeries (todas as métricas do catálogo, maior janela entre as regras)
+  → evaluate(DEFAULT_RULE_SET) → advisory lock do banco → planLifecycle → findings/finding_evidences
+```
+
+Variáveis do worker: `VICTORIAMETRICS_URL` (obrigatória para ligar), `DIAGNOSTICS_INTERVAL_MS` (60 s, provisório), `DIAGNOSTICS_INGEST_LAG_MS` (30 s, provisório), `DIAGNOSTICS_CONCURRENCY` (4). Teste de ponta a ponta com PostgreSQL real em `packages/diagnostics/src/evaluator.int.test.ts`; no ambiente completo, o passo de diagnósticos do `vm-test.sh`.
+
+## 6. Pendências para o responsável (P-29)
 
 Valores provisórios, severidades e janelas de cada regra (tabelas da §3), e a versão mínima de engine de cada regra (`minEngineVersion: null`, depende de P-27).

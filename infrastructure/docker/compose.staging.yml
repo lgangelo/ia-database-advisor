@@ -165,6 +165,8 @@ services:
       EMAIL_OUTBOX_DIR: /var/lib/advisor/email-outbox
       DATABASE_URL: postgres://advisor_app:${ADVISOR_APP_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/${STAGING_DB:-advisor_staging}
       METRICS_PUSH_URL: http://victoriametrics:8428
+      # Diagnósticos (Sprint 6): leitura das séries dos agentes para o rule engine.
+      VICTORIAMETRICS_URL: http://victoriametrics:8428
     volumes:
       - email-outbox:/var/lib/advisor/email-outbox
     networks: [backend, backend-egress]
