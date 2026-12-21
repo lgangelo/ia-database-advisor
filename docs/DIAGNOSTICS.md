@@ -85,13 +85,13 @@ Evidências: a soma em cada coleta do trecho (com o motivo do HIGH), a distribui
 
 Bordas: exatamente 5 min dispara e 4 min não. Exatamente 10 min eleva e 9 min não. 10 sessões em uma coleta só não elevam; em 2 seguidas, elevam. A soma por instante pressupõe que os bancos da instância são coletados juntos (mesmo `collectedAt`). Limitação: `db_blocked_sessions` é uma foto por coleta, então 5 fotos seguidas podem ser bloqueios curtos e diferentes. A evolução prevista (v2 da pesquisa) é a métrica de maior espera.
 
-### DB-004 — Saturação de conexões (v2) · dimensão: capacidade
+### DB-004 — Saturação de conexões (v3) · dimensão: capacidade
 
-Uso = `db_connections_total` ÷ `db_connections_max`, com o limite mais recente informado até o instante de cada amostra (limite informado só depois não vale).
+Uso = `db_connections_total` ÷ limite utilizável, com o limite mais recente informado até o instante de cada amostra (limite informado só depois não vale). O limite utilizável é `db_connections_usable_max` (T-91): no PostgreSQL, `max_connections − superuser_reserved_connections − reserved_connections`; no SQL Server, `user connections`. Agente antigo, sem essa métrica na janela, usa `db_connections_max` (limite bruto).
 - **HIGH:** uso ≥ `saturationRatio` por pelo menos `minDurationMs`.
 - **CRITICAL:** uso ≥ `criticalRatio` por pelo menos `criticalMinDurationMs`, mesmo que o trecho acima de 85% seja mais curto que 5 min. Um pico de uma coleta só não conta.
 - **Histerese:** com achado aberto, a regra continua disparada enquanto a última coleta estiver em `resolveBelowRatio` ou mais. Só resolve abaixo de 80%.
-- **SQL Server sem limite** (`user connections = 0`): o agente envia `@@MAX_CONNECTIONS` (32.767) e a regra devolve `not_applicable`.
+- **Sem limite configurado** → `not_applicable`: `db_connections_usable_max = 0` na coleta mais recente (o agente envia 0 explícito no SQL Server com `user connections = 0`) ou, sem essa métrica, SQL Server com 32.767 (`@@MAX_CONNECTIONS`) em `db_connections_max`.
 
 Sem uma das duas métricas, ou sem limite conhecido antes das amostras → `insufficient_data`.
 
@@ -105,9 +105,9 @@ Sem uma das duas métricas, ou sem limite conhecido antes das amostras → `insu
 | `resolveBelowRatio` | 0,80 | não | recovery threshold do Datadog e histerese do Zabbix |
 | `maxGapMs` | 3 min (efetivo: max(3 min, 2 × intervalo)) | não | pesquisa A.3 |
 
-Bordas: exatamente 85% por exatamente 5 min dispara. 99% em uma coleta só não vira CRITICAL. Com achado aberto, 80% mantém e 79% resolve.
+Bordas: exatamente 85% por exatamente 5 min dispara. 83 de 100 brutos não satura; 83 de 97 utilizáveis (85,6%) satura. 99% em uma coleta só não vira CRITICAL. Com achado aberto, 80% mantém e 79% resolve.
 
-**Denominador (limite utilizável):** hoje é `db_connections_max`. No PostgreSQL ele é o `max_connections` puro, e a aplicação já recebe erro antes, porque os slots reservados ficam de fora. A pesquisa recomenda `max_connections − superuser_reserved_connections − reserved_connections`. Quando o agente enviar o limite efetivo, a regra passa a usá-lo; a métrica entra no catálogo `packages/contracts` e no espelho `agent/.../collect/catalog.go`. Pendente: ver P-29.
+**Oracle:** sem coletor ainda. O denominador será o maior entre sessions% e processes% de `V$RESOURCE_LIMIT`, com métricas próprias (nota no catálogo).
 
 ### DB-010 — Falha de coleta (v2) · dimensão: saúde operacional
 
@@ -158,5 +158,5 @@ Variáveis do worker: `VICTORIAMETRICS_URL` (obrigatória para ligar), `DIAGNOST
 
 Os limiares foram decididos em D-18. Ficam em aberto:
 - revisar os valores **provisórios** da §3 (convenção nossa) com os dados reais do piloto;
-- o denominador correto da DB-004 por engine, que depende do agente enviar o limite efetivo (§3, DB-004);
+- o denominador da DB-004 no Oracle, quando houver coletor (§3, DB-004);
 - a versão mínima de engine de cada regra (`minEngineVersion: null`), que depende de P-27.

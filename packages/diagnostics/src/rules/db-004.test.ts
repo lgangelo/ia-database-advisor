@@ -33,7 +33,7 @@ describe('DB-004 — saturação de conexões', () => {
       reason: 'saturation',
     });
     expect(f.evidence[1]?.points).toHaveLength(7);
-    expect(f.evidence[2]?.values).toEqual({ limitAtPeak: 100 });
+    expect(f.evidence[2]?.values).toEqual({ limitAtPeak: 100, limitMetric: 'db_connections_max' });
   });
 
   it('positivo: ≥ 95% por 1 min abre CRITICAL mesmo com trecho curto', () => {
@@ -97,7 +97,7 @@ describe('DB-004 — saturação de conexões', () => {
   it('dados ausentes: sem limite ou sem conexões → insufficient_data', () => {
     expect(run({ series: [series('db_connections_total', repeat(95, 10), step)] })).toMatchObject({
       status: 'insufficient_data',
-      reason: 'nenhuma amostra de db_connections_max',
+      reason: 'nenhuma amostra de db_connections_usable_max nem de db_connections_max',
     });
     expect(run({ series: [max(100)] }).status).toBe('insufficient_data');
   });
@@ -150,5 +150,49 @@ describe('DB-004 — saturação de conexões', () => {
       SET,
     ).results[0]!;
     expect(pg.status).toBe('triggered');
+  });
+
+  describe('limite utilizável (db_connections_usable_max)', () => {
+    const usable = (n: number, len = 8) =>
+      series('db_connections_usable_max', repeat(n, len), step);
+
+    it('é o denominador quando o agente o envia', () => {
+      // 90 de 100 brutos = 90%; de 97 utilizáveis = 92,8% → também HIGH, mas com o limite certo.
+      const r = run({
+        series: [series('db_connections_total', repeat(90, 8), step), max(100, 8), usable(97)],
+      });
+      expect(r.status).toBe('triggered');
+      expect(r.findings[0]?.summary).toContain('90 de 97');
+      expect(r.findings[0]?.evidence[2]).toMatchObject({
+        metric: 'db_connections_usable_max',
+        values: { limitAtPeak: 97, limitMetric: 'db_connections_usable_max' },
+      });
+    });
+
+    it('borda: 83 de 100 brutos não satura; 83 de 97 utilizáveis (85,6%) satura', () => {
+      const total = series('db_connections_total', repeat(83, 8), step);
+      expect(run({ series: [total, max(100, 8)] }).status).toBe('ok');
+      expect(run({ series: [total, max(100, 8), usable(97)] }).status).toBe('triggered');
+    });
+
+    it('0 na coleta mais recente (sem limite configurado) → not_applicable', () => {
+      const r = run({
+        series: [
+          series('db_connections_total', repeat(500, 8), step),
+          series('db_connections_usable_max', [500, 500, 500, 0, 0, 0, 0, 0], step),
+        ],
+      });
+      expect(r).toMatchObject({
+        status: 'not_applicable',
+        reason: 'sem limite de conexões configurado',
+      });
+    });
+
+    it('com usable_max presente, os 32.767 do limite bruto não tornam a regra inaplicável', () => {
+      const r = run({
+        series: [series('db_connections_total', repeat(480, 8), step), max(32_767, 8), usable(500)],
+      });
+      expect(r.findings[0]?.severity).toBe('CRITICAL');
+    });
   });
 });

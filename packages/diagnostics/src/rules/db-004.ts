@@ -68,29 +68,32 @@ const params = {
 /**
  * Valor de `db_connections_max` do SQL Server com `user connections = 0` (sem limite
  * configurado): o agente envia `@@MAX_CONNECTIONS`. Nesse caso a regra não informa nada.
+ * Agente com `db_connections_usable_max` envia 0 explícito no mesmo caso.
  */
 export const SQLSERVER_UNLIMITED_CONNECTIONS = 32_767;
 
 const maxOf = (vs: number[]): number => Math.max(...vs);
 
 /**
- * DB-004 — Saturação de conexões (PRODUCT §10.2). Uso = `db_connections_total`
- * ÷ `db_connections_max` (limite mais recente informado até o instante da amostra).
+ * DB-004 — Saturação de conexões (PRODUCT §10.2). Uso = `db_connections_total` ÷ limite
+ * utilizável (`db_connections_usable_max`, sem os slots reservados; agente antigo sem
+ * essa métrica: `db_connections_max`), com o limite mais recente até o instante da amostra.
  * - HIGH: uso ≥ `saturationRatio` por pelo menos `minDurationMs`;
  * - CRITICAL: uso ≥ `criticalRatio` por pelo menos `criticalMinDurationMs`;
  * - histerese: com achado aberto, continua disparado enquanto a última coleta estiver
  *   em `resolveBelowRatio` ou mais.
- * SQL Server sem limite configurado → `not_applicable`.
+ * Sem limite configurado (`db_connections_usable_max` = 0, ou SQL Server com 32.767 em
+ * `db_connections_max`) → `not_applicable`.
  */
 export const db004 = defineRule({
   id: 'DB-004',
-  version: 2,
+  version: 3,
   title: 'Saturação de conexões',
   dimension: 'capacidade',
   engines: ENGINES,
   minEngineVersion: null,
   requiredCapabilities: [],
-  metrics: ['db_connections_total', 'db_connections_max'],
+  metrics: ['db_connections_total', 'db_connections_usable_max', 'db_connections_max'],
   params,
   defaultSeverity: 'HIGH',
   severityProvisional: false,
@@ -101,16 +104,26 @@ export const db004 = defineRule({
   evaluate(ctx): RuleEvaluation {
     // Uma série por instância; se vier repetida no mesmo instante, vale o maior valor.
     const totals = combineByTime(ctx.series('db_connections_total'), maxOf);
-    const limits = combineByTime(ctx.series('db_connections_max'), maxOf);
+    const usable = combineByTime(ctx.series('db_connections_usable_max'), maxOf);
+    const limitMetric = usable.length ? 'db_connections_usable_max' : 'db_connections_max';
+    const limits = usable.length ? usable : combineByTime(ctx.series('db_connections_max'), maxOf);
     if (totals.length === 0) {
       return { status: 'insufficient_data', reason: 'nenhuma amostra de db_connections_total' };
     }
     if (limits.length === 0) {
-      return { status: 'insufficient_data', reason: 'nenhuma amostra de db_connections_max' };
+      return {
+        status: 'insufficient_data',
+        reason: 'nenhuma amostra de db_connections_usable_max nem de db_connections_max',
+      };
+    }
+    const latestLimit = limits[limits.length - 1]!.v;
+    if (usable.length && latestLimit === 0) {
+      return { status: 'not_applicable', reason: 'sem limite de conexões configurado' };
     }
     if (
+      !usable.length &&
       ctx.instance.engine === 'sqlserver' &&
-      limits[limits.length - 1]!.v >= SQLSERVER_UNLIMITED_CONNECTIONS
+      latestLimit >= SQLSERVER_UNLIMITED_CONNECTIONS
     ) {
       return {
         status: 'not_applicable',
@@ -215,9 +228,9 @@ export const db004 = defineRule({
             },
             {
               kind: 'series',
-              description: 'Limite de conexões configurado usado no cálculo.',
-              metric: 'db_connections_max',
-              values: { limitAtPeak: limitAt.get(peakAt)! },
+              description: 'Limite de conexões usado no cálculo.',
+              metric: limitMetric,
+              values: { limitAtPeak: limitAt.get(peakAt)!, limitMetric },
             },
             {
               kind: 'threshold',
