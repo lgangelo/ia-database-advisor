@@ -15,6 +15,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -32,6 +33,7 @@ const VERIFY = join(here, 'verify-release.sh');
 const VERIFY_PS1 = join(here, 'verify-release.ps1');
 const FAKE_SIGNER = join(here, 'testdata', 'fake-authenticode.mjs');
 const CHECK = join(here, 'artifact-check.mjs');
+const PUBLISH = join(here, '..', 'release', 'publish-github.sh');
 const fwd = (p) => p.replaceAll('\\', '/');
 
 // ---------------------------------------------------------------------------------------------
@@ -460,6 +462,115 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', () => {
       expect(r.err).toMatch(/não é subchave de/);
       expect(existsSync(join(d, 'SHA256SUMS'))).toBe(false);
     });
+  });
+
+  // scripts/release/publish-github.sh (D-15), sempre em ensaio (ADVISOR_PUBLISH_DRY_RUN=1): nada
+  // vai para o GitHub. Confere as recusas e o comando que seria executado.
+  describe('publish-github.sh (ensaio)', () => {
+    const REPO = 'dono-teste/advisor-agent-releases';
+    const releaseDist = (env = requiredEnv(), repo = REPO) => {
+      const d = dist();
+      writeFileSync(join(d, 'advisor-agent_linux_arm64'), Buffer.from('\x7fELF arm64 de teste'));
+      const url = `https://github.com/${repo}/releases`;
+      writeFileSync(
+        join(d, 'install.sh'),
+        FAKE_INSTALL_SH.replace(
+          'set -euo pipefail\n',
+          `set -euo pipefail\nDEFAULT_DOWNLOAD_URL="${url}"\n`,
+        ),
+      );
+      writeFileSync(
+        join(d, 'install.ps1'),
+        FAKE_INSTALL_PS1.replace(
+          'param([string]$Dir)\n',
+          `param([string]$Dir)\r\n$DefaultDownloadUrl = '${url}'\r\n`,
+        ),
+      );
+      const r = run(d, env);
+      expect(r.status, r.err).toBe(0);
+      return d;
+    };
+    const publish = (d, env = {}) =>
+      bash('bash "$1" "$2"', [fwd(PUBLISH), fwd(d)], {
+        GNUPGHOME: gnupghome,
+        ADVISOR_RELEASE: '1',
+        ADVISOR_PUBLISH_DRY_RUN: '1',
+        VERSION: '1.2.3',
+        ADVISOR_RELEASE_REPO: REPO,
+        ADVISOR_GPG_KEY_FPR: fpr,
+        ...env,
+      });
+    let signed;
+    beforeAll(() => {
+      signed = releaseDist();
+    }, 60_000);
+
+    it('build assinado: monta gh release create com os binários, sem os scripts de instalação', () => {
+      const r = publish(signed);
+      expect(r.status, r.err).toBe(0);
+      const cmd = r.out.split('\n').find((l) => l.startsWith('gh ')) ?? '';
+      expect(cmd).toMatch(/^gh release create v1\.2\.3 --repo dono-teste\/advisor-agent-releases /);
+      expect(cmd).toContain(' --latest ');
+      for (const f of [
+        'advisor-agent_linux_amd64',
+        'advisor-agent_linux_arm64',
+        'advisor-agent_windows_amd64.exe',
+        'SHA256SUMS',
+        'SHA256SUMS.asc',
+        'release-key.gpg.b64',
+      ]) {
+        expect(cmd).toContain(f);
+      }
+      // P-31 requisito 1: os scripts saem do domínio da plataforma, não do servidor dos binários.
+      expect(cmd).not.toMatch(/install\.(sh|ps1)/);
+    });
+
+    it('versão com sufixo vira pré-release, sem tomar o lugar da última', () => {
+      const r = publish(signed, { VERSION: '1.2.3-rc.1' });
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toContain('--prerelease --latest=false');
+    });
+
+    it('sem ADVISOR_RELEASE=1 → recusa', () => {
+      const r = publish(signed, { ADVISOR_RELEASE: '' });
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/exige ADVISOR_RELEASE=1/);
+    });
+
+    it('build de desenvolvimento (DEV-UNSIGNED.txt) → recusa', () => {
+      const d = releaseDist({ ADVISOR_SIGNING_MODE: 'dev', ADVISOR_ALLOW_DEV_SIGNING: '1' });
+      const r = publish(d);
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/DEV-UNSIGNED\.txt/);
+    }, 60_000);
+
+    it('fingerprint diferente do da chave que assinou → recusa', () => {
+      const r = publish(signed, { ADVISOR_GPG_KEY_FPR: otherFpr });
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/verificação da assinatura ou dos checksums falhou/);
+    });
+
+    it('instaladores gerados para outro repositório → recusa', () => {
+      const r = publish(signed, { ADVISOR_RELEASE_REPO: 'outro/repo' });
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/outra URL de download/);
+    });
+
+    it('binário alterado depois da assinatura → recusa', () => {
+      const d = releaseDist();
+      writeFileSync(join(d, 'advisor-agent_linux_arm64'), Buffer.from('trocado'));
+      const r = publish(d);
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/verificação da assinatura ou dos checksums falhou/);
+    }, 60_000);
+
+    it('subdiretório no dist ou versão fora do semver → recusa', () => {
+      const d = releaseDist();
+      mkdirSync(join(d, 'agent'));
+      expect(publish(d).err).toMatch(/arquivos planos/);
+      expect(publish(signed, { VERSION: 'latest' }).err).toMatch(/VERSION inválida/);
+      expect(publish(signed, { VERSION: '1.2.3+build.1' }).err).toMatch(/VERSION inválida/);
+    }, 60_000);
   });
 
   describe('modo de desenvolvimento (explícito e visível)', () => {
