@@ -85,6 +85,24 @@ Evidências: a soma em cada coleta do trecho (com o motivo do HIGH), a distribui
 
 Bordas: exatamente 5 min dispara e 4 min não. Exatamente 10 min eleva e 9 min não. 10 sessões em uma coleta só não elevam; em 2 seguidas, elevam. A soma por instante pressupõe que os bancos da instância são coletados juntos (mesmo `collectedAt`). Limitação: `db_blocked_sessions` é uma foto por coleta, então 5 fotos seguidas podem ser bloqueios curtos e diferentes. A evolução prevista (v2 da pesquisa) é a métrica de maior espera.
 
+### DB-003 — Deadlocks recorrentes (v1) · dimensão: concorrência
+
+`db_deadlocks_total` é contador da instância (SQL Server: `system_health`; PostgreSQL: soma de `pg_stat_database.deadlocks`). A regra olha o aumento entre coletas seguidas. Queda do contador é reset (reinício) e conta o valor novo.
+- **MEDIUM:** deadlock em `minIntervalsWithDeadlock` ou mais intervalos de coleta distintos da janela. Um episódio isolado não é recorrência.
+- **HIGH:** algum intervalo com mais de `highPerMinute` deadlocks por minuto (aumento ÷ duração do intervalo), mesmo num episódio só.
+
+Evidências: os aumentos de cada intervalo com deadlock e os limiares (com o pico por minuto). Menos de duas amostras na janela → `insufficient_data`.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 15 min | **sim** | convenção nossa (mesma janela das outras regras) |
+| `minIntervalsWithDeadlock` | 2 | **sim** | convenção nossa: a pesquisa não cobre "recorrente" |
+| `highPerMinute` | 5 | não | `deadlocks > 5/min` (warning) do awesome-prometheus-alerts para PostgreSQL e SQL Server (pesquisa A.2) |
+
+Severidades provisórias: as fontes usam warning para o limiar de 5/min; HIGH e MEDIUM são escolha nossa.
+
+Bordas: um intervalo com deadlock não dispara e dois disparam. Exatamente 5 por minuto não é HIGH (precisa ser maior). 10 deadlocks em um intervalo de 2 min (5 por minuto) também não é HIGH. Um buraco de coleta junta os aumentos num intervalo maior, e a taxa por minuto cai na mesma proporção.
+
 ### DB-004 — Saturação de conexões (v3) · dimensão: capacidade
 
 Uso = `db_connections_total` ÷ limite utilizável, com o limite mais recente informado até o instante de cada amostra (limite informado só depois não vale). O limite utilizável é `db_connections_usable_max` (T-91): no PostgreSQL, `max_connections − superuser_reserved_connections − reserved_connections`; no SQL Server, `user connections`. Agente antigo, sem essa métrica na janela, usa `db_connections_max` (limite bruto).

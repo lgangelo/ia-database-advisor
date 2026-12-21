@@ -176,3 +176,26 @@ export function longestStreak(points: readonly Point[], predicate: (p: Point) =>
   }
   return best;
 }
+
+export interface CounterStep {
+  /** Instante da amostra que fecha o intervalo. */
+  readonly t: EpochMs;
+  /** Início do intervalo (amostra anterior). */
+  readonly from: EpochMs;
+  /** Quanto o contador subiu no intervalo; após reset, o valor novo inteiro. */
+  readonly increase: number;
+}
+
+/**
+ * Aumentos de um contador entre amostras seguidas. Queda do valor é reset (reinício da
+ * instância ou do contador): conta o valor novo, como o `increase` do Prometheus.
+ */
+export function counterSteps(points: readonly Point[]): CounterStep[] {
+  const out: CounterStep[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1]!;
+    const cur = points[i]!;
+    out.push({ t: cur.t, from: prev.t, increase: cur.v >= prev.v ? cur.v - prev.v : cur.v });
+  }
+  return out;
+}
