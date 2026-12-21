@@ -62,15 +62,15 @@ function waitingTasks(points: readonly Point[]): Point[] {
  * wait (o agente já tira as esperas ociosas). Em cada intervalo de coleta, o aumento somado
  * das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média.
  * Finding quando essa média fica ≥ `minWaitingTasks` por `minDurationMs`; HIGH quando um
- * trecho ≥ `highWaitingTasks` dura `minDurationMs`. Só SQL Server: o coletor PostgreSQL não
- * envia waits.
+ * trecho ≥ `highWaitingTasks` dura `minDurationMs`. PostgreSQL: o agente estima o mesmo
+ * contador por amostragem de `pg_stat_activity` (T-98); Oracle ainda sem coletor.
  */
 export const db006 = defineRule({
   id: 'DB-006',
-  version: 1,
+  version: 2,
   title: 'Waits elevados',
   dimension: 'performance',
-  engines: ['sqlserver'],
+  engines: ['sqlserver', 'postgresql'],
   minEngineVersion: null,
   requiredCapabilities: [],
   metrics: ['db_wait_duration_ms'],

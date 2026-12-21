@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** regras DB-001 a DB-006 e DB-010 com código pronto (DB-006 só SQL Server), conjunto de regras v9. Achados persistidos, worker, API e página validados na VM em a539751. DB-007, DB-008 e DB-009 aguardam métricas que o agente ainda não coleta (§6).
+**Status:** regras DB-001 a DB-006 e DB-010 com código pronto, conjunto de regras v10. Achados persistidos, worker, API e página validados na VM em a539751. DB-007, DB-008 e DB-009 aguardam métricas que o agente ainda não coleta (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -143,9 +143,9 @@ A janela é maior que a das outras regras. O worker lê cada métrica pela maior
 
 A pesquisa de limiares não cobre DB-005: todos os valores e as severidades são provisórios. Bordas: 10% e 1 GiB exatos disparam; 512 MiB (mesmo com 50%) não; exatamente 3 h de amostras mede. Limitação: a comparação é entre as pontas da janela. Um encolhimento no meio (por exemplo, truncar o log) subestima o crescimento, o que é conservador. Baseline histórica fica para a E11-12.
 
-### DB-006 — Waits elevados (v1) · dimensão: performance
+### DB-006 — Waits elevados (v2) · dimensão: performance
 
-Só **SQL Server**, porque o coletor PostgreSQL não envia waits. `db_wait_duration_ms` é contador por classe de wait (`wait_class`), e o agente já tira as esperas ociosas (`waitclass.go`). Em cada intervalo de coleta, o aumento somado das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média. Queda do contador é reset e conta o valor novo.
+SQL Server e PostgreSQL. `db_wait_duration_ms` é contador por classe de wait (`wait_class`), sem as esperas ociosas. No SQL Server vem de `sys.dm_os_wait_stats` (`waitclass.go`). No PostgreSQL, o agente estima o contador por amostragem de `pg_stat_activity` (sessões ativas esperando × tempo, T-98), com as mesmas classes, e ele zera quando o agente reinicia. Esperas mais curtas que o intervalo podem não aparecer. Em cada intervalo de coleta, o aumento somado das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média. Queda do contador é reset e conta o valor novo.
 - **MEDIUM:** média ≥ `minWaitingTasks` por pelo menos `minDurationMs`.
 - **HIGH:** um trecho com média ≥ `highWaitingTasks` dura `minDurationMs`.
 
@@ -222,6 +222,5 @@ O catálogo E10-01 e os coletores atuais não trazem o sinal destas regras. Nenh
 | DB-007 Regressão SQL | duração (e CPU, leituras) **por consulta**, com identificador estável (SQL Server: `query_hash`/`plan_hash` ou Query Store; PostgreSQL: `queryid` do `pg_stat_statements`) | `db_query_duration_ms` é média por banco: uma consulta que piora some na média das outras, e não há como apontar qual regrediu |
 | DB-008 Possível problema de índice | leituras lógicas e linhas lidas × devolvidas por consulta, varreduras × buscas por índice e índices ausentes sugeridos (SQL Server: `sys.dm_db_index_usage_stats`, `sys.dm_db_missing_index_*`; PostgreSQL: `pg_stat_user_tables.seq_scan`/`idx_scan`, `pg_stat_user_indexes`) | nada sobre índices é coletado. PRODUCT §10.5 exige seletividade, cardinalidade e workload: só full scan não basta |
 | DB-009 Estatísticas potencialmente desatualizadas | idade e linhas modificadas desde a última atualização (SQL Server: `sys.dm_db_stats_properties`: `last_updated`, `modification_counter`; PostgreSQL: `pg_stat_user_tables`: `n_mod_since_analyze`, `last_analyze`/`last_autoanalyze`) | nada sobre estatísticas é coletado |
-| DB-006 no PostgreSQL | tempo ou contagem de espera por classe (amostra de `wait_event_type` em `pg_stat_activity`) | o coletor PostgreSQL não envia `db_wait_duration_ms`; a regra hoje é só SQL Server |
 
 As três primeiras pedem métricas por objeto (consulta, índice, tabela). A cardinalidade precisa de teto no agente e na ingestão, igual ao limite de séries por lote.

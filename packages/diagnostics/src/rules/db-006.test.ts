@@ -65,15 +65,37 @@ describe('DB-006 — waits elevados', () => {
     expect(r.status).toBe('ok');
   });
 
-  it('PostgreSQL não tem waits no coletor: não se aplica', () => {
+  it('PostgreSQL (estimado por amostragem, T-98) vale igual; Oracle não se aplica', () => {
+    const on = (engine: 'postgresql' | 'oracle') =>
+      evaluate(
+        input({
+          instance: { instanceId: 'inst-1', engine, capabilities: [] },
+          series: [waits('lock', flat(5, 10))],
+        }),
+        SET,
+      ).results[0]!;
+    expect(on('postgresql').status).toBe('triggered');
+    expect(on('oracle').status).toBe('not_applicable');
+  });
+
+  it('reinício do agente no PostgreSQL zera o contador: conta como reset', () => {
+    const restarted = series(
+      'db_wait_duration_ms',
+      [0, 180_000, 360_000, 0, 180_000, 360_000, 540_000],
+      {
+        labels: { wait_class: 'lock' },
+        ...step,
+      },
+    );
     const r = evaluate(
       input({
         instance: { instanceId: 'inst-1', engine: 'postgresql', capabilities: [] },
-        series: [waits('lock', flat(5, 10))],
+        series: [restarted],
       }),
       SET,
     ).results[0]!;
-    expect(r.status).toBe('not_applicable');
+    // 3 tarefas por minuto, com o zero do reinício contado como 0: nenhum trecho de 5 min.
+    expect(r.status).toBe('ok');
   });
 
   it('dados ausentes: sem a métrica ou uma amostra só → insufficient_data', () => {
