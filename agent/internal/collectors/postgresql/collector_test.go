@@ -1,0 +1,328 @@
+package postgresql_test
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"advisor/agent/internal/buffer"
+	"advisor/agent/internal/collectors/postgresql"
+	"advisor/agent/internal/collectors/postgresql/postgresqltest"
+	"advisor/agent/internal/payload"
+)
+
+const ref = "0193f6c2-7a1b-7c3d-8e4f-00000000000a"
+
+var t0 = time.Date(2026, 12, 21, 14, 0, 0, 0, time.UTC)
+
+func newCollector(t *testing.T, fixture string, logs *bytes.Buffer) (*postgresql.Collector, *postgresqltest.Replay) {
+	t.Helper()
+	r, err := postgresqltest.Load("testdata/" + fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if logs == nil {
+		logs = &bytes.Buffer{}
+	}
+	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	c, err := postgresql.New(postgresql.Options{InstanceRef: ref, Querier: r, Log: log, Now: func() time.Time { return t0 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, r
+}
+
+func db(name string) map[string]string { return map[string]string{"database": name} }
+
+func find(t *testing.T, items []payload.TelemetryItem, collector, name string, labels map[string]string) float64 {
+	t.Helper()
+	for _, it := range items {
+		if it.Collector != collector {
+			continue
+		}
+		for _, m := range it.Metrics {
+			if m.Name == name && sameLabels(m.Labels, labels) {
+				return m.Value
+			}
+		}
+	}
+	t.Fatalf("amostra %s %v não encontrada em %s", name, labels, collector)
+	return 0
+}
+
+func has(items []payload.TelemetryItem, collector, name string, labels map[string]string) bool {
+	for _, it := range items {
+		if it.Collector != collector {
+			continue
+		}
+		for _, m := range it.Metrics {
+			if m.Name == name && (labels == nil || sameLabels(m.Labels, labels)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func sameLabels(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range b {
+		if a[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// assertCatalog falha se alguma amostra não passaria na ingestão (catálogo E10-01) ou se o item
+// não atende ao contrato (ao menos uma métrica, coletor postgresql.*).
+func assertCatalog(t *testing.T, items []payload.TelemetryItem) {
+	t.Helper()
+	for _, it := range items {
+		if len(it.Metrics) == 0 {
+			t.Errorf("%s: item sem métricas", it.Collector)
+		}
+		if !strings.HasPrefix(it.Collector, "postgresql.") || it.InstanceRef != ref || it.CollectedAt.IsZero() {
+			t.Errorf("item com cabeçalho errado: %s %s %s", it.Collector, it.InstanceRef, it.CollectedAt)
+		}
+		for _, m := range it.Metrics {
+			for _, p := range postgresql.ValidateSample(m) {
+				t.Errorf("%s: %s", it.Collector, p)
+			}
+		}
+	}
+}
+
+func TestCollectFastPostgreSQL17(t *testing.T) {
+	c, _ := newCollector(t, "postgresql17_ok.json", nil)
+	ctx := context.Background()
+	first := c.CollectFast(ctx)
+	assertCatalog(t, first)
+	if len(first) != 4 {
+		t.Fatalf("itens: %d, esperados 4 (instance, sessions, locks, stat_database)", len(first))
+	}
+	checks := []struct {
+		collector, metric string
+		labels            map[string]string
+		want              float64
+	}{
+		{"postgresql.instance", "db_up", nil, 1},
+		{"postgresql.instance", "db_collector_up", nil, 1},
+		{"postgresql.sessions", "db_active_sessions", db("advisor_dev"), 3},
+		{"postgresql.sessions", "db_active_sessions", db("vendas"), 1},
+		{"postgresql.sessions", "db_connections_total", nil, 12},
+		{"postgresql.sessions", "db_connections_max", nil, 100},
+		{"postgresql.locks", "db_blocked_sessions", db("advisor_dev"), 2},
+		{"postgresql.stat_database", "db_transactions_total", db("advisor_dev"), 1000},
+		{"postgresql.stat_database", "db_io_read_bytes_total", db("advisor_dev"), 819200},
+		{"postgresql.stat_database", "db_deadlocks_total", nil, 2},
+		{"postgresql.stat_database", "db_collector_up", nil, 1},
+	}
+	for _, ck := range checks {
+		if got := find(t, first, ck.collector, ck.metric, ck.labels); got != ck.want {
+			t.Errorf("%s %s %v = %v, esperado %v", ck.collector, ck.metric, ck.labels, got, ck.want)
+		}
+	}
+	if has(first, "postgresql.stat_database", "db_cache_hit_ratio", nil) {
+		t.Error("sem coleta anterior não há cache hit ratio")
+	}
+	second := c.CollectFast(ctx)
+	assertCatalog(t, second)
+	if got := find(t, second, "postgresql.stat_database", "db_cache_hit_ratio", nil); math.Abs(got-0.9) > 1e-9 {
+		t.Errorf("cache hit ratio do intervalo = %v, esperado 0.9", got)
+	}
+	caps := c.Capabilities()
+	if caps == nil || caps.Version.Major != 17 || caps.PgssSchema != "public" || len(caps.MissingPermissions()) != 0 {
+		t.Fatalf("capacidades: %+v", caps)
+	}
+	for _, s := range c.Statuses() {
+		want := postgresql.StateOK
+		if strings.HasPrefix(s.Collector, "postgresql.database_size") || s.Collector == "postgresql.statements" {
+			want = postgresql.StateStarting
+		}
+		if s.State != want {
+			t.Errorf("%s: estado %s, esperado %s", s.Collector, s.State, want)
+		}
+	}
+}
+
+func TestCollectSlowStatementsDelta(t *testing.T) {
+	c, r := newCollector(t, "postgresql17_ok.json", nil)
+	ctx := context.Background()
+	c.CollectFast(ctx)
+	first := c.CollectSlow(ctx)
+	assertCatalog(t, first)
+	if got := find(t, first, "postgresql.database_size", "db_database_size_bytes", db("advisor_dev")); got != 52428800 {
+		t.Errorf("tamanho: %v", got)
+	}
+	if has(first, "postgresql.database_size", "db_database_size_bytes", db("vendas")) {
+		t.Error("banco sem acesso (tamanho nulo) não deveria gerar amostra")
+	}
+	if has(first, "postgresql.statements", "db_query_duration_ms", nil) {
+		t.Error("sem leitura anterior não há média")
+	}
+	second := c.CollectSlow(ctx)
+	assertCatalog(t, second)
+	if got := find(t, second, "postgresql.statements", "db_query_duration_ms", db("advisor_dev")); got != 20 {
+		t.Errorf("média do intervalo = %v ms, esperado 20 ((1300-500)/(140-100))", got)
+	}
+	if has(second, "postgresql.statements", "db_query_duration_ms", db("postgres")) {
+		t.Error("banco sem chamadas no intervalo não deveria gerar média")
+	}
+	var pgss []string
+	for _, q := range r.Queries() {
+		if strings.Contains(q, "pg_stat_statements(") {
+			pgss = append(pgss, q)
+		}
+	}
+	if len(pgss) != 2 || !strings.Contains(pgss[0], `"public".pg_stat_statements(false)`) {
+		t.Errorf("consulta do pg_stat_statements sem o schema entre aspas: %q", pgss)
+	}
+}
+
+func TestMissingPgMonitorShowsGrant(t *testing.T) {
+	var logs bytes.Buffer
+	c, _ := newCollector(t, "postgresql15_missing_pg_monitor.json", &logs)
+	items := c.CollectFast(context.Background())
+	assertCatalog(t, items)
+	caps := c.Capabilities()
+	got := postgresql.GrantStatements(caps.Login, caps.MissingPermissions())
+	if len(got) != 1 || got[0] != `GRANT pg_monitor TO "monitor""teste";` {
+		t.Errorf("GRANT: %q", got)
+	}
+	if !strings.Contains(logs.String(), "permissões faltando") {
+		t.Error("deveria avisar no log das permissões que faltam")
+	}
+	slow := c.CollectSlow(context.Background())
+	if has(slow, "postgresql.statements", "db_collector_up", nil) {
+		t.Error("sem pg_stat_statements o coletor fica desligado, sem item")
+	}
+	for _, s := range c.Statuses() {
+		if s.Collector == "postgresql.statements" && s.State != postgresql.StateDisabled {
+			t.Errorf("statements: %+v", s)
+		}
+	}
+}
+
+func TestPgssNotLoadedDisables(t *testing.T) {
+	var logs bytes.Buffer
+	c, r := newCollector(t, "postgresql17_pgss_not_loaded.json", &logs)
+	caps, err := postgresql.Detect(context.Background(), r, mustScripts(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := strings.Join(caps.Warnings(), "|"); !strings.Contains(w, "réplica") {
+		t.Errorf("aviso de réplica: %q", w)
+	}
+	items := c.CollectSlow(context.Background())
+	if has(items, "postgresql.statements", "db_collector_up", nil) {
+		t.Error("extensão não carregada: coletor desligado, sem item")
+	}
+	for _, s := range c.Statuses() {
+		if s.Collector == "postgresql.statements" && (s.State != postgresql.StateDisabled || s.ErrorCode != postgresql.CodeUnsupported) {
+			t.Errorf("statements: %+v", s)
+		}
+	}
+	found := false
+	for _, q := range r.Queries() {
+		found = found || strings.Contains(q, `"monitoramento".pg_stat_statements(false)`)
+	}
+	if !found {
+		t.Error("deveria usar o schema da extensão")
+	}
+}
+
+func mustScripts(t *testing.T) map[string]postgresql.Script {
+	t.Helper()
+	s, err := postgresql.LoadScripts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestUnsupportedVersionDisablesCollection(t *testing.T) {
+	c, _ := newCollector(t, "postgresql14_unsupported.json", nil)
+	items := c.CollectFast(context.Background())
+	if len(items) != 1 || items[0].Collector != postgresql.CollectorInstance {
+		t.Fatalf("só o item da instância era esperado: %+v", items)
+	}
+	if find(t, items, postgresql.CollectorInstance, "db_up", nil) != 1 || find(t, items, postgresql.CollectorInstance, "db_collector_up", nil) != 0 {
+		t.Error("versão antiga: db_up = 1 e db_collector_up = 0")
+	}
+	if len(c.CollectSlow(context.Background())) != 0 {
+		t.Error("coleta lenta deveria ficar desligada")
+	}
+	for _, s := range c.Statuses() {
+		if s.Collector == postgresql.CollectorInstance {
+			if s.ErrorCode != "UNSUPPORTED_VERSION" {
+				t.Errorf("instância: %+v", s)
+			}
+		} else if s.State != postgresql.StateDisabled {
+			t.Errorf("%s deveria estar desligado: %+v", s.Collector, s)
+		}
+	}
+}
+
+func TestUnreachableInstance(t *testing.T) {
+	c, _ := newCollector(t, "postgresql_unreachable.json", nil)
+	items := c.CollectFast(context.Background())
+	if len(items) != 1 || find(t, items, postgresql.CollectorInstance, "db_up", nil) != 0 {
+		t.Fatalf("instância fora: só db_up = 0; veio %+v", items)
+	}
+	if len(c.CollectSlow(context.Background())) != 0 {
+		t.Error("coleta lenta com a instância fora")
+	}
+	hb := c.HeartbeatStatuses()
+	for _, h := range hb {
+		if h.InstanceRef == nil || *h.InstanceRef != ref {
+			t.Errorf("%s: instanceRef %v", h.ID, h.InstanceRef)
+		}
+		if h.ID == postgresql.CollectorInstance && (h.LastError == nil || h.LastError.Code != postgresql.CodeConnection) {
+			t.Errorf("instância: %+v", h)
+		}
+	}
+}
+
+func TestLoginFailedIsAuth(t *testing.T) {
+	c, _ := newCollector(t, "postgresql_login_failed.json", nil)
+	c.CollectFast(context.Background())
+	for _, s := range c.Statuses() {
+		if s.Collector == postgresql.CollectorInstance && s.ErrorCode != postgresql.CodeAuthFailed {
+			t.Errorf("login recusado: %+v", s)
+		}
+	}
+}
+
+type sink struct{ items []buffer.Item }
+
+func (s *sink) Enqueue(_ context.Context, it buffer.Item) (int, error) {
+	s.items = append(s.items, it)
+	return 0, nil
+}
+
+func TestTasksEnqueueTelemetryBatches(t *testing.T) {
+	c, _ := newCollector(t, "postgresql17_ok.json", nil)
+	var s sink
+	tasks := c.Tasks(&s, "1.0.0", 15*time.Second)
+	if len(tasks) != 2 || tasks[0].Interval != 15*time.Second || tasks[1].Interval != postgresql.MinSlowInterval {
+		t.Fatalf("tarefas: %+v", tasks)
+	}
+	if tasks[0].Name != "postgresql.fast/"+ref || tasks[1].Name != "postgresql.slow/"+ref {
+		t.Errorf("nomes: %s %s", tasks[0].Name, tasks[1].Name)
+	}
+	for _, tk := range tasks {
+		if err := tk.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.items) != 2 {
+		t.Fatalf("lotes no buffer: %d", len(s.items))
+	}
+}

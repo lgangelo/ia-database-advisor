@@ -205,6 +205,124 @@ sqlserver_collector_one() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   return $rc
 }
+postgresql_collector() {
+  # Coletor PostgreSQL (E09-13, D-14). Duas instâncias:
+  #   1. o PostgreSQL da VM (17), compartilhado com outro app: papel advisor_monitor criado PELO
+  #      SCRIPT DE GRANT da versão, "db add" e uma coleta de cada ciclo no banco advisor_dev —
+  #      só leitura e nada que pese (sem carga, sem papel extra);
+  #   2. o contêiner oficial postgres na versão mínima provisória (15, P-27 / DECISIONS T-67), com
+  #      pg_stat_statements carregado pelo "cliente": GRANT por script, login sem GRANT (exit 3 com
+  #      o GRANT exato) e coleta real com carga entre as leituras.
+  local rc=0
+  postgresql_collector_vm || rc=1
+  postgresql_collector_container 15 15432 || rc=1
+  return $rc
+}
+postgresql_collector_vm() {
+  local envf=infrastructure/docker/.env
+  set -a; . "$envf"; set +a
+  if ! grep -Eq '^ADVISOR_MONITOR_PASSWORD=[0-9a-f]{32,}$' "$envf"; then
+    sed -i '/^ADVISOR_MONITOR_PASSWORD=/d' "$envf"
+    echo "ADVISOR_MONITOR_PASSWORD=$(openssl rand -hex 24)" >>"$envf"
+    echo "ADVISOR_MONITOR_PASSWORD gerado e gravado em $envf"
+    set -a; . "$envf"; set +a
+  fi
+  local host="${PGHOST:-127.0.0.1}" port="${PGPORT:-5432}" num major grant
+  num="$(PGPASSWORD="$ADVISOR_MIGRATOR_PASSWORD" psql -h "$host" -p "$port" -U advisor_migrator -d advisor_dev \
+    -X -Atc 'show server_version_num')" || return 1
+  major=$((num / 10000))
+  grant="agent/scripts/grants/postgresql/postgresql-$major.sql"
+  echo "== PostgreSQL da VM: versão $major, banco advisor_dev =="
+  [[ -f "$grant" ]] || { echo "sem script de GRANT para a versão $major"; return 1; }
+  # A senha vai pela entrada do psql (\set), não pela linha de comando (visível no ps).
+  if sudo -n -u postgres true 2>/dev/null; then
+    { printf '\\set ADVISOR_PASSWORD %s\n' "$ADVISOR_MONITOR_PASSWORD"; git show "HEAD:$grant"; } |
+      sudo -n -u postgres psql -X -q -v ON_ERROR_STOP=1 -v ADVISOR_LOGIN=advisor_monitor \
+        -v ADVISOR_DATABASE=advisor_dev -f - || return 1
+    echo "papel advisor_monitor criado/atualizado pelo script de GRANT ($grant)"
+  elif PGPASSWORD="$ADVISOR_MONITOR_PASSWORD" psql -h "$host" -p "$port" -U advisor_monitor -d advisor_dev \
+      -X -Atc 'select 1' >/dev/null 2>&1; then
+    echo "sem sudo sem senha: usando o advisor_monitor já criado pelo script de GRANT"
+  else
+    echo "Crie o papel uma vez, como root (é o mesmo script que o cliente roda):"
+    echo "  set -a; . infrastructure/docker/.env; set +a"
+    echo "  sudo -u postgres psql -v ADVISOR_LOGIN=advisor_monitor -v ADVISOR_PASSWORD=\"\$ADVISOR_MONITOR_PASSWORD\" \\"
+    echo "    -v ADVISOR_DATABASE=advisor_dev -f $grant"
+    echo "(se o login for recusado por 'ident', o pg_hba.conf precisa aceitar scram-sha-256 em 127.0.0.1)"
+    return 1
+  fi
+  ADVISOR_PG_PASSWORD="$ADVISOR_MONITOR_PASSWORD" ADVISOR_PG_ADMIN_PASSWORD="" \
+    postgresql_collector_go "$host" "$port" advisor_dev "$major" 0 ""
+}
+postgresql_collector_container() {
+  local major="$1" port="$2" name="advisor-pg-test-$1" adm_pw mon_pw
+  adm_pw="$(openssl rand -hex 16)"; mon_pw="$(openssl rand -hex 16)"
+  echo "== contêiner postgres:$major (versão mínima provisória) =="
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$name" -e "POSTGRES_PASSWORD=$adm_pw" -p "127.0.0.1:$port:5432" "postgres:$major" \
+    -c shared_preload_libraries=pg_stat_statements >/dev/null || return 1
+  local ok=0
+  for _ in $(seq 1 60); do
+    # pg_isready responde antes do reinício do fim do initdb: confirma com uma consulta pela rede.
+    if docker exec -e "PGPASSWORD=$adm_pw" "$name" psql -h 127.0.0.1 -U postgres -X -Atc 'select 1' >/dev/null 2>&1; then
+      ok=1; break
+    fi
+    sleep 2
+  done
+  [[ $ok == 1 ]] || { echo "postgres:$major não subiu"; docker logs --tail 30 "$name"; docker rm -f "$name" >/dev/null; return 1; }
+  local rc=0
+  {
+    docker exec "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 \
+      -c "CREATE EXTENSION pg_stat_statements" \
+      -c "CREATE ROLE advisor_semgrant LOGIN PASSWORD '$mon_pw'" &&
+    echo "\"cliente\" instalou o pg_stat_statements (o agente nunca instala)" &&
+    { printf '\\set ADVISOR_PASSWORD %s\n' "$mon_pw"; git show "HEAD:agent/scripts/grants/postgresql/postgresql-$major.sql"; } |
+      docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 -v ADVISOR_LOGIN=advisor_monitor \
+        -v ADVISOR_DATABASE=postgres -f - &&
+    echo "papel advisor_monitor criado pelo script de GRANT da versão $major" &&
+    ADVISOR_PG_PASSWORD="$mon_pw" ADVISOR_PG_ADMIN_PASSWORD="$adm_pw" \
+      postgresql_collector_go 127.0.0.1 "$port" postgres "$major" 1 advisor_semgrant
+  } || rc=1
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  return $rc
+}
+postgresql_collector_go() { # host porta banco major expect_pgss papel_sem_grant (senhas pelo ambiente)
+  export ADVISOR_PG_PASSWORD ADVISOR_PG_ADMIN_PASSWORD
+  git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i --network host \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+    -e "ADVISOR_PG_HOST=$1" -e "ADVISOR_PG_PORT=$2" -e "ADVISOR_PG_DATABASE=$3" -e ADVISOR_PG_USER=advisor_monitor \
+    -e ADVISOR_PG_PASSWORD -e ADVISOR_PG_ADMIN_PASSWORD -e "ADVISOR_PG_MAJOR=$4" -e "ADVISOR_PG_EXPECT_PGSS=$5" \
+    -e "ADVISOR_PG_SEMGRANT=$6" \
+    -e ADVISOR_AGENT_PLATFORM_URL=https://localhost -e ADVISOR_AGENT_DATA_DIR=/tmp/advisor-agent \
+    "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x && cd agent
+    go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent
+    ref=0193f6c2-7a1b-7c3d-8e4f-00000000000a
+    echo "--- db add (papel do script de GRANT)"
+    printf "%s\n" "$ADVISOR_PG_PASSWORD" | /tmp/advisor-agent db add -config /nao-existe.json -engine postgresql \
+      -instance-ref $ref -name vm-test -host "$ADVISOR_PG_HOST" -port "$ADVISOR_PG_PORT" \
+      -database "$ADVISOR_PG_DATABASE" -user advisor_monitor -password-stdin -interval 15s | tee /tmp/add.out
+    grep -q "\[ok      \] postgresql.sessions" /tmp/add.out
+    grep -q "\[ok      \] pg_monitor" /tmp/add.out
+    if [ "$ADVISOR_PG_EXPECT_PGSS" = 1 ]; then grep -q "\[ok      \] postgresql.statements" /tmp/add.out; fi
+    /tmp/advisor-agent db list -config /nao-existe.json
+    if grep -rqF "$ADVISOR_PG_PASSWORD" /tmp/add.out /tmp/advisor-agent/databases.json; then echo "ERRO: senha em texto"; exit 1; fi
+    test "$(stat -c %a /tmp/advisor-agent/databases.json)" = 600
+    if [ -n "$ADVISOR_PG_SEMGRANT" ]; then
+      echo "--- db add (papel sem GRANT): deve sair com 3 e mostrar o GRANT"
+      set +e
+      printf "%s\n" "$ADVISOR_PG_PASSWORD" | /tmp/advisor-agent db add -config /nao-existe.json -engine postgresql \
+        -instance-ref 11111111-2222-4333-8444-555555555555 -host "$ADVISOR_PG_HOST" -port "$ADVISOR_PG_PORT" \
+        -database "$ADVISOR_PG_DATABASE" -user "$ADVISOR_PG_SEMGRANT" -password-stdin > /tmp/semgrant.out
+      code=$?
+      set -e
+      cat /tmp/semgrant.out
+      test $code = 3
+      grep -qF "GRANT pg_monitor TO \"$ADVISOR_PG_SEMGRANT\";" /tmp/semgrant.out
+    fi
+    echo "--- coleta real (go test -tags integration)"
+    go test -count=1 -tags integration -run Integration -v ./internal/collectors/postgresql/'
+}
 integration_tests() {
   # Testes de integração contra o PostgreSQL da VM (banco advisor_test, recriado a cada execução).
   # Os testes que precisam de Redis ficam "skipped" aqui (sem REDIS_URL): ver redis_integration_tests.
@@ -933,6 +1051,7 @@ if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
   step "publicação pela Cloudflare (hostnames públicos)" public_hosts
 fi
 step "postgresql: conexão; nenhum papel advisor_* superusuário ou com BYPASSRLS" postgres_checks
+step "coletor PostgreSQL: GRANT por script, db add e coleta real (PostgreSQL da VM em advisor_dev, só leitura; contêiner postgres:15)" postgresql_collector
 step "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests
 step "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests
 

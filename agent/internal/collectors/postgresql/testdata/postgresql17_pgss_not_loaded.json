@@ -1,0 +1,27 @@
+{
+  "description": "PostgreSQL 17 com a extensão criada mas fora do shared_preload_libraries",
+  "results": {
+    "postgresql.instance": [
+      {
+        "server_version_num": 170002,
+        "server_version": "17.2",
+        "login": "advisor_monitor",
+        "superuser": false,
+        "pg_monitor": true,
+        "pg_read_all_stats": true,
+        "in_recovery": true,
+        "database": "postgres",
+        "max_connections": 100,
+        "block_size": 8192,
+        "pgss_schema": "monitoramento",
+        "pgss_version": "1.11"
+      }
+    ],
+    "postgresql.databases": [{ "database": "postgres", "has_access": true }],
+    "postgresql.database_size": [{ "database": "postgres", "size_bytes": 7500000 }],
+    "postgresql.statements": {
+      "sqlstate": "55000",
+      "message": "pg_stat_statements must be loaded via \"shared_preload_libraries\""
+    }
+  }
+}

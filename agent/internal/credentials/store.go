@@ -37,11 +37,13 @@ type Entry struct {
 	Engine                 string         `json:"engine"`
 	Host                   string         `json:"host"`
 	Port                   int            `json:"port,omitempty"`
-	Instance               string         `json:"instance,omitempty"`
+	Instance               string         `json:"instance,omitempty"` // SQL Server: instância nomeada
+	Database               string         `json:"database,omitempty"` // PostgreSQL: banco da conexão
 	User                   string         `json:"user"`
 	Password               logging.Secret `json:"-"`
 	Encrypt                string         `json:"encrypt,omitempty"`
 	TrustServerCertificate bool           `json:"trustServerCertificate,omitempty"`
+	SSLMode                string         `json:"sslMode,omitempty"` // PostgreSQL
 	IntervalSeconds        int            `json:"intervalSeconds"`
 	AddedAt                time.Time      `json:"addedAt"`
 }
@@ -62,8 +64,8 @@ func (e Entry) Validate() error {
 	switch {
 	case !uuidRe.MatchString(e.InstanceRef):
 		return fmt.Errorf("instance-ref deve ser o UUID do banco cadastrado na plataforma, recebido %q", e.InstanceRef)
-	case e.Engine != "sqlserver":
-		return fmt.Errorf("engine %q ainda não suportada por este agente (disponível: sqlserver)", e.Engine)
+	case e.Engine != "sqlserver" && e.Engine != "postgresql":
+		return fmt.Errorf("engine %q ainda não suportada por este agente (disponíveis: sqlserver, postgresql)", e.Engine)
 	case e.IntervalSeconds < MinIntervalSeconds || e.IntervalSeconds > MaxIntervalSeconds:
 		return fmt.Errorf("intervalo de coleta deve ficar entre %d s e %d s", MinIntervalSeconds, MaxIntervalSeconds)
 	case e.Host == "" || e.User == "" || e.Password.Empty():

@@ -148,8 +148,8 @@ Sprint 1 acima. Sprint 2:
 - E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**. SQL Server: código pronto (T-60, T-64), Aguardando VM.
 - E09-11 Spike Oracle: `go-ora` × `godror` → relatório e decisão.
 - E09-12 Adapter Oracle com scripts próprios: `V$SESSION`, `V$SQL`, `V$SYSTEM_EVENT`, `V$SYSSTAT`, `V$LOCK`, tablespaces, CDB/PDB; **amostragem própria de sessões** no lugar de ASH (D-02) → ⛔ política RAC.
-- E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle).
-- E09-14 Detecção de capabilities e diagnóstico de permissões por engine. SQL Server: código pronto, Aguardando VM.
+- E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle). Código pronto (T-68, T-69), Aguardando VM.
+- E09-14 Detecção de capabilities e diagnóstico de permissões por engine. SQL Server e PostgreSQL: código pronto, Aguardando VM.
 - E09-15 mTLS (CA interna, CSR, rotação) → ⛔ ADR específica.
 - E09-16 Binário assinado, versionamento semântico, canal stable/beta. Pipeline de assinatura e verificação pronto (`scripts/signing/`, T-70, ADR-0006) → ⛔ certificado Authenticode e chave OpenPGP de release (P-25, P-26).
 - E09-17 Testes de resiliência (rede instável, banco caído, restart).
@@ -351,4 +351,18 @@ Versões: padrão **provisório** 2017–2025 (T-62, aguardando P-27). Testado c
 | Integração na VM | Aguardando VM | passo "coletor SQL Server" do `vm-test.sh`: contêineres oficiais 2017 e 2025 (Developer), login criado pelo script de GRANT, `db add` (sucesso e login sem GRANT com exit 3), `go test -tags integration` com coleta real, Query Store com carga e escrita recusada |
 
 O heartbeat leva o estado de cada coletor (`starting`/`ok`/`error`/`disabled`, último sucesso e último erro, até 200 entradas). **Pendente nesta sprint:** dashboard por instância; intervalo vindo da config remota (hoje vale o do cadastro local); autenticação integrada do Windows (sem senha) no `db add`.
+
+## 11. Status do coletor PostgreSQL (E09-13, D-14)
+
+Versões: padrão **provisório** 15–18 (T-67, aguardando P-27). Testado contra o PostgreSQL 17 da VM e o contêiner `postgres:15`.
+
+| Tarefa | Status | Validação |
+|---|---|---|
+| E09-13 Adapter PostgreSQL com scripts próprios | código pronto, Aguardando VM | `agent/scripts/postgresql/*.sql` (`pg_stat_activity`, bloqueios, `pg_stat_database`, tamanho, `pg_stat_statements` só se o cliente instalou) e `agent/internal/collectors/postgresql` com driver pgx (T-68), normalizado para o catálogo E10-01 (T-69). Texto das queries nunca lido; `RedactSQL` nas mensagens de erro. Testes com resultados gravados (17 ok com deltas de cache e de `pg_stat_statements`, 15 sem `pg_monitor`, 14 recusado, extensão não carregada, instância fora, senha errada) e teste de somente leitura dos scripts |
+| E09-14 Capabilities e permissões (PostgreSQL) | código pronto, Aguardando VM | versão, primário ou réplica, superusuário, `pg_monitor`, `pg_stat_statements` (schema e versão), bancos com `CONNECT`; `GRANT pg_monitor TO "login";` exato quando falta |
+| E09-22 `db add -engine postgresql` | código pronto, Aguardando VM | `-database`, `-sslmode`; mesmas garantias do SQL Server (só grava se tudo passar, senha fora da saída e do log) |
+| E09-23 Scripts do usuário de monitoramento (PostgreSQL) | código pronto, Aguardando VM | `agent/scripts/grants/postgresql/postgresql-{15,16,17,18}.sql` (psql); teste garante que concedem só `pg_monitor` e `CONNECT`, sem privilégio alto, com somente leitura e a trava do superusuário |
+| Integração na VM | Aguardando VM | passo "coletor PostgreSQL" do `vm-test.sh`: papel `advisor_monitor` criado pelo script de GRANT no PostgreSQL da VM (via `sudo -u postgres`; senha gerada em `ADVISOR_MONITOR_PASSWORD` no `.env`), `db add` e uma coleta de cada ciclo no `advisor_dev` (só leitura, sem carga); no contêiner `postgres:15`: GRANT por script, papel sem GRANT (exit 3), carga do "cliente" e média do `pg_stat_statements` |
+
+**Pendente:** dashboard por instância; intervalo vindo da config remota; diagnósticos específicos de PostgreSQL.
 

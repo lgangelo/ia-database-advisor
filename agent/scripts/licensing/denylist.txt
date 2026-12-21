@@ -18,6 +18,10 @@
 # objeto de catálogo que seja "pago" por si. Os scripts do coletor (E09-10) usam só DMVs, o
 # Query Store e a sessão system_health, presentes em todas as edições (Express inclusive);
 # nenhum item de SQL Server foi necessário até aqui.
+#
+# PostgreSQL: software livre, sem edição paga. Os scripts do coletor (E09-13) usam só visões do
+# catálogo e o pg_stat_statements quando o cliente já o instalou (contrib da própria distribuição).
+# Distribuições comerciais (ex.: EDB) não são alvo; nenhum item foi necessário.
 
 # --- Oracle Diagnostics Pack (AWR, ASH, ADDM) ---
 oracle DBA_HIST_*                    # Diagnostics Pack: repositório AWR

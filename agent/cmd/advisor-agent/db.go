@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"advisor/agent/internal/collectors/postgresql"
 	"advisor/agent/internal/collectors/sqlserver"
 	"advisor/agent/internal/config"
 	"advisor/agent/internal/credentials"
@@ -34,8 +35,9 @@ Comandos:
   remove   remove um banco cadastrado
   grants   mostra o script do usuário de monitoramento de uma versão
 
-Exemplo:
+Exemplos:
   advisor-agent db add -instance-ref <uuid do app> -name ERP -host sql01 -user advisor_monitor
+  advisor-agent db add -engine postgresql -instance-ref <uuid> -host pg01 -database app -user advisor_monitor
 
 A senha é pedida sem eco no terminal (ou lida da entrada padrão com -password-stdin) e fica
 só nesta máquina: DPAPI no Windows, arquivo 0600 no Linux. Nunca vai para a plataforma.
@@ -46,6 +48,13 @@ var (
 	stdinFile *os.File = os.Stdin
 	connect            = func(t sqlserver.Target) (sqlserver.Querier, func() error, error) {
 		db, err := sqlserver.Open(t)
+		if err != nil {
+			return nil, nil, err
+		}
+		return db, db.Close, nil
+	}
+	connectPG = func(t postgresql.Target) (postgresql.Querier, func() error, error) {
+		db, err := postgresql.Open(t)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -97,14 +106,16 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 	fs, cfgPath := newFlags("add", stderr)
 	ref := fs.String("instance-ref", "", "UUID do banco cadastrado na plataforma (obrigatório)")
 	name := fs.String("name", "", "nome para exibição (padrão: o servidor)")
-	engine := fs.String("engine", "sqlserver", "engine do banco (por enquanto só sqlserver)")
+	engine := fs.String("engine", "sqlserver", "engine do banco: sqlserver ou postgresql")
 	host := fs.String("host", "", "servidor (nome ou IP)")
-	port := fs.Int("port", 0, "porta TCP (padrão 1433; com -instance, a do SQL Browser)")
-	instance := fs.String("instance", "", "instância nomeada (opcional)")
+	port := fs.Int("port", 0, "porta TCP (padrão 1433 no SQL Server, 5432 no PostgreSQL)")
+	instance := fs.String("instance", "", "SQL Server: instância nomeada (opcional)")
+	database := fs.String("database", "", "PostgreSQL: banco da conexão (padrão postgres)")
+	sslmode := fs.String("sslmode", "", "PostgreSQL: disable, allow, prefer (padrão), require, verify-ca ou verify-full")
 	user := fs.String("user", "", "login de monitoramento")
 	pwStdin := fs.Bool("password-stdin", false, "ler a senha da primeira linha da entrada padrão")
-	encrypt := fs.String("encrypt", sqlserver.EncryptTrue, "criptografia: true, strict ou false")
-	trust := fs.Bool("trust-server-certificate", false, "aceitar certificado não verificável (só para teste)")
+	encrypt := fs.String("encrypt", "", "SQL Server: criptografia true (padrão), strict ou false")
+	trust := fs.Bool("trust-server-certificate", false, "SQL Server: aceitar certificado não verificável (só para teste)")
 	interval := fs.Duration("interval", time.Minute, "intervalo de coleta (15s a 1h)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -117,7 +128,24 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 		*name = *host
 	}
 	e := credentials.Entry{InstanceRef: strings.TrimSpace(*ref), Name: *name, Engine: *engine, Host: *host, Port: *port}
-	e.Instance, e.User, e.Encrypt, e.TrustServerCertificate = *instance, *user, *encrypt, *trust
+	e.User = *user
+	switch *engine {
+	case "sqlserver":
+		if *database != "" || *sslmode != "" {
+			fmt.Fprintln(stderr, "-database e -sslmode são só do PostgreSQL")
+			return exitUsage
+		}
+		if *encrypt == "" {
+			*encrypt = sqlserver.EncryptTrue
+		}
+		e.Instance, e.Encrypt, e.TrustServerCertificate = *instance, *encrypt, *trust
+	case "postgresql":
+		if *instance != "" || *encrypt != "" || *trust {
+			fmt.Fprintln(stderr, "-instance, -encrypt e -trust-server-certificate são só do SQL Server (no PostgreSQL use -sslmode)")
+			return exitUsage
+		}
+		e.Database, e.SSLMode = *database, *sslmode
+	}
 	e.IntervalSeconds = int(interval.Seconds())
 	e.AddedAt = time.Now().UTC().Truncate(time.Second)
 
@@ -137,7 +165,7 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
-	if err := targetOf(e).Validate(); err != nil {
+	if err := validateTarget(e); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
@@ -201,6 +229,9 @@ func dbList(args []string, stdout, stderr io.Writer) int {
 		if e.Port != 0 {
 			where += fmt.Sprintf(",%d", e.Port)
 		}
+		if e.Engine == "postgresql" {
+			where = fmt.Sprintf("%s:%d/%s", e.Host, cmpOr(e.Port, 5432), cmpOr(e.Database, "postgres"))
+		}
 		fmt.Fprintf(stdout, "%s  %-20s  %-9s  %s  login %s  a cada %s\n", e.InstanceRef, e.Name, e.Engine, where, e.User, e.Interval())
 	}
 	return exitOK
@@ -232,23 +263,53 @@ func dbRemove(args []string, stdout, stderr io.Writer) int {
 func dbGrants(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("advisor-agent db grants", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	version := fs.Int("version", 2022, "versão do SQL Server: 2017, 2019, 2022 ou 2025")
+	engine := fs.String("engine", "sqlserver", "sqlserver ou postgresql")
+	version := fs.Int("version", 0, "SQL Server: 2017, 2019, 2022 ou 2025 (padrão 2022); PostgreSQL: 15 a 18 (padrão 17)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
-	majors := map[int]int{2017: 14, 2019: 15, 2022: 16, 2025: 17}
-	major, ok := majors[*version]
-	if !ok {
-		fmt.Fprintln(stderr, "versão não suportada; use 2017, 2019, 2022 ou 2025")
+	var text string
+	switch *engine {
+	case "sqlserver":
+		majors := map[int]int{2017: 14, 2019: 15, 2022: 16, 2025: 17}
+		major, ok := majors[cmpOr(*version, 2022)]
+		if !ok {
+			fmt.Fprintln(stderr, "versão não suportada; use 2017, 2019, 2022 ou 2025")
+			return exitUsage
+		}
+		s, err := sqlserver.GrantScriptFor(major)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailure
+		}
+		text = s.Text
+	case "postgresql":
+		v := cmpOr(*version, 17)
+		if v < postgresql.MinSupportedMajor {
+			fmt.Fprintf(stderr, "PostgreSQL %d não é suportado; use %d a %d\n", v, postgresql.MinSupportedMajor, postgresql.MaxTestedMajor)
+			return exitUsage
+		}
+		s, err := postgresql.GrantScriptFor(v)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailure
+		}
+		text = s.Text
+	default:
+		fmt.Fprintln(stderr, "engine desconhecida; use sqlserver ou postgresql")
 		return exitUsage
 	}
-	g, err := sqlserver.GrantScriptFor(major)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitFailure
-	}
-	fmt.Fprint(stdout, g.Text)
+	fmt.Fprint(stdout, text)
 	return exitOK
+}
+
+// cmpOr devolve v, ou def quando v é o valor zero.
+func cmpOr[T comparable](v, def T) T {
+	var zero T
+	if v == zero {
+		return def
+	}
+	return v
 }
 
 func readPassword(fromStdin bool, user string, stderr io.Writer) (string, error) {
@@ -286,6 +347,18 @@ func readLine(r io.Reader) (string, error) {
 	return strings.TrimRight(string(b), "\r"), nil
 }
 
+// validateTarget confere os parâmetros de conexão da engine.
+func validateTarget(e credentials.Entry) error {
+	if e.Engine == "postgresql" {
+		return pgTargetOf(e).Validate()
+	}
+	return targetOf(e).Validate()
+}
+
+func pgTargetOf(e credentials.Entry) postgresql.Target {
+	return postgresql.Target{Host: e.Host, Port: e.Port, Database: e.Database, User: e.User, Password: e.Password, SSLMode: e.SSLMode}
+}
+
 func targetOf(e credentials.Entry) sqlserver.Target {
 	t := sqlserver.Target{Host: e.Host, Port: e.Port, Instance: e.Instance, User: e.User, Password: e.Password}
 	t.Encrypt, t.TrustServerCertificate = e.Encrypt, e.TrustServerCertificate
@@ -294,6 +367,13 @@ func targetOf(e credentials.Entry) sqlserver.Target {
 
 // check testa conexão, versão, permissões e uma coleta real, imprimindo o relatório.
 func check(e credentials.Entry, w io.Writer) int {
+	if e.Engine == "postgresql" {
+		return checkPostgreSQL(e, w)
+	}
+	return checkSQLServer(e, w)
+}
+
+func checkSQLServer(e credentials.Entry, w io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	q, closeFn, err := connect(targetOf(e))

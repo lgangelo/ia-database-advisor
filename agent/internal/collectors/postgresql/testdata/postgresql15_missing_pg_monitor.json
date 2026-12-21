@@ -1,0 +1,42 @@
+{
+  "description": "PostgreSQL 15 com login sem pg_monitor e sem pg_stat_statements",
+  "results": {
+    "postgresql.instance": [
+      {
+        "server_version_num": 150010,
+        "server_version": "15.10",
+        "login": "monitor\"teste",
+        "superuser": false,
+        "pg_monitor": false,
+        "pg_read_all_stats": false,
+        "in_recovery": false,
+        "database": "postgres",
+        "max_connections": 100,
+        "block_size": 8192,
+        "pgss_schema": null,
+        "pgss_version": null
+      }
+    ],
+    "postgresql.databases": [{ "database": "postgres", "has_access": true }],
+    "postgresql.sessions": [
+      {
+        "database": "postgres",
+        "active_sessions": 0,
+        "connections_total": 2,
+        "connections_max": 100
+      }
+    ],
+    "postgresql.locks": [{ "database": "postgres", "blocked_sessions": 0 }],
+    "postgresql.stat_database": [
+      {
+        "database": "postgres",
+        "transactions": 50,
+        "blks_read": 1,
+        "blks_hit": 9,
+        "read_bytes": 8192,
+        "deadlocks": 0
+      }
+    ],
+    "postgresql.database_size": [{ "database": "postgres", "size_bytes": 7500000 }]
+  }
+}

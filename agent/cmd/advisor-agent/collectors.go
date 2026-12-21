@@ -4,9 +4,12 @@ import (
 	"log/slog"
 
 	"advisor/agent/internal/app"
+	"advisor/agent/internal/collectors/postgresql"
 	"advisor/agent/internal/collectors/sqlserver"
 	"advisor/agent/internal/config"
 	"advisor/agent/internal/credentials"
+	"advisor/agent/internal/payload"
+	"advisor/agent/internal/scheduler"
 )
 
 // registerCollectors liga ao scheduler os coletores dos bancos cadastrados com "db add".
@@ -22,34 +25,64 @@ func registerCollectors(a *app.App, cfg config.Config, log *slog.Logger, version
 	}
 	var closers []func() error
 	for _, e := range entries {
-		if e.Engine != "sqlserver" {
+		var (
+			closeDB func() error
+			tasks   []scheduler.Task
+			status  func() []payload.CollectorStatus
+			err     error
+		)
+		switch e.Engine {
+		case "sqlserver":
+			closeDB, tasks, status, err = sqlServerTasks(a, e, log, version)
+		case "postgresql":
+			closeDB, tasks, status, err = postgreSQLTasks(a, e, log, version)
+		default:
 			log.Warn("engine ainda não suportada; banco ignorado", "instance_ref", e.InstanceRef, "engine", e.Engine)
 			continue
 		}
-		db, err := sqlserver.Open(targetOf(e))
 		if err != nil {
-			log.Error("banco ignorado: parâmetros de conexão inválidos", "instance_ref", e.InstanceRef, "err", err)
+			log.Error("banco ignorado", "instance_ref", e.InstanceRef, "engine", e.Engine, "err", err)
 			continue
 		}
-		col, err := sqlserver.New(sqlserver.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log})
-		if err != nil {
-			_ = db.Close()
-			log.Error("banco ignorado", "instance_ref", e.InstanceRef, "err", err)
-			continue
-		}
+		closers = append(closers, closeDB)
 		ok := true
-		for _, t := range col.Tasks(a.Store(), version, e.Interval()) {
+		for _, t := range tasks {
 			if err := a.AddTask(t); err != nil {
 				log.Error("banco ignorado", "instance_ref", e.InstanceRef, "err", err)
 				ok = false
 				break
 			}
 		}
-		closers = append(closers, db.Close)
 		if ok {
-			a.Session().AddCollectorStatus(col.HeartbeatStatuses)
-			log.Info("coletor SQL Server registrado", "instance_ref", e.InstanceRef, "name", e.Name, "interval", e.Interval().String())
+			a.Session().AddCollectorStatus(status)
+			log.Info("coletor registrado", "engine", e.Engine, "instance_ref", e.InstanceRef, "name", e.Name, "interval", e.Interval().String())
 		}
 	}
 	return closers
+}
+
+func sqlServerTasks(a *app.App, e credentials.Entry, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
+	db, err := sqlserver.Open(targetOf(e))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	col, err := sqlserver.New(sqlserver.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log})
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, nil, err
+	}
+	return db.Close, col.Tasks(a.Store(), version, e.Interval()), col.HeartbeatStatuses, nil
+}
+
+func postgreSQLTasks(a *app.App, e credentials.Entry, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
+	db, err := postgresql.Open(pgTargetOf(e))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	col, err := postgresql.New(postgresql.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log})
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, nil, err
+	}
+	return db.Close, col.Tasks(a.Store(), version, e.Interval()), col.HeartbeatStatuses, nil
 }

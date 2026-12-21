@@ -211,6 +211,12 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
   (teste que recusa INSERT/UPDATE/DELETE/DDL/EXEC/USE/SET…); login de monitoramento com o mínimo
   por versão, nunca sysadmin (T-65); o Query Store só é lido, nunca ligado. Métricas sem SQL, session
   id ou dado de negócio: só contagens, tempos e tamanhos com os rótulos `database` e `wait_class`.
+- **Coletor PostgreSQL só lê** (E09-13, T-69): mesma regra dos scripts (teste também recusa funções
+  que escrevem, leem arquivo do servidor ou zeram estatísticas); sessão com
+  `default_transaction_read_only`, `statement_timeout` e `lock_timeout`; papel só com `pg_monitor`
+  e `CONNECT`, nunca superusuário; extensão nunca instalada. O texto das queries dos clientes não é
+  lido (`pg_stat_statements(false)`, sem a coluna `query` do `pg_stat_activity`), e mensagens de
+  erro do servidor passam por `RedactSQL` (literais e números viram `?`) antes de log ou heartbeat.
 - **Senhas dos bancos** (E09-22, T-63): digitadas sem eco no servidor do agente, nunca por argumento
   nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com arquivo 0600; erros do driver
   passam por um filtro que remove a senha; `db list` não mostra senha.

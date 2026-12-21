@@ -1,0 +1,22 @@
+{
+  "description": "PostgreSQL 14: fora do suporte da comunidade (padrão provisório T-67)",
+  "results": {
+    "postgresql.instance": [
+      {
+        "server_version_num": 140015,
+        "server_version": "14.15",
+        "login": "advisor_monitor",
+        "superuser": false,
+        "pg_monitor": true,
+        "pg_read_all_stats": true,
+        "in_recovery": false,
+        "database": "postgres",
+        "max_connections": 100,
+        "block_size": 8192,
+        "pgss_schema": null,
+        "pgss_version": null
+      }
+    ],
+    "postgresql.databases": [{ "database": "postgres", "has_access": true }]
+  }
+}

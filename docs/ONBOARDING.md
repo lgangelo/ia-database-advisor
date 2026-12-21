@@ -106,6 +106,34 @@ Passo a passo no servidor do agente:
 4. O `db add` conecta, mostra versão, edição e bancos com Query Store, confere as permissões e roda uma coleta de teste. Se faltar permissão, mostra o comando exato (ex.: `GRANT CONNECT ANY DATABASE TO [advisor_monitor];`) e **não grava nada** (código de saída 3). Só grava quando tudo passa.
 5. Reiniciar o serviço do agente. Outros comandos: `db test`, `db list` (sem senha), `db remove`.
 
+### 2.2 PostgreSQL — usuário de monitoramento e `db add` (E09-13, E09-22, E09-23)
+
+Versões suportadas: **15, 16, 17 e 18** — padrão provisório até a decisão P-27 (DECISIONS T-67). PostgreSQL 14 e anteriores são recusados com mensagem clara.
+
+Permissões por versão (as mesmas em todas; nenhuma dá acesso a dados de tabela, nenhuma é superusuário):
+
+| Versão | Permissões | Quem pode rodar o script | Script |
+|---|---|---|---|
+| 15 | `pg_monitor`, `CONNECT` no banco da conexão | superusuário (ou `CREATEROLE` com `pg_monitor`) | `agent/scripts/grants/postgresql/postgresql-15.sql` |
+| 16 | `pg_monitor`, `CONNECT` no banco da conexão | superusuário (ou `CREATEROLE` com `ADMIN OPTION` em `pg_monitor`) | `agent/scripts/grants/postgresql/postgresql-16.sql` |
+| 17 | `pg_monitor`, `CONNECT` no banco da conexão | idem 16 | `agent/scripts/grants/postgresql/postgresql-17.sql` |
+| 18 | `pg_monitor`, `CONNECT` no banco da conexão | idem 16 | `agent/scripts/grants/postgresql/postgresql-18.sql` |
+
+Por quê: `pg_monitor` reúne `pg_read_all_stats` (ver o estado das sessões de todos os usuários em `pg_stat_activity`, o tamanho de bancos sem `CONNECT` e as estatísticas do `pg_stat_statements`), `pg_read_all_settings` e `pg_stat_scan_tables`. O script também deixa o papel com `default_transaction_read_only`, `statement_timeout = 15s`, `lock_timeout = 1s` e `CONNECTION LIMIT 5`, e recusa mexer num papel existente que seja superusuário. O `pg_stat_statements` só é lido se o cliente já o instalou (e carregou em `shared_preload_libraries`): o agente nunca instala extensão. O texto das queries nunca é lido.
+
+Passo a passo no servidor do agente:
+
+1. Mostrar o script da versão: `advisor-agent db grants -engine postgresql -version 17`.
+2. Um superusuário executa (o psql cuida das aspas; a senha pode ter qualquer caractere):
+   `psql -v ON_ERROR_STOP=1 -v ADVISOR_LOGIN=advisor_monitor -v ADVISOR_PASSWORD='<senha forte>' -v ADVISOR_DATABASE=<banco> -f postgresql-17.sql`
+   Com `log_statement = ddl` ou `all`, o comando com a senha vai para o log do servidor: use uma senha provisória e troque depois com `\password advisor_monitor`.
+3. Liberar o endereço do agente no `pg_hba.conf` para esse papel, com `scram-sha-256`.
+4. Cadastrar o banco (senha sem eco; em automação, `-password-stdin`):
+   `advisor-agent db add -engine postgresql -instance-ref <id do banco no app> -name ERP -host pg01 -database <banco> -user advisor_monitor`
+   Opções: `-port` (padrão 5432), `-database` (padrão `postgres`; todas as visões usadas cobrem a instância inteira a partir desse banco), `-sslmode disable|allow|prefer|require|verify-ca|verify-full` (padrão `prefer`, como o libpq), `-interval` (15 s a 1 h, padrão 60 s).
+5. O `db add` conecta, mostra versão, primário ou réplica e se há `pg_stat_statements`, confere `pg_monitor` e roda uma coleta de teste. Se faltar, mostra o comando exato (ex.: `GRANT pg_monitor TO "advisor_monitor";`) e **não grava nada** (código de saída 3).
+6. Reiniciar o serviço do agente.
+
 Códigos de saída do `db`: 0 ok · 1 conexão ou coleta falhou · 2 uso inválido · 3 falta permissão ou versão/edição não suportada.
 
 ---

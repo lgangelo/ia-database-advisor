@@ -1,0 +1,9 @@
+{
+  "description": "senha errada",
+  "results": {
+    "*": {
+      "sqlstate": "28P01",
+      "message": "password authentication failed for user \"advisor_monitor\""
+    }
+  }
+}
