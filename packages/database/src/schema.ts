@@ -20,6 +20,8 @@ export const users = advisor.table('users', {
   status: text('status').notNull().default('active'),
   failedLoginCount: integer('failed_login_count').notNull().default(0),
   lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  /** Início da janela do teto global de falhas de login (migration 0008). */
+  failedWindowStartedAt: timestamp('failed_window_started_at', { withTimezone: true }),
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

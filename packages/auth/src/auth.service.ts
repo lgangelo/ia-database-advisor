@@ -11,7 +11,7 @@ import {
   type ListSessionsResponse,
   type RevokeOtherSessionsResponse,
 } from '@advisor/contracts';
-import { AppError, type Clock, type Logger, isUuid, newId } from '@advisor/core';
+import { AppError, type Clock, type Logger, ipRateLimitKey, isUuid, newId } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type pg from 'pg';
 import {
@@ -22,7 +22,7 @@ import {
   verifyPassword,
 } from './crypto';
 import { AccessTokenService } from './jwt';
-import { AuthPolicy } from './policy';
+import { AuthPolicy, type AuthPolicyValues, pairLockoutSec } from './policy';
 import type { EmailOutbox, RequestMeta } from './ports';
 
 export interface AuthServiceDeps {
@@ -33,7 +33,7 @@ export interface AuthServiceDeps {
   jwtSecret: string;
   /** URL pública do app, para montar links (ex.: verificação de e-mail). */
   appUrl: string;
-  policy?: typeof AuthPolicy;
+  policy?: AuthPolicyValues;
 }
 
 export interface IssuedSession {
@@ -80,7 +80,7 @@ function toUser(row: Pick<UserRow, 'id' | 'email' | 'name' | 'email_verified_at'
 /** Casos de uso de identidade. Não conhece HTTP: cookies e CSRF ficam na camada da API. */
 export class AuthService {
   private readonly tokens: AccessTokenService;
-  private readonly policy: typeof AuthPolicy;
+  private readonly policy: AuthPolicyValues;
 
   constructor(private readonly deps: AuthServiceDeps) {
     this.policy = deps.policy ?? AuthPolicy;
@@ -363,6 +363,7 @@ export class AuthService {
       const updated = await client.query(
         `UPDATE users
             SET password_hash = $2, failed_login_count = 0, locked_until = NULL,
+                failed_window_started_at = NULL,
                 email_verified_at = COALESCE(email_verified_at, $3), updated_at = $3
           WHERE id = $1 AND status = 'active'`,
         [userId, passwordHash, now],
@@ -377,6 +378,11 @@ export class AuthService {
       await client.query(
         `UPDATE password_reset_tokens SET used_at = $2 WHERE user_id = $1 AND used_at IS NULL`,
         [userId, now],
+      );
+      // Quem controla a caixa postal recupera o acesso de qualquer IP: zera os bloqueios.
+      await client.query(
+        `UPDATE login_failures SET failed_count = 0, locked_until = NULL WHERE user_id = $1`,
+        [userId],
       );
       const revoked = await client.query(
         `UPDATE sessions SET revoked_at = $2, revoked_reason = 'password_reset'
@@ -404,6 +410,8 @@ export class AuthService {
     );
     const user = rows[0];
     const now = this.now();
+    // IPv6 conta pelo /64; sem IP conhecido, todas as tentativas caem na mesma chave.
+    const ipKey = meta.ip ? ipRateLimitKey(meta.ip) : '';
 
     const fail = async (reason: string, userId: string | null) => {
       await withTenant(this.deps.pool, {}, ({ client }) =>
@@ -423,33 +431,50 @@ export class AuthService {
       await burnPasswordCheck(input.password);
       throw await fail('unknown_email', null);
     }
-    // Conta bloqueada ou desativada: mesma resposta genérica, sem revelar o estado da conta.
-    if (user.status !== 'active' || (user.locked_until && user.locked_until > now)) {
+    if (user.status !== 'active') {
       await burnPasswordCheck(input.password);
-      throw await fail(user.status !== 'active' ? 'account_inactive' : 'account_locked', user.id);
+      throw await fail('account_inactive', user.id);
+    }
+    // Bloqueios: o do par (conta, IP) e o teto global da conta, que não vale para IPs que já
+    // entraram nessa conta. Mesma resposta genérica em todos os casos.
+    const { rows: state } = await this.deps.pool.query<{
+      pair_locked_until: Date | null;
+      known: boolean;
+    }>(
+      `SELECT (SELECT locked_until FROM login_failures WHERE user_id = $1 AND ip_key = $2)
+                AS pair_locked_until,
+              EXISTS (SELECT 1 FROM login_known_ips WHERE user_id = $1 AND ip_key = $2) AS known`,
+      [user.id, ipKey],
+    );
+    const pairLockedUntil = state[0]?.pair_locked_until ?? null;
+    const knownIp = state[0]?.known === true;
+    if (pairLockedUntil && pairLockedUntil > now) {
+      await burnPasswordCheck(input.password);
+      throw await fail('ip_locked', user.id);
+    }
+    if (!knownIp && user.locked_until && user.locked_until > now) {
+      await burnPasswordCheck(input.password);
+      throw await fail('account_locked', user.id);
     }
     if (!(await verifyPassword(user.password_hash, input.password))) {
-      // Incremento atômico no banco: tentativas em paralelo não se sobrescrevem (mesma regra de
-      // nextLockoutState: ao atingir o limite, bloqueia e zera o contador).
-      const lockedUntil = new Date(now.getTime() + this.policy.lockoutSec * 1000);
-      const { rows: upd } = await this.deps.pool.query<{ locked: boolean }>(
-        `UPDATE users
-            SET failed_login_count = CASE WHEN failed_login_count + 1 >= $2 THEN 0
-                                          ELSE failed_login_count + 1 END,
-                locked_until = CASE WHEN failed_login_count + 1 >= $2 THEN $3 ELSE locked_until END,
-                updated_at = $4
-          WHERE id = $1
-          RETURNING locked_until IS NOT NULL AND locked_until > $4 AS locked`,
-        [user.id, this.policy.maxFailedLogins, lockedUntil, now],
-      );
-      throw await fail(upd[0]?.locked ? 'wrong_password_locked' : 'wrong_password', user.id);
+      throw await fail(await this.recordLoginFailure(user, ipKey, now, meta), user.id);
     }
 
     return withTenant(this.deps.pool, {}, async ({ client }) => {
+      // O teto global não é zerado aqui: um ataque em andamento continua contido para IPs novos.
+      await client.query(`UPDATE users SET last_login_at = $2, updated_at = $2 WHERE id = $1`, [
+        user.id,
+        now,
+      ]);
       await client.query(
-        `UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = $2, updated_at = $2
-          WHERE id = $1`,
-        [user.id, now],
+        `UPDATE login_failures SET failed_count = 0, locked_until = NULL
+          WHERE user_id = $1 AND ip_key = $2`,
+        [user.id, ipKey],
+      );
+      await client.query(
+        `INSERT INTO login_known_ips (user_id, ip_key, last_success_at) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, ip_key) DO UPDATE SET last_success_at = EXCLUDED.last_success_at`,
+        [user.id, ipKey, now],
       );
       const session = await this.createSession(client, toUser(user), newId(), meta);
       await recordAudit(client, {
@@ -690,6 +715,74 @@ export class AuthService {
         role: m.role as MeResponse['memberships'][number]['role'],
       })),
     };
+  }
+
+  /**
+   * Senha errada: conta a falha no par (conta, IP) e no teto global da conta, cada um numa única
+   * instrução SQL (tentativas em paralelo contam todas). Devolve o motivo para a auditoria.
+   */
+  private async recordLoginFailure(
+    user: Pick<UserRow, 'id'>,
+    ipKey: string,
+    now: Date,
+    meta: RequestMeta,
+  ): Promise<string> {
+    const p = this.policy;
+    const { rows: pair } = await this.deps.pool.query<{ failed_count: number }>(
+      `INSERT INTO login_failures (user_id, ip_key, failed_count, last_failed_at)
+       VALUES ($1, $2, 1, $3)
+       ON CONFLICT (user_id, ip_key) DO UPDATE
+         SET failed_count = CASE WHEN login_failures.last_failed_at <= $4 THEN 1
+                                 ELSE login_failures.failed_count + 1 END,
+             last_failed_at = EXCLUDED.last_failed_at
+       RETURNING failed_count`,
+      [user.id, ipKey, now, new Date(now.getTime() - p.pairFailureMemorySec * 1000)],
+    );
+    const pairCount = pair[0]?.failed_count ?? 1;
+    const delaySec = pairLockoutSec(pairCount, p);
+    if (delaySec > 0) {
+      // GREATEST ignora NULL; nunca encurta um bloqueio já maior (corrida entre tentativas).
+      await this.deps.pool.query(
+        `UPDATE login_failures SET locked_until = GREATEST(locked_until, $3)
+          WHERE user_id = $1 AND ip_key = $2`,
+        [user.id, ipKey, new Date(now.getTime() + delaySec * 1000)],
+      );
+    }
+
+    const windowStart = new Date(now.getTime() - p.accountFailureWindowSec * 1000);
+    const { rows: acc } = await this.deps.pool.query<{ failed_login_count: number }>(
+      `UPDATE users
+          SET failed_login_count = CASE WHEN failed_window_started_at IS NULL
+                                          OR failed_window_started_at <= $2 THEN 1
+                                        ELSE failed_login_count + 1 END,
+              failed_window_started_at = CASE WHEN failed_window_started_at IS NULL
+                                                OR failed_window_started_at <= $2 THEN $3
+                                              ELSE failed_window_started_at END,
+              updated_at = $3
+        WHERE id = $1
+        RETURNING failed_login_count`,
+      [user.id, windowStart, now],
+    );
+    const accountCount = acc[0]?.failed_login_count ?? 0;
+    if (accountCount === p.accountMaxFailedLogins) {
+      // Exatamente no teto (uma vez por janela): bloqueia IPs desconhecidos e alerta.
+      await this.deps.pool.query(
+        `UPDATE users SET locked_until = GREATEST(locked_until, $2) WHERE id = $1`,
+        [user.id, new Date(now.getTime() + p.accountLockoutSec * 1000)],
+      );
+      this.deps.logger.warn(
+        {
+          alert: 'auth.login_account_ceiling',
+          userId: user.id,
+          failures: accountCount,
+          windowSec: p.accountFailureWindowSec,
+          requestId: meta.requestId,
+        },
+        'muitas senhas erradas para a mesma conta: IPs desconhecidos bloqueados',
+      );
+      return 'wrong_password_account_ceiling';
+    }
+    return delaySec > 0 ? 'wrong_password_ip_locked' : 'wrong_password';
   }
 
   private async createSession(

@@ -45,7 +45,7 @@ CREATE POLICY tenant_isolation ON <t>
    | memberships | org ativa **ou** as do próprio usuário | só a org ativa |
    | invitations | org ativa **ou** quem tem o hash do token | org ativa (UPDATE também pelo hash, mas só para registrar o aceite: trigger da migration `0007`) |
    | audit_logs | org ativa | org ativa ou evento global (`organization_id` NULL); sem UPDATE/DELETE |
-   | users, sessions, email_verification_tokens | sem RLS (identidade global); acesso restrito ao módulo `auth` | — |
+   | users, sessions, email_verification_tokens, login_failures, login_known_ips | sem RLS (identidade global); acesso restrito ao módulo `auth` | — |
 3. **Papéis de banco**: `advisor_migrator` (dono do schema, roda migrations) e `advisor_app` (DML apenas, **sem** `BYPASSRLS`). Operações sistêmicas cross-tenant (ex.: job de expiração de trial) usarão um papel `advisor_system` dedicado, auditado, usado somente pelo worker (**ainda não criado**).
 4. **Testes**: `packages/database/src/rls.int.test.ts` prova o RLS como única barreira (consultas diretas como `advisor_app`, sem a aplicação); `apps/api/src/tenant-isolation.int.test.ts` prova, por HTTP, que os 5 papéis da org A recebem 404 em todos os endpoints da org B.
 

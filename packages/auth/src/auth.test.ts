@@ -2,7 +2,7 @@ import { FixedClock } from '@advisor/core';
 import { describe, expect, it } from 'vitest';
 import { generateToken, hashPassword, hashToken, verifyPassword } from './crypto';
 import { AccessTokenService } from './jwt';
-import { AuthPolicy, nextLockoutState } from './policy';
+import { AuthPolicy, pairLockoutSec } from './policy';
 
 const SECRET = 'x'.repeat(40);
 
@@ -24,13 +24,21 @@ describe('crypto', () => {
   });
 });
 
-describe('nextLockoutState', () => {
-  const now = new Date('2026-12-20T12:00:00Z');
-  it('conta tentativas até o limite e então bloqueia por 15 min, zerando o contador', () => {
-    expect(nextLockoutState(0, now)).toEqual({ failedCount: 1, lockedUntil: null });
-    const locked = nextLockoutState(AuthPolicy.maxFailedLogins - 1, now);
-    expect(locked.failedCount).toBe(0);
-    expect(locked.lockedUntil?.toISOString()).toBe('2026-12-20T12:15:00.000Z');
+describe('pairLockoutSec (bloqueio por conta + IP)', () => {
+  it('sem atraso abaixo do limite; depois dobra a partir de 30 s até 15 min', () => {
+    const delays = Array.from({ length: 13 }, (_, i) => pairLockoutSec(i));
+    expect(delays).toEqual([0, 0, 0, 0, 0, 30, 60, 120, 240, 480, 900, 900, 900]);
+    expect(AuthPolicy.maxFailedLogins).toBe(5);
+  });
+
+  it('não estoura com contadores enormes', () => {
+    expect(pairLockoutSec(10_000)).toBe(AuthPolicy.pairLockoutMaxSec);
+  });
+
+  it('o teto global por conta é bem mais alto que o limite por IP', () => {
+    expect(AuthPolicy.accountMaxFailedLogins).toBeGreaterThanOrEqual(
+      10 * AuthPolicy.maxFailedLogins,
+    );
   });
 });
 

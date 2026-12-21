@@ -14,19 +14,40 @@ export const AuthPolicy = {
   passwordResetTtlSec: 60 * 60,
   /** Intervalo mínimo entre e-mails de redefinição para a mesma conta (evita bombardeio). */
   passwordResetCooldownSec: 60,
+  /**
+   * Bloqueio por par (conta, IP de origem; IPv6 pelo /64): a partir desta falha seguida vinda do
+   * mesmo IP, aquele IP espera antes de tentar de novo. Outros IPs não são afetados, então quem só
+   * sabe o e-mail da vítima não a tranca para fora.
+   */
   maxFailedLogins: 5,
-  lockoutSec: 15 * 60,
+  /** Primeiro atraso do par; dobra a cada falha seguinte, até `pairLockoutMaxSec`. */
+  pairLockoutBaseSec: 30,
+  pairLockoutMaxSec: 15 * 60,
+  /** Falhas de um par sem novas falhas por este tempo são esquecidas. */
+  pairFailureMemorySec: 24 * 60 * 60,
+  /**
+   * Teto global por conta (qualquer IP): ao atingir, gera alerta no log e bloqueia por
+   * `accountLockoutSec` só os IPs que nunca tiveram login bem-sucedido nessa conta.
+   */
+  accountMaxFailedLogins: 50,
+  accountFailureWindowSec: 60 * 60,
+  accountLockoutSec: 60 * 60,
 } as const;
 
-/** Após uma senha errada: novo contador e, se atingiu o limite, até quando a conta fica bloqueada. */
-export function nextLockoutState(
+export type AuthPolicyValues = { readonly [K in keyof typeof AuthPolicy]: number };
+
+/**
+ * Atraso do par (conta, IP) depois de `failedCount` falhas seguidas: 0 abaixo do limite; depois
+ * 30 s, 1 min, 2 min, 4 min, 8 min e então 15 min a cada nova falha.
+ */
+export function pairLockoutSec(
   failedCount: number,
-  now: Date,
-  policy: Pick<typeof AuthPolicy, 'maxFailedLogins' | 'lockoutSec'> = AuthPolicy,
-): { failedCount: number; lockedUntil: Date | null } {
-  const next = failedCount + 1;
-  if (next >= policy.maxFailedLogins) {
-    return { failedCount: 0, lockedUntil: new Date(now.getTime() + policy.lockoutSec * 1000) };
-  }
-  return { failedCount: next, lockedUntil: null };
+  policy: Pick<
+    AuthPolicyValues,
+    'maxFailedLogins' | 'pairLockoutBaseSec' | 'pairLockoutMaxSec'
+  > = AuthPolicy,
+): number {
+  if (failedCount < policy.maxFailedLogins) return 0;
+  const doublings = Math.min(failedCount - policy.maxFailedLogins, 30);
+  return Math.min(policy.pairLockoutBaseSec * 2 ** doublings, policy.pairLockoutMaxSec);
 }

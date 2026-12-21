@@ -5,7 +5,7 @@ import { resetSchema, testPools } from '@advisor/database/testing';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AuthService } from './auth.service';
-import { AuthPolicy } from './policy';
+import { AuthPolicy, pairLockoutSec } from './policy';
 
 const { migrator, app } = testPools();
 const clock = new FixedClock('2026-12-20T12:00:00Z');
@@ -129,29 +129,106 @@ describe('login, bloqueio e sessão', () => {
     });
   });
 
-  it('bloqueia após 5 senhas erradas, inclusive para a senha certa, e libera após 15 min', async () => {
+  it('bloqueia o par (conta, IP) após 5 senhas erradas, sem trancar a conta para outros IPs', async () => {
     await auth.register({
       email: 'duda@exemplo.test',
       password: 'senha-muito-segura',
       name: 'Duda',
     });
+    const atacante = { ip: '198.51.100.9' };
     for (let i = 0; i < AuthPolicy.maxFailedLogins; i++) {
       await expect(
-        auth.login({ email: 'duda@exemplo.test', password: `errada-${i}-xxxxx` }),
+        auth.login({ email: 'duda@exemplo.test', password: `errada-${i}-xxxxx` }, atacante),
       ).rejects.toBeTruthy();
     }
+    // Do IP do atacante, nem a senha certa entra (mesma resposta genérica).
     await expect(
-      auth.login({ email: 'duda@exemplo.test', password: 'senha-muito-segura' }),
-    ).rejects.toMatchObject({
-      code: 'AUTH_INVALID_CREDENTIALS',
-    });
-    clock.advance((AuthPolicy.lockoutSec + 1) * 1000);
+      auth.login({ email: 'duda@exemplo.test', password: 'senha-muito-segura' }, atacante),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+    // A dona da conta, de outro IP, entra normalmente.
+    const s = await auth.login(
+      { email: 'duda@exemplo.test', password: 'senha-muito-segura' },
+      { ip: '203.0.113.50' },
+    );
+    expect(s.user.email).toBe('duda@exemplo.test');
+    // O atraso do atacante é curto e progressivo: passa depois de pairLockoutSec(5).
+    clock.advance((pairLockoutSec(AuthPolicy.maxFailedLogins) + 1) * 1000);
     try {
-      const s = await auth.login({ email: 'duda@exemplo.test', password: 'senha-muito-segura' });
-      expect(s.user.email).toBe('duda@exemplo.test');
+      const s2 = await auth.login(
+        { email: 'duda@exemplo.test', password: 'senha-muito-segura' },
+        atacante,
+      );
+      expect(s2.user.email).toBe('duda@exemplo.test');
     } finally {
       clock.set('2026-12-20T12:00:00Z');
     }
+  });
+
+  it('IPv6: trocar de endereço dentro do mesmo /64 não escapa do bloqueio do par', async () => {
+    await auth.register({ email: 'v6@exemplo.test', password: 'senha-muito-segura', name: 'V6' });
+    for (let i = 0; i < AuthPolicy.maxFailedLogins; i++) {
+      await expect(
+        auth.login(
+          { email: 'v6@exemplo.test', password: `errada-${i}-xxxxx` },
+          { ip: `2001:db8:7:7::${i + 1}` },
+        ),
+      ).rejects.toBeTruthy();
+    }
+    await expect(
+      auth.login(
+        { email: 'v6@exemplo.test', password: 'senha-muito-segura' },
+        { ip: '2001:db8:7:7:abcd::1' },
+      ),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+  });
+
+  it('teto global por conta: alerta e bloqueia IPs novos, mas não o IP que já entrou', async () => {
+    // Teto baixo só neste teste (o padrão é AuthPolicy.accountMaxFailedLogins).
+    const alerts: string[] = [];
+    const strict = new AuthService({
+      pool: app,
+      clock,
+      logger: createLogger({
+        name: 'auth-test',
+        destination: new Writable({
+          write: (c, _e, cb) => void (alerts.push(String(c)), cb()),
+        }),
+      }),
+      outbox: { enqueue: async (job) => void sent.push(job) },
+      jwtSecret: 'segredo-de-teste-com-mais-de-32-caracteres',
+      appUrl: 'http://app.localhost',
+      policy: { ...AuthPolicy, accountMaxFailedLogins: 6 },
+    });
+    await strict.register({
+      email: 'teto@exemplo.test',
+      password: 'senha-muito-segura',
+      name: 'T',
+    });
+    const casa = { ip: '203.0.113.77' };
+    await strict.login({ email: 'teto@exemplo.test', password: 'senha-muito-segura' }, casa);
+    // 6 IPs diferentes, uma falha cada: nenhum par chega ao limite, mas a conta chega ao teto.
+    for (let i = 0; i < 6; i++) {
+      await expect(
+        strict.login(
+          { email: 'teto@exemplo.test', password: `errada-${i}-xxxxx` },
+          { ip: `198.51.100.${i + 10}` },
+        ),
+      ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+    }
+    expect(alerts.some((l) => l.includes('auth.login_account_ceiling'))).toBe(true);
+    // IP novo, mesmo com a senha certa: bloqueado.
+    await expect(
+      strict.login(
+        { email: 'teto@exemplo.test', password: 'senha-muito-segura' },
+        { ip: '192.0.2.1' },
+      ),
+    ).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+    // IP que já entrou nessa conta: continua entrando.
+    const s = await strict.login(
+      { email: 'teto@exemplo.test', password: 'senha-muito-segura' },
+      casa,
+    );
+    expect(s.user.email).toBe('teto@exemplo.test');
   });
 
   it('tentativas erradas em paralelo também contam todas para o bloqueio', async () => {
