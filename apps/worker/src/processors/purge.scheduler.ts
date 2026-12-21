@@ -1,5 +1,9 @@
 import type { Logger } from '@advisor/core';
-import { createPool, purgeClosedOrganizations } from '@advisor/database';
+import {
+  createPool,
+  purgeClosedOrganizations,
+  purgeExpiredIngestionBatches,
+} from '@advisor/database';
 import {
   Inject,
   Injectable,
@@ -68,12 +72,16 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
   /** Uma execução por vez neste processo; erros são registrados e a próxima rodada tenta de novo. */
   runOnce(): Promise<void> {
     if (!this.pool) return Promise.resolve();
-    this.running ??= purgeClosedOrganizations(this.pool)
-      .then((ids) => {
+    const pool = this.pool;
+    this.running ??= purgeClosedOrganizations(pool)
+      .then(async (ids) => {
         if (ids.length) {
           this.logger.info({ organizations: ids }, 'organizações encerradas apagadas');
         }
         this.logger.info({ purged: ids.length }, 'expurgo de organizações verificado');
+        // Recibos de lotes de telemetria com mais de 7 dias (migration 0004).
+        const batches = await purgeExpiredIngestionBatches(pool);
+        if (batches) this.logger.info({ batches }, 'recibos de telemetria vencidos apagados');
       })
       .catch((err: unknown) => {
         if (PENDING_MIGRATION_CODES.has(pgCode(err) ?? '')) {

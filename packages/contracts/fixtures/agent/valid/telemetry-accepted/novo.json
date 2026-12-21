@@ -2,5 +2,6 @@
   "schemaVersion": 1,
   "batchId": "0193f6c3-aaaa-7bbb-8ccc-dddddddddddd",
   "duplicate": false,
-  "samples": 2
+  "samples": 2,
+  "droppedSamples": 0
 }

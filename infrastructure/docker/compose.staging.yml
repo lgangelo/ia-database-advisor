@@ -60,6 +60,8 @@ services:
     command:
       - '-storageDataPath=/storage'
       - '-retentionPeriod=${VM_RETENTION:-30d}'
+      # Reenvio de lote após falha parcial não duplica amostras (T-36).
+      - '-dedup.minScrapeInterval=1s'
       - '-httpListenAddr=:8428'
     volumes:
       - vm-data:/storage
@@ -134,6 +136,12 @@ services:
       TRUST_PROXY: 'loopback, uniquelocal'
       TRUST_CF_CONNECTING_IP: 'true'
       METRICS_PUSH_URL: http://victoriametrics:8428
+      # Agent Gateway (Sprint 3): chave que cifra as credenciais dos agentes (T-32).
+      AGENT_CREDENTIAL_KEY: ${AGENT_CREDENTIAL_KEY:?defina AGENT_CREDENTIAL_KEY no .env.staging (openssl rand -base64 32)}
+      # Telemetria dos agentes vai para o mesmo VictoriaMetrics, com organization_id injetado (T-36).
+      VICTORIAMETRICS_URL: http://victoriametrics:8428
+      # Instalador real chega na Sprint 4; até lá a tela avisa que ainda não está disponível.
+      AGENT_INSTALLER_AVAILABLE: ${AGENT_INSTALLER_AVAILABLE:-false}
     networks: [edge, backend, backend-egress]
     <<: [*hardening, *database]
     deploy: { resources: { limits: { memory: 512m } } }
@@ -144,7 +152,7 @@ services:
     labels:
       - 'traefik.enable=true'
       - 'traefik.docker.network=advisor-staging_edge'
-      - 'traefik.http.routers.stg-api.rule=Host(`${STAGING_APP_HOST:-app.staging.localhost}`) && PathPrefix(`/api/`)'
+      - 'traefik.http.routers.stg-api.rule=Host(`${STAGING_APP_HOST:-app.staging.localhost}`) && (PathPrefix(`/api/`) || PathPrefix(`/agent/`))'
       - 'traefik.http.routers.stg-api.entrypoints=web,tunnel'
       - 'traefik.http.services.stg-api.loadbalancer.server.port=3000'
 
@@ -177,7 +185,7 @@ services:
     labels:
       - 'traefik.enable=true'
       - 'traefik.docker.network=advisor-staging_edge'
-      - 'traefik.http.routers.stg-app.rule=Host(`${STAGING_APP_HOST:-app.staging.localhost}`) && !PathPrefix(`/api/`)'
+      - 'traefik.http.routers.stg-app.rule=Host(`${STAGING_APP_HOST:-app.staging.localhost}`) && !PathPrefix(`/api/`) && !PathPrefix(`/agent/`)'
       - 'traefik.http.routers.stg-app.entrypoints=web,tunnel'
       - 'traefik.http.services.stg-app.loadbalancer.server.port=3000'
 

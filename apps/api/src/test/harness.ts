@@ -3,6 +3,7 @@ import type { AuthService, EmailOutbox } from '@advisor/auth';
 import type { OrganizationsService } from '@advisor/organizations';
 import { FixedClock, createLogger } from '@advisor/core';
 import type { HttpMetrics } from '@advisor/monitoring';
+import type { MetricsWriter } from '@advisor/telemetry';
 import type { DynamicModule } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type pg from 'pg';
@@ -31,6 +32,7 @@ export interface StartOptions {
   /** Ex.: sem limite nas suítes de integração, que criam muitos usuários do mesmo IP. */
   rateLimitStore?: RateLimitStore;
   httpMetrics?: HttpMetrics;
+  metricsWriter?: MetricsWriter;
 }
 
 /** Store que nunca limita (só para testes). */
@@ -58,6 +60,8 @@ export async function startTestApp(opts: StartOptions = {}): Promise<Harness> {
     JWT_SECRET: 'segredo-de-teste-com-mais-de-32-caracteres',
     APP_URL: 'http://app.localhost',
     COOKIE_SECURE: 'true',
+    // Chave fixa só de teste (32 bytes em base64).
+    AGENT_CREDENTIAL_KEY: Buffer.alloc(32, 7).toString('base64'),
     ...opts.env,
   });
   const pool =
@@ -85,6 +89,7 @@ export async function startTestApp(opts: StartOptions = {}): Promise<Harness> {
     ...(opts.authService ? { authService: opts.authService } : {}),
     ...(opts.orgsService ? { orgsService: opts.orgsService } : {}),
     ...(opts.httpMetrics ? { httpMetrics: opts.httpMetrics } : {}),
+    ...(opts.metricsWriter ? { metricsWriter: opts.metricsWriter } : {}),
     extraModules: opts.extraModules ?? [],
   });
   return { app, logs, state, clock };

@@ -1,0 +1,89 @@
+import { z } from 'zod';
+import { agentArchSchema, agentOsSchema, databaseEngineSchema } from '../agent/common';
+import { collectorStatusSchema } from '../agent/heartbeat';
+
+/**
+ * API de usuário para agentes e bancos (E09-02, E09-18): `/api/v1/orgs/:orgId/agents/...`.
+ * O agente em si fala por `/agent/v1` (contrato em `../agent`).
+ */
+
+export const createAgentRequestSchema = z.object({
+  name: z.string().trim().min(2, 'mínimo de 2 caracteres').max(80, 'máximo de 80 caracteres'),
+  os: agentOsSchema,
+});
+export type CreateAgentRequest = z.infer<typeof createAgentRequestSchema>;
+
+/**
+ * Status derivado (nunca gravado à mão):
+ * - pending_install: pré-cadastrado, ainda sem enrollment;
+ * - online: heartbeat dentro de 3 intervalos;
+ * - offline: já conectou, mas o heartbeat atrasou;
+ * - revoked: revogado no app (credencial não vale mais).
+ */
+export const agentStatusSchema = z.enum(['pending_install', 'online', 'offline', 'revoked']);
+export type AgentStatus = z.infer<typeof agentStatusSchema>;
+
+export const agentSummarySchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  os: agentOsSchema,
+  status: agentStatusSchema,
+  hostname: z.string().nullable(),
+  arch: agentArchSchema.nullable(),
+  osVersion: z.string().nullable(),
+  agentVersion: z.string().nullable(),
+  enrolledAt: z.string().nullable(),
+  lastHeartbeatAt: z.string().nullable(),
+  createdAt: z.string(),
+  revokedAt: z.string().nullable(),
+  /** Comando gerado e ainda não usado (só a validade; o token não é mostrado de novo). */
+  pendingEnrollmentExpiresAt: z.string().nullable(),
+  /** Último heartbeat: buffer e coletores. `null` antes do primeiro. */
+  heartbeat: z
+    .object({
+      uptimeSeconds: z.number(),
+      bufferBytes: z.number(),
+      bufferOldestAt: z.string().nullable(),
+      droppedBatches: z.number(),
+      collectors: z.array(collectorStatusSchema),
+    })
+    .nullable(),
+});
+export type AgentSummary = z.infer<typeof agentSummarySchema>;
+
+/**
+ * Resposta de `POST /orgs/:orgId/agents/:agentId/enrollments`. O token aparece só aqui, uma vez.
+ * O instalador (`install.sh`/`install.ps1`) é da Sprint 4: `installer.available` diz se a URL do
+ * comando já responde; enquanto for `false`, a tela avisa e não finge que o comando funciona.
+ */
+export const agentEnrollmentResponseSchema = z.object({
+  agentId: z.uuid(),
+  enrollmentToken: z.string(),
+  expiresAt: z.string(),
+  installCommands: z.object({ linux: z.string(), windows: z.string() }),
+  installer: z.object({ available: z.boolean(), message: z.string() }),
+});
+export type AgentEnrollmentResponse = z.infer<typeof agentEnrollmentResponseSchema>;
+
+export const instanceEnvironmentSchema = z.enum(['production', 'staging', 'development', 'other']);
+export type InstanceEnvironment = z.infer<typeof instanceEnvironmentSchema>;
+
+export const createInstanceRequestSchema = z.object({
+  name: z.string().trim().min(2, 'mínimo de 2 caracteres').max(120),
+  engine: databaseEngineSchema,
+  environment: instanceEnvironmentSchema,
+  /** Vazio = padrão da organização. Limitado pela política (mínimo) e pelo contrato (15–3600). */
+  collectionIntervalSeconds: z.number().int().min(15).max(3600).nullable().optional(),
+});
+export type CreateInstanceRequest = z.infer<typeof createInstanceRequestSchema>;
+
+export const databaseInstanceSchema = z.object({
+  id: z.uuid(),
+  agentId: z.uuid(),
+  name: z.string(),
+  engine: databaseEngineSchema,
+  environment: instanceEnvironmentSchema,
+  collectionIntervalSeconds: z.number().nullable(),
+  createdAt: z.string(),
+});
+export type DatabaseInstance = z.infer<typeof databaseInstanceSchema>;

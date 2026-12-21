@@ -150,6 +150,10 @@ const MESSAGES: Record<string, string> = {
   INVITATION_ALREADY_PENDING: 'Já existe um convite pendente para este e-mail.',
   CSRF_INVALID: 'A página ficou desatualizada. Recarregue e tente de novo.',
   NOT_FOUND: 'Não encontrado.',
+  AGENT_NAME_TAKEN: 'Já existe um servidor com este nome.',
+  AGENT_REVOKED: 'Este agente foi revogado.',
+  ENTITLEMENT_LIMIT_EXCEEDED: 'O limite do seu plano para este recurso foi atingido.',
+  ENTITLEMENT_FEATURE_LOCKED: 'Este recurso não está liberado para a sua organização.',
 };
 
 export function errorMessage(err: unknown): string {

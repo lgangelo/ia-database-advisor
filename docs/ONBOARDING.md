@@ -18,6 +18,10 @@ App ─ Agentes ─ [ Novo agente ]
 
 ### 1.1 Comandos gerados (exemplo; domínio ainda pendente)
 
+> **Sprint 3:** o app já cadastra o servidor e gera estes comandos (com `--url`/`-Url` da API) com token
+> real de uso único. O instalador (`install.sh`/`install.ps1`) chega na Sprint 4; até lá a tela avisa
+> que o comando ainda não instala nada (`AGENT_INSTALLER_AVAILABLE=false`, T-37).
+
 **Linux** (systemd; x86_64 e arm64):
 
 ```bash

@@ -46,12 +46,12 @@ export function Notice({
   kind = 'info',
   children,
 }: {
-  kind?: 'info' | 'error';
+  kind?: 'info' | 'warning' | 'error';
   children: ReactNode;
 }) {
   return (
     <div
-      className={kind === 'error' ? 'notice error' : 'notice'}
+      className={kind === 'info' ? 'notice' : `notice ${kind}`}
       role={kind === 'error' ? 'alert' : 'status'}
     >
       {/* Um só filho flex: texto, negrito e links fluem juntos (sem virar colunas). */}

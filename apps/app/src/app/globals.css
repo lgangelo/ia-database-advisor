@@ -1423,3 +1423,68 @@ main.onboarding {
 .checklist .is-skipped .check {
   border-style: dashed;
 }
+
+/* ================================================================ Servidores e agentes (E09-18) */
+.notice.warning {
+  border-color: var(--color-notice-border);
+  background: var(--color-notice-bg);
+  color: var(--color-notice-text);
+}
+
+.notice.warning::before {
+  background: var(--color-warning);
+  box-shadow: 0 0 0 4px var(--color-notice-bg);
+}
+
+.agent-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.agent-status::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--color-text-subtle);
+}
+
+.agent-status-online::before {
+  background: var(--color-success);
+}
+
+.agent-status-offline::before {
+  background: var(--color-warning);
+}
+
+.agent-status-revoked {
+  color: var(--color-text-subtle);
+}
+
+.agent-status-revoked::before {
+  background: var(--color-danger);
+}
+
+pre.command {
+  margin: var(--space-3) 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+td.actions {
+  white-space: nowrap;
+}
+
+td.actions button + button {
+  margin-left: var(--space-2);
+}

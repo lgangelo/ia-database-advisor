@@ -1,6 +1,6 @@
 'use client';
 
-import type { Member, Page } from '@advisor/contracts';
+import type { AgentSummary, Member, Page } from '@advisor/contracts';
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { api } from '@/lib/api';
@@ -8,13 +8,14 @@ import { ROLE_LABELS, canManageMembers } from '@/lib/roles';
 import { inviteSkippedKey, inviteStepState } from '@/lib/workspace';
 
 /**
- * Visão geral da organização. Servidores e diagnósticos ainda não existem: aparecem como
- * "em desenvolvimento", nunca com números inventados.
+ * Visão geral da organização. Diagnósticos e o instalador do agente ainda não existem: aparecem
+ * como "em desenvolvimento", nunca com números inventados.
  */
 export function Overview() {
   const { org } = useWorkspace();
   const [members, setMembers] = useState<number | null>(null);
   const [skipped, setSkipped] = useState(false);
+  const [agents, setAgents] = useState<AgentSummary[] | null>(null);
 
   useEffect(() => {
     if (!org) return;
@@ -23,6 +24,10 @@ export function Overview() {
       .get<Page<Member>>(`/orgs/${encodeURIComponent(org.id)}/members?limit=100`)
       .then((res) => setMembers(res.items.length))
       .catch(() => setMembers(null));
+    api
+      .get<{ items: AgentSummary[] }>(`/orgs/${encodeURIComponent(org.id)}/agents`)
+      .then((res) => setAgents(res.items.filter((a) => a.status !== 'revoked')))
+      .catch(() => setAgents(null));
   }, [org]);
 
   if (!org) return null;
@@ -50,9 +55,17 @@ export function Overview() {
 
       <ul className="stats" aria-label="Resumo">
         <li className="stat">
-          <span className="stat-label">Servidores monitorados</span>
-          <span className="stat-value is-empty">—</span>
-          <span className="stat-note">Instalação do agente em desenvolvimento.</span>
+          <span className="stat-label">Agentes online</span>
+          {agents && agents.length > 0 ? (
+            <span className="stat-value">
+              {agents.filter((a) => a.status === 'online').length} de {agents.length}
+            </span>
+          ) : (
+            <span className="stat-value is-empty">—</span>
+          )}
+          <a className="stat-note" href={`${base}/servidores`}>
+            {agents && agents.length > 0 ? 'Ver servidores →' : 'Cadastrar servidor →'}
+          </a>
         </li>
         <li className="stat">
           <span className="stat-label">Achados abertos</span>
@@ -119,10 +132,13 @@ export function Overview() {
             <span>
               <strong>Instalar o agente</strong>
               <span className="muted">
-                Um comando para Linux ou Windows, com usuário somente leitura no banco.
+                O cadastro do servidor e o comando para Linux ou Windows já existem; o instalador
+                ainda está em desenvolvimento.
               </span>
             </span>
-            <span className="soon">em desenvolvimento</span>
+            <a className="button-link" href={`${base}/servidores`}>
+              Cadastrar servidor
+            </a>
           </li>
           <li className="is-soon">
             <span className="check" aria-hidden="true">

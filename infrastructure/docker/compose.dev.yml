@@ -121,7 +121,7 @@ services:
     networks: [backend-egress]
     restart: 'no'
 
-  # API (S1-08+). Mesma origem do app: Traefik envia app.localhost/api/* para cá.
+  # API (S1-08+). Mesma origem do app: Traefik envia app.localhost/api/* e /agent/* (Agent Gateway) para cá.
   api:
     build:
       context: ../..
@@ -143,6 +143,12 @@ services:
       TRUST_CF_CONNECTING_IP: 'true'
       # Métricas (E01-24): push pela rede interna; nada de /metrics no Traefik ou no túnel.
       METRICS_PUSH_URL: http://victoriametrics:8428
+      # Agent Gateway (Sprint 3): chave que cifra as credenciais dos agentes (T-32).
+      AGENT_CREDENTIAL_KEY: ${AGENT_CREDENTIAL_KEY:?defina AGENT_CREDENTIAL_KEY no .env (openssl rand -base64 32)}
+      # Telemetria dos agentes vai para o mesmo VictoriaMetrics, com organization_id injetado (T-36).
+      VICTORIAMETRICS_URL: http://victoriametrics:8428
+      # Instalador real chega na Sprint 4; até lá a tela avisa que ainda não está disponível.
+      AGENT_INSTALLER_AVAILABLE: ${AGENT_INSTALLER_AVAILABLE:-false}
     extra_hosts: ['host.docker.internal:host-gateway']
     networks: [edge, backend, backend-egress]
     depends_on:
@@ -151,7 +157,7 @@ services:
     labels:
       - 'traefik.enable=true'
       - 'traefik.docker.network=advisor-dev_edge'
-      - 'traefik.http.routers.api.rule=(Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)) && PathPrefix(`/api/`)'
+      - 'traefik.http.routers.api.rule=(Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)) && (PathPrefix(`/api/`) || PathPrefix(`/agent/`))'
       - 'traefik.http.routers.api.entrypoints=web,tunnel'
       - 'traefik.http.services.api.loadbalancer.server.port=3000'
     restart: unless-stopped
@@ -166,7 +172,7 @@ services:
     labels:
       - 'traefik.enable=true'
       # Exclui /api/ explicitamente: a divisão app × API não depende de prioridade entre routers.
-      - 'traefik.http.routers.app.rule=(Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)) && !PathPrefix(`/api/`)'
+      - 'traefik.http.routers.app.rule=(Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)) && !PathPrefix(`/api/`) && !PathPrefix(`/agent/`)'
       - 'traefik.http.routers.app.entrypoints=web,tunnel'
       - 'traefik.http.services.app.loadbalancer.server.port=3000'
     restart: unless-stopped

@@ -162,6 +162,8 @@ API e worker precisam da **mesma** regra de negócio (ex.: processamento de webh
 | **billing** | Product, Plan, PlanVersion, PlanFeature, PlanLimit, Coupon, Customer, Subscription, SubscriptionItem, SubscriptionHistory, Invoice, CheckoutSession | catálogo, trial, máquina de estados de assinatura, eventos `subscription.changed` | processar pagamento, decidir acesso a feature |
 | **payments** | Payment, PaymentAttempt, BillingEvent (webhook bruto), ProviderCustomerMapping | `PaymentProvider` (createCustomer, createCheckout, getSubscription, cancelSubscription, refundPayment, verifyWebhook), eventos `payment.*` | mudar estado de assinatura diretamente |
 | **entitlements** | EntitlementSnapshot (por org), UsageRecord | `check(org, feature)`, `consume(org, limit, n)` atômico, recálculo em `subscription.changed` | conhecer nomes de planos ou gateways |
+
+Estado na Sprint 3: `packages/agents` (enrollment, HMAC, heartbeat, config), `packages/instances` (cadastro mínimo de banco), `packages/telemetry` (ingestão → VictoriaMetrics, limites, idempotência) e `packages/entitlements` (porta com política "piloto" de configuração, T-33) existem; `MetricsQueryService`, snapshots e consumo de cota ainda não. As rotas `/agent/v1` (ADR-0004) ficam em `apps/api/src/agents/`.
 | **onboarding** | OnboardingProgress (passos declarativos) | checklist derivado | criar agentes ou instâncias |
 | **notifications** | NotificationChannel, NotificationLog | envio por porta (e-mail etc.) | decidir quando alertar (recebe eventos) |
 

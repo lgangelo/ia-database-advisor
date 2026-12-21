@@ -124,7 +124,29 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
   de URL (o registro recusa esses nomes; o `vm-test.sh` procura UUID no rótulo `route`). O log de falha
   de envio não inclui a URL.
 
-## 8. IA e bancos dos clientes (princípio, ainda não implementado)
+## 8. Agentes (Sprint 3)
+
+- **Enrollment**: token `aet_` de 256 bits, uso único, 1 h (`AGENT_ENROLLMENT_TTL_SEC`), só o SHA-256 no
+  banco; aparece uma vez na resposta (`Cache-Control: no-store`). Gerar novo comando revoga o anterior.
+  Reuso de token já usado é recusado (`401`) e registrado como `agent.enrollment_reused` na auditoria.
+- **Credencial**: segredo individual de 256 bits, cifrado com AES-256-GCM (`AGENT_CREDENTIAL_KEY`, fora do
+  banco; T-32). O enroll de novo (reinstalação) desativa a credencial anterior. Revogar no app corta a
+  credencial na chamada seguinte.
+- **Cada chamada** é assinada (ADV1-HMAC-SHA256, T-31): método, caminho, timestamp, nonce e hash dos bytes
+  do corpo. Janela de ±5 min, nonce de uso único no Redis (10 min), comparação em tempo constante. A
+  organização e o agente vêm só da assinatura: rótulos `organization_id`, `agent_id`, `instance_id` etc.
+  enviados pelo agente são recusados, e o banco precisa ser do próprio agente.
+- **Nunca em log**: o segredo, o token de enrollment e a assinatura não vão para log nem para a auditoria
+  (só o fingerprint da credencial). O logger já redige `authorization`, `token`, `secret` e
+  `credential`; os testes de integração e o `vm-test.sh` procuram o segredo nos logs.
+- **Isolamento**: RLS em todas as tabelas novas, inclusive no contexto do próprio agente (T-34); FKs
+  compostas `(organization_id, agent_id)` impedem referência cruzada entre organizações; séries no
+  VictoriaMetrics sempre com `organization_id` injetado pelo backend.
+- **Limites** (política piloto, T-33): corpo ≤ 1 MiB (≤ 8 MiB descomprimido), lotes por minuto por agente,
+  amostras por lote e séries por banco; limite por IP nas rotas do agente.
+- A rota `/agent/` é servida pelo Traefik na mesma origem do app; não há cookie nem CSRF nesse namespace.
+
+## 9. IA e bancos dos clientes (princípio, ainda não implementado)
 
 A IA **nunca** acessa bancos de clientes. O agente local coleta, mascara literais de SQL e envia por
 HTTPS de saída; o motor de regras gera os achados; a IA só explica achados já calculados. A

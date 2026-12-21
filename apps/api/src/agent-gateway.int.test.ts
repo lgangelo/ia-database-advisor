@@ -1,0 +1,466 @@
+/**
+ * Sprint 3 — Agent Gateway ponta a ponta: HTTP real + PostgreSQL real (advisor_app, sem BYPASSRLS).
+ * Pré-cadastro → comando com token de uso único → enrollment → heartbeat assinado → config remota
+ * → ingestão (com escrita capturada) → revogação. E o isolamento entre organizações em cada passo.
+ */
+import { randomBytes } from 'node:crypto';
+import { sha256Hex, signAgentRequest } from '@advisor/agents';
+import type { EmailJob } from '@advisor/contracts';
+import { FixedClock, newId } from '@advisor/core';
+import { runMigrations, withTenant } from '@advisor/database';
+import { resetSchema, testPools } from '@advisor/database/testing';
+import { MemoryMetricsWriter } from '@advisor/telemetry';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type Harness, startTestApp, unlimitedRateLimitStore } from './test/harness';
+
+const { migrator, app: appPool } = testPools();
+const sent: EmailJob[] = [];
+const writer = new MemoryMetricsWriter();
+let h: Harness;
+const http = () => request(h.app.getHttpServer());
+
+interface Session {
+  cookie: string;
+  csrf: string;
+}
+const headers = (s: Session) => ({ Cookie: s.cookie, 'X-CSRF-Token': s.csrf });
+const lastLink = () =>
+  new URL(sent.findLast((j) => j.data.verificationUrl)!.data.verificationUrl!).searchParams.get(
+    'token',
+  )!;
+
+async function signUp(email: string): Promise<Session> {
+  await http()
+    .post('/api/v1/auth/register')
+    .send({ email, password: 'senha-muito-segura', name: email })
+    .expect(202);
+  await http().post('/api/v1/auth/verify-email').send({ token: lastLink() }).expect(204);
+  const res = await http()
+    .post('/api/v1/auth/login')
+    .send({ email, password: 'senha-muito-segura' })
+    .expect(200);
+  const raw = res.headers['set-cookie'] as unknown as string[];
+  const pick = (n: string) => raw.find((c) => c.startsWith(`${n}=`))!.split(';')[0]!;
+  return {
+    cookie: [pick('adv_access'), pick('adv_csrf')].join('; '),
+    csrf: pick('adv_csrf').split('=')[1]!,
+  };
+}
+
+async function createOrg(s: Session, name: string): Promise<string> {
+  const res = await http().post('/api/v1/orgs').set(headers(s)).send({ name }).expect(201);
+  return res.body.organization.id;
+}
+
+interface Credential {
+  agentId: string;
+  secret: string;
+}
+
+/** Requisição assinada como o agente Go faria (T-31). */
+function signed(
+  cred: Credential,
+  method: 'get' | 'post',
+  path: string,
+  body?: unknown,
+  nonce?: string,
+) {
+  const bytes = body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body));
+  const timestamp = String(Math.floor(h.clock.now().getTime() / 1000));
+  const n = nonce ?? randomBytes(16).toString('base64url');
+  const signature = signAgentRequest(cred.secret, {
+    method,
+    target: path,
+    timestamp,
+    nonce: n,
+    bodySha256Hex: sha256Hex(bytes),
+  });
+  const client = http();
+  const req = (method === 'get' ? client.get(path) : client.post(path))
+    .set('Authorization', `Agent ${cred.agentId}.${signature}`)
+    .set('X-Agent-Timestamp', timestamp)
+    .set('X-Agent-Nonce', n);
+  return body === undefined
+    ? req
+    : req.set('Content-Type', 'application/json').send(bytes.toString());
+}
+
+const enrollBody = (token: string) => ({
+  schemaVersion: 1,
+  enrollmentToken: token,
+  agent: { hostname: 'db-erp-01', os: 'linux', arch: 'amd64', version: '0.1.0' },
+});
+
+const heartbeatBody = {
+  schemaVersion: 1,
+  agentVersion: '0.1.0',
+  hostname: 'db-erp-01',
+  uptimeSeconds: 42,
+  configVersion: null,
+  buffer: { bytes: 0, oldestAt: null, droppedBatches: 0 },
+  collectors: [],
+};
+
+function telemetry(instanceRef: string, batchId = newId()) {
+  return {
+    schemaVersion: 1,
+    batchId,
+    sentAt: h.clock.now().toISOString(),
+    agentVersion: '0.1.0',
+    items: [
+      {
+        instanceRef,
+        collector: 'sqlserver.sessions',
+        collectedAt: new Date(h.clock.now().getTime() - 5000).toISOString().replace(/\.\d+Z$/, 'Z'),
+        metrics: [
+          {
+            name: 'db_active_sessions',
+            type: 'gauge',
+            value: 7,
+            unit: 'sessions',
+            labels: { database: 'erp' },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+let ownerA: Session, ownerB: Session;
+let orgA: string, orgB: string;
+
+beforeAll(async () => {
+  await resetSchema(migrator);
+  await runMigrations(migrator);
+  h = await startTestApp({
+    pool: appPool,
+    clock: new FixedClock(new Date()),
+    rateLimitStore: unlimitedRateLimitStore,
+    emailOutbox: { enqueue: async (j) => void sent.push(j) },
+    metricsWriter: writer,
+  });
+  ownerA = await signUp('gw-owner-a@exemplo.test');
+  ownerB = await signUp('gw-owner-b@exemplo.test');
+  orgA = await createOrg(ownerA, 'Gateway A');
+  orgB = await createOrg(ownerB, 'Gateway B');
+}, 60_000);
+
+afterAll(async () => {
+  await h?.app.close();
+  await appPool.end();
+  await migrator.end();
+});
+
+async function preRegister(s: Session, orgId: string, name: string) {
+  const agent = await http()
+    .post(`/api/v1/orgs/${orgId}/agents`)
+    .set(headers(s))
+    .send({ name, os: 'linux' })
+    .expect(201);
+  expect(agent.body.status).toBe('pending_install');
+  const enrollment = await http()
+    .post(`/api/v1/orgs/${orgId}/agents/${agent.body.id}/enrollments`)
+    .set(headers(s))
+    .expect(201);
+  return { agentId: agent.body.id as string, enrollment: enrollment.body };
+}
+
+async function enroll(token: string): Promise<Credential> {
+  const res = await http()
+    .post('/agent/v1/enroll')
+    .set('Content-Type', 'application/json')
+    .send(JSON.stringify(enrollBody(token)))
+    .expect(201);
+  return { agentId: res.body.agentId, secret: res.body.credential.secret };
+}
+
+describe('Agent Gateway — fluxo completo', () => {
+  let cred: Credential;
+  let instanceId: string;
+
+  it('pré-cadastro gera o comando com token de uso único e aviso honesto do instalador', async () => {
+    const { agentId, enrollment } = await preRegister(ownerA, orgA, 'Servidor ERP');
+    expect(enrollment.enrollmentToken).toMatch(/^aet_/);
+    expect(enrollment.installCommands.linux).toContain(`--token ${enrollment.enrollmentToken}`);
+    expect(enrollment.installCommands.windows).toContain(`-Token ${enrollment.enrollmentToken}`);
+    expect(enrollment.installer.available).toBe(false);
+
+    // Gerar novo comando revoga o anterior.
+    const again = await http()
+      .post(`/api/v1/orgs/${orgA}/agents/${agentId}/enrollments`)
+      .set(headers(ownerA))
+      .expect(201);
+    await http()
+      .post('/agent/v1/enroll')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify(enrollBody(enrollment.enrollmentToken)))
+      .expect(401);
+
+    cred = await enroll(again.body.enrollmentToken);
+    expect(cred.agentId).toBe(agentId);
+
+    // Uso único: reaproveitar o comando é recusado e vira alerta na auditoria da organização.
+    const reuse = await http()
+      .post('/agent/v1/enroll')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify(enrollBody(again.body.enrollmentToken)))
+      .expect(401);
+    expect(reuse.body.code).toBe('AGENT_ENROLLMENT_INVALID');
+    const audit = await http()
+      .get(`/api/v1/orgs/${orgA}/audit-logs`)
+      .set(headers(ownerA))
+      .expect(200);
+    const actions = audit.body.items.map((i: { action: string }) => i.action);
+    expect(actions).toEqual(
+      expect.arrayContaining(['agent.created', 'agent.enrolled', 'agent.enrollment_reused']),
+    );
+    // Nem o token nem o segredo vão para a auditoria ou para o log.
+    const dump = JSON.stringify(audit.body) + JSON.stringify(h.logs);
+    expect(dump).not.toContain(cred.secret);
+    expect(dump).not.toContain(again.body.enrollmentToken);
+  });
+
+  it('o segredo fica cifrado no banco (nem em claro, nem em hash simples)', async () => {
+    const { rows } = await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+      client.query<{ secret_ciphertext: Buffer }>(
+        'SELECT secret_ciphertext FROM agent_credentials',
+      ),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.secret_ciphertext.toString('utf8')).not.toContain(cred.secret);
+  });
+
+  it('heartbeat assinado deixa o agente online', async () => {
+    const res = await signed(cred, 'post', '/agent/v1/heartbeat', heartbeatBody).expect(200);
+    expect(res.body.configVersion).toMatch(/^[a-f0-9]{32}$/);
+    const agent = await http()
+      .get(`/api/v1/orgs/${orgA}/agents/${cred.agentId}`)
+      .set(headers(ownerA))
+      .expect(200);
+    expect(agent.body).toMatchObject({
+      status: 'online',
+      hostname: 'db-erp-01',
+      agentVersion: '0.1.0',
+    });
+    expect(agent.body.heartbeat.uptimeSeconds).toBe(42);
+  });
+
+  it('anti-replay: o mesmo nonce não vale duas vezes; corpo adulterado não confere', async () => {
+    const nonce = randomBytes(16).toString('base64url');
+    await signed(cred, 'post', '/agent/v1/heartbeat', heartbeatBody, nonce).expect(200);
+    const replay = await signed(cred, 'post', '/agent/v1/heartbeat', heartbeatBody, nonce).expect(
+      401,
+    );
+    expect(replay.body.code).toBe('AGENT_REPLAY');
+
+    const timestamp = String(Math.floor(h.clock.now().getTime() / 1000));
+    const n = randomBytes(16).toString('base64url');
+    const sig = signAgentRequest(cred.secret, {
+      method: 'POST',
+      target: '/agent/v1/heartbeat',
+      timestamp,
+      nonce: n,
+      bodySha256Hex: sha256Hex(Buffer.from(JSON.stringify(heartbeatBody))),
+    });
+    const tampered = await http()
+      .post('/agent/v1/heartbeat')
+      .set('Authorization', `Agent ${cred.agentId}.${sig}`)
+      .set('X-Agent-Timestamp', timestamp)
+      .set('X-Agent-Nonce', n)
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ ...heartbeatBody, uptimeSeconds: 999 }))
+      .expect(401);
+    expect(tampered.body.code).toBe('AGENT_UNAUTHENTICATED');
+  });
+
+  it('config remota: banco cadastrado aparece com intervalo limitado; ETag → 304', async () => {
+    const before = await signed(cred, 'get', '/agent/v1/config').expect(200);
+    expect(before.body.instances).toEqual([]);
+    const inst = await http()
+      .post(`/api/v1/orgs/${orgA}/agents/${cred.agentId}/instances`)
+      .set(headers(ownerA))
+      .send({
+        name: 'ERP produção',
+        engine: 'sqlserver',
+        environment: 'production',
+        collectionIntervalSeconds: 15,
+      })
+      .expect(201);
+    instanceId = inst.body.id;
+    const after = await signed(cred, 'get', '/agent/v1/config').expect(200);
+    expect(after.body.configVersion).not.toBe(before.body.configVersion);
+    expect(after.body.instances).toEqual([
+      {
+        instanceRef: instanceId,
+        name: 'ERP produção',
+        engine: 'sqlserver',
+        collectionIntervalSeconds: 15,
+      },
+    ]);
+    expect(after.headers.etag).toBe(`"${after.body.configVersion}"`);
+    await signed(cred, 'get', '/agent/v1/config')
+      .set('If-None-Match', String(after.headers.etag))
+      .expect(304);
+  });
+
+  it('telemetria: rótulos injetados, idempotente, gzip aceito', async () => {
+    const batch = telemetry(instanceId);
+    const res = await signed(cred, 'post', '/agent/v1/telemetry', batch).expect(202);
+    expect(res.body).toMatchObject({ duplicate: false, samples: 1, droppedSamples: 0 });
+    expect(writer.written.at(-1)!.metric).toMatchObject({
+      __name__: 'db_active_sessions',
+      organization_id: orgA,
+      agent_id: cred.agentId,
+      instance_id: instanceId,
+      engine: 'sqlserver',
+      environment: 'production',
+      collector: 'sqlserver.sessions',
+      database: 'erp',
+    });
+    const dup = await signed(cred, 'post', '/agent/v1/telemetry', batch).expect(202);
+    expect(dup.body.duplicate).toBe(true);
+    expect(writer.written).toHaveLength(1);
+  });
+
+  it('revogado: a credencial para de valer na hora (401 AGENT_REVOKED)', async () => {
+    const { agentId, enrollment } = await preRegister(ownerA, orgA, 'Servidor temporário');
+    const temp = await enroll(enrollment.enrollmentToken);
+    await signed(temp, 'post', '/agent/v1/heartbeat', heartbeatBody).expect(200);
+    await http()
+      .post(`/api/v1/orgs/${orgA}/agents/${agentId}/revoke`)
+      .set(headers(ownerA))
+      .expect(200);
+    const res = await signed(temp, 'post', '/agent/v1/heartbeat', heartbeatBody).expect(401);
+    expect(res.body.code).toBe('AGENT_REVOKED');
+    await http()
+      .post(`/api/v1/orgs/${orgA}/agents/${agentId}/enrollments`)
+      .set(headers(ownerA))
+      .expect(409);
+  });
+
+  describe('isolamento entre organizações (aplicação + RLS + VictoriaMetrics)', () => {
+    let credB: Credential;
+    let instanceB: string;
+
+    beforeAll(async () => {
+      const { enrollment } = await preRegister(ownerB, orgB, 'Servidor B');
+      credB = await enroll(enrollment.enrollmentToken);
+      const inst = await http()
+        .post(`/api/v1/orgs/${orgB}/agents/${credB.agentId}/instances`)
+        .set(headers(ownerB))
+        .send({ name: 'Banco B', engine: 'sqlserver', environment: 'production' })
+        .expect(201);
+      instanceB = inst.body.id;
+    });
+
+    it('owner de B não enxerga nem mexe em nada dos agentes de A (sempre 404)', async () => {
+      const id = cred.agentId;
+      for (const [method, path, body] of [
+        ['get', `/api/v1/orgs/${orgA}/agents`],
+        ['post', `/api/v1/orgs/${orgA}/agents`, { name: 'Intruso', os: 'linux' }],
+        ['get', `/api/v1/orgs/${orgA}/agents/${id}`],
+        ['post', `/api/v1/orgs/${orgA}/agents/${id}/enrollments`],
+        ['post', `/api/v1/orgs/${orgA}/agents/${id}/revoke`],
+        ['get', `/api/v1/orgs/${orgA}/agents/${id}/instances`],
+        [
+          'post',
+          `/api/v1/orgs/${orgA}/agents/${id}/instances`,
+          { name: 'X1', engine: 'oracle', environment: 'other' },
+        ],
+        // Agente de A pela URL da organização B: também não existe.
+        ['get', `/api/v1/orgs/${orgB}/agents/${id}`],
+        ['post', `/api/v1/orgs/${orgB}/agents/${id}/revoke`],
+        [
+          'post',
+          `/api/v1/orgs/${orgB}/agents/${id}/instances`,
+          { name: 'X2', engine: 'oracle', environment: 'other' },
+        ],
+      ] as [string, string, object?][]) {
+        const req = (http() as unknown as Record<string, (p: string) => request.Test>)[method]!(
+          path,
+        ).set(headers(ownerB));
+        const res = await (body ? req.send(body) : req);
+        expect(res.status, `${method.toUpperCase()} ${path}`).toBe(404);
+      }
+    });
+
+    it('agente de A não grava em banco de B; rótulo de organização forjado é recusado', async () => {
+      const cross = await signed(cred, 'post', '/agent/v1/telemetry', telemetry(instanceB)).expect(
+        422,
+      );
+      expect(cross.body.code).toBe('TELEMETRY_UNKNOWN_INSTANCE');
+      const forged = telemetry(instanceId);
+      (forged.items[0]!.metrics[0]!.labels as Record<string, string>).organization_id = orgB;
+      const res = await signed(cred, 'post', '/agent/v1/telemetry', forged).expect(422);
+      expect(res.body.code).toBe('TELEMETRY_INVALID');
+      expect(writer.written.every((s) => s.metric.organization_id !== orgB)).toBe(true);
+    });
+
+    it('lote de B leva o rótulo de B (organização vem da assinatura, não do corpo)', async () => {
+      await signed(credB, 'post', '/agent/v1/telemetry', telemetry(instanceB)).expect(202);
+      expect(writer.written.at(-1)!.metric).toMatchObject({
+        organization_id: orgB,
+        instance_id: instanceB,
+      });
+    });
+
+    it('assinatura de A com o agentId de B não autentica', async () => {
+      const res = await signed(
+        { agentId: credB.agentId, secret: cred.secret },
+        'get',
+        '/agent/v1/config',
+      ).expect(401);
+      expect(res.body.code).toBe('AGENT_UNAUTHENTICATED');
+    });
+
+    it('RLS: contexto de agente só enxerga o próprio agente e a própria credencial', async () => {
+      const seen = await withTenant(appPool, { agentId: cred.agentId }, async ({ client }) => ({
+        agents: (await client.query('SELECT id FROM agents')).rows.map((r) => r.id),
+        creds: (await client.query('SELECT agent_id FROM agent_credentials')).rows.length,
+        instances: (await client.query('SELECT id FROM database_instances')).rows.length,
+        batches: (await client.query('SELECT batch_id FROM ingestion_batches')).rows.length,
+        tokens: (await client.query('SELECT id FROM agent_enrollment_tokens')).rows.length,
+      }));
+      expect(seen).toEqual({
+        agents: [cred.agentId],
+        creds: 1,
+        instances: 0,
+        batches: 0,
+        tokens: 0,
+      });
+    });
+
+    it('RLS: sem contexto nada aparece; org A não lê recibos nem bancos de B', async () => {
+      for (const t of [
+        'agents',
+        'agent_credentials',
+        'agent_enrollment_tokens',
+        'database_instances',
+        'ingestion_batches',
+      ]) {
+        const { rows } = await appPool.query<{ n: string }>(`SELECT count(*) AS n FROM ${t}`);
+        expect(Number(rows[0]!.n), t).toBe(0);
+      }
+      const fromA = await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+        client.query('SELECT id FROM database_instances WHERE id = $1', [instanceB]),
+      );
+      expect(fromA.rows).toEqual([]);
+    });
+
+    it('FK composta: banco de A não pode apontar para agente de B, nem por SQL direto', async () => {
+      await expect(
+        withTenant(appPool, { orgId: orgA }, async ({ client }) => {
+          const { rows } = await client.query<{ created_by: string }>(
+            'SELECT created_by FROM agents LIMIT 1',
+          );
+          await client.query(
+            `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+             VALUES ($1, $2, $3, 'Cruzado', 'oracle', 'other', $4)`,
+            [newId(), orgA, credB.agentId, rows[0]!.created_by],
+          );
+        }),
+      ).rejects.toMatchObject({ code: '23503' });
+    });
+  });
+});

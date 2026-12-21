@@ -1,0 +1,28 @@
+{
+  "name": "@advisor/agents",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Agentes: pré-cadastro, enrollment, credencial individual, assinatura HMAC, heartbeat e config remota.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\""
+  },
+  "dependencies": {
+    "@advisor/audit": "workspace:*",
+    "@advisor/contracts": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "@advisor/database": "workspace:*",
+    "@advisor/entitlements": "workspace:*",
+    "@advisor/instances": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

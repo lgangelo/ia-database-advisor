@@ -10,6 +10,8 @@ const TITLES: Record<number, string> = {
   403: 'Acesso negado',
   404: 'Não encontrado',
   409: 'Conflito',
+  413: 'Corpo grande demais',
+  422: 'Conteúdo recusado',
   429: 'Muitas requisições',
   500: 'Erro interno',
   503: 'Serviço indisponível',
@@ -34,6 +36,12 @@ function isRetryablePgError(err: unknown): boolean {
   return typeof code === 'string' && RETRYABLE_PG_CODES.has(code);
 }
 
+/** Erros do body-parser do Express (tamanho, JSON malformado) têm `type` = "entity.*". */
+function bodyParserErrorType(err: unknown): string | undefined {
+  const type = (err as { type?: unknown } | null)?.type;
+  return typeof type === 'string' ? type : undefined;
+}
+
 /** Converte qualquer erro em application/problem+json (RFC 9457), sem vazar detalhes internos. */
 @Catch()
 export class ProblemFilter implements ExceptionFilter {
@@ -46,7 +54,13 @@ export class ProblemFilter implements ExceptionFilter {
     let body: Problem;
 
     if (err instanceof AppError) {
-      body = problem(httpStatusForKind[err.kind], err.code, err.message);
+      const errors = err.details?.errors;
+      body = problem(
+        httpStatusForKind[err.kind],
+        err.code,
+        err.message,
+        Array.isArray(errors) ? { errors: errors as Problem['errors'] } : undefined,
+      );
       if (err.kind === 'rate_limited' && typeof err.details?.retryAfterSec === 'number') {
         res.setHeader('Retry-After', String(err.details.retryAfterSec));
       }
@@ -54,6 +68,10 @@ export class ProblemFilter implements ExceptionFilter {
       body = problem(400, ErrorCodes.VALIDATION_FAILED, 'Dados inválidos.', {
         errors: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
       });
+    } else if (bodyParserErrorType(err) === 'entity.too.large') {
+      body = problem(413, ErrorCodes.PAYLOAD_TOO_LARGE, 'Corpo maior que o permitido.');
+    } else if (bodyParserErrorType(err)?.startsWith('entity.')) {
+      body = problem(400, ErrorCodes.VALIDATION_FAILED, 'Corpo da requisição inválido.');
     } else if (err instanceof HttpException) {
       const status = err.getStatus();
       body = problem(

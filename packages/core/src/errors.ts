@@ -9,6 +9,10 @@ export type ErrorKind =
   | 'not_found'
   | 'conflict'
   | 'rate_limited'
+  /** Corpo grande demais (413). */
+  | 'too_large'
+  /** Corpo bem formado, mas recusado pelas regras (422; o cliente não deve reenviar igual). */
+  | 'unprocessable'
   | 'unavailable'
   | 'internal';
 
@@ -40,6 +44,8 @@ export const httpStatusForKind: Readonly<Record<ErrorKind, number>> = Object.fre
   not_found: 404,
   conflict: 409,
   rate_limited: 429,
+  too_large: 413,
+  unprocessable: 422,
   unavailable: 503,
   internal: 500,
 });

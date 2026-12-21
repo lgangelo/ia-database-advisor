@@ -66,7 +66,9 @@ describe('expurgo de organizações encerradas', () => {
     await vi.waitFor(() =>
       expect(lines.some((l) => l.msg === 'expurgo de organizações verificado')).toBe(true),
     );
-    expect(calls).toHaveLength(2);
+    // Depois do expurgo de organizações, o de recibos de telemetria vencidos.
+    expect(calls).toHaveLength(3);
+    expect(calls[2]?.[0]).toContain('purge_expired_ingestion_batches');
     expect(calls[0]?.[0]).toContain('$1::int');
     await scheduler.onApplicationShutdown();
   });

@@ -1,0 +1,296 @@
+import {
+  type DatabaseEngine,
+  type DatabaseInstance,
+  ErrorCodes,
+  type TelemetryAcceptedResponse,
+  type TelemetryBatch,
+  countSamples,
+  telemetryBatchSchema,
+  validateMetricSample,
+} from '@advisor/contracts';
+import { AppError, type Clock, type Logger } from '@advisor/core';
+import { withTenant } from '@advisor/database';
+import type { EntitlementService } from '@advisor/entitlements';
+import { listInstancesOfAgent } from '@advisor/instances';
+import type pg from 'pg';
+import { type CounterStore, type SeriesLimiter, seriesScopeKey } from './limits';
+import type { MetricsWriter, VmSeries } from './victoriametrics';
+
+/** Agente já autenticado pela assinatura: organização e agente vêm do servidor, nunca do corpo. */
+export interface IngestingAgent {
+  agentId: string;
+  orgId: string;
+}
+
+export interface IngestionServiceDeps {
+  pool: pg.Pool;
+  clock: Clock;
+  logger: Logger;
+  entitlements: EntitlementService;
+  writer: MetricsWriter;
+  counters: CounterStore;
+  series: SeriesLimiter;
+}
+
+/** Amostras aceitas: até 5 min no futuro (relógio) e até 7 dias no passado (buffer do agente). */
+export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+export const MAX_SAMPLE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_REPORTED_ERRORS = 20;
+
+interface FieldError {
+  path: string;
+  message: string;
+}
+
+const invalid = (code: string, message: string, errors: FieldError[]) =>
+  new AppError('unprocessable', code, message, { errors: errors.slice(0, MAX_REPORTED_ERRORS) });
+
+/**
+ * Ponto único de validação contra o catálogo de métricas (E10-01). Devolve os problemas de todas
+ * as amostras do lote; lista vazia = lote aderente.
+ */
+export function validateBatchAgainstCatalog(
+  batch: TelemetryBatch,
+  engineOf: (instanceRef: string) => DatabaseEngine,
+): FieldError[] {
+  const errors: FieldError[] = [];
+  batch.items.forEach((item, i) => {
+    const engine = engineOf(item.instanceRef);
+    item.metrics.forEach((sample, j) => {
+      for (const issue of validateMetricSample(sample, engine)) {
+        errors.push({
+          path: `items.${i}.metrics.${j}`,
+          message: `${issue.code}: ${issue.message}`,
+        });
+      }
+    });
+  });
+  return errors;
+}
+
+/** Chave da série sem os rótulos injetados (o escopo por banco já está na chave do limitador). */
+export function seriesKey(name: string, labels: Record<string, string>): string {
+  const sorted = Object.keys(labels)
+    .sort()
+    .map((k) => [k, labels[k]]);
+  return JSON.stringify([name, sorted]);
+}
+
+/**
+ * Ingestão de telemetria (E09-06). Ordem: contrato → recurso habilitado → taxa por agente →
+ * tamanho do lote → janela de tempo → bancos do agente → catálogo → recibo (idempotência) →
+ * cardinalidade → escrita no VictoriaMetrics com rótulos injetados → recibo marcado como gravado.
+ *
+ * Idempotência: o recibo `(agent_id, batch_id)` é gravado antes da escrita. Reenvio de lote já
+ * gravado → `duplicate: true`, nada é escrito. Se a escrita falhar, o recibo fica `received` e o
+ * reenvio (mesmo `batchId`) tenta de novo; amostras repetidas são descartadas pela deduplicação
+ * do VictoriaMetrics (`-dedup.minScrapeInterval`).
+ */
+export class IngestionService {
+  constructor(private readonly deps: IngestionServiceDeps) {}
+
+  async ingest(agent: IngestingAgent, payload: unknown): Promise<TelemetryAcceptedResponse> {
+    const parsed = telemetryBatchSchema.safeParse(payload);
+    if (!parsed.success) {
+      throw invalid(
+        ErrorCodes.TELEMETRY_INVALID,
+        'Lote fora do contrato de telemetria.',
+        parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      );
+    }
+    const batch = parsed.data;
+    const { entitlements } = this.deps;
+    await entitlements.assertFeature(agent.orgId, 'telemetry.ingest');
+
+    const perMinute = await entitlements.limit(agent.orgId, 'telemetry.max_batches_per_minute');
+    if (perMinute !== null) {
+      const { count, ttlSec } = await this.deps.counters.hit(
+        `adv:${agent.orgId}:telemetry-batches:${agent.agentId}`,
+        60,
+      );
+      if (count > perMinute) {
+        throw new AppError('rate_limited', ErrorCodes.RATE_LIMITED, 'Lotes demais por minuto.', {
+          retryAfterSec: ttlSec,
+        });
+      }
+    }
+
+    const samples = countSamples(batch);
+    const maxSamples = await entitlements.limit(agent.orgId, 'telemetry.max_samples_per_batch');
+    if (maxSamples !== null && samples > maxSamples) {
+      throw new AppError(
+        'too_large',
+        ErrorCodes.PAYLOAD_TOO_LARGE,
+        `Lote com ${samples} amostras; o máximo é ${maxSamples}. Divida o lote.`,
+      );
+    }
+
+    const now = this.deps.clock.now().getTime();
+    const timeErrors: FieldError[] = [];
+    batch.items.forEach((item, i) => {
+      const t = Date.parse(item.collectedAt);
+      if (t > now + MAX_FUTURE_SKEW_MS) {
+        timeErrors.push({
+          path: `items.${i}.collectedAt`,
+          message: 'no futuro (relógio do agente)',
+        });
+      } else if (t < now - MAX_SAMPLE_AGE_MS) {
+        timeErrors.push({ path: `items.${i}.collectedAt`, message: 'mais antiga que 7 dias' });
+      }
+    });
+    if (timeErrors.length) {
+      throw invalid(
+        ErrorCodes.TELEMETRY_INVALID,
+        'Amostras fora da janela de tempo aceita.',
+        timeErrors,
+      );
+    }
+
+    // Bancos do agente + recibo, na organização do agente (RLS).
+    const prepared = await withTenant(
+      this.deps.pool,
+      { orgId: agent.orgId },
+      async ({ client }) => {
+        const instances = new Map<string, DatabaseInstance>(
+          (await listInstancesOfAgent(client, agent.agentId)).map((i) => [i.id, i]),
+        );
+        const unknown = [...new Set(batch.items.map((i) => i.instanceRef))].filter(
+          (ref) => !instances.has(ref),
+        );
+        if (unknown.length) {
+          throw invalid(
+            ErrorCodes.TELEMETRY_UNKNOWN_INSTANCE,
+            'O lote cita banco que não pertence a este agente.',
+            unknown.map((ref) => ({ path: 'instanceRef', message: `banco desconhecido: ${ref}` })),
+          );
+        }
+        const catalogErrors = validateBatchAgainstCatalog(
+          batch,
+          (ref) => instances.get(ref)!.engine,
+        );
+        if (catalogErrors.length) {
+          throw invalid(
+            ErrorCodes.TELEMETRY_INVALID,
+            'Amostras fora do catálogo de métricas.',
+            catalogErrors,
+          );
+        }
+        const { rows: inserted } = await client.query(
+          `INSERT INTO ingestion_batches (agent_id, batch_id, organization_id, samples, status, received_at)
+         VALUES ($1, $2, $3, $4, 'received', $5)
+         ON CONFLICT (agent_id, batch_id) DO NOTHING RETURNING batch_id`,
+          [agent.agentId, batch.batchId, agent.orgId, samples, new Date(now)],
+        );
+        if (!inserted.length) {
+          const { rows } = await client.query<{ status: string }>(
+            'SELECT status FROM ingestion_batches WHERE agent_id = $1 AND batch_id = $2',
+            [agent.agentId, batch.batchId],
+          );
+          if (rows[0]?.status === 'stored') return { duplicate: true as const };
+        }
+        return { duplicate: false as const, instances };
+      },
+    );
+    if (prepared.duplicate) {
+      return {
+        schemaVersion: 1,
+        batchId: batch.batchId,
+        duplicate: true,
+        samples: 0,
+        droppedSamples: 0,
+      };
+    }
+
+    // Cardinalidade por banco (24 h) e montagem das séries com rótulos injetados.
+    const day = new Date(now).toISOString().slice(0, 10);
+    const maxSeries = await entitlements.limit(agent.orgId, 'telemetry.max_series_per_instance');
+    const keysByInstance = new Map<string, string[]>();
+    for (const item of batch.items) {
+      const keys = keysByInstance.get(item.instanceRef) ?? [];
+      for (const m of item.metrics) keys.push(seriesKey(m.name, m.labels));
+      keysByInstance.set(item.instanceRef, keys);
+    }
+    const admitted = new Map<string, Set<string> | null>();
+    for (const [instanceId, keys] of keysByInstance) {
+      admitted.set(
+        instanceId,
+        maxSeries === null
+          ? null
+          : await this.deps.series.admit(
+              seriesScopeKey(agent.orgId, instanceId, day),
+              [...new Set(keys)],
+              maxSeries,
+            ),
+      );
+    }
+
+    const series: VmSeries[] = [];
+    let dropped = 0;
+    for (const item of batch.items) {
+      const instance = prepared.instances.get(item.instanceRef)!;
+      const allowed = admitted.get(item.instanceRef);
+      const ts = Date.parse(item.collectedAt);
+      for (const m of item.metrics) {
+        if (allowed && !allowed.has(seriesKey(m.name, m.labels))) {
+          dropped += 1;
+          continue;
+        }
+        series.push({
+          // Rótulos do agente primeiro; os injetados por último sobrescrevem (defesa extra: o
+          // contrato e o catálogo já recusam rótulo reservado).
+          metric: {
+            ...m.labels,
+            __name__: m.name,
+            organization_id: agent.orgId,
+            agent_id: agent.agentId,
+            instance_id: instance.id,
+            engine: instance.engine,
+            environment: instance.environment,
+            collector: item.collector,
+          },
+          values: [m.value],
+          timestamps: [ts],
+        });
+      }
+    }
+    if (dropped) {
+      this.deps.logger.warn(
+        { orgId: agent.orgId, agentId: agent.agentId, dropped },
+        'amostras descartadas por limite de séries por banco',
+      );
+    }
+
+    try {
+      await this.deps.writer.write(series);
+    } catch (err) {
+      this.deps.logger.error(
+        {
+          orgId: agent.orgId,
+          agentId: agent.agentId,
+          err: err instanceof Error ? err.message : String(err),
+        },
+        'falha ao gravar telemetria no VictoriaMetrics',
+      );
+      throw new AppError(
+        'unavailable',
+        ErrorCodes.TELEMETRY_STORAGE_UNAVAILABLE,
+        'Armazenamento de métricas indisponível. Reenvie o lote mais tarde.',
+      );
+    }
+
+    await withTenant(this.deps.pool, { orgId: agent.orgId }, ({ client }) =>
+      client.query(
+        `UPDATE ingestion_batches SET status = 'stored', stored_at = $3
+          WHERE agent_id = $1 AND batch_id = $2`,
+        [agent.agentId, batch.batchId, this.deps.clock.now()],
+      ),
+    );
+    return {
+      schemaVersion: 1,
+      batchId: batch.batchId,
+      duplicate: false,
+      samples: series.length,
+      droppedSamples: dropped,
+    };
+  }
+}

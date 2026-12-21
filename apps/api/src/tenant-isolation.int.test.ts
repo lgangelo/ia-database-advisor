@@ -123,6 +123,18 @@ describe('isolamento entre organizações', () => {
     ['post', `/api/v1/orgs/${orgId}/invitations`, { email: 'x@exemplo.test', role: 'admin' }],
     ['delete', `/api/v1/orgs/${orgId}/invitations/0193f6c2-0000-7000-8000-000000000001`],
     ['get', `/api/v1/orgs/${orgId}/audit-logs`],
+    // Sprint 3 — servidores e agentes.
+    ['get', `/api/v1/orgs/${orgId}/agents`],
+    ['post', `/api/v1/orgs/${orgId}/agents`, { name: 'Invasor', os: 'linux' }],
+    ['get', `/api/v1/orgs/${orgId}/agents/0193f6c2-0000-7000-8000-000000000001`],
+    ['post', `/api/v1/orgs/${orgId}/agents/0193f6c2-0000-7000-8000-000000000001/enrollments`],
+    ['post', `/api/v1/orgs/${orgId}/agents/0193f6c2-0000-7000-8000-000000000001/revoke`],
+    ['get', `/api/v1/orgs/${orgId}/agents/0193f6c2-0000-7000-8000-000000000001/instances`],
+    [
+      'post',
+      `/api/v1/orgs/${orgId}/agents/0193f6c2-0000-7000-8000-000000000001/instances`,
+      { name: 'Banco', engine: 'sqlserver', environment: 'production' },
+    ],
   ];
 
   it('nenhum papel da org A acessa nada da org B (sempre 404)', async () => {
@@ -333,7 +345,15 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
     const c = await migrator.connect();
     try {
       await c.query('BEGIN');
-      for (const t of ['organizations', 'memberships', 'invitations', 'audit_logs']) {
+      for (const t of [
+        'organizations',
+        'memberships',
+        'invitations',
+        'audit_logs',
+        'agents',
+        'agent_enrollment_tokens',
+        'database_instances',
+      ]) {
         await c.query(`ALTER TABLE advisor.${t} NO FORCE ROW LEVEL SECURITY`);
       }
       const { rows } = await c.query<{ n: string }>(sql, params);
@@ -383,6 +403,21 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       .send({ email: 'viewer-a@exemplo.test', role: 'viewer' })
       .expect(201);
     const pendingToken = lastLink('invitationUrl');
+    // Agente, comando de instalação e banco também precisam sumir no expurgo (migration 0004).
+    const agentG = await http()
+      .post(`/api/v1/orgs/${orgG}/agents`)
+      .set(headers(ownerB))
+      .send({ name: 'Servidor Gama', os: 'windows' })
+      .expect(201);
+    await http()
+      .post(`/api/v1/orgs/${orgG}/agents/${agentG.body.id}/enrollments`)
+      .set(headers(ownerB))
+      .expect(201);
+    await http()
+      .post(`/api/v1/orgs/${orgG}/agents/${agentG.body.id}/instances`)
+      .set(headers(ownerB))
+      .send({ name: 'Banco Gama', engine: 'oracle', environment: 'staging' })
+      .expect(201);
 
     // Só owner, e digitando o nome certo.
     await http()
@@ -452,6 +487,9 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       'memberships WHERE organization_id',
       'invitations WHERE organization_id',
       'audit_logs WHERE organization_id',
+      'agents WHERE organization_id',
+      'agent_enrollment_tokens WHERE organization_id',
+      'database_instances WHERE organization_id',
     ]) {
       expect(await countAsOwner(`SELECT count(*) AS n FROM advisor.${t} = $1`, [orgG])).toBe(0);
     }

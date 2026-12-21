@@ -71,7 +71,10 @@ export const telemetryAcceptedResponseSchema = z.object({
   batchId: uuidSchema,
   /** `true` quando o lote já tinha sido recebido (nada foi gravado de novo). */
   duplicate: z.boolean(),
+  /** Amostras gravadas. */
   samples: z.number().int().min(0),
+  /** Amostras descartadas por excesso de séries novas no banco (cardinalidade). Não reenviar. */
+  droppedSamples: z.number().int().min(0),
 });
 export type TelemetryAcceptedResponse = z.infer<typeof telemetryAcceptedResponseSchema>;
 

@@ -67,6 +67,20 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 | `GET /orgs/:orgId/audit-logs` | owner/admin | paginado |
 | `GET /health/live`, `GET /health/ready` | público (rede interna) | liveness / readiness (PG, Redis) |
 
+### 1.2.1 Servidores e agentes (Sprint 3)
+
+Schemas em `packages/contracts/src/http/agents.ts`. Ver: `org.read`; alterar: `instances.manage` (owner, admin, member). Agente ou banco de outra organização → `404`.
+
+| Método e rota | Auth | Corpo / resposta (resumo) |
+|---|---|---|
+| `GET /orgs/:orgId/agents` | membro | `{ items: AgentSummary[] }`: `status` (`pending_install`, `online`, `offline`, `revoked`), máquina, versão, último heartbeat, validade do comando pendente |
+| `POST /orgs/:orgId/agents` | instances.manage + CSRF | `{ name, os }` → `201 AgentSummary`. Nome repetido (entre não revogados) → `409 AGENT_NAME_TAKEN`; limite `agents.max` → `403 ENTITLEMENT_LIMIT_EXCEEDED` |
+| `GET /orgs/:orgId/agents/:agentId` | membro | `AgentSummary` |
+| `POST /orgs/:orgId/agents/:agentId/enrollments` | instances.manage + CSRF | `201 { agentId, enrollmentToken, expiresAt, installCommands: { linux, windows }, installer: { available, message } }`. Token só nesta resposta (`Cache-Control: no-store`); revoga o comando anterior. Agente revogado → `409 AGENT_REVOKED` |
+| `POST /orgs/:orgId/agents/:agentId/revoke` | instances.manage + CSRF | `200 AgentSummary`; a credencial para de valer na próxima chamada |
+| `GET /orgs/:orgId/agents/:agentId/instances` | membro | `{ items: DatabaseInstance[] }` |
+| `POST /orgs/:orgId/agents/:agentId/instances` | instances.manage + CSRF | `{ name, engine, environment, collectionIntervalSeconds? }` → `201 DatabaseInstance`. Sem credencial do banco (D-08). Nome repetido → `409 INSTANCE_NAME_TAKEN` |
+
 ### 1.3 Mapeamento das rotas do documento mestre (§19) para o padrão proposto
 
 | Documento mestre | Proposto |
@@ -93,10 +107,12 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 0. Usuário (app) ── POST /api/v1/orgs/:orgId/agents { name, os: 'linux'|'windows' } ──> { agent (status: pending_install) }
 1. Usuário (app) ── POST /api/v1/orgs/:orgId/agents/:agentId/enrollments ──>
       { enrollmentToken (uso único, TTL 1 h), expiresAt,
-        installCommands: { linux, windows, packageDownloads[] } }   (ver ONBOARDING.md §1.1)
+        installCommands: { linux, windows }, installer: { available, message } }
+      (ver ONBOARDING.md §1.1; pacotes .deb/.rpm/.msi chegam com o instalador, Sprint 4)
    Gerar novo comando revoga o token anterior.
 2. Agente ── POST /agent/v1/enroll { enrollmentToken, agent: { hostname, os, arch, version } }
-         <── { agentId, credential: { type: 'secret', secret } , configVersion }
+         <── 201 { schemaVersion, agentId, credential: { type: 'secret', secret }, heartbeatIntervalSeconds }
+      Token inválido, expirado, revogado ou já usado → 401 AGENT_ENROLLMENT_INVALID (reuso vai para a auditoria)
       (fase mTLS: o agente envia CSR e recebe certificado; credential.type = 'certificate')
 3. Demais chamadas: Authorization: Agent <agentId>.<assinatura>, X-Agent-Timestamp, X-Agent-Nonce
    - assinatura ADV1-HMAC-SHA256 (T-31): ver packages/contracts/src/agent/signature.ts
@@ -112,12 +128,12 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 | `POST /agent/v1/enroll` | troca token de enrollment por credencial |
 | `GET /agent/v1/config` | config remota (instâncias, coletores, intervalos limitados), `ETag`/`configVersion` |
 | `POST /agent/v1/heartbeat` | `{ schemaVersion, agentVersion, hostname, uptimeSeconds, configVersion, buffer: { bytes, oldestAt, droppedBatches }, collectors: [{ id, instanceRef, state, lastSuccessAt, lastError }] }` → `{ serverTime, configVersion, heartbeatIntervalSeconds }` |
-| `POST /agent/v1/telemetry` | lote de métricas (2.3) |
-| `POST /agent/v1/capabilities` | capacidades detectadas por instância |
-| `POST /agent/v1/collection-status` | resultado de coleta por coletor (inclui erros de permissão) |
-| `POST /agent/v1/events` | eventos discretos (ex.: deadlock detectado), já redigidos |
+| `POST /agent/v1/telemetry` | lote de métricas (2.3) → `202 { schemaVersion, batchId, duplicate, samples, droppedSamples }` |
+| `POST /agent/v1/capabilities` | capacidades detectadas por instância (**Sprint 4–5**, ainda não existe) |
+| `POST /agent/v1/collection-status` | resultado de coleta por coletor (**Sprint 4–5**, ainda não existe) |
+| `POST /agent/v1/events` | eventos discretos, já redigidos (**Sprint 4–5**, ainda não existe) |
 
-Respostas relevantes: `202` aceito, `409` lote duplicado (tratado como sucesso pelo agente), `413` lote grande demais, `422` schema inválido (não reenviar), `429`/`503` (reenviar com backoff + jitter), `401` (credencial revogada → parar e reportar localmente).
+Respostas relevantes: `202` aceito — inclusive lote já gravado (`duplicate: true`, T-36; não há `409`); `413 PAYLOAD_TOO_LARGE` corpo/lote grande demais; `422 TELEMETRY_INVALID` (fora do contrato, do catálogo ou da janela de horário) e `422 TELEMETRY_UNKNOWN_INSTANCE` (banco que não é do agente) — não reenviar igual; heartbeat e enroll fora do contrato → `422 VALIDATION_FAILED`; `429`/`503 TELEMETRY_STORAGE_UNAVAILABLE` — reenviar com backoff + jitter; `401 AGENT_UNAUTHENTICATED` / `AGENT_CLOCK_SKEW` / `AGENT_REPLAY` — corrigir relógio ou assinatura; `401 AGENT_REVOKED` — parar e reportar localmente.
 
 ### 2.3 Telemetria (`schemaVersion: 1`)
 
@@ -160,8 +176,9 @@ Regras (validadas no servidor):
 - `instanceRef` precisa pertencer ao agente autenticado.
 - Métrica, tipo, unidade e labels conferidos contra o catálogo `METRIC_CATALOG` de `@advisor/contracts` (`validateMetricSample`, T-50).
 - Labels: whitelist por métrica no catálogo; labels reservados (`organization_id`, `instance_id`, `engine`, `environment`, `collector`) são **injetados** pelo backend e rejeitados se enviados. Proibido SQL, texto de consulta, parâmetros, session IDs ou dados de negócio em labels.
-- Limites: corpo ≤ 1 MiB comprimido (gzip), ≤ 5 000 amostras por lote, ≤ N séries ativas por instância (controle de cardinalidade). **[APROVAR valores]**
-- Idempotência: `batchId` único por agente (`ingestion_batches`) + deduplicação nativa do VictoriaMetrics para amostras repetidas.
+- Limites: corpo ≤ 1 MiB como trafega (gzip aceito, ≤ 8 MiB descomprimido), ≤ 500 itens e ≤ 5 000 amostras por lote, 60 lotes por minuto por agente, 10 000 séries por banco em 24 h (excedente descartado e contado em `droppedSamples`). Valores da política piloto (T-33), ajustáveis por configuração.
+- Horário: `collectedAt` até 5 min no futuro e 7 dias no passado.
+- Idempotência: `batchId` único por agente (`ingestion_batches`) + deduplicação nativa do VictoriaMetrics para amostras repetidas (T-36).
 
 ---
 

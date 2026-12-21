@@ -38,5 +38,31 @@ export const ErrorCodes = {
   AUTH_REFRESH_CONCURRENT: 'AUTH_REFRESH_CONCURRENT',
   /** Duas operações simultâneas colidiram no banco (deadlock/serialização); repetir resolve. */
   CONCURRENT_UPDATE: 'CONCURRENT_UPDATE',
+  /** Corpo maior que o permitido. */
+  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
+  /** Recurso desligado na política da organização (entitlements). */
+  ENTITLEMENT_FEATURE_LOCKED: 'ENTITLEMENT_FEATURE_LOCKED',
+  /** Limite da política da organização atingido (entitlements). */
+  ENTITLEMENT_LIMIT_EXCEEDED: 'ENTITLEMENT_LIMIT_EXCEEDED',
+  /** Já existe agente ativo com este nome na organização. */
+  AGENT_NAME_TAKEN: 'AGENT_NAME_TAKEN',
+  /** Agente revogado: não aceita novo comando nem chamadas. */
+  AGENT_REVOKED: 'AGENT_REVOKED',
+  /** Token de enrollment inválido, expirado, revogado ou já usado. */
+  AGENT_ENROLLMENT_INVALID: 'AGENT_ENROLLMENT_INVALID',
+  /** Assinatura ausente ou inválida (o agente não deve insistir sem corrigir). */
+  AGENT_UNAUTHENTICATED: 'AGENT_UNAUTHENTICATED',
+  /** Relógio do agente fora da janela aceita (±300 s). */
+  AGENT_CLOCK_SKEW: 'AGENT_CLOCK_SKEW',
+  /** Nonce repetido dentro da janela: requisição reaproveitada. */
+  AGENT_REPLAY: 'AGENT_REPLAY',
+  /** Já existe banco com este nome na organização. */
+  INSTANCE_NAME_TAKEN: 'INSTANCE_NAME_TAKEN',
+  /** Lote fora do contrato ou do catálogo de métricas; reenviar igual não adianta. */
+  TELEMETRY_INVALID: 'TELEMETRY_INVALID',
+  /** O lote cita um banco que não pertence a este agente. */
+  TELEMETRY_UNKNOWN_INSTANCE: 'TELEMETRY_UNKNOWN_INSTANCE',
+  /** Armazenamento de métricas indisponível; reenviar depois (com o mesmo batchId). */
+  TELEMETRY_STORAGE_UNAVAILABLE: 'TELEMETRY_STORAGE_UNAVAILABLE',
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

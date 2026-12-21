@@ -12,6 +12,7 @@ import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { createApp } from './app';
 import { loadApiConfig } from './config';
+import { RedisNonceStore, RedisSeriesLimiter } from './agents/redis-stores';
 import { RedisRateLimitStore } from './http/rate-limit';
 import { QueueEmailOutbox } from './queue-email-outbox';
 
@@ -47,6 +48,10 @@ async function bootstrap(): Promise<void> {
     pool,
     redis,
     rateLimitStore: new RedisRateLimitStore(redis),
+    // Agent Gateway: anti-replay, lotes por minuto e cardinalidade no Redis (chaves adv:{orgId}:...).
+    nonceStore: new RedisNonceStore(redis),
+    telemetryCounters: new RedisRateLimitStore(redis),
+    seriesLimiter: new RedisSeriesLimiter(redis),
     clock: systemClock,
     emailOutbox: new QueueEmailOutbox(emailQueue),
     httpMetrics,
@@ -65,6 +70,8 @@ async function bootstrap(): Promise<void> {
 
   await app.listen(config.PORT, '0.0.0.0');
   logger.info({ port: config.PORT }, 'api pronta');
+  if (!config.VICTORIAMETRICS_URL)
+    logger.warn('VICTORIAMETRICS_URL ausente: ingestão de telemetria responde 503');
   if (pusher) pusher.start();
   else logger.warn('METRICS_PUSH_URL ausente: envio de métricas desligado');
 }

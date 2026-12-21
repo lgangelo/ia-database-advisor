@@ -300,6 +300,14 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | Tarefa | Status | Validação |
 |---|---|---|
 | E09-01 Schemas do agente | código pronto, Aguardando VM | zod em `packages/contracts/src/agent/` → JSON Schema 2020-12 gerado em `packages/contracts/schemas/agent/` (T-30); fixtures válidas e inválidas em `packages/contracts/fixtures/agent/` e vetores da assinatura HMAC em `fixtures/agent/hmac/v1-vectors.json`, para o agente Go validar os mesmos arquivos; 26 testes (schema commitado = gerado, sem lookahead, fixtures, vetores) |
+| E09-02 Enrollment e credencial | código pronto, Aguardando VM | migration `0004` (agents, agent_enrollment_tokens, agent_credentials); token `aet_` de uso único (1 h, só hash), credencial individual cifrada (T-32), revogação imediata, reuso auditado; `packages/agents` (testes unitários) e `apps/api/src/agent-gateway.int.test.ts` |
+| E09-03 HMAC + anti-replay | código pronto, Aguardando VM | ADV1-HMAC-SHA256 (T-31) com vetores compartilhados; ±300 s; nonce `SET NX EX 600` no Redis; corpo cru e gzip com teto (T-35); testes HTTP (`apps/api/src/agents/agents.http.test.ts`) e integração (replay, corpo adulterado, agentId trocado) |
+| E09-04 Heartbeat e status | código pronto, Aguardando VM | `POST /agent/v1/heartbeat`; status derivado (aguardando instalação, online, sem sinal, revogado) e último heartbeat (buffer, coletores) na API do app |
+| E09-05 Config remota | código pronto, Aguardando VM | `GET /agent/v1/config` com bancos do agente, intervalos limitados pelo entitlement, `ETag`/`304`; cadastro mínimo de banco `POST /orgs/:orgId/agents/:agentId/instances` (sem credencial; fluxo completo na Sprint 5) |
+| E09-06 Ingestão → VictoriaMetrics | código pronto, Aguardando VM | `packages/telemetry`: catálogo E10-01, banco do próprio agente, janela de tempo, limites por lote/minuto/cardinalidade, rótulos injetados, recibo idempotente + dedup do VM (T-36); `vm-test.sh` ganhou o passo enrollment → heartbeat → config → telemetria → série no VM → revogação |
+| Entitlements "piloto" | código pronto, Aguardando VM | `packages/entitlements` com política de configuração (T-33), usada por agentes, bancos e ingestão; sem tabelas comerciais |
+| E09-18 Pré-cadastro e comandos de instalação | código pronto, Aguardando VM | tela `/orgs/[orgId]/servidores` (cadastrar, comando Linux/Windows exibido uma vez, validade, gerar novo, revogar, status atualizado a cada 15 s); aviso explícito de que o instalador ainda não existe (T-37) |
+| Isolamento (Sprint 3) | código pronto, Aguardando VM | `tenant-isolation.int.test.ts` cobre as rotas de agentes (sempre 404 para outra organização) e o expurgo das tabelas novas; `agent-gateway.int.test.ts` cobre RLS no contexto do agente, FK composta, rótulo de organização forjado e banco de outra organização |
 
 ## 9. Status da Sprint 4 (agente Go)
 

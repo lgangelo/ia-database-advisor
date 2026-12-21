@@ -1,5 +1,26 @@
 import 'reflect-metadata';
+import {
+  AgentsService,
+  CredentialCipher,
+  MemoryNonceStore,
+  type NonceStore,
+} from '@advisor/agents';
 import { AuthService, type EmailOutbox } from '@advisor/auth';
+import {
+  EntitlementService,
+  pilotPolicyFromConfig,
+  StaticPolicySource,
+} from '@advisor/entitlements';
+import { InstancesService } from '@advisor/instances';
+import {
+  type CounterStore,
+  IngestionService,
+  MemoryCounterStore,
+  MemorySeriesLimiter,
+  type MetricsWriter,
+  type SeriesLimiter,
+  VictoriaMetricsWriter,
+} from '@advisor/telemetry';
 import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
 import type { HttpMetrics } from '@advisor/monitoring';
@@ -9,7 +30,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import type pg from 'pg';
-import type { ApiConfig } from './config';
+import { agentCredentialKeys, type ApiConfig } from './config';
+import { AgentEnrollController, AgentGatewayController } from './agents/agent-gateway.controller';
+import { AgentsController } from './agents/agents.controller';
+import { agentRawBody } from './agents/raw-body';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
 import { HealthController } from './health/health.controller';
@@ -26,7 +50,10 @@ import { ProblemFilter } from './http/problem.filter';
 import { RateLimitGuard, type RateLimitStore } from './http/rate-limit';
 import { requestContext } from './http/request-context';
 import {
+  AGENTS_SERVICE,
   AUTH_SERVICE,
+  INGESTION_SERVICE,
+  INSTANCES_SERVICE,
   ORGS_SERVICE,
   CLOCK,
   CONFIG,
@@ -52,13 +79,66 @@ export interface AppDeps {
   authService?: Pick<AuthService, keyof AuthService>;
   /** Substitui o OrganizationsService real (testes HTTP sem banco). */
   orgsService?: Pick<OrganizationsService, keyof OrganizationsService>;
+  /** Anti-replay dos agentes (produção: Redis). Padrão: memória. */
+  nonceStore?: NonceStore;
+  /** Escrita de telemetria. Padrão: VictoriaMetrics de VICTORIAMETRICS_URL (ou indisponível). */
+  metricsWriter?: MetricsWriter;
+  /** Cardinalidade por banco (produção: Redis). Padrão: memória. */
+  seriesLimiter?: SeriesLimiter;
+  /** Lotes por agente por minuto (produção: Redis). Padrão: memória. */
+  telemetryCounters?: CounterStore;
   /** Controllers/módulos extras (ex.: rotas de teste). */
   extraModules?: DynamicModule[];
+}
+
+/** Sem VICTORIAMETRICS_URL a ingestão responde 503 (o agente guarda o lote e tenta depois). */
+const unavailableWriter: MetricsWriter = {
+  write: async () => {
+    throw new Error('VICTORIAMETRICS_URL não configurado');
+  },
+};
+
+function agentGatewayServices(deps: AppDeps) {
+  const { config } = deps;
+  const entitlements = new EntitlementService(
+    new StaticPolicySource(pilotPolicyFromConfig(config.ENTITLEMENTS_PILOT_POLICY)),
+  );
+  const instances = new InstancesService({ pool: deps.pool, entitlements });
+  const agents = new AgentsService({
+    pool: deps.pool,
+    clock: deps.clock,
+    logger: deps.logger,
+    entitlements,
+    cipher: new CredentialCipher(agentCredentialKeys(config), config.AGENT_CREDENTIAL_KEY_VERSION),
+    nonces: deps.nonceStore ?? new MemoryNonceStore(() => deps.clock.now().getTime()),
+    settings: {
+      enrollmentTokenTtlSec: config.AGENT_ENROLLMENT_TTL_SEC,
+      heartbeatIntervalSec: config.AGENT_HEARTBEAT_INTERVAL_SEC,
+      installBaseUrl: config.AGENT_INSTALL_BASE_URL ?? config.APP_URL,
+      apiUrl: config.AGENT_API_URL ?? config.APP_URL,
+      installerAvailable: config.AGENT_INSTALLER_AVAILABLE,
+    },
+  });
+  const ingestion = new IngestionService({
+    pool: deps.pool,
+    clock: deps.clock,
+    logger: deps.logger,
+    entitlements,
+    writer:
+      deps.metricsWriter ??
+      (config.VICTORIAMETRICS_URL
+        ? new VictoriaMetricsWriter(config.VICTORIAMETRICS_URL)
+        : unavailableWriter),
+    counters: deps.telemetryCounters ?? new MemoryCounterStore(() => deps.clock.now().getTime()),
+    series: deps.seriesLimiter ?? new MemorySeriesLimiter(),
+  });
+  return { agents, instances, ingestion };
 }
 
 @Module({})
 export class AppModule {
   static forRoot(deps: AppDeps): DynamicModule {
+    const gateway = agentGatewayServices(deps);
     return {
       module: AppModule,
       global: true,
@@ -71,6 +151,9 @@ export class AppModule {
         ClosedOrgsController,
         OrgController,
         InvitationsController,
+        AgentsController,
+        AgentEnrollController,
+        AgentGatewayController,
       ],
       providers: [
         { provide: CONFIG, useValue: deps.config },
@@ -104,6 +187,9 @@ export class AppModule {
               appUrl: deps.config.APP_URL,
             }),
         },
+        { provide: AGENTS_SERVICE, useValue: gateway.agents },
+        { provide: INSTANCES_SERVICE, useValue: gateway.instances },
+        { provide: INGESTION_SERVICE, useValue: gateway.ingestion },
         TenantGuard,
         // Ordem importa: limite de taxa → CSRF → autenticação.
         { provide: APP_GUARD, useClass: RateLimitGuard },
@@ -128,6 +214,9 @@ export async function createApp(deps: AppDeps): Promise<NestExpressApplication> 
   app.use(accessLog(deps.logger));
   if (deps.httpMetrics) app.use(httpMetrics(deps.httpMetrics));
   app.use(helmet());
+  // /agent/v1: corpo cru (Buffer), sem descompressão automática — a assinatura HMAC cobre os bytes
+  // exatos que trafegaram (T-31). O parser JSON padrão ignora o que já foi lido aqui.
+  app.use(agentRawBody());
   app.use(cookieParser());
   app.enableCors({
     origin: (origin, cb) => cb(null, origin === undefined || allowed.has(origin)),

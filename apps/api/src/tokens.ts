@@ -13,3 +13,6 @@ export interface RedisLike {
 }
 export const AUTH_SERVICE = Symbol('AUTH_SERVICE');
 export const ORGS_SERVICE = Symbol('ORGS_SERVICE');
+export const AGENTS_SERVICE = Symbol('AGENTS_SERVICE');
+export const INSTANCES_SERVICE = Symbol('INSTANCES_SERVICE');
+export const INGESTION_SERVICE = Symbol('INGESTION_SERVICE');

@@ -206,6 +206,20 @@ Matriz de permissões em código, versionada e testada (não em banco nesta fase
 
 ## 4. Camada 3 — Agentes, instâncias, diagnóstico, IA (Épicos 08–12, lógico)
 
+**Implementado na Sprint 3** (migration `0004_agents_instances_ingestion.sql`; T-32, T-34, T-36):
+
+| Tabela | Colunas principais | Regras |
+|---|---|---|
+| agents | `id`, `organization_id`, `name`, `os`, `hostname`, `arch`, `os_version`, `agent_version`, `enrolled_at`, `last_heartbeat_at`, `last_heartbeat` (jsonb), `last_seen_ip`, `config_version`, `revoked_at`/`revoked_by`, `created_by` | `UNIQUE (organization_id, id)` para as FKs compostas; nome único (sem caixa) entre não revogados; status derivado, não gravado |
+| agent_enrollment_tokens | `token_hash` (único), `expires_at`, `used_at`, `revoked_at` | no máximo um pendente por agente; lido no enroll pelo contexto `app.enrollment_token_hash` |
+| agent_credentials | `secret_ciphertext` (bytea, AES-256-GCM), `key_version`, `fingerprint`, `revoked_at` | uma ativa por agente; lida na autenticação pelo contexto `app.agent_id` |
+| database_instances | `agent_id`, `name`, `engine`, `environment`, `collection_interval_seconds` (15–3600), `deleted_at` | nome único (sem caixa) por organização entre ativos; **sem credencial do banco** |
+| ingestion_batches | PK `(agent_id, batch_id)`, `status` (`received`/`stored`), `samples`, `received_at` | recibo de idempotência; apagado após 7 dias por `purge_expired_ingestion_batches` |
+
+Todas com `organization_id`, RLS (`FORCE`), FK composta `(organization_id, agent_id) → agents(organization_id, id)` nas filhas e política DELETE para o expurgo de organizações encerradas. O `advisor_app` tem só SELECT, INSERT e UPDATE.
+
+Desenho lógico completo da camada:
+
 | Tabela | Módulo dono | Pontos-chave |
 |---|---|---|
 | agents | agents | nome, versão reportada, SO, `status`, `last_heartbeat_at`, `revoked_at` |

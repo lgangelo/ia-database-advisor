@@ -40,6 +40,12 @@ prereqs()       { command -v docker && docker compose version && command -v psql
 env_file() {
   test -f infrastructure/docker/.env && grep -Eq '^REDIS_PASSWORD=.+' infrastructure/docker/.env || return 1
   # Segredo da API só de desenvolvimento: gerado na primeira vez, se ainda não existir.
+  # Chave das credenciais dos agentes (Sprint 3): idem, 32 bytes em base64.
+  if ! grep -Eq '^AGENT_CREDENTIAL_KEY=.{40,}' infrastructure/docker/.env; then
+    sed -i '/^AGENT_CREDENTIAL_KEY=/d' infrastructure/docker/.env
+    echo "AGENT_CREDENTIAL_KEY=$(openssl rand -base64 32)" >>infrastructure/docker/.env
+    echo "AGENT_CREDENTIAL_KEY gerado e gravado em infrastructure/docker/.env"
+  fi
   if ! grep -Eq '^JWT_SECRET=.{32,}' infrastructure/docker/.env; then
     sed -i '/^JWT_SECRET=/d' infrastructure/docker/.env
     echo "JWT_SECRET=$(openssl rand -hex 32)" >>infrastructure/docker/.env
@@ -232,6 +238,112 @@ app_flow() {
   echo "redefinição de senha: senha antiga → $old, nova → $new"
   [[ "$old" == "401" && "$new" == "200" ]]
 }
+agent_flow() {
+  # Agent Gateway (Sprint 3): pré-cadastro no app → comando com token de uso único → enrollment →
+  # heartbeat assinado → config remota → telemetria → série no VictoriaMetrics com organization_id
+  # → reenvio idempotente → revogação. Pelo Traefik, como o agente faria (/agent/v1 na mesma origem).
+  . scripts/vm/agent-sign.sh
+  local bind port host jar email token csrf org
+  bind="$(traefik_bind)"; port="${bind##*:}"; host="${bind%:*}"
+  jar="$(mktemp)"; email="vmagent-$(date +%s)@exemplo.test"
+  local c=(curl -fsS --resolve "app.localhost:${port}:${host}" -b "$jar" -c "$jar" -H 'Content-Type: application/json')
+  local origin="http://app.localhost:${port}" base="http://app.localhost:${port}/api/v1"
+  json() { grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4; }
+  "${c[@]}" -X POST "$base/auth/register" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\",\"name\":\"VM Agente\"}" >/dev/null || return 1
+  local _
+  for _ in $(seq 1 30); do
+    token="$("${COMPOSE[@]}" exec -T worker sh -c "grep -l '\"$email\"' /var/lib/advisor/email-outbox/*.json 2>/dev/null | head -n1 | xargs -r cat" \
+      | grep -o 'token=[A-Za-z0-9_-]*' | head -n1 | cut -d= -f2)"
+    [[ -n "$token" ]] && break
+    sleep 1
+  done
+  [[ -n "$token" ]] || { echo "e-mail de verificação não chegou"; return 1; }
+  "${c[@]}" -X POST "$base/auth/verify-email" -d "{\"token\":\"$token\"}" >/dev/null || return 1
+  "${c[@]}" -X POST "$base/auth/login" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\"}" >/dev/null || return 1
+  csrf="$(awk '$6 == "adv_csrf" {print $7}' "$jar")"
+  local w=("${c[@]}" -H "X-CSRF-Token: $csrf")
+  org="$("${w[@]}" -X POST "$base/orgs" -d '{"name":"Empresa Agente VM"}' | json id)"
+  [[ -n "$org" ]] || { echo "falha ao criar organização"; return 1; }
+
+  # 1. Pré-cadastro e comando de instalação (instalador real só na Sprint 4).
+  local agent enrollment etoken
+  agent="$("${w[@]}" -X POST "$base/orgs/$org/agents" -d '{"name":"Servidor VM","os":"linux"}' | json id)"
+  [[ -n "$agent" ]] || { echo "falha no pré-cadastro do agente"; return 1; }
+  enrollment="$("${w[@]}" -X POST "$base/orgs/$org/agents/$agent/enrollments")" || return 1
+  etoken="$(json enrollmentToken <<<"$enrollment")"
+  [[ "$etoken" == aet_* && "$enrollment" == *'"available":false'* ]] ||
+    { echo "comando de instalação inesperado: ${enrollment//$etoken/aet_***}"; return 1; }
+  echo "pré-cadastro: agente $agent, comando gerado (instalador marcado como indisponível)"
+
+  # 2. Enrollment: troca o token de uso único pela credencial; segunda tentativa é recusada.
+  local enroll_body='{"schemaVersion":1,"enrollmentToken":"'"$etoken"'","agent":{"hostname":"vm-test","os":"linux","arch":"amd64","version":"0.0.0-vm"}}'
+  local enrolled secret code
+  enrolled="$(curl -fsS --resolve "app.localhost:${port}:${host}" -H 'Content-Type: application/json' \
+    -X POST "$origin/agent/v1/enroll" -d "$enroll_body")" || { echo "enroll falhou"; return 1; }
+  secret="$(json secret <<<"$enrolled")"
+  [[ ${#secret} -eq 43 ]] || { echo "credencial não recebida"; return 1; }
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -H 'Content-Type: application/json' \
+    -X POST "$origin/agent/v1/enroll" -d "$enroll_body")"
+  echo "enrollment ok; reuso do mesmo token → $code (esperado 401)"
+  [[ "$code" == "401" ]] || return 1
+
+  # Requisição assinada: agent_req <MÉTODO> <caminho> [corpo] → imprime "<status> <corpo>".
+  local bodyfile out; bodyfile="$(mktemp)"; out="$(mktemp)"
+  agent_req() {
+    local method="$1" path="$2" ts nonce sig
+    if [[ $# -ge 3 ]]; then printf '%s' "$3" >"$bodyfile"; else : >"$bodyfile"; fi
+    ts="$(date +%s)"; nonce="$(openssl rand -hex 16)"
+    sig="$(agent_signature "$secret" "$method" "$path" "$ts" "$nonce" "$bodyfile")"
+    local st; st="$(curl -sS -o "$out" -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -X "$method" \
+      -H "Authorization: Agent $agent.$sig" -H "X-Agent-Timestamp: $ts" -H "X-Agent-Nonce: $nonce" \
+      -H 'Content-Type: application/json' --data-binary "@$bodyfile" "$origin$path")"
+    echo "$st $(cat "$out")"
+  }
+
+  # 3. Heartbeat → online.
+  local hb='{"schemaVersion":1,"agentVersion":"0.0.0-vm","hostname":"vm-test","uptimeSeconds":5,"configVersion":null,"buffer":{"bytes":0,"oldestAt":null,"droppedBatches":0},"collectors":[]}'
+  local r; r="$(agent_req POST /agent/v1/heartbeat "$hb")"
+  [[ "$r" == 200* ]] || { echo "heartbeat: $r"; return 1; }
+  [[ "$("${c[@]}" "$base/orgs/$org/agents/$agent")" == *'"status":"online"'* ]] || { echo "agente não ficou online"; return 1; }
+  echo "heartbeat assinado aceito; agente online"
+
+  # 4. Banco cadastrado aparece na config remota.
+  local inst; inst="$("${w[@]}" -X POST "$base/orgs/$org/agents/$agent/instances" \
+    -d '{"name":"Banco VM","engine":"postgresql","environment":"staging","collectionIntervalSeconds":15}' | json id)"
+  [[ -n "$inst" ]] || { echo "falha ao cadastrar banco"; return 1; }
+  r="$(agent_req GET /agent/v1/config)"
+  [[ "$r" == 200* && "$r" == *"\"instanceRef\":\"$inst\""* ]] || { echo "config: $r"; return 1; }
+  echo "config remota com o banco $inst"
+
+  # 5. Telemetria → VictoriaMetrics com rótulos injetados; reenvio do mesmo lote é duplicado.
+  local batch now; batch="$(cat /proc/sys/kernel/random/uuid)"; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  local tel='{"schemaVersion":1,"batchId":"'"$batch"'","sentAt":"'"$now"'","agentVersion":"0.0.0-vm","items":[{"instanceRef":"'"$inst"'","collector":"postgresql.sessions","collectedAt":"'"$now"'","metrics":[{"name":"db_active_sessions","type":"gauge","value":3,"unit":"sessions","labels":{"database":"vmtest"}}]}]}'
+  r="$(agent_req POST /agent/v1/telemetry "$tel")"
+  [[ "$r" == 202* && "$r" == *'"duplicate":false'* ]] || { echo "telemetria: $r"; return 1; }
+  r="$(agent_req POST /agent/v1/telemetry "$tel")"
+  [[ "$r" == 202* && "$r" == *'"duplicate":true'* ]] || { echo "reenvio: $r"; return 1; }
+  echo "telemetria aceita; reenvio do mesmo lote marcado como duplicado"
+  local series="" i q
+  q="$(printf 'db_active_sessions{organization_id="%s"}' "$org" | sed 's/{/%7B/; s/}/%7D/; s/"/%22/g; s/=/%3D/')"
+  for i in $(seq 1 30); do
+    series="$("${COMPOSE[@]}" exec -T victoriametrics wget -qO- "http://127.0.0.1:8428/api/v1/series?match%5B%5D=$q")"
+    [[ "$series" == *"\"instance_id\":\"$inst\""* ]] && break
+    sleep 1
+  done
+  [[ "$series" == *"\"agent_id\":\"$agent\""* && "$series" == *'"engine":"postgresql"'* ]] ||
+    { echo "série não encontrada no VictoriaMetrics: $series"; return 1; }
+  echo "VictoriaMetrics: série com organization_id, agent_id, instance_id e engine injetados"
+
+  # 6. Revogação: a credencial para de valer na hora.
+  "${w[@]}" -X POST "$base/orgs/$org/agents/$agent/revoke" >/dev/null || return 1
+  r="$(agent_req POST /agent/v1/heartbeat "$hb")"
+  rm -f "$jar" "$bodyfile" "$out"
+  echo "após revogar: heartbeat → ${r%% *} (esperado 401)"
+  [[ "$r" == 401* && "$r" == *AGENT_REVOKED* ]] || return 1
+  # A credencial nunca aparece nos logs da api.
+  if "${COMPOSE[@]}" logs api 2>&1 | grep -qF "$secret"; then echo "credencial apareceu no log da api"; return 1; fi
+  echo "credencial ausente dos logs da api"
+}
 platform_metrics() {
   # Observabilidade (E01-24): api e worker enviam métricas por push ao VictoriaMetrics.
   # A consulta roda DENTRO do contêiner do VM (rede interna); o VM não publica porta.
@@ -284,7 +396,7 @@ staging_images() {
     echo "compose.staging.yml não pode ter build:"; return 1
   fi
   # Ambiente limpo (env -i): só os segredos com valor fictício; as imagens de terceiros ficam vazias.
-  local out; out="$(env -i PATH="$PATH" HOME="$HOME" ADVISOR_VERSION="$tag" REDIS_PASSWORD=x JWT_SECRET=x \
+  local out; out="$(env -i PATH="$PATH" HOME="$HOME" ADVISOR_VERSION="$tag" REDIS_PASSWORD=x JWT_SECRET=x AGENT_CREDENTIAL_KEY=x \
     ADVISOR_APP_PASSWORD=x ADVISOR_MIGRATOR_PASSWORD=x \
     docker compose -f infrastructure/docker/compose.staging.yml --env-file /dev/null config -q 2>&1)" && { echo "o compose de staging aceitou subir sem versões fixas"; return 1; }
   [[ "$out" == *'fixe a versão'* ]] || { echo "$out"; return 1; }
@@ -293,6 +405,12 @@ staging_images() {
 staging_up() {
   # Sobe o staging com as imagens recém-geradas, aplica as migrations no advisor_staging e
   # confere o endurecimento. Fica no ar depois do teste (projeto advisor-staging).
+  # Sprint 3: .env.staging criado antes do Agent Gateway ganha a chave das credenciais.
+  if ! grep -Eq '^AGENT_CREDENTIAL_KEY=.{40,}' "$STAGING_ENV"; then
+    sed -i '/^AGENT_CREDENTIAL_KEY=/d' "$STAGING_ENV"
+    echo "AGENT_CREDENTIAL_KEY=$(openssl rand -base64 32)" >>"$STAGING_ENV"
+    echo "AGENT_CREDENTIAL_KEY gerado e gravado em $STAGING_ENV"
+  fi
   set -a; . "$STAGING_ENV"; set +a
   export ADVISOR_VERSION; ADVISOR_VERSION="$(git rev-parse --short=12 HEAD)"
   local out; out="$("${STAGING[@]}" run --rm migrate 2>&1)"; local rc=$?
@@ -440,6 +558,7 @@ step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
 step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → sessões → redefinir senha" app_flow
+step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics → revogação" agent_flow
 step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics
 step "imagens de produção do commit (api, worker, app, marketing: rótulos, usuário, staging sem build)" staging_images
 if [[ -f "$STAGING_ENV" ]]; then
@@ -451,7 +570,7 @@ if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
   step "publicação pela Cloudflare (hostnames públicos)" public_hosts
 fi
 step "postgresql: conexão e papel advisor_app sem BYPASSRLS" postgres_checks
-step "testes de integração PostgreSQL (migrations, RLS, permissões e autenticação)" integration_tests
+step "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests
 step "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests
 
 echo

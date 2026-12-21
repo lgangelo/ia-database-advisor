@@ -11,6 +11,7 @@ import {
   orgNav,
   pickCurrentOrg,
 } from '@/lib/workspace';
+import { AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
 
 function jsonResponse(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -224,10 +225,8 @@ describe('navegação do app', () => {
 
   it('áreas que não existem aparecem sem link ("em breve"); Atividade só para owner e admin', () => {
     const owner = orgNav(ORG_A, 'owner');
-    expect(owner.filter((i) => i.href === null).map((i) => i.key)).toEqual([
-      'servidores',
-      'diagnosticos',
-    ]);
+    expect(owner.filter((i) => i.href === null).map((i) => i.key)).toEqual(['diagnosticos']);
+    expect(owner.find((i) => i.key === 'servidores')?.href).toBe(`/orgs/${ORG_A}/servidores`);
     expect(owner.map((i) => i.key)).toContain('atividade');
     expect(orgNav(ORG_A, 'member').map((i) => i.key)).not.toContain('atividade');
     expect(orgNav(ORG_A, 'viewer').map((i) => i.key)).toContain('configuracoes');
@@ -236,6 +235,7 @@ describe('navegação do app', () => {
   it('marca o item ativo pelo caminho', () => {
     expect(activeNav(`/orgs/${ORG_A}`, ORG_A)).toBe('visao-geral');
     expect(activeNav(`/orgs/${ORG_A}/membros`, ORG_A)).toBe('membros');
+    expect(activeNav(`/orgs/${ORG_A}/servidores`, ORG_A)).toBe('servidores');
     expect(activeNav(`/orgs/${ORG_A}/configuracoes`, ORG_A)).toBe('configuracoes');
     expect(activeNav(`/orgs/${ORG_A}/outra`, ORG_A)).toBeNull();
   });
@@ -253,5 +253,35 @@ describe('passo "Convidar a equipe"', () => {
     expect(inviteStepState(null, true)).toBe('skipped');
     expect(inviteStepState(2, true)).toBe('done');
     expect(inviteSkippedKey('org-1')).not.toBe(inviteSkippedKey('org-2'));
+  });
+});
+
+describe('servidores e agentes', () => {
+  it('gerenciar agentes: owner, admin e membro; leitura e financeiro não', () => {
+    expect(
+      (['owner', 'admin', 'member', 'viewer', 'billing'] as Role[]).map(canManageAgents),
+    ).toEqual([true, true, true, false, false]);
+  });
+
+  it('status em português, inclusive "Aguardando instalação"', () => {
+    expect(AGENT_STATUS_LABELS.pending_install).toBe('Aguardando instalação');
+    expect(AGENT_STATUS_LABELS.offline).toBe('Sem sinal');
+  });
+
+  it('último sinal relativo; sem heartbeat → nunca', () => {
+    const now = new Date('2026-12-20T12:00:00Z');
+    expect(timeAgo(null, now)).toBe('nunca');
+    expect(timeAgo('2026-12-20T11:59:30Z', now)).toBe('agora há pouco');
+    expect(timeAgo('2026-12-20T11:55:00Z', now)).toBe('há 5 min');
+    expect(timeAgo('2026-12-20T09:00:00Z', now)).toBe('há 3 h');
+    expect(timeAgo('2026-12-15T12:00:00Z', now)).toBe('há 5 dias');
+  });
+
+  it('erros do gateway com mensagem em português', () => {
+    const err = new ApiError({ status: 409, code: 'AGENT_NAME_TAKEN' });
+    expect(errorMessage(err)).toBe('Já existe um servidor com este nome.');
+    expect(auditActionLabel('agent.enrollment_reused')).toBe(
+      'Tentativa de reusar comando de instalação',
+    );
   });
 });
