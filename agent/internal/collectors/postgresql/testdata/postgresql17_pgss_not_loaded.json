@@ -34,6 +34,10 @@
       "message": "pg_stat_statements must be loaded via \"shared_preload_libraries\""
     },
     "postgresql.table_stats": [],
-    "postgresql.table_scans": []
+    "postgresql.table_scans": [],
+    "postgresql.query_stats": {
+      "sqlstate": "55000",
+      "message": "pg_stat_statements must be loaded via \"shared_preload_libraries\""
+    }
   }
 }

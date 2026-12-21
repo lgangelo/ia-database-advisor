@@ -125,6 +125,10 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_table_unused_indexes: 'Índices sem uso',
   db_table_missing_index_uses_total: 'Usos de índices ausentes',
   db_table_missing_index_impact_ratio: 'Ganho estimado de índice ausente',
+  db_statement_executions: 'Execuções por consulta',
+  db_statement_duration_ms: 'Duração por consulta',
+  db_statement_cpu_ms: 'CPU por consulta',
+  db_statement_logical_reads: 'Leituras lógicas por consulta',
 };
 
 /** Texto da cobertura: quantas métricas do catálogo chegaram, para a engine deste banco. */

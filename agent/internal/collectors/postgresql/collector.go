@@ -18,7 +18,7 @@ import (
 // pg_stat_statements) nunca abaixo de 5 min.
 var (
 	FastCollectors = []string{"postgresql.sessions", "postgresql.locks", "postgresql.stat_database", "postgresql.waits"}
-	SlowCollectors = []string{"postgresql.database_size", "postgresql.statements", "postgresql.table_stats", "postgresql.table_scans"}
+	SlowCollectors = []string{"postgresql.database_size", "postgresql.statements", "postgresql.query_stats", "postgresql.table_stats", "postgresql.table_scans"}
 )
 
 // CollectorInstance é o coletor que testa a conexão e lê as capacidades (db_up).
@@ -56,6 +56,7 @@ type Collector struct {
 	caps      *Capabilities
 	cachePrev *cacheTotals
 	stmtPrev  map[string]stmtTotals
+	queryPrev map[collect.QueryKey]collect.QueryTotals
 	waitAcc   waitState
 }
 
@@ -146,6 +147,9 @@ func (c *Collector) CollectSlow(ctx context.Context) []payload.TelemetryItem {
 		out = append(out, *it)
 	}
 	if it := c.statements(ctx, *caps); it != nil {
+		out = append(out, *it)
+	}
+	if it := c.queryStats(ctx, *caps); it != nil {
 		out = append(out, *it)
 	}
 	if it := c.runScript(ctx, "postgresql.table_stats", *caps, nil, normTableStats); it != nil {
@@ -269,6 +273,42 @@ func (c *Collector) statements(ctx context.Context, caps Capabilities) *payload.
 	c.mu.Unlock()
 	c.status.OK(id, c.now().UTC())
 	it := c.item(id, at, append(statementAverages(prev, cur), sample("db_collector_up", 1, nil))...)
+	return &it
+}
+
+// queryStats lê os acumulados por consulta do pg_stat_statements (DB-007) e envia os deltas das
+// consultas de maior tempo no intervalo. Mesmas condições de statements.
+func (c *Collector) queryStats(ctx context.Context, caps Capabilities) *payload.TelemetryItem {
+	const id = "postgresql.query_stats"
+	if caps.PgssSchema == "" {
+		c.mu.Lock()
+		c.queryPrev = nil
+		c.mu.Unlock()
+		c.status.Set(id, StateDisabled, "", "pg_stat_statements não está instalado no banco da conexão (o agente não instala)", time.Time{})
+		return nil
+	}
+	at := c.now()
+	rows, err := run(ctx, c.q, c.scripts, id, map[string]string{pgssPlaceholder: QuoteIdent(caps.PgssSchema)})
+	var cur map[collect.QueryKey]collect.QueryTotals
+	if err == nil {
+		cur, err = parseQueryStats(rows)
+	}
+	if err != nil {
+		if SQLState(err) == "55000" {
+			c.status.Set(id, StateDisabled, CodeUnsupported,
+				"pg_stat_statements instalado, mas não carregado (falta em shared_preload_libraries)", time.Time{})
+			return nil
+		}
+		c.fail(id, err)
+		it := c.item(id, at, sample("db_collector_up", 0, nil))
+		return &it
+	}
+	c.mu.Lock()
+	prev := c.queryPrev
+	c.queryPrev = cur
+	c.mu.Unlock()
+	c.status.OK(id, c.now().UTC())
+	it := c.item(id, at, append(collect.QueryDeltas(prev, cur), sample("db_collector_up", 1, nil))...)
 	return &it
 }
 

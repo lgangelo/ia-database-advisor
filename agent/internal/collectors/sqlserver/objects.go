@@ -77,3 +77,35 @@ func normMissingIndexes(rows []Row) ([]payload.TelemetrySample, error) {
 
 // TableFromStatement exporta tableFromStatement para os testes.
 func TableFromStatement(stmt string) string { return tableFromStatement(stmt) }
+
+// parseQueryStats: query_stats.sql → acumulados por (banco, query_hash).
+func parseQueryStats(rows []Row) (map[collect.QueryKey]collect.QueryTotals, error) {
+	out := make(map[collect.QueryKey]collect.QueryTotals, len(rows))
+	for _, r := range rows {
+		t := collect.QueryTotals{HasCPU: true}
+		var err error
+		for _, f := range []struct {
+			col string
+			dst *float64
+		}{{"calls", &t.Calls}, {"total_elapsed_ms", &t.TimeMs}, {"total_cpu_ms", &t.CPUMs}, {"logical_reads", &t.Reads}} {
+			if *f.dst, err = need(r, f.col); err != nil {
+				return nil, err
+			}
+		}
+		out[collect.QueryKey{Database: str(r["database_name"]), ID: str(r["query_id"])}] = t
+	}
+	return out, nil
+}
+
+// queryStats guarda a leitura e devolve os deltas das consultas de maior duração no intervalo (DB-007).
+func (c *Collector) queryStats(rows []Row) ([]payload.TelemetrySample, error) {
+	cur, err := parseQueryStats(rows)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	prev := c.queryPrev
+	c.queryPrev = cur
+	c.mu.Unlock()
+	return collect.QueryDeltas(prev, cur), nil
+}

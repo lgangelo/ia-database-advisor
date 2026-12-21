@@ -151,16 +151,17 @@ código 3 e indica o `enroll`. Os instaladores (E09-19, E09-20) fazem isso sozin
 Versões: 2017–2025 (D-17). Detalhes de permissões e do `db add` em
 [docs/ONBOARDING.md §2.1](../docs/ONBOARDING.md); normalização em DECISIONS T-64.
 
-| Coletor                     | Script                                             | Métricas                                                                                                                     | Ciclo  |
-| --------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `sqlserver.instance`        | `instance.sql`, `permissions.sql`, `databases.sql` | `db_up`                                                                                                                      | rápido |
-| `sqlserver.sessions`        | `sessions.sql`                                     | `db_connections_total`, `db_connections_max`, `db_connections_usable_max` (0 = sem limite configurado), `db_active_sessions` | rápido |
-| `sqlserver.waits`           | `waits.sql`                                        | `db_wait_duration_ms{wait_class}`                                                                                            | rápido |
-| `sqlserver.locks`           | `locks.sql`                                        | `db_blocked_sessions`                                                                                                        | rápido |
-| `sqlserver.deadlocks`       | `deadlocks.sql`                                    | `db_deadlocks_total` (+ log dos relatórios do `system_health`)                                                               | rápido |
-| `sqlserver.database_size`   | `database_size.sql`                                | `db_database_size_bytes`, `db_io_read_bytes_total`, `db_io_write_bytes_total`                                                | lento  |
-| `sqlserver.query_store`     | `query_store.sql` (por banco)                      | `db_query_duration_ms`                                                                                                       | lento  |
-| `sqlserver.missing_indexes` | `missing_indexes.sql` (top 20 por banco)           | `db_table_missing_index_uses_total`, `db_table_missing_index_impact_ratio` (T-100)                                           | lento  |
+| Coletor                     | Script                                                                      | Métricas                                                                                                                     | Ciclo  |
+| --------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `sqlserver.instance`        | `instance.sql`, `permissions.sql`, `databases.sql`                          | `db_up`                                                                                                                      | rápido |
+| `sqlserver.sessions`        | `sessions.sql`                                                              | `db_connections_total`, `db_connections_max`, `db_connections_usable_max` (0 = sem limite configurado), `db_active_sessions` | rápido |
+| `sqlserver.waits`           | `waits.sql`                                                                 | `db_wait_duration_ms{wait_class}`                                                                                            | rápido |
+| `sqlserver.locks`           | `locks.sql`                                                                 | `db_blocked_sessions`                                                                                                        | rápido |
+| `sqlserver.deadlocks`       | `deadlocks.sql`                                                             | `db_deadlocks_total` (+ log dos relatórios do `system_health`)                                                               | rápido |
+| `sqlserver.database_size`   | `database_size.sql`                                                         | `db_database_size_bytes`, `db_io_read_bytes_total`, `db_io_write_bytes_total`                                                | lento  |
+| `sqlserver.query_store`     | `query_store.sql` (por banco)                                               | `db_query_duration_ms`                                                                                                       | lento  |
+| `sqlserver.query_stats`     | `query_stats.sql` (dm_exec_query_stats por query_hash, sem texto nem plano) | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_cpu_ms`, `db_statement_logical_reads` (T-101)           | lento  |
+| `sqlserver.missing_indexes` | `missing_indexes.sql` (top 20 por banco)                                    | `db_table_missing_index_uses_total`, `db_table_missing_index_impact_ratio` (T-100)                                           | lento  |
 
 Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco (o da config remota, limitado a 15 s–1 h; sem ela, o `-interval` do `db add`, T-95); lento = `max(intervalo, 5 min)`.
 
@@ -171,17 +172,18 @@ Versões: 15–19 (D-17). Detalhes de permissões e do `db add -engine postgresq
 no banco informado: todas as visões usadas cobrem a instância inteira. O texto das queries nunca
 é lido.
 
-| Coletor                    | Script                                            | Métricas                                                                                                                    | Ciclo  |
-| -------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `postgresql.instance`      | `instance.sql`, `databases.sql`                   | `db_up`                                                                                                                     | rápido |
-| `postgresql.sessions`      | `sessions.sql`                                    | `db_connections_total`, `db_connections_max`, `db_connections_usable_max` (sem os slots reservados), `db_active_sessions`   | rápido |
-| `postgresql.locks`         | `locks.sql`                                       | `db_blocked_sessions`                                                                                                       | rápido |
-| `postgresql.stat_database` | `stat_database.sql`                               | `db_transactions_total`, `db_io_read_bytes_total`, `db_deadlocks_total`, `db_cache_hit_ratio`                               | rápido |
-| `postgresql.waits`         | `waits.sql`                                       | `db_wait_duration_ms{wait_class}` (estimado por amostragem, T-98)                                                           | rápido |
-| `postgresql.database_size` | `database_size.sql`                               | `db_database_size_bytes`                                                                                                    | lento  |
-| `postgresql.statements`    | `statements.sql` (se instalado)                   | `db_query_duration_ms`                                                                                                      | lento  |
-| `postgresql.table_stats`   | `table_stats.sql` (só o banco da conexão, top 20) | `db_table_stats_modified_rows`, `db_table_live_rows`, `db_table_stats_age_ms` (T-99)                                        | lento  |
-| `postgresql.table_scans`   | `table_scans.sql` (só o banco da conexão, top 20) | `db_table_seq_scans_total`, `db_table_seq_rows_read_total`, `db_table_index_scans_total`, `db_table_unused_indexes` (T-100) | lento  |
+| Coletor                    | Script                                                        | Métricas                                                                                                                    | Ciclo  |
+| -------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `postgresql.instance`      | `instance.sql`, `databases.sql`                               | `db_up`                                                                                                                     | rápido |
+| `postgresql.sessions`      | `sessions.sql`                                                | `db_connections_total`, `db_connections_max`, `db_connections_usable_max` (sem os slots reservados), `db_active_sessions`   | rápido |
+| `postgresql.locks`         | `locks.sql`                                                   | `db_blocked_sessions`                                                                                                       | rápido |
+| `postgresql.stat_database` | `stat_database.sql`                                           | `db_transactions_total`, `db_io_read_bytes_total`, `db_deadlocks_total`, `db_cache_hit_ratio`                               | rápido |
+| `postgresql.waits`         | `waits.sql`                                                   | `db_wait_duration_ms{wait_class}` (estimado por amostragem, T-98)                                                           | rápido |
+| `postgresql.database_size` | `database_size.sql`                                           | `db_database_size_bytes`                                                                                                    | lento  |
+| `postgresql.statements`    | `statements.sql` (se instalado)                               | `db_query_duration_ms`                                                                                                      | lento  |
+| `postgresql.query_stats`   | `query_stats.sql` (pg_stat_statements por queryid, sem texto) | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_logical_reads` (T-101)                                 | lento  |
+| `postgresql.table_stats`   | `table_stats.sql` (só o banco da conexão, top 20)             | `db_table_stats_modified_rows`, `db_table_live_rows`, `db_table_stats_age_ms` (T-99)                                        | lento  |
+| `postgresql.table_scans`   | `table_scans.sql` (só o banco da conexão, top 20)             | `db_table_seq_scans_total`, `db_table_seq_rows_read_total`, `db_table_index_scans_total`, `db_table_unused_indexes` (T-100) | lento  |
 
 ## Testes
 

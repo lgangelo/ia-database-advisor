@@ -123,3 +123,28 @@ func TestValidateCardinality(t *testing.T) {
 		t.Fatalf("acima do limite: %v", p)
 	}
 }
+
+func TestQueryDeltasTopN(t *testing.T) {
+	prev := map[QueryKey]QueryTotals{}
+	cur := map[QueryKey]QueryTotals{}
+	for i := range ObjectSeriesPerDatabase + 5 {
+		k := QueryKey{"app", fmt.Sprintf("q%02d", i)}
+		prev[k] = QueryTotals{Calls: 1, TimeMs: 1}
+		cur[k] = QueryTotals{Calls: 2, TimeMs: 1 + float64(i)}
+	}
+	out := QueryDeltas(prev, cur)
+	if p := ValidateCardinality(out); len(p) != 0 {
+		t.Fatal(p)
+	}
+	if len(out) != 3*ObjectSeriesPerDatabase {
+		t.Fatalf("esperado top %d com 3 métricas cada, veio %d amostras", ObjectSeriesPerDatabase, len(out))
+	}
+	for _, s := range out {
+		if s.Labels["query_id"] < "q05" {
+			t.Errorf("consulta fora do top N enviada: %v", s.Labels)
+		}
+	}
+	if QueryDeltas(nil, cur) != nil {
+		t.Error("sem leitura anterior não há delta")
+	}
+}

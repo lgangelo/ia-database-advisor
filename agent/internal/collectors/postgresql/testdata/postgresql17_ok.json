@@ -226,6 +226,59 @@
         "index_scans": 50000,
         "unused_indexes": 0
       }
+    ],
+    "postgresql.query_stats#1": [
+      {
+        "database": "app",
+        "query_id": "-123456789",
+        "calls": 100,
+        "total_exec_ms": 1000,
+        "logical_reads": 5000
+      },
+      {
+        "database": "app",
+        "query_id": "42",
+        "calls": 10,
+        "total_exec_ms": 50,
+        "logical_reads": 10
+      },
+      {
+        "database": "app",
+        "query_id": "7",
+        "calls": 5,
+        "total_exec_ms": 5,
+        "logical_reads": 5
+      }
+    ],
+    "postgresql.query_stats#2": [
+      {
+        "database": "app",
+        "query_id": "-123456789",
+        "calls": 150,
+        "total_exec_ms": 4000,
+        "logical_reads": 10000
+      },
+      {
+        "database": "app",
+        "query_id": "42",
+        "calls": 5,
+        "total_exec_ms": 20,
+        "logical_reads": 4
+      },
+      {
+        "database": "app",
+        "query_id": "99",
+        "calls": 3,
+        "total_exec_ms": 30,
+        "logical_reads": 3
+      },
+      {
+        "database": "app",
+        "query_id": "7",
+        "calls": 5,
+        "total_exec_ms": 5,
+        "logical_reads": 5
+      }
     ]
   }
 }

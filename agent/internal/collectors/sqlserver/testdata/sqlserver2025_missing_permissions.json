@@ -60,6 +60,10 @@
     "sqlserver.missing_indexes": {
       "error": 300,
       "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.query_stats": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
     }
   }
 }

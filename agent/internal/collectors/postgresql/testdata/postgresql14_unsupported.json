@@ -17,6 +17,11 @@
         "pgss_version": null
       }
     ],
-    "postgresql.databases": [{ "database": "postgres", "has_access": true }]
+    "postgresql.databases": [
+      {
+        "database": "postgres",
+        "has_access": true
+      }
+    ]
   }
 }

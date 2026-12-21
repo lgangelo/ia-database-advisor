@@ -69,3 +69,23 @@ func normTableScans(rows []Row) ([]payload.TelemetrySample, error) {
 	}
 	return out, nil
 }
+
+// parseQueryStats: query_stats.sql → acumulados por (banco, queryid).
+func parseQueryStats(rows []Row) (map[collect.QueryKey]collect.QueryTotals, error) {
+	out := make(map[collect.QueryKey]collect.QueryTotals, len(rows))
+	for _, r := range rows {
+		var t collect.QueryTotals
+		var err error
+		if t.Calls, err = needNum(r, "calls"); err != nil {
+			return nil, err
+		}
+		if t.TimeMs, err = needNum(r, "total_exec_ms"); err != nil {
+			return nil, err
+		}
+		if t.Reads, err = needNum(r, "logical_reads"); err != nil {
+			return nil, err
+		}
+		out[collect.QueryKey{Database: str(r["database"]), ID: str(r["query_id"])}] = t
+	}
+	return out, nil
+}

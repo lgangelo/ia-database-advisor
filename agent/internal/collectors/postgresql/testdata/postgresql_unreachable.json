@@ -1,1 +1,8 @@
-{ "description": "instância fora do ar", "results": { "*": { "network": true } } }
+{
+  "description": "instância fora do ar",
+  "results": {
+    "*": {
+      "network": true
+    }
+  }
+}

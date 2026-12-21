@@ -140,9 +140,10 @@ describe('teto de séries por banco (T-99)', () => {
       labels: { database: db, table },
     });
 
-  it('métricas com o rótulo table sempre têm teto', () => {
+  it('métricas por objeto (table, query_id) sempre têm teto', () => {
     for (const m of METRIC_CATALOG) {
-      if ((m.labels as readonly string[]).includes('table')) {
+      const labels = m.labels as readonly string[];
+      if (labels.includes('table') || labels.includes('query_id')) {
         expect(m.maxSeriesPerDatabase, m.name).toBe(OBJECT_SERIES_PER_DATABASE);
       }
     }

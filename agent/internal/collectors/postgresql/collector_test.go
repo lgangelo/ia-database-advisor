@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -182,7 +183,7 @@ func TestCollectSlowStatementsDelta(t *testing.T) {
 	}
 	var pgss []string
 	for _, q := range r.Queries() {
-		if strings.Contains(q, "pg_stat_statements(") {
+		if strings.Contains(q, "pg_stat_statements(") && strings.Contains(q, "coletor: postgresql.statements") {
 			pgss = append(pgss, q)
 		}
 	}
@@ -420,5 +421,38 @@ func TestTableScans(t *testing.T) {
 		if got := find(t, items, "postgresql.table_scans", metric, tbl); got != want {
 			t.Errorf("%s = %v, esperado %v", metric, got, want)
 		}
+	}
+}
+
+// DB-007: deltas por queryid; consulta nova ou com acumulado menor fica de fora; nunca o texto.
+func TestQueryStatsDeltas(t *testing.T) {
+	c, _ := newCollector(t, "postgresql17_ok.json", nil)
+	ctx := context.Background()
+	c.CollectFast(ctx)
+	if first := c.CollectSlow(ctx); has(first, "postgresql.query_stats", "db_statement_executions", map[string]string{"database": "app", "query_id": "42"}) {
+		t.Fatal("primeira leitura não tem delta")
+	}
+	items := c.CollectSlow(ctx)
+	assertCatalog(t, items)
+	q := func(id string) map[string]string { return map[string]string{"database": "app", "query_id": id} }
+	for metric, want := range map[string]float64{"db_statement_executions": 50, "db_statement_duration_ms": 60, "db_statement_logical_reads": 100} {
+		if got := find(t, items, "postgresql.query_stats", metric, q("-123456789")); got != want {
+			t.Errorf("%s = %v, esperado %v", metric, got, want)
+		}
+	}
+	if has(items, "postgresql.query_stats", "db_statement_cpu_ms", q("-123456789")) {
+		t.Error("PostgreSQL não mede CPU por consulta")
+	}
+	for _, id := range []string{"42", "99", "7"} { // acumulado menor, nova, sem execuções
+		if has(items, "postgresql.query_stats", "db_statement_executions", q(id)) {
+			t.Errorf("consulta %s não deveria ter delta", id)
+		}
+	}
+	b, _ := os.ReadFile("../../../scripts/postgresql/query_stats.sql")
+	if !strings.Contains(string(b), "pg_stat_statements(false)") || regexp.MustCompile(`\bs\.query\b`).Match(b) {
+		t.Error("query_stats.sql não pode ler o texto da consulta")
+	}
+	if !strings.Contains(string(b), fmt.Sprintf("rn <= %d", collect.QueryCandidatesPerDatabase)) {
+		t.Error("query_stats.sql: candidatos diferentes de QueryCandidatesPerDatabase")
 	}
 }

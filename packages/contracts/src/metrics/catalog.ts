@@ -47,9 +47,9 @@ export type ReservedLabel = (typeof RESERVED_LABELS)[number];
 
 /**
  * Labels que o agente pode enviar (nunca SQL, session id ou dado de negócio). `table` (schema.tabela)
- * identifica um objeto: as métricas que o usam têm teto de séries por banco (`maxSeriesPerDatabase`).
+ * e `query_id` (id estável da consulta no motor, nunca o texto) identificam um objeto: as métricas que o usam têm teto de séries por banco (`maxSeriesPerDatabase`).
  */
-export const metricLabelSchema = z.enum(['database', 'wait_class', 'table']);
+export const metricLabelSchema = z.enum(['database', 'wait_class', 'table', 'query_id']);
 
 /**
  * Teto PROVISÓRIO de séries por banco, em cada item de telemetria, das métricas por objeto
@@ -262,6 +262,42 @@ export const METRIC_CATALOG = [
     maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
     description:
       'Maior ganho estimado pelo otimizador entre os índices ausentes sugeridos para a tabela (avg_user_impact ÷ 100).',
+  }),
+  metric('db_statement_executions', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database', 'query_id'],
+    engines: ['sqlserver', 'postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Execuções da consulta no intervalo entre duas coletas lentas (DB-007). Uma série por consulta, pelo id estável do motor (SQL Server: query_hash; PostgreSQL: queryid), nunca pelo texto; só as N de maior tempo no intervalo por banco.',
+  }),
+  metric('db_statement_duration_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'query_id'],
+    engines: ['sqlserver', 'postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Duração média por execução da consulta no intervalo (SQL Server: total_elapsed_time de sys.dm_exec_query_stats; PostgreSQL: total_exec_time de pg_stat_statements). Base da regressão SQL (DB-007).',
+  }),
+  metric('db_statement_cpu_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'query_id'],
+    engines: ['sqlserver'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'CPU média por execução da consulta no intervalo (SQL Server: total_worker_time). O PostgreSQL não mede CPU por consulta.',
+  }),
+  metric('db_statement_logical_reads', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database', 'query_id'],
+    engines: ['sqlserver', 'postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Leituras lógicas médias por execução da consulta no intervalo (SQL Server: páginas, total_logical_reads; PostgreSQL: blocos de shared buffers lidos ou achados no cache).',
   }),
   metric('db_io_write_bytes_total', {
     type: 'counter',

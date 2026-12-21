@@ -329,6 +329,26 @@
         "uses": 20,
         "max_impact": 30
       }
+    ],
+    "sqlserver.query_stats#1": [
+      {
+        "database_name": "app",
+        "query_id": "0x1A2B3C4D5E6F7081",
+        "calls": 10,
+        "total_elapsed_ms": 100,
+        "total_cpu_ms": 80,
+        "logical_reads": 1000
+      }
+    ],
+    "sqlserver.query_stats#2": [
+      {
+        "database_name": "app",
+        "query_id": "0x1A2B3C4D5E6F7081",
+        "calls": 20,
+        "total_elapsed_ms": 600,
+        "total_cpu_ms": 380,
+        "logical_reads": 3000
+      }
     ]
   }
 }

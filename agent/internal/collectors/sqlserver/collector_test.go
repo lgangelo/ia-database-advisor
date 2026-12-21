@@ -394,3 +394,29 @@ func TestMissingIndexes(t *testing.T) {
 		}
 	}
 }
+
+// DB-007: deltas por query_hash, com CPU; texto e plano nunca são lidos.
+func TestQueryStatsDeltas(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver2019_ok.json", nil)
+	ctx := context.Background()
+	c.CollectFast(ctx)
+	c.CollectSlow(ctx)
+	items := c.CollectSlow(ctx)
+	assertCatalog(t, items)
+	q := map[string]string{"database": "app", "query_id": "0x1A2B3C4D5E6F7081"}
+	for metric, want := range map[string]float64{"db_statement_executions": 10, "db_statement_duration_ms": 50,
+		"db_statement_cpu_ms": 30, "db_statement_logical_reads": 200} {
+		if got := find(t, items, "sqlserver.query_stats", metric, q); got != want {
+			t.Errorf("%s = %v, esperado %v", metric, got, want)
+		}
+	}
+	b, _ := os.ReadFile("../../../scripts/sqlserver/query_stats.sql")
+	for _, forbidden := range []string{"dm_exec_sql_text", "dm_exec_query_plan", "statement_start_offset"} {
+		if strings.Contains(string(b), forbidden) {
+			t.Errorf("query_stats.sql não deve usar %s", forbidden)
+		}
+	}
+	if !strings.Contains(string(b), fmt.Sprintf("r.rn <= %d", collect.QueryCandidatesPerDatabase)) {
+		t.Error("query_stats.sql: candidatos diferentes de QueryCandidatesPerDatabase")
+	}
+}
