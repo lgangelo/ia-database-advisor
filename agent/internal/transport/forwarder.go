@@ -57,6 +57,9 @@ type Forwarder struct {
 	BatchSize int
 	Now       func() time.Time
 	Rand      func() float64
+
+	// OnDelivered (opcional) recebe cada lote entregue com a resposta da plataforma.
+	OnDelivered func(it buffer.Item, res Result)
 }
 
 // FlushStats resume uma rodada de envio.
@@ -122,6 +125,9 @@ func (f *Forwarder) Flush(ctx context.Context) (FlushStats, error) {
 				return st, err
 			}
 			st.Delivered++
+			if f.OnDelivered != nil {
+				f.OnDelivered(it, res)
+			}
 		case Rejected:
 			f.Breaker.Success()
 			f.Log.Warn("plataforma recusou o lote; descartado", "kind", it.Kind, "batch_id", it.ID, "status", res.Status)
@@ -131,8 +137,7 @@ func (f *Forwarder) Flush(ctx context.Context) (FlushStats, error) {
 			st.Rejected++
 		case Unauthorized:
 			f.Breaker.Trip()
-			f.Log.Error("plataforma recusou a credencial do agente; envios pausados, dados mantidos no buffer",
-				"status", res.Status)
+			f.Log.Error(UnauthorizedMessage(res), "status", res.Status, "code", res.Code)
 			_ = f.Queue.Retry(bk, it.ID, now().Add(f.Backoff.Max))
 			st.Deferred++
 			return st, nil
@@ -156,4 +161,18 @@ func (f *Forwarder) Flush(ctx context.Context) (FlushStats, error) {
 		}
 	}
 	return st, nil
+}
+
+// UnauthorizedMessage explica um 401/403 do Agent Gateway em pt-BR.
+func UnauthorizedMessage(res Result) string {
+	switch res.Code {
+	case "AGENT_REVOKED":
+		return "agente revogado no app; envios suspensos (dados mantidos no buffer). Gere um comando novo e refaça a instalação"
+	case "AGENT_CLOCK_SKEW":
+		return "relógio do servidor diverge do da plataforma em mais de 5 minutos; ajuste o NTP. Envios pausados, dados mantidos"
+	case "AGENT_REPLAY":
+		return "plataforma recusou requisição repetida (nonce); envios pausados, dados mantidos"
+	default:
+		return "plataforma recusou a credencial do agente; envios pausados, dados mantidos no buffer"
+	}
 }

@@ -172,3 +172,18 @@ func TestParentContextStopsScheduling(t *testing.T) {
 		t.Fatal("tarefa continuou rodando depois do cancelamento")
 	}
 }
+
+func TestIntervalFnOverridesInterval(t *testing.T) {
+	task := Task{Name: "hb", Interval: time.Hour, Run: func(context.Context) error { return nil }}
+	if task.next() != time.Hour {
+		t.Fatal("sem IntervalFn vale Interval")
+	}
+	task.IntervalFn = func() time.Duration { return 0 }
+	if task.next() != time.Hour {
+		t.Fatal("IntervalFn zero mantém Interval")
+	}
+	task.IntervalFn = func() time.Duration { return 30 * time.Second }
+	if task.next() != 30*time.Second {
+		t.Fatal("IntervalFn deve substituir Interval")
+	}
+}

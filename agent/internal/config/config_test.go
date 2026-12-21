@@ -111,13 +111,13 @@ func TestValidationCollectsAllErrors(t *testing.T) {
 }
 
 func TestPlatformURL(t *testing.T) {
-	ok := []string{"https://a.exemplo", "https://a.exemplo:8443/base", "http://localhost:8080", "http://127.0.0.1:1"}
+	ok := []string{"https://a.exemplo", "https://a.exemplo:8443/base", "http://localhost:8080", "http://127.0.0.1:1", "http://app.localhost:8080"}
 	for _, u := range ok {
 		if err := ValidatePlatformURL(u); err != nil {
 			t.Errorf("%s: %v", u, err)
 		}
 	}
-	bad := []string{"", "http://a.exemplo", "https://user:pw@a.exemplo", "https://a.exemplo/?token=x", "ws://a", "nada"}
+	bad := []string{"", "http://a.exemplo", "http://localhost.a.exemplo", "http://applocalhost", "https://user:pw@a.exemplo", "https://a.exemplo/?token=x", "ws://a", "nada"}
 	for _, u := range bad {
 		if err := ValidatePlatformURL(u); err == nil {
 			t.Errorf("%q deveria ser recusada", u)

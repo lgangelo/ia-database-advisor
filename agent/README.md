@@ -3,59 +3,88 @@
 Agente instalado no ambiente do cliente. Coleta métricas dos bancos com usuário somente
 leitura e envia à plataforma **só por HTTPS de saída** (porta 443). Não abre porta nenhuma.
 
-Estado atual: base do agente (E09-07, E09-08, E09-09) e guarda de licenciamento (E09-24).
-**Ainda não há coletores** (E09-10 em diante), enrollment (E09-02) nem assinatura HMAC no
-agente (E09-03): o agente sobe, mantém o buffer e drena o que estiver nele.
+Estado atual: base do agente (E09-07, E09-08, E09-09), guarda de licenciamento (E09-24) e
+ligação com o Agent Gateway (Sprint 4): enrollment com token de uso único, credencial
+individual, assinatura ADV1-HMAC-SHA256 em toda requisição, heartbeat, config remota com ETag e
+envio de telemetria. **Ainda não há coletores** (E09-10 em diante): o agente se registra, fica
+online, recebe a lista de bancos e entrega o que estiver no buffer, mas nada novo entra nele.
 
 ## Estrutura
 
-| Caminho                          | O que faz                                                                                 |
-| -------------------------------- | ----------------------------------------------------------------------------------------- |
-| `cmd/advisor-agent`              | binário: flags `-config`, `-check-config`, `-version`; para em SIGINT/SIGTERM             |
-| `internal/config`                | arquivo JSON + variáveis `ADVISOR_AGENT_*`, validação com mensagens em pt-BR              |
-| `internal/logging`               | log JSON (`log/slog`) com mascaramento de segredos                                        |
-| `internal/scheduler`             | tarefas periódicas com jitter, sem sobreposição, parada ordenada                          |
-| `internal/buffer`                | buffer persistente em SQLite Go puro (`modernc.org/sqlite`, sem CGO)                      |
-| `internal/transport`             | cliente HTTPS, classificação de respostas, backoff, circuit breaker, ponto de assinatura  |
-| `internal/payload`               | interface `Envelope` (formato do lote isolado), UUIDv7, lote de telemetria do contrato v1 |
-| `internal/licensing`             | guarda de licenciamento (D-02)                                                            |
-| `internal/app`                   | montagem e ciclo de vida                                                                  |
-| `scripts/licensing/denylist.txt` | objetos de recursos pagos proibidos nos scripts                                           |
-| `configs/agent.example.json`     | exemplo de configuração                                                                   |
+| Caminho                          | O que faz                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------- |
+| `cmd/advisor-agent`              | binário: `enroll`, `-config`, `-check-config`, `-version`; SIGINT/SIGTERM e serviço Windows |
+| `internal/identity`              | credencial (`identity.json` 0600) e assinatura ADV1-HMAC-SHA256 (vetores do contrato)       |
+| `internal/platform`              | enrollment, heartbeat, config remota e leitura da resposta de telemetria                    |
+| `internal/service`               | integração com o gerenciador de serviços do Windows (`x/sys/windows/svc`)                   |
+| `internal/config`                | arquivo JSON + variáveis `ADVISOR_AGENT_*`, validação com mensagens em pt-BR                |
+| `internal/logging`               | log JSON (`log/slog`) com mascaramento de segredos                                          |
+| `internal/scheduler`             | tarefas periódicas com jitter, sem sobreposição, parada ordenada                            |
+| `internal/buffer`                | buffer persistente em SQLite Go puro (`modernc.org/sqlite`, sem CGO)                        |
+| `internal/transport`             | cliente HTTPS, classificação de respostas, backoff, circuit breaker, ponto de assinatura    |
+| `internal/payload`               | `Envelope`, UUIDv7 e as mensagens do contrato v1 (conferidas contra as fixtures)            |
+| `e2e`                            | teste ponta a ponta contra a plataforma real (tag `e2e`, rodado pelo vm-test)               |
+| `internal/licensing`             | guarda de licenciamento (D-02)                                                              |
+| `internal/app`                   | montagem e ciclo de vida                                                                    |
+| `scripts/licensing/denylist.txt` | objetos de recursos pagos proibidos nos scripts                                             |
+| `configs/agent.example.json`     | exemplo de configuração                                                                     |
 
 ## Configuração
 
 Arquivo padrão: `/etc/advisor-agent/agent.json` (Linux) ou `%ProgramData%\AdvisorAgent\agent.json`
 (Windows). Arquivo ausente vale o padrão + ambiente. Campos desconhecidos são recusados.
 
-| Campo                       | Padrão                   | Limites                                  |
-| --------------------------- | ------------------------ | ---------------------------------------- |
-| `platformUrl`               | —                        | obrigatório; HTTPS (HTTP só `localhost`) |
-| `dataDir`                   | `/var/lib/advisor-agent` | caminho absoluto; criado com 0700        |
-| `logLevel`                  | `info`                   | debug, info, warn, error                 |
-| `shutdownTimeout`           | `15s`                    | 1s – 5m                                  |
-| `buffer.maxBytes`           | 512 MiB                  | 16 MiB – 4 GiB                           |
-| `buffer.maxAge`             | `72h`                    | 24h – 30 dias                            |
-| `transport.requestTimeout`  | `30s`                    | 1s – 2m                                  |
-| `transport.flushInterval`   | `5s`                     | 1s – 10m                                 |
-| `transport.backoffBase`     | `1s`                     | ≥ 100ms e ≤ `backoffMax`                 |
-| `transport.backoffMax`      | `5m`                     | ≤ 1h                                     |
-| `transport.breakerFailures` | 5                        | 1 – 100                                  |
-| `transport.breakerCooldown` | `30s`                    | 1s – 1h                                  |
-| `scheduler.jitter`          | 0,1 (±10 %)              | 0 – 0,5                                  |
+| Campo                       | Padrão                   | Limites                                                  |
+| --------------------------- | ------------------------ | -------------------------------------------------------- |
+| `platformUrl`               | —                        | obrigatório; HTTPS (HTTP só `localhost` e `*.localhost`) |
+| `dataDir`                   | `/var/lib/advisor-agent` | caminho absoluto; criado com 0700                        |
+| `logLevel`                  | `info`                   | debug, info, warn, error                                 |
+| `shutdownTimeout`           | `15s`                    | 1s – 5m                                                  |
+| `buffer.maxBytes`           | 512 MiB                  | 16 MiB – 4 GiB                                           |
+| `buffer.maxAge`             | `72h`                    | 24h – 30 dias                                            |
+| `transport.requestTimeout`  | `30s`                    | 1s – 2m                                                  |
+| `transport.flushInterval`   | `5s`                     | 1s – 10m                                                 |
+| `transport.backoffBase`     | `1s`                     | ≥ 100ms e ≤ `backoffMax`                                 |
+| `transport.backoffMax`      | `5m`                     | ≤ 1h                                                     |
+| `transport.breakerFailures` | 5                        | 1 – 100                                                  |
+| `transport.breakerCooldown` | `30s`                    | 1s – 1h                                                  |
+| `scheduler.jitter`          | 0,1 (±10 %)              | 0 – 0,5                                                  |
 
 Variáveis: `ADVISOR_AGENT_PLATFORM_URL`, `ADVISOR_AGENT_DATA_DIR`, `ADVISOR_AGENT_LOG_LEVEL`,
 `ADVISOR_AGENT_BUFFER_MAX_BYTES`, `ADVISOR_AGENT_BUFFER_MAX_AGE`, `ADVISOR_AGENT_SHUTDOWN_TIMEOUT`.
 
-A credencial do agente e as senhas dos bancos **não** ficam neste arquivo (E09-02, E09-22).
+A credencial do agente **não** fica neste arquivo: vai para `<dataDir>/identity.json` (0600,
+gravação atômica). As senhas dos bancos também não (E09-22).
+
+## Registro (enrollment)
+
+```bash
+ADVISOR_AGENT_ENROLLMENT_TOKEN=aet_… advisor-agent enroll -config /etc/advisor-agent/agent.json
+```
+
+O token vem do comando de instalação gerado no app, vale uma vez e expira. O `enroll` troca o
+token pela credencial individual (`POST /agent/v1/enroll`, sem assinatura) e grava
+`identity.json`; o segredo nunca é impresso nem vai para o log. Sem credencial, o agente sai com
+código 3 e indica o `enroll`. Os instaladores (E09-19, E09-20) fazem isso sozinhos.
 
 ## Comportamento
 
 - **Buffer**: todo lote passa pelo SQLite antes de sair. Ao passar de `maxBytes`, os lotes mais
   antigos são descartados primeiro; lotes mais velhos que `maxAge` também. Cada descarte é contado
-  por motivo (`capacity`, `age`, `rejected`) para o heartbeat (`buffer.droppedBatches`).
+  por motivo (`capacity`, `age`, `rejected`); o heartbeat informa em `buffer.droppedBatches` os
+  descartes por tamanho desde o início do processo, como o contrato pede.
+- **Assinatura**: toda requisição (menos o enroll) leva `Authorization: Agent <agentId>.<assinatura>`,
+  `X-Agent-Timestamp` e `X-Agent-Nonce` (16 bytes aleatórios), conforme T-31; o teste usa os
+  vetores de `packages/contracts/fixtures/agent/hmac/`.
+- **Heartbeat**: no intervalo que a plataforma mandar (padrão 30 s), com versão, uptime, estado do
+  buffer e lista de coletores (vazia até E09-10). Se a `configVersion` da resposta mudar, o agente
+  busca `GET /agent/v1/config` (com `If-None-Match`). Relógio a mais de 1 min do da plataforma gera
+  aviso; a mais de 4 min, erro (a 5 min as assinaturas são recusadas).
+- **Telemetria**: a resposta 202 é lida; `duplicate` e `droppedSamples` (amostras descartadas pelo
+  limite de séries por banco) vão para o log.
 - **Envio**: do mais antigo para o mais novo. `2xx`/`409` → entregue; `400`/`413`/`422` →
-  recusado e descartado; `401`/`403` → envios pausados, dados mantidos; rede, `3xx`, `404`, `429`,
+  recusado e descartado; `401`/`403` → envios pausados, dados mantidos, com a causa
+  no log (`AGENT_REVOKED`, `AGENT_CLOCK_SKEW`, `AGENT_REPLAY`); rede, `3xx`, `404`, `429`,
   `5xx` → nova tentativa com backoff exponencial e jitter (respeita `Retry-After`). Depois de
   `breakerFailures` falhas seguidas o circuito abre por `breakerCooldown` (dobra a cada nova falha,
   até 20×). Redirecionamentos não são seguidos. Proxy pelo `HTTPS_PROXY` do ambiente.
@@ -66,7 +95,9 @@ A credencial do agente e as senhas dos bancos **não** ficam neste arquivo (E09-
 
 Não há Go nas máquinas Windows de desenvolvimento. Os testes rodam:
 
-- no `bash scripts/vm-test.sh` (passo "agente Go", contêiner `golang:1.27.5-bookworm`);
+- no `bash scripts/vm-test.sh` (passo "agente Go", contêiner `golang:1.27.5-bookworm`), e o
+  passo "agente Go real" roda `e2e/` contra a plataforma subida no compose: enroll → heartbeat →
+  config → telemetria → série no VictoriaMetrics → SIGTERM;
 - no CI (`actions/setup-go` + `pnpm verify`);
 - em qualquer máquina com Go 1.27: `pnpm agent:test` (sem Go, o passo avisa e é pulado).
 

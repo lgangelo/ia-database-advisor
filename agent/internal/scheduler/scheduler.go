@@ -28,6 +28,9 @@ type Task struct {
 	// próxima execução só é agendada depois que esta termina.
 	Timeout time.Duration
 	Run     func(ctx context.Context) error
+	// IntervalFn (opcional) é consultada a cada agendamento e, se devolver um valor positivo,
+	// substitui Interval (ex.: intervalo de heartbeat definido pela plataforma).
+	IntervalFn func() time.Duration
 }
 
 // Scheduler agenda e executa tarefas.
@@ -140,7 +143,7 @@ func (s *Scheduler) loop(waitCtx, runCtx context.Context, t Task) {
 	if timeout <= 0 {
 		timeout = t.Interval
 	}
-	wait := InitialDelay(t.Interval, s.jitter, s.rnd())
+	wait := InitialDelay(t.next(), s.jitter, s.rnd())
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
@@ -153,7 +156,7 @@ func (s *Scheduler) loop(waitCtx, runCtx context.Context, t Task) {
 		if waitCtx.Err() != nil {
 			return
 		}
-		timer.Reset(Delay(t.Interval, s.jitter, s.rnd()))
+		timer.Reset(Delay(t.next(), s.jitter, s.rnd()))
 	}
 }
 
@@ -171,4 +174,13 @@ func (s *Scheduler) runOnce(ctx context.Context, t Task, timeout time.Duration) 
 		return
 	}
 	s.log.Debug("tarefa concluída", "task", t.Name, "duration_ms", time.Since(start).Milliseconds())
+}
+
+func (t Task) next() time.Duration {
+	if t.IntervalFn != nil {
+		if d := t.IntervalFn(); d > 0 {
+			return d
+		}
+	}
+	return t.Interval
 }

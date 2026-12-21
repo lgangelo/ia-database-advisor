@@ -301,13 +301,17 @@ compose.staging.yml (projeto advisor-staging) ──────────┘
 
 ---
 
-## 10. Agente local Go (E09-07..09, E09-24)
+## 10. Agente local Go (E09-07..09, E09-24, ligação ao gateway)
 
 ```text
 coletores (E09-10+) ──Envelope──> payload.ToItem (JSON + gzip ≤ 1 MiB) ──> buffer (SQLite, disco)
                                                                               │
-scheduler ── buffer.flush (5 s ± jitter) ──> Forwarder ── Breaker ── Client ──┴──HTTPS 443──> /agent/v1/*
+scheduler ── buffer.flush (5 s ± jitter) ──> Forwarder ── Breaker ── Client ──┴──HTTPS 443──> /agent/v1/telemetry
+          ├─ platform.heartbeat (intervalo da plataforma) ── Breaker ── Client ──────> /agent/v1/heartbeat
+          │                         └─ configVersion mudou ── If-None-Match ────────> /agent/v1/config
           └─ buffer.prune (10 min) ──> descarte por idade + estatísticas
+
+advisor-agent enroll ── token aet_ ──> /agent/v1/enroll ──> identity.json (0600) ──> identity.Signer
 ```
 
 - **Tudo passa pelo buffer**: o coletor nunca espera a rede. Sem plataforma, os lotes ficam no
@@ -315,7 +319,7 @@ scheduler ── buffer.flush (5 s ± jitter) ──> Forwarder ── Breaker �
 - **Formato isolado**: buffer e transporte só conhecem `payload.Envelope` (tipo, `batchId`,
   content type, bytes). O lote de telemetria segue o contrato v1 de `packages/contracts` (T-45).
 - **Autenticação plugável**: `transport.Signer` recebe o request e os bytes exatos do corpo
-  (já comprimidos), que é o que a assinatura ADV1-HMAC-SHA256 (T-31) cobre. Hoje o agente não
-  assina (não há enrollment); a plataforma responde 401 e o agente pausa sem perder dados.
-- **Detalhes e decisões**: [agent/README.md](../agent/README.md), DECISIONS T-40 a T-45.
+  (já comprimidos), que é o que a assinatura ADV1-HMAC-SHA256 (T-31) cobre; `identity.Signer` assina
+  com a credencial do enrollment. Heartbeat e config não passam pelo buffer (T-47).
+- **Detalhes e decisões**: [agent/README.md](../agent/README.md), DECISIONS T-40 a T-47.
 

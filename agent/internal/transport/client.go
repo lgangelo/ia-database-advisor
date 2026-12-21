@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -75,8 +76,13 @@ type Result struct {
 	Class      Class
 	Status     int           // 0 se não houve resposta HTTP
 	RetryAfter time.Duration // do cabeçalho Retry-After, se houver
+	Code       string        // campo code do problem+json (ex.: AGENT_REVOKED), se houver
+	Body       []byte        // corpo da resposta (até maxResponseBytes)
 	Err        error         // erro de rede ou descrição da recusa
 }
+
+// Revoked indica que a plataforma revogou o agente (parar de enviar até novo enrollment).
+func (r Result) Revoked() bool { return r.Code == "AGENT_REVOKED" }
 
 // ClientOptions configura o cliente.
 type ClientOptions struct {
@@ -96,8 +102,15 @@ type Client struct {
 	userAgent string
 }
 
-// maxResponseBytes: o agente lê no máximo isto da resposta (só precisa do status).
-const maxResponseBytes = 64 << 10
+// maxResponseBytes: o agente lê no máximo isto da resposta (config remota é a maior).
+const maxResponseBytes = 1 << 20
+
+// Response é uma resposta HTTP já lida.
+type Response struct {
+	Status int
+	Header http.Header
+	Body   []byte
+}
 
 // NewClient cria o cliente.
 func NewClient(o ClientOptions) (*Client, error) {
@@ -127,29 +140,68 @@ func NewClient(o ClientOptions) (*Client, error) {
 	}, nil
 }
 
-// Send envia um lote para o caminho indicado e classifica a resposta.
-func (c *Client) Send(ctx context.Context, it buffer.Item, path string) Result {
+// Do faz uma chamada assinada a path (relativo à URL da plataforma). header pode ser nil.
+// Erro só quando não houve resposta HTTP (rede, timeout, assinatura).
+func (c *Client) Do(ctx context.Context, method, path string, body []byte, header http.Header) (*Response, error) {
 	target := c.base.JoinPath(path)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(it.Body))
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), rd)
 	if err != nil {
-		return Result{Class: Rejected, Err: err}
+		return nil, err
 	}
-	req.Header.Set("Content-Type", it.ContentType)
-	if it.ContentEncoding != "" {
-		req.Header.Set("Content-Encoding", it.ContentEncoding)
+	for k, v := range header {
+		req.Header[k] = v
 	}
-	req.Header.Set("Idempotency-Key", it.ID)
 	req.Header.Set("User-Agent", c.userAgent)
-	if err := c.signer.Sign(req, it.Body); err != nil {
-		return Result{Class: Retry, Err: fmt.Errorf("assinar request: %w", err)}
+	if err := c.signer.Sign(req, body); err != nil {
+		return nil, fmt.Errorf("assinar request: %w", err)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return Result{Class: Retry, Err: err}
+		return nil, err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes))
-	return classify(resp.StatusCode, resp.Header.Get("Retry-After"), time.Now())
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return nil, err
+	}
+	return &Response{Status: resp.StatusCode, Header: resp.Header, Body: b}, nil
+}
+
+// Send envia um lote para o caminho indicado e classifica a resposta.
+func (c *Client) Send(ctx context.Context, it buffer.Item, path string) Result {
+	h := http.Header{}
+	h.Set("Content-Type", it.ContentType)
+	if it.ContentEncoding != "" {
+		h.Set("Content-Encoding", it.ContentEncoding)
+	}
+	h.Set("Idempotency-Key", it.ID)
+	resp, err := c.Do(ctx, http.MethodPost, path, it.Body, h)
+	if err != nil {
+		return Result{Class: Retry, Err: err}
+	}
+	return Classify(resp, time.Now())
+}
+
+// Classify classifica uma resposta HTTP do Agent Gateway.
+func Classify(resp *Response, now time.Time) Result {
+	r := classify(resp.Status, resp.Header.Get("Retry-After"), now)
+	r.Body = resp.Body
+	if resp.Status >= 400 {
+		var p struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(resp.Body, &p) == nil {
+			r.Code = p.Code
+		}
+		if r.Code != "" && r.Err != nil {
+			r.Err = fmt.Errorf("%w (%s)", r.Err, r.Code)
+		}
+	}
+	return r
 }
 
 func classify(status int, retryAfter string, now time.Time) Result {

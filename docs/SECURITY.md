@@ -152,14 +152,20 @@ A IA **nunca** acessa bancos de clientes. O agente local coleta, mascara literai
 HTTPS de saída; o motor de regras gera os achados; a IA só explica achados já calculados. A
 implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.md](ROADMAP.md)).
 
-## 9. Agente local (base, E09-07..09)
+## 9. Agente local (E09-07..09 e ligação ao gateway)
 
 - **Sem porta de entrada**: só HTTPS de saída para `platformUrl`; HTTP é recusado fora de
-  `localhost`. TLS 1.2 ou superior, raízes do sistema, proxy pelo `HTTPS_PROXY` do ambiente.
+  `localhost` e `*.localhost`. TLS 1.2 ou superior, raízes do sistema, proxy pelo `HTTPS_PROXY` do ambiente.
   Redirecionamentos não são seguidos (um request assinado nunca muda de destino).
 - **Segredos fora da configuração**: a URL da plataforma não aceita usuário, senha nem query; o
-  arquivo de configuração recusa campos desconhecidos. Credencial do agente e senhas de banco
-  chegam com E09-02/E09-22, em armazenamento próprio.
+  arquivo de configuração recusa campos desconhecidos. A credencial do agente fica só em
+  `<dataDir>/identity.json` (0600, gravação atômica) e na memória como `Secret`; senhas de banco
+  chegam com E09-22, em armazenamento próprio.
+- **Token de uso único**: o `enroll` lê o token `aet_` de `ADVISOR_AGENT_ENROLLMENT_TOKEN` (não fica
+  na lista de processos) ou de `-token`; o enroll é a única chamada sem assinatura.
+- **Toda chamada assinada**: ADV1-HMAC-SHA256 (T-31) sobre método, caminho com query, timestamp,
+  nonce aleatório de 16 bytes e hash do corpo exato enviado; o agente avisa quando o relógio diverge
+  do da plataforma. `401` (revogado, relógio, replay) pausa os envios sem apagar dados.
 - **Logs sem segredos**: valores do tipo `Secret` saem sempre como `[REDACTED]` (texto, JSON e
   log); atributos com nome sensível (password, token, secret, credential, authorization, dsn…) são
   mascarados mesmo como texto puro; URLs perdem usuário, senha e query.

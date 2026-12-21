@@ -439,3 +439,23 @@ func TestForwarderUnknownKindStaysBuffered(t *testing.T) {
 		t.Fatal("lote sem rota deve continuar no buffer")
 	}
 }
+
+func TestClassifyReadsProblemCode(t *testing.T) {
+	now := time.Now()
+	h := http.Header{}
+	r := Classify(&Response{Status: 401, Header: h, Body: []byte(`{"status":401,"code":"AGENT_REVOKED"}`)}, now)
+	if r.Class != Unauthorized || !r.Revoked() || !strings.Contains(r.Err.Error(), "AGENT_REVOKED") {
+		t.Fatalf("%+v", r)
+	}
+	if UnauthorizedMessage(r) == UnauthorizedMessage(Result{}) {
+		t.Fatal("revogação deve ter mensagem própria")
+	}
+	r = Classify(&Response{Status: 202, Header: h, Body: []byte(`{"batchId":"x"}`)}, now)
+	if r.Class != Delivered || r.Code != "" || r.Err != nil || string(r.Body) != `{"batchId":"x"}` {
+		t.Fatalf("%+v", r)
+	}
+	r = Classify(&Response{Status: 503, Header: h, Body: []byte("<html>")}, now)
+	if r.Class != Retry || r.Code != "" {
+		t.Fatalf("%+v", r)
+	}
+}

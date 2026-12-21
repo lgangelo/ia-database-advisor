@@ -1,9 +1,9 @@
 // Package app monta o agente: configuração → buffer → transporte → scheduler, e cuida da
 // parada ordenada.
 //
-// Estado atual (E09-07..09): o agente sobe, drena o buffer para a plataforma e faz a
-// manutenção do buffer. Ainda não há coletores (E09-10), enrollment (E09-02) nem assinatura
-// HMAC (E09-03): o ponto de assinatura é o transport.Signer recebido em New.
+// Estado atual: o agente usa a credencial do enrollment para assinar tudo (ADV1-HMAC-SHA256),
+// manda heartbeat, busca a config remota e drena o buffer de telemetria. Ainda não há
+// coletores (E09-10): sem eles, nada novo entra no buffer.
 package app
 
 import (
@@ -16,25 +16,23 @@ import (
 
 	"advisor/agent/internal/buffer"
 	"advisor/agent/internal/config"
+	"advisor/agent/internal/identity"
+	"advisor/agent/internal/platform"
 	"advisor/agent/internal/scheduler"
 	"advisor/agent/internal/transport"
 )
 
-// PlatformRoutes liga o tipo de lote ao caminho da API, conforme a tabela de
-// docs/API_CONTRACTS.md §2.2. Provisório: será substituído pelo que os schemas do agente
-// (E09-01) definirem. Tipo sem rota fica guardado no buffer (não é descartado).
+// PlatformRoutes liga o tipo de lote bufferizado ao caminho do Agent Gateway. Heartbeat e
+// config não passam pelo buffer (são estado, não histórico). Tipo sem rota fica no buffer.
 var PlatformRoutes = transport.Routes{
-	"telemetry":         "/agent/v1/telemetry",
-	"heartbeat":         "/agent/v1/heartbeat",
-	"capabilities":      "/agent/v1/capabilities",
-	"collection-status": "/agent/v1/collection-status",
-	"events":            "/agent/v1/events",
+	"telemetry": platform.PathTelemetry,
 }
 
 // Nomes das tarefas periódicas.
 const (
-	TaskFlush = "buffer.flush"
-	TaskPrune = "buffer.prune"
+	TaskFlush     = "buffer.flush"
+	TaskPrune     = "buffer.prune"
+	TaskHeartbeat = "platform.heartbeat"
 )
 
 // pruneInterval: frequência da limpeza por idade.
@@ -48,15 +46,20 @@ const maxFlushRounds = 10
 
 // App é o agente montado.
 type App struct {
-	cfg   config.Config
-	log   *slog.Logger
-	store *buffer.Store
-	sched *scheduler.Scheduler
-	fwd   *transport.Forwarder
+	cfg     config.Config
+	log     *slog.Logger
+	agentID string
+	store   *buffer.Store
+	sched   *scheduler.Scheduler
+	fwd     *transport.Forwarder
+	session *platform.Session
 }
 
-// New monta o agente. signer pode ser nil (sem assinatura, até o enrollment existir).
-func New(cfg config.Config, log *slog.Logger, version string, signer transport.Signer) (*App, error) {
+// New monta o agente com a credencial do enrollment. hostname vai no heartbeat.
+func New(cfg config.Config, log *slog.Logger, version, hostname string, id identity.Identity) (*App, error) {
+	if err := id.Validate(); err != nil {
+		return nil, err
+	}
 	store, err := buffer.Open(cfg.DataDir, buffer.Options{MaxBytes: cfg.Buffer.MaxBytes, MaxAge: cfg.Buffer.MaxAge.D()})
 	if err != nil {
 		return nil, err
@@ -64,32 +67,52 @@ func New(cfg config.Config, log *slog.Logger, version string, signer transport.S
 	client, err := transport.NewClient(transport.ClientOptions{
 		BaseURL:        cfg.PlatformURL,
 		RequestTimeout: cfg.Transport.RequestTimeout.D(),
-		Signer:         signer,
+		Signer:         identity.Signer{ID: id},
 		Version:        version,
 	})
 	if err != nil {
 		_ = store.Close()
 		return nil, err
 	}
+	// Um circuit breaker só para heartbeat e telemetria: os dois dependem da mesma plataforma.
+	breaker := transport.NewBreaker(cfg.Transport.BreakerFailures, cfg.Transport.BreakerCooldown.D(), nil)
 	a := &App{
-		cfg:   cfg,
-		log:   log,
-		store: store,
-		sched: scheduler.New(log, cfg.Scheduler.Jitter),
+		cfg:     cfg,
+		log:     log,
+		agentID: id.AgentID,
+		store:   store,
+		sched:   scheduler.New(log, cfg.Scheduler.Jitter),
 		fwd: &transport.Forwarder{
-			Queue:     store,
-			Sender:    client,
-			Router:    PlatformRoutes,
-			Breaker:   transport.NewBreaker(cfg.Transport.BreakerFailures, cfg.Transport.BreakerCooldown.D(), nil),
-			Backoff:   transport.Backoff{Base: cfg.Transport.BackoffBase.D(), Max: cfg.Transport.BackoffMax.D()},
-			Log:       log,
-			BatchSize: 20,
+			Queue:       store,
+			Sender:      client,
+			Router:      PlatformRoutes,
+			Breaker:     breaker,
+			Backoff:     transport.Backoff{Base: cfg.Transport.BackoffBase.D(), Max: cfg.Transport.BackoffMax.D()},
+			Log:         log,
+			BatchSize:   20,
+			OnDelivered: platform.TelemetryDelivered(log),
+		},
+		session: &platform.Session{
+			Client:   client,
+			Breaker:  breaker,
+			Log:      log,
+			Version:  version,
+			Hostname: hostname,
+			Started:  time.Now(),
+			Buffer:   store.Stats,
 		},
 	}
 	tasks := []scheduler.Task{
 		// O flush pode levar vários requests; o prazo de cada um é o requestTimeout.
 		{Name: TaskFlush, Interval: cfg.Transport.FlushInterval.D(), Timeout: flushTimeout, Run: a.flush},
 		{Name: TaskPrune, Interval: pruneInterval, Run: a.prune},
+		{
+			Name:       TaskHeartbeat,
+			Interval:   platform.DefaultHeartbeatInterval,
+			IntervalFn: a.session.HeartbeatInterval,
+			Timeout:    2 * cfg.Transport.RequestTimeout.D(),
+			Run:        a.session.Heartbeat,
+		},
 	}
 	for _, t := range tasks {
 		if err := a.sched.Add(t); err != nil {
@@ -103,6 +126,12 @@ func New(cfg config.Config, log *slog.Logger, version string, signer transport.S
 // Store expõe o buffer (coletores gravam nele; testes também).
 func (a *App) Store() *buffer.Store { return a.store }
 
+// Session expõe a sessão com a plataforma (config remota recebida; testes).
+func (a *App) Session() *platform.Session { return a.session }
+
+// SetHeartbeatInterval aplica o intervalo informado no enrollment.
+func (a *App) SetHeartbeatInterval(d time.Duration) { a.session.SetHeartbeatInterval(d) }
+
 // Run roda até ctx ser cancelado (SIGINT/SIGTERM) e então para em ordem: deixa de agendar,
 // espera as tarefas em andamento até ShutdownTimeout, cancela o que sobrar e fecha o buffer.
 // Lote em envio interrompido continua no buffer e sai na próxima execução.
@@ -113,6 +142,7 @@ func (a *App) Run(ctx context.Context) error {
 		return fmt.Errorf("ler buffer: %w", err)
 	}
 	a.log.Info("agente iniciado",
+		"agent_id", a.agentID,
 		"platform", hostOf(a.cfg.PlatformURL),
 		"data_dir", a.cfg.DataDir,
 		"buffer_items", st.Items,
@@ -120,7 +150,7 @@ func (a *App) Run(ctx context.Context) error {
 		"buffer_max_bytes", a.cfg.Buffer.MaxBytes,
 		"buffer_max_age", a.cfg.Buffer.MaxAge.D().String(),
 	)
-	a.log.Info("nenhum coletor disponível nesta versão; o agente só envia o que estiver no buffer")
+	a.log.Info("nenhum coletor disponível nesta versão (E09-10); o agente envia heartbeat e o que estiver no buffer")
 
 	a.sched.Start(ctx)
 	<-ctx.Done()

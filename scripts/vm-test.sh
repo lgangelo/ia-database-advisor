@@ -75,6 +75,7 @@ agent_go_tests() {
     go mod verify
     go vet ./...
     GOOS=windows GOARCH=amd64 go vet ./...
+    go vet -tags e2e ./e2e/
     go test -count=1 ./...
     go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent && /tmp/advisor-agent -version
     GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/advisor-agent.exe ./cmd/advisor-agent
@@ -438,6 +439,78 @@ agent_revoke() {
   if "${COMPOSE[@]}" logs api 2>&1 | grep -qF "$secret"; then echo "credencial apareceu no log da api"; return 1; fi
   echo "credencial ausente dos logs da api"
 }
+go_agent_setup() { # go_agent_setup <rótulo>: usuário verificado, organização, agente pré-cadastrado,
+  # token de enrollment e banco cadastrado, pela API do app. Preenche GA_* (usado pelos passos do
+  # agente Go: ponta a ponta e instalador).
+  local label="$1" bind jar email token csrf
+  bind="$(traefik_bind)"; GA_PORT="${bind##*:}"; GA_HOST="${bind%:*}"
+  GA_IP="$GA_HOST"; [[ "$GA_IP" == 0.0.0.0 ]] && GA_IP=127.0.0.1
+  jar="$(mktemp)"; email="vmgo-$label-$(date +%s)@exemplo.test"
+  GA_C=(curl -fsS --resolve "app.localhost:${GA_PORT}:${GA_HOST}" -b "$jar" -c "$jar" -H 'Content-Type: application/json')
+  GA_BASE="http://app.localhost:${GA_PORT}/api/v1"
+  GA_URL="http://app.localhost:${GA_PORT}"
+  json() { grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4; }
+  "${GA_C[@]}" -X POST "$GA_BASE/auth/register" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\",\"name\":\"VM Agente Go\"}" >/dev/null || return 1
+  local _
+  for _ in $(seq 1 30); do
+    token="$("${COMPOSE[@]}" exec -T worker sh -c "grep -l '\"$email\"' /var/lib/advisor/email-outbox/*.json 2>/dev/null | head -n1 | xargs -r cat" \
+      | grep -o 'token=[A-Za-z0-9_-]*' | head -n1 | cut -d= -f2)"
+    [[ -n "$token" ]] && break
+    sleep 1
+  done
+  [[ -n "$token" ]] || { echo "e-mail de verificação não chegou"; return 1; }
+  "${GA_C[@]}" -X POST "$GA_BASE/auth/verify-email" -d "{\"token\":\"$token\"}" >/dev/null || return 1
+  "${GA_C[@]}" -X POST "$GA_BASE/auth/login" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\"}" >/dev/null || return 1
+  csrf="$(awk '$6 == "adv_csrf" {print $7}' "$jar")"
+  local w=("${GA_C[@]}" -H "X-CSRF-Token: $csrf")
+  GA_ORG="$("${w[@]}" -X POST "$GA_BASE/orgs" -d "{\"name\":\"Empresa Agente Go VM ($label)\"}" | json id)"
+  [[ -n "$GA_ORG" ]] || { echo "falha ao criar organização"; return 1; }
+  GA_AGENT="$("${w[@]}" -X POST "$GA_BASE/orgs/$GA_ORG/agents" -d "{\"name\":\"Servidor VM ($label)\",\"os\":\"linux\"}" | json id)"
+  [[ -n "$GA_AGENT" ]] || { echo "falha no pré-cadastro do agente"; return 1; }
+  GA_TOKEN="$("${w[@]}" -X POST "$GA_BASE/orgs/$GA_ORG/agents/$GA_AGENT/enrollments" | json enrollmentToken)"
+  [[ "$GA_TOKEN" == aet_* ]] || { echo "token de enrollment não gerado"; return 1; }
+  GA_INST="$("${w[@]}" -X POST "$GA_BASE/orgs/$GA_ORG/agents/$GA_AGENT/instances" \
+    -d '{"name":"Banco VM Go","engine":"postgresql","environment":"staging","collectionIntervalSeconds":15}' | json id)"
+  [[ -n "$GA_INST" ]] || { echo "falha ao cadastrar banco"; return 1; }
+  echo "pré-cadastro ($label): agente $GA_AGENT, banco $GA_INST"
+}
+go_agent_online() { # o app mostra o agente GA_AGENT como online
+  local _
+  for _ in $(seq 1 20); do
+    [[ "$("${GA_C[@]}" "$GA_BASE/orgs/$GA_ORG/agents/$GA_AGENT")" == *'"status":"online"'* ]] && return 0
+    sleep 1
+  done
+  echo "agente $GA_AGENT não ficou online no app"; return 1
+}
+agent_go_e2e() {
+  # Agente Go real contra a plataforma (Sprint 4, item 1): o binário compilado do commit faz enroll
+  # com o token de uso único, heartbeat assinado, busca a config remota e entrega um lote de
+  # telemetria; a série precisa aparecer no VictoriaMetrics. Sem coletores ainda (E09-10): o teste
+  # Go grava o lote no buffer como um coletor faria.
+  go_agent_setup e2e || return 1
+  # O token vai por variável de ambiente (nunca na linha de comando do contêiner).
+  git archive --format=tar HEAD agent packages/contracts/fixtures/agent | ADVISOR_E2E_TOKEN="$GA_TOKEN" docker run --rm -i \
+    --network host --add-host "app.localhost:${GA_IP}" \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local -e ADVISOR_E2E_TOKEN \
+    -e ADVISOR_E2E_URL="$GA_URL" -e ADVISOR_E2E_AGENT_ID="$GA_AGENT" -e ADVISOR_E2E_INSTANCE="$GA_INST" \
+    "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x && cd agent
+    go test -count=1 -tags e2e -v -run TestAgentAgainstPlatform ./e2e/' | grep -E '^(=== RUN|--- |E2E_RESULT|PASS|FAIL|ok|\s+e2e_test)' || return 1
+
+  # Série entregue pelo agente Go, com os rótulos que a API injeta.
+  local series="" q _
+  q="$(printf 'db_active_sessions{organization_id="%s"}' "$GA_ORG" | sed 's/{/%7B/; s/}/%7D/; s/"/%22/g; s/=/%3D/')"
+  for _ in $(seq 1 30); do
+    series="$("${COMPOSE[@]}" exec -T victoriametrics wget -qO- "http://127.0.0.1:8428/api/v1/series?match%5B%5D=$q")"
+    [[ "$series" == *'"database":"go-e2e"'* ]] && break
+    sleep 1
+  done
+  [[ "$series" == *"\"agent_id\":\"$GA_AGENT\""* && "$series" == *"\"instance_id\":\"$GA_INST\""* && "$series" == *'"database":"go-e2e"'* ]] ||
+    { echo "série do agente Go não encontrada no VictoriaMetrics: $series"; return 1; }
+  echo "VictoriaMetrics: série do agente Go com organization_id, agent_id e instance_id"
+  go_agent_online || return 1
+  echo "agente Go online no app"
+}
 platform_metrics() {
   # Observabilidade (E01-24): api e worker enviam métricas por push ao VictoriaMetrics.
   # A consulta roda DENTRO do contêiner do VM (rede interna); o VM não publica porta.
@@ -642,7 +715,7 @@ postgres_checks() {
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
 step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
-step "agente Go: gofmt, vet, testes (buffer, transporte, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests
+step "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests
 step "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline
 step "postgresql da VM acessível pelos contêineres" postgres_from_containers
 step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
@@ -656,6 +729,7 @@ step "fluxo ponta a ponta: cadastro → e-mail → login → organização → m
 step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics" agent_flow
 step "diagnósticos: telemetria db_up = 0 → worker → achado DB-001 com evidências na API → reconhecer" diagnostics_flow
 step "agent gateway: revogação (credencial recusada na hora, ausente dos logs)" agent_revoke
+step "agente Go real: enroll → heartbeat → config → telemetria do buffer → VictoriaMetrics → SIGTERM (contêiner ${GO_IMAGE})" agent_go_e2e
 step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics
 step "imagens de produção do commit (api, worker, app, marketing: rótulos, usuário, staging sem build)" staging_images
 if [[ -f "$STAGING_ENV" ]]; then

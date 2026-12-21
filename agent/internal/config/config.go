@@ -290,8 +290,11 @@ func ValidatePlatformURL(raw string) error {
 	}
 }
 
+// isLoopback: localhost, *.localhost (RFC 6761, sempre resolve para a própria máquina) ou IP
+// de loopback.
 func isLoopback(host string) bool {
-	if host == "localhost" {
+	host = strings.ToLower(host)
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
