@@ -252,6 +252,15 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
 - **Senhas dos bancos** (E09-22, T-63): digitadas sem eco no servidor do agente, nunca por argumento
   nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com AES-256-GCM e chave local `credentials.key` em arquivo separado, ambos 0600 (T-93); erros do driver
   passam por um filtro que remove a senha; `db list` não mostra senha.
+- **Certificado TLS com serial negativo** (T-94): o binário do agente é compilado com
+  `//go:debug x509negativeserial=1`, porque o certificado autoassinado que o SQL Server 2017 gera tem
+  número de série negativo, que o Go recusa desde a 1.23. A opção só relaxa a checagem do formato do
+  serial ao ler o certificado: a cadeia de confiança, o nome do servidor e a validade continuam
+  verificados como antes (com `-encrypt strict` ou sem `-trust-server-certificate`, um certificado
+  autoassinado continua recusado). Risco residual pequeno: um certificado mal formado nesse campo é
+  aceito para análise, como era no Go até a 1.22. Vale só para o `advisor-agent` (outros pacotes e
+  testes unitários seguem recusando). Se o Go remover a opção, `TestAcceptsNegativeSerialCertificate`
+  quebra, e a saída passa a ser o cliente instalar um certificado próprio no SQL Server 2017.
 
 
 ## 10. Assinatura de código do agente e dos instaladores (P-25, P-26)

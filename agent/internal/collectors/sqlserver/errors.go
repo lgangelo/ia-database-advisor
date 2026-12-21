@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 )
 
 // Códigos estáveis de erro de coleta (agentErrorSchema: ^[A-Z][A-Z0-9_]*$).
@@ -45,10 +46,21 @@ var permissionErrors = map[int32]bool{
 	4060: true, // não foi possível abrir o banco pedido
 }
 
+// negativeSerial é o texto do crypto/x509 para certificado com serial negativo. O go-mssqldb junta
+// o erro do TLS com %v, sem envolver o original: só dá para reconhecer pelo texto.
+const negativeSerial = "x509: negative serial number"
+
+// MsgNegativeSerial explica a causa, que quase sempre é o certificado autoassinado do 2017.
+const MsgNegativeSerial = "o certificado TLS do SQL Server tem número de série negativo (certificado autoassinado padrão do SQL Server 2017); " +
+	"este agente aceita esse formato, então confira se o binário é o oficial, ou instale um certificado próprio no SQL Server"
+
 // Classify devolve o código estável e uma mensagem curta em pt-BR, sem SQL nem segredo.
 func Classify(err error) (code, message string) {
 	if err == nil {
 		return "", ""
+	}
+	if strings.Contains(err.Error(), negativeSerial) {
+		return CodeConnection, MsgNegativeSerial
 	}
 	// mssql.Error (go-mssqldb) implementa SQLErrorNumber; a interface evita depender do tipo.
 	var me interface{ SQLErrorNumber() int32 }

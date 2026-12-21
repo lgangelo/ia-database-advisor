@@ -1,5 +1,10 @@
 //go:build integration
 
+// Como no binário do agente (cmd/advisor-agent/main.go): o contêiner 2017 usa o certificado
+// autoassinado com número de série negativo.
+//
+//go:debug x509negativeserial=1
+
 package sqlserver_test
 
 // Teste de integração contra um SQL Server de verdade (contêiner oficial Developer), rodado pelo

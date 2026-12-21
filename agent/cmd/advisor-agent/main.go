@@ -13,6 +13,12 @@
 // usam, para o token não aparecer na lista de processos).
 //
 // Códigos de saída: 0 ok, 1 erro de execução, 2 configuração/uso inválido, 3 sem credencial.
+
+// O certificado autoassinado que o SQL Server 2017 gera tem número de série negativo, que o Go
+// recusa desde a 1.23. Esta opção volta a aceitar só esse formato de serial; a validação da cadeia
+// e do nome continua igual (SECURITY.md, DECISIONS T-94). Vale só para este binário.
+//
+//go:debug x509negativeserial=1
 package main
 
 import (
