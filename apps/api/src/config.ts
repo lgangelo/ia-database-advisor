@@ -63,8 +63,12 @@ const apiEnvObject = baseEnvSchema.extend({
    * aparece na linha de comando do instalador (lista de processos, log do sudo, histórico). */
   AGENT_ENROLLMENT_TTL_SEC: z.coerce.number().int().min(300).max(3600).default(900),
   AGENT_HEARTBEAT_INTERVAL_SEC: z.coerce.number().int().min(15).max(3600).default(30),
-  /** Base pública dos instaladores (install.sh / install.ps1). Padrão: APP_URL. */
+  /** Base pública dos instaladores (install.sh / install.ps1). Padrão: `<APP_URL>/agent`, servidos pela
+   * própria API a partir de AGENT_INSTALLER_DIR (D-15: domínio da plataforma, longe dos binários). */
   AGENT_INSTALL_BASE_URL: publicUrlSchema.optional(),
+  /** Diretório (só leitura) com install.sh e install.ps1 da versão publicada, gerados pelo
+   * build-release.sh layout. Sem ele, /agent/install.sh responde 404. */
+  AGENT_INSTALLER_DIR: z.string().min(1).optional(),
   /** URL que o agente chama (namespace /agent/v1). Padrão: APP_URL (mesma origem, T-23). */
   AGENT_API_URL: publicUrlSchema.optional(),
   /** O instalador (Sprint 4) já está publicado? Enquanto "false", o app avisa que o comando ainda não instala. */
@@ -103,6 +107,14 @@ export function isSecureOrigin(origin: string): boolean {
  * origens CORS (com credenciais) em http fora do loopback.
  */
 export const apiEnvSchema = apiEnvObject.superRefine((env, ctx) => {
+  if (env.AGENT_INSTALLER_AVAILABLE && !env.AGENT_INSTALL_BASE_URL && !env.AGENT_INSTALLER_DIR) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['AGENT_INSTALLER_DIR'],
+      message:
+        'obrigatório com AGENT_INSTALLER_AVAILABLE=true (a plataforma serve install.sh/install.ps1 desse diretório)',
+    });
+  }
   if (env.NODE_ENV !== 'production') return;
   if (env.COOKIE_SECURE === false) {
     ctx.addIssue({

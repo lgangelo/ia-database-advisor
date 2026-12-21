@@ -96,3 +96,29 @@ describe('config da API: agentes', () => {
     }
   });
 });
+
+describe('config da API: scripts do instalador (D-15)', () => {
+  it('AGENT_INSTALLER_AVAILABLE=true sem AGENT_INSTALLER_DIR nem AGENT_INSTALL_BASE_URL é recusado', () => {
+    expect(problems({ ...base, AGENT_INSTALLER_AVAILABLE: 'true' })).toEqual([
+      {
+        variable: 'AGENT_INSTALLER_DIR',
+        problem: expect.stringContaining('AGENT_INSTALLER_AVAILABLE'),
+      },
+    ]);
+    expect(
+      problems({
+        ...base,
+        AGENT_INSTALLER_AVAILABLE: 'true',
+        AGENT_INSTALLER_DIR: '/srv/agent-installer',
+      }),
+    ).toEqual([]);
+    expect(
+      problems({
+        ...base,
+        AGENT_INSTALLER_AVAILABLE: 'true',
+        AGENT_INSTALL_BASE_URL: 'https://get.exemplo.com.br',
+      }),
+    ).toEqual([]);
+    expect(problems(base)).toEqual([]);
+  });
+});

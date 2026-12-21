@@ -33,6 +33,10 @@ import helmet from 'helmet';
 import type pg from 'pg';
 import { agentCredentialKeys, type ApiConfig } from './config';
 import { AgentEnrollController, AgentGatewayController } from './agents/agent-gateway.controller';
+import {
+  AgentInstallerController,
+  assertInstallersPresent,
+} from './agents/agent-installer.controller';
 import { AgentsController } from './agents/agents.controller';
 import { FindingsController } from './findings/findings.controller';
 import { agentRawBody } from './agents/raw-body';
@@ -118,7 +122,9 @@ function agentGatewayServices(deps: AppDeps) {
     settings: {
       enrollmentTokenTtlSec: config.AGENT_ENROLLMENT_TTL_SEC,
       heartbeatIntervalSec: config.AGENT_HEARTBEAT_INTERVAL_SEC,
-      installBaseUrl: config.AGENT_INSTALL_BASE_URL ?? config.APP_URL,
+      // D-15: scripts no domínio da plataforma (GET /agent/install.sh), binários no GitHub Releases.
+      installBaseUrl:
+        config.AGENT_INSTALL_BASE_URL ?? `${config.APP_URL.replace(/\/+$/, '')}/agent`,
       apiUrl: config.AGENT_API_URL ?? config.APP_URL,
       installerAvailable: config.AGENT_INSTALLER_AVAILABLE,
     },
@@ -158,6 +164,7 @@ export class AppModule {
         AgentsController,
         AgentEnrollController,
         AgentGatewayController,
+        AgentInstallerController,
         FindingsController,
       ],
       providers: [
@@ -208,6 +215,7 @@ export class AppModule {
 }
 
 export async function createApp(deps: AppDeps): Promise<NestExpressApplication> {
+  assertInstallersPresent(deps.config);
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(deps), {
     logger: false,
     abortOnError: false,
