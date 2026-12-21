@@ -143,3 +143,36 @@ export function formatPercent(ratio: number): string {
 export function isoUtc(t: EpochMs): string {
   return new Date(t).toISOString();
 }
+
+/**
+ * Intervalo de coleta usado para escalar buracos e pisos: o maior intervalo configurado
+ * entre os coletores esperados; sem coletor esperado, a mediana dos espaços entre as
+ * amostras; sem duas amostras, 0.
+ */
+export function collectionIntervalMs(
+  expected: readonly { readonly intervalMs: number }[],
+  points: readonly Point[],
+): number {
+  if (expected.length) return Math.max(...expected.map((c) => c.intervalMs));
+  const gaps: number[] = [];
+  for (let i = 1; i < points.length; i++) gaps.push(points[i]!.t - points[i - 1]!.t);
+  if (!gaps.length) return 0;
+  gaps.sort((a, b) => a - b);
+  return gaps[Math.floor((gaps.length - 1) / 2)]!;
+}
+
+/** Buraco máximo efetivo: o parâmetro, ou 2 intervalos de coleta se for maior. */
+export function effectiveMaxGapMs(maxGapMs: number, intervalMs: number): number {
+  return Math.max(maxGapMs, 2 * intervalMs);
+}
+
+/** Maior sequência de amostras seguidas que satisfazem `predicate`. */
+export function longestStreak(points: readonly Point[], predicate: (p: Point) => boolean): number {
+  let best = 0;
+  let current = 0;
+  for (const p of points) {
+    current = predicate(p) ? current + 1 : 0;
+    if (current > best) best = current;
+  }
+  return best;
+}

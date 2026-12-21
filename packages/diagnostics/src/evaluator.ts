@@ -3,7 +3,7 @@ import type { Logger } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type { MetricsQueryService } from '@advisor/telemetry';
 import type pg from 'pg';
-import { evaluate, resolveParams, type RuleSet } from './engine';
+import { evaluate, type OpenFindingRef, resolveParams, type RuleSet } from './engine';
 import { planLifecycle } from './lifecycle';
 import type { EvaluationInput } from './series';
 import {
@@ -12,7 +12,7 @@ import {
   loadUnresolved,
   lockInstanceForEvaluation,
 } from './store';
-import type { ExpectedCollector } from './types';
+import type { EvaluationReport, ExpectedCollector } from './types';
 
 /** Intervalo quando o banco não define um (o mesmo padrão da config remota do agente). */
 export const DEFAULT_COLLECTION_INTERVAL_SEC = 60;
@@ -92,25 +92,34 @@ export class DiagnosticsEvaluator {
       series: series.map((s) => ({ metric: s.metric, labels: s.labels, samples: [...s.samples] })),
       expectedCollectors,
     };
-    const report = evaluate(input, this.deps.ruleSet);
-
-    const applied = await withTenant(pool, { orgId }, async ({ client }) => {
+    type Applied =
+      | { readonly inactive: string }
+      | { readonly report: EvaluationReport; readonly result: ApplyResult };
+    const applied = await withTenant(pool, { orgId }, async ({ client }): Promise<Applied> => {
       // Rechecagem na transação da gravação, com FOR SHARE: o encerramento (UPDATE da
       // organização) espera esta gravação terminar ou acontece antes e ela não grava.
       const { rows: org } = await client.query<{ status: string }>(
         'SELECT status FROM organizations WHERE id = $1 FOR SHARE',
         [orgId],
       );
-      if (org[0]?.status !== 'active') return { inactive: org[0]?.status ?? 'removida' } as const;
+      if (org[0]?.status !== 'active') return { inactive: org[0]?.status ?? 'removida' };
       await lockInstanceForEvaluation(client, instanceId);
       const unresolved = await loadUnresolved(client, instanceId);
-      return applyLifecycle(
+      // Avalia depois de ler os achados abertos: histerese (DB-004) e supressão (DB-010).
+      const openFindings: OpenFindingRef[] = unresolved.map((f) => ({
+        ruleId: f.ruleId,
+        subject: f.dedupKey.slice(`${f.ruleId}:${instanceId}:`.length),
+      }));
+      const report = evaluate(input, this.deps.ruleSet, { openFindings });
+      const result = await applyLifecycle(
         client,
         { orgId, instanceId, ruleSetVersion: report.ruleSetVersion, windowEnd },
         planLifecycle(unresolved, report),
       );
+      return { report, result };
     });
     if ('inactive' in applied) return this.skipInactive(orgId, instanceId, applied.inactive);
+    const { report, result } = applied;
     this.deps.logger.info(
       {
         orgId,
@@ -119,11 +128,11 @@ export class DiagnosticsEvaluator {
         ruleSetVersion: report.ruleSetVersion,
         series: series.length,
         results: Object.fromEntries(report.results.map((r) => [r.ruleId, r.status])),
-        ...applied,
+        ...result,
       },
       'diagnóstico avaliado',
     );
-    return { status: 'evaluated', findings: report.findings.length, ...applied };
+    return { status: 'evaluated', findings: report.findings.length, ...result };
   }
 
   private skipInactive(orgId: string, instanceId: string, orgStatus: string): EvaluationOutcome {

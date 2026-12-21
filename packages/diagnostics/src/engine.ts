@@ -140,9 +140,16 @@ function buildFinding(
   };
 }
 
+export interface OpenFindingRef {
+  readonly ruleId: RuleId;
+  readonly subject: string;
+}
+
 export interface EvaluateOptions {
   /** Parâmetros por regra, sobrepondo os padrões (provisórios) da definição. */
   readonly params?: Readonly<Partial<Record<RuleId, Readonly<Record<string, number>>>>>;
+  /** Achados não resolvidos desta instância (histerese da DB-004, supressão da DB-010). */
+  readonly openFindings?: readonly OpenFindingRef[];
 }
 
 /** Conjunto versionado de regras; a versão sobe quando entra, sai ou muda de versão uma regra. */
@@ -167,6 +174,7 @@ export function evaluate(
     points: normalizePoints(s.samples),
   }));
   const results: RuleResult[] = [];
+  const open = options.openFindings ?? [];
 
   for (const def of ruleSet.rules) {
     const base = { ruleId: def.id, ruleVersion: def.version, windowStart: parsed.windowEnd };
@@ -203,6 +211,10 @@ export function evaluate(
       windowEnd,
       params,
       expectedCollectors: parsed.expectedCollectors,
+      isOpen: (subject) => open.some((f) => f.ruleId === def.id && f.subject === subject),
+      isActive: (ruleId) =>
+        open.some((f) => f.ruleId === ruleId) ||
+        results.some((r) => r.ruleId === ruleId && r.status === 'triggered'),
       series(metric) {
         let found = cache.get(metric);
         if (!found) {

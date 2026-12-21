@@ -93,6 +93,8 @@ export interface FindingDraft {
 export type RuleEvaluation =
   | { readonly status: 'ok'; readonly reason: string }
   | { readonly status: 'insufficient_data'; readonly reason: string }
+  /** A regra rodou mas o sinal não informa nada nesta instância (ex.: SQL Server sem limite de conexões). */
+  | { readonly status: 'not_applicable'; readonly reason: string }
   | { readonly status: 'triggered'; readonly findings: readonly FindingDraft[] };
 
 export interface RuleContext<K extends string = string> {
@@ -101,6 +103,16 @@ export interface RuleContext<K extends string = string> {
   readonly windowEnd: EpochMs;
   readonly params: Readonly<Record<K | 'windowMs', number>>;
   readonly expectedCollectors: readonly ExpectedCollector[];
+  /**
+   * true se esta regra tem achado não resolvido com este `subject` (vem de
+   * `EvaluateOptions.openFindings`). Base da histerese: a regra decide quando resolver.
+   */
+  isOpen(subject: string): boolean;
+  /**
+   * true se a regra `ruleId` disparou nesta avaliação (precisa vir antes no conjunto)
+   * ou tem achado não resolvido nesta instância.
+   */
+  isActive(ruleId: RuleId): boolean;
   /** Séries da métrica já cortadas para a janela da regra ([start, end]). */
   series(metric: MetricName): readonly Series[];
 }
