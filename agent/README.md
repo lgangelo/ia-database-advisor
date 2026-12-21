@@ -45,6 +45,18 @@ cria o usuário `advisor-agent`, instala em `/opt/advisor-agent`, faz o enroll e
 `advisor-agent.service`. O `install.sh` do repositório, sem passar pelo build, **recusa instalar**.
 Remover: `sudo bash install.sh --uninstall` (`--purge` apaga também configuração, credencial e buffer).
 
+No Windows (E09-20, T-49), num PowerShell como Administrador:
+
+```powershell
+& ([scriptblock]::Create((irm <base>/install.ps1))) -Token aet_… -Url https://app.exemplo.com.br
+```
+
+`install.ps1` verifica Authenticode e checksum (ADR-0006), instala em `%ProgramFiles%\AdvisorAgent`,
+cria o serviço `AdvisorAgent` com a conta virtual `NT SERVICE\AdvisorAgent`, restringe
+`%ProgramData%\AdvisorAgent` (configuração, credencial, buffer e logs) e faz o enroll. O log do
+serviço fica em `%ProgramData%\AdvisorAgent\logs\advisor-agent.log`. Remover: `-Uninstall`
+(`-Purge` apaga também os dados). Proxy: o serviço não herda o `HTTPS_PROXY` da sessão.
+
 ## Configuração
 
 Arquivo padrão: `/etc/advisor-agent/agent.json` (Linux) ou `%ProgramData%\AdvisorAgent\agent.json`

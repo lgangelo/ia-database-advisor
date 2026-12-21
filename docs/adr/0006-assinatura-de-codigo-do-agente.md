@@ -233,7 +233,8 @@ Nenhum binário é enviado a serviço externo por este pipeline.
   Defender numa **VM Windows Server limpa** (ainda não temos) e o Smart App Control num Windows 11.
 - Os testes atuais cobrem a lógica com assinador Authenticode **falso**; a criptografia real do
   Windows só é exercitada com o certificado.
-- `install.sh`/`install.ps1` reais (E09-19/E09-20) ainda precisam adotar os marcadores do §4.
+- `install.sh`/`install.ps1` reais (E09-19/E09-20) adotaram os marcadores do §4 (DECISIONS T-48); o
+  vm-test monta a árvore com `ADVISOR_SIGNING_MODE=dev` e confere que o instalador cru recusa instalar.
 
 ## Fontes (consultadas em 2026-12-20)
 
