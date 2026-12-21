@@ -152,6 +152,7 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: 'Não encontrado.',
   AGENT_NAME_TAKEN: 'Já existe um servidor com este nome.',
   AGENT_REVOKED: 'Este agente foi revogado.',
+  FINDING_STATUS_INVALID: 'A situação deste achado mudou. Recarregue a página e tente de novo.',
   ENTITLEMENT_LIMIT_EXCEEDED: 'O limite do seu plano para este recurso foi atingido.',
   ENTITLEMENT_FEATURE_LOCKED: 'Este recurso não está liberado para a sua organização.',
 };

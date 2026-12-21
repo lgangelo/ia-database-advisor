@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, errorMessage, safeNext } from '@/lib/api';
 import { deviceLabel } from '@/lib/device';
-import type { MeResponse, Role } from '@advisor/contracts';
+import type { AgentSummary, MeResponse, Role } from '@advisor/contracts';
 import { assignableRoles, canManageMembers } from '@/lib/roles';
 import {
   activeNav,
@@ -12,6 +12,14 @@ import {
   pickCurrentOrg,
 } from '@/lib/workspace';
 import { AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
+import {
+  canUpdateFindings,
+  findingsNote,
+  formatEvidenceValue,
+  formatParam,
+  SEVERITY_LABELS,
+  statusActions,
+} from '@/lib/findings';
 
 function jsonResponse(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -223,9 +231,10 @@ describe('navegação do app', () => {
     expect(pickCurrentOrg(me([[ORG_A, 'billing']]), null)).toBeNull();
   });
 
-  it('áreas que não existem aparecem sem link ("em breve"); Atividade só para owner e admin', () => {
+  it('todas as áreas têm link (nenhum "em breve"); Atividade só para owner e admin', () => {
     const owner = orgNav(ORG_A, 'owner');
-    expect(owner.filter((i) => i.href === null).map((i) => i.key)).toEqual(['diagnosticos']);
+    expect(owner.filter((i) => i.href === null)).toEqual([]);
+    expect(owner.find((i) => i.key === 'diagnosticos')?.href).toBe(`/orgs/${ORG_A}/diagnosticos`);
     expect(owner.find((i) => i.key === 'servidores')?.href).toBe(`/orgs/${ORG_A}/servidores`);
     expect(owner.map((i) => i.key)).toContain('atividade');
     expect(orgNav(ORG_A, 'member').map((i) => i.key)).not.toContain('atividade');
@@ -236,6 +245,7 @@ describe('navegação do app', () => {
     expect(activeNav(`/orgs/${ORG_A}`, ORG_A)).toBe('visao-geral');
     expect(activeNav(`/orgs/${ORG_A}/membros`, ORG_A)).toBe('membros');
     expect(activeNav(`/orgs/${ORG_A}/servidores`, ORG_A)).toBe('servidores');
+    expect(activeNav(`/orgs/${ORG_A}/diagnosticos/abc`, ORG_A)).toBe('diagnosticos');
     expect(activeNav(`/orgs/${ORG_A}/configuracoes`, ORG_A)).toBe('configuracoes');
     expect(activeNav(`/orgs/${ORG_A}/outra`, ORG_A)).toBeNull();
   });
@@ -282,6 +292,50 @@ describe('servidores e agentes', () => {
     expect(errorMessage(err)).toBe('Já existe um servidor com este nome.');
     expect(auditActionLabel('agent.enrollment_reused')).toBe(
       'Tentativa de reusar comando de instalação',
+    );
+  });
+});
+
+describe('diagnósticos', () => {
+  it('mudar situação: owner, admin e membro; leitura e financeiro não', () => {
+    expect(
+      ['owner', 'admin', 'member', 'viewer', 'billing'].map((r) => canUpdateFindings(r as Role)),
+    ).toEqual([true, true, true, false, false]);
+  });
+
+  it('ações manuais seguem a tabela do servidor; resolvido não tem ação (só com evidência)', () => {
+    expect(statusActions('NEW').map((a) => a.to)).toEqual(['ACKNOWLEDGED', 'SUPPRESSED']);
+    expect(statusActions('ACKNOWLEDGED').map((a) => a.to)).toEqual(['OPEN', 'SUPPRESSED']);
+    expect(statusActions('SUPPRESSED').map((a) => a.to)).toEqual(['OPEN', 'ACKNOWLEDGED']);
+    expect(statusActions('RESOLVED')).toEqual([]);
+    expect(SEVERITY_LABELS.CRITICAL).toBe('Crítico');
+  });
+
+  it('parâmetros e valores legíveis', () => {
+    expect(formatParam('minDownMs', 60_000)).toBe('1 min');
+    expect(formatParam('lagMs', 30_000)).toBe('30 s');
+    expect(formatParam('ratio', 0.9)).toBe('0,9');
+    expect(formatEvidenceValue(null)).toBe('—');
+    expect(formatEvidenceValue(1234.567)).toBe('1.234,57');
+    expect(formatEvidenceValue(true)).toBe('sim');
+  });
+
+  it('card "Achados abertos": sem agente conectado não promete número', () => {
+    const counts = (open: number, critical = 0) => ({
+      open,
+      bySeverity: { CRITICAL: critical, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: open - critical },
+      lastSeenAt: open ? '2026-12-20T12:00:00Z' : null,
+    });
+    const agent = { lastHeartbeatAt: '2026-12-20T12:00:00Z' } as AgentSummary;
+    expect(findingsNote(null, null)).toBe('Ver diagnósticos →');
+    expect(findingsNote(counts(0), [])).toBe('Aparecem depois do primeiro agente.');
+    expect(findingsNote(counts(0), [agent])).toBe('Nenhum problema detectado · ver diagnósticos →');
+    expect(findingsNote(counts(3, 2), [agent])).toBe('2 crítico(s) · ver diagnósticos →');
+  });
+
+  it('erro de transição concorrente em português', () => {
+    expect(errorMessage(new ApiError({ status: 409, code: 'FINDING_STATUS_INVALID' }))).toContain(
+      'Recarregue',
     );
   });
 });

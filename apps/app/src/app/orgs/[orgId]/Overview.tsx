@@ -1,21 +1,22 @@
 'use client';
 
-import type { AgentSummary, Member, Page } from '@advisor/contracts';
+import type { AgentSummary, FindingsCounts, Member, Page } from '@advisor/contracts';
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { api } from '@/lib/api';
 import { ROLE_LABELS, canManageMembers } from '@/lib/roles';
+import { findingsNote } from '@/lib/findings';
 import { inviteSkippedKey, inviteStepState } from '@/lib/workspace';
 
 /**
- * Visão geral da organização. Diagnósticos e o instalador do agente ainda não existem: aparecem
- * como "em desenvolvimento", nunca com números inventados.
+ * Visão geral da organização. Números só quando vêm da API; sem dado, "—" (nunca inventados).
  */
 export function Overview() {
   const { org } = useWorkspace();
   const [members, setMembers] = useState<number | null>(null);
   const [skipped, setSkipped] = useState(false);
   const [agents, setAgents] = useState<AgentSummary[] | null>(null);
+  const [findings, setFindings] = useState<FindingsCounts | null>(null);
 
   useEffect(() => {
     if (!org) return;
@@ -28,6 +29,10 @@ export function Overview() {
       .get<{ items: AgentSummary[] }>(`/orgs/${encodeURIComponent(org.id)}/agents`)
       .then((res) => setAgents(res.items.filter((a) => a.status !== 'revoked')))
       .catch(() => setAgents(null));
+    api
+      .get<FindingsCounts>(`/orgs/${encodeURIComponent(org.id)}/findings/counts`)
+      .then(setFindings)
+      .catch(() => setFindings(null));
   }, [org]);
 
   if (!org) return null;
@@ -69,8 +74,14 @@ export function Overview() {
         </li>
         <li className="stat">
           <span className="stat-label">Achados abertos</span>
-          <span className="stat-value is-empty">—</span>
-          <span className="stat-note">Aparecem depois do primeiro agente.</span>
+          {findings ? (
+            <span className="stat-value">{findings.open}</span>
+          ) : (
+            <span className="stat-value is-empty">—</span>
+          )}
+          <a className="stat-note" href={`${base}/diagnosticos`}>
+            {findingsNote(findings, agents)}
+          </a>
         </li>
         <li className="stat">
           <span className="stat-label">Membros</span>
@@ -140,15 +151,19 @@ export function Overview() {
               Cadastrar servidor
             </a>
           </li>
-          <li className="is-soon">
+          <li className={findings?.lastSeenAt ? 'is-done' : undefined}>
             <span className="check" aria-hidden="true">
-              4
+              {findings?.lastSeenAt ? '✓' : '4'}
             </span>
             <span>
               <strong>Ver o primeiro diagnóstico</strong>
-              <span className="muted">Achados com evidências e explicação em linguagem clara.</span>
+              <span className="muted">
+                Achados com evidências, gerados a partir das métricas que o agente envia.
+              </span>
             </span>
-            <span className="soon">em desenvolvimento</span>
+            <a className="button-link" href={`${base}/diagnosticos`}>
+              Ver diagnósticos
+            </a>
           </li>
         </ol>
       </section>

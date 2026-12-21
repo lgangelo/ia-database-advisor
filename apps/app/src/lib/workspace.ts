@@ -32,7 +32,7 @@ export function orgNav(orgId: string, role: Role): NavItem[] {
   const items: NavItem[] = [
     { key: 'visao-geral', label: 'Visão geral', href: base },
     { key: 'servidores', label: 'Servidores e agentes', href: `${base}/servidores` },
-    { key: 'diagnosticos', label: 'Diagnósticos', href: null },
+    { key: 'diagnosticos', label: 'Diagnósticos', href: `${base}/diagnosticos` },
     { key: 'membros', label: 'Membros', href: `${base}/membros` },
   ];
   if (role === 'owner' || role === 'admin') {
@@ -47,7 +47,7 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   if (pathname === base || pathname === `${base}/`) return 'visao-geral';
   const rest = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1).split('/')[0] : '';
-  const keys: NavKey[] = ['servidores', 'membros', 'atividade', 'configuracoes'];
+  const keys: NavKey[] = ['servidores', 'diagnosticos', 'membros', 'atividade', 'configuracoes'];
   return (keys as string[]).includes(rest ?? '') ? (rest as NavKey) : null;
 }
 
@@ -68,6 +68,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'agent.enrollment_reused': 'Tentativa de reusar comando de instalação',
   'agent.revoked': 'Agente revogado',
   'instance.created': 'Banco cadastrado',
+  'finding.status_changed': 'Situação de achado alterada',
 };
 
 export function auditActionLabel(action: string): string {
