@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"advisor/agent/internal/config"
 	"advisor/agent/internal/credentials"
 	"advisor/agent/internal/logging"
+	"advisor/agent/internal/service"
 )
 
 // Códigos de saída do subcomando db.
@@ -38,6 +40,7 @@ Comandos:
 Exemplos:
   advisor-agent db add -instance-ref <uuid do app> -name ERP -host sql01 -user advisor_monitor
   advisor-agent db add -engine postgresql -instance-ref <uuid> -host pg01 -database app -user advisor_monitor
+  advisor-agent db add -instance-ref <uuid> -name ERP -host sql01 -auth windows   (só no Windows: sem senha)
 
 A senha é pedida sem eco no terminal (ou lida da entrada padrão com -password-stdin) e fica
 só nesta máquina: DPAPI no Windows, AES-256-GCM com chave local 0600 no Linux. Nunca vai para a plataforma.
@@ -113,6 +116,7 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 	database := fs.String("database", "", "PostgreSQL: banco da conexão (padrão postgres)")
 	sslmode := fs.String("sslmode", "", "PostgreSQL: disable, allow, prefer (padrão), require, verify-ca ou verify-full")
 	user := fs.String("user", "", "login de monitoramento")
+	auth := fs.String("auth", "sql", "SQL Server: sql (login e senha) ou windows (autenticação integrada, só no Windows)")
 	pwStdin := fs.Bool("password-stdin", false, "ler a senha da primeira linha da entrada padrão")
 	encrypt := fs.String("encrypt", "", "SQL Server: criptografia true (padrão), strict ou false")
 	trust := fs.Bool("trust-server-certificate", false, "SQL Server: aceitar certificado não verificável (só para teste)")
@@ -129,6 +133,25 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 	}
 	e := credentials.Entry{InstanceRef: strings.TrimSpace(*ref), Name: *name, Engine: *engine, Host: *host, Port: *port}
 	e.User = *user
+	switch *auth {
+	case "sql":
+	case credentials.AuthWindows:
+		switch {
+		case *engine != "sqlserver":
+			fmt.Fprintln(stderr, "-auth windows só existe para SQL Server")
+			return exitUsage
+		case runtime.GOOS != "windows":
+			fmt.Fprintln(stderr, sqlserver.ErrIntegratedNotWindows)
+			return exitUsage
+		case *user != "" || *pwStdin:
+			fmt.Fprintln(stderr, "com -auth windows não use -user nem -password-stdin: a conexão usa a conta do Windows")
+			return exitUsage
+		}
+		e.Auth = credentials.AuthWindows
+	default:
+		fmt.Fprintf(stderr, "-auth %q inválido (use sql ou windows)\n", *auth)
+		return exitUsage
+	}
 	switch *engine {
 	case "sqlserver":
 		if *database != "" || *sslmode != "" {
@@ -149,18 +172,20 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 	e.IntervalSeconds = int(interval.Seconds())
 	e.AddedAt = time.Now().UTC().Truncate(time.Second)
 
-	// Confere os campos antes de pedir a senha (a senha provisória só serve para a validação).
-	e.Password = logging.NewSecret("-")
-	if err := e.Validate(); err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitUsage
+	if e.Auth != credentials.AuthWindows {
+		// Confere os campos antes de pedir a senha (a senha provisória só serve para a validação).
+		e.Password = logging.NewSecret("-")
+		if err := e.Validate(); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
+		pw, err := readPassword(*pwStdin, *user, stderr)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
+		e.Password = logging.NewSecret(pw)
 	}
-	pw, err := readPassword(*pwStdin, *user, stderr)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitUsage
-	}
-	e.Password = logging.NewSecret(pw)
 	if err := e.Validate(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
@@ -169,7 +194,14 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
-	if code := check(e, stdout); code != exitOK {
+	if e.Auth == credentials.AuthWindows {
+		fmt.Fprintln(stdout, "Autenticação integrada do Windows: este teste usa a SUA conta do Windows.")
+	}
+	code := check(e, stdout)
+	if e.Auth == credentials.AuthWindows {
+		windowsAuthNote(e, stdout)
+	}
+	if code != exitOK {
 		fmt.Fprintln(stdout, "\nNada foi gravado. Corrija o que foi apontado e rode o comando de novo.")
 		return code
 	}
@@ -232,7 +264,11 @@ func dbList(args []string, stdout, stderr io.Writer) int {
 		if e.Engine == "postgresql" {
 			where = fmt.Sprintf("%s:%d/%s", e.Host, cmpOr(e.Port, 5432), cmpOr(e.Database, "postgres"))
 		}
-		fmt.Fprintf(stdout, "%s  %-20s  %-9s  %s  login %s  a cada %s\n", e.InstanceRef, e.Name, e.Engine, where, e.User, e.Interval())
+		login := "login " + e.User
+		if e.Auth == credentials.AuthWindows {
+			login = "autenticação do Windows"
+		}
+		fmt.Fprintf(stdout, "%s  %-20s  %-9s  %s  %s  a cada %s\n", e.InstanceRef, e.Name, e.Engine, where, login, e.Interval())
 	}
 	return exitOK
 }
@@ -360,7 +396,8 @@ func pgTargetOf(e credentials.Entry) postgresql.Target {
 }
 
 func targetOf(e credentials.Entry) sqlserver.Target {
-	t := sqlserver.Target{Host: e.Host, Port: e.Port, Instance: e.Instance, User: e.User, Password: e.Password}
+	t := sqlserver.Target{Host: e.Host, Port: e.Port, Instance: e.Instance, User: e.User, Password: e.Password,
+		Integrated: e.Auth == credentials.AuthWindows}
 	t.Encrypt, t.TrustServerCertificate = e.Encrypt, e.TrustServerCertificate
 	return t
 }
@@ -471,4 +508,40 @@ func checkSQLServer(e credentials.Entry, w io.Writer) int {
 		}
 	}
 	return code
+}
+
+// serviceLogin é a identidade com que o SERVIÇO do agente chega ao SQL Server na autenticação
+// integrada: a conta virtual NT SERVICE\AdvisorAgent quando o banco está nesta máquina, e a conta
+// da máquina (DOMÍNIO\MÁQUINA$) quando está em outra. O db add roda com a conta de quem o chama.
+func serviceLogin(host string) (login string, local bool) {
+	h := strings.ToLower(strings.TrimSpace(host))
+	me, _ := os.Hostname()
+	me = strings.ToLower(me)
+	switch {
+	case h == "localhost", h == "127.0.0.1", h == "::1", h == ".", h == "(local)", me != "" && (h == me || strings.HasPrefix(h, me+".")):
+		return `NT SERVICE\` + service.Name, true
+	}
+	domain := os.Getenv("USERDOMAIN")
+	if domain == "" || strings.EqualFold(domain, me) {
+		domain = "<DOMÍNIO>"
+	}
+	name, _ := os.Hostname()
+	if name == "" {
+		name = "<MÁQUINA>"
+	}
+	return domain + `\` + strings.ToUpper(name) + "$", false
+}
+
+// windowsAuthNote explica que o serviço conecta com outra conta e como dar as permissões a ela.
+func windowsAuthNote(e credentials.Entry, w io.Writer) {
+	login, local := serviceLogin(e.Host)
+	where := "o SQL Server está nesta máquina"
+	if !local {
+		where = "o SQL Server está em outra máquina (a conta da máquina do agente; exige domínio)"
+	}
+	fmt.Fprintf(w, "\nO serviço do agente vai conectar como %s (%s).\n", login, where)
+	fmt.Fprintln(w, "Esse login precisa existir e ter as permissões do script; um sysadmin roda no SQL Server:")
+	fmt.Fprintf(w, "  CREATE LOGIN %s FROM WINDOWS;\n", sqlserver.QuoteName(login))
+	fmt.Fprintf(w, "  sqlcmd -S <servidor> -E -b -i <script de advisor-agent db grants> -v ADVISOR_LOGIN=\"%s\" ADVISOR_PASSWORD=\"nao-usada\"\n", login)
+	fmt.Fprintln(w, "(com o login já criado, o script só aplica os GRANTs; a senha não é usada)")
 }

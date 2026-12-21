@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,9 @@ import (
 
 	"advisor/agent/internal/logging"
 )
+
+// ErrIntegratedNotWindows: autenticação integrada pedida fora do Windows.
+const ErrIntegratedNotWindows = "autenticação integrada do Windows só funciona com o agente rodando no Windows; neste sistema use um login SQL (-user)"
 
 // Modos de criptografia da conexão (parâmetro encrypt do go-mssqldb).
 const (
@@ -34,6 +38,9 @@ type Target struct {
 	Instance string
 	User     string
 	Password logging.Secret
+	// Integrated: autenticação integrada do Windows (SSPI), com a conta do processo; sem login
+	// nem senha. Só no Windows.
+	Integrated bool
 	// Encrypt: EncryptTrue (padrão), EncryptStrict ou EncryptFalse.
 	Encrypt string
 	// TrustServerCertificate aceita certificado não verificável (autoassinado). Use só em
@@ -50,6 +57,11 @@ func (t Target) Validate() error {
 		return errors.New("informe o servidor (host)")
 	case t.Port < 0 || t.Port > 65535:
 		return fmt.Errorf("porta inválida: %d", t.Port)
+	case t.Integrated && runtime.GOOS != "windows":
+		return errors.New(ErrIntegratedNotWindows)
+	case t.Integrated && (t.User != "" || !t.Password.Empty()):
+		return errors.New("autenticação integrada do Windows não usa login nem senha")
+	case t.Integrated:
 	case strings.TrimSpace(t.User) == "":
 		return errors.New("informe o login de monitoramento")
 	case t.Password.Empty():
@@ -86,7 +98,14 @@ func (t Target) dsn() string {
 	case t.Instance == "":
 		host = net.JoinHostPort(t.Host, "1433")
 	}
-	u := url.URL{Scheme: "sqlserver", User: url.UserPassword(t.User, t.Password.Reveal()), Host: host, RawQuery: q.Encode()}
+	u := url.URL{Scheme: "sqlserver", Host: host}
+	if t.Integrated {
+		// Explícito: sem ele, uma falha do SSPI cairia em silêncio para login SQL vazio.
+		q.Set("authenticator", "winsspi")
+	} else {
+		u.User = url.UserPassword(t.User, t.Password.Reveal())
+	}
+	u.RawQuery = q.Encode()
 	if t.Instance != "" {
 		u.Path = "/" + t.Instance
 	}

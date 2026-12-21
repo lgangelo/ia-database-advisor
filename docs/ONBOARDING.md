@@ -80,7 +80,7 @@ App ─ Agente X ─ [ Adicionar banco ]
 
 Os scripts de criação do usuário são mantidos pela equipe em `agent/scripts/grants/<engine>/<versão>.sql`, versionados e testados contra contêineres das engines.
 
-Para SQL Server, quando o agente roda no Windows em domínio, será possível usar **autenticação integrada** (conta virtual ou gMSA), sem senha cadastrada. **Ainda não implementado:** hoje o `db add` usa login SQL.
+Para SQL Server com o agente no Windows, dá para usar **autenticação integrada** (T-96), sem senha cadastrada: `advisor-agent db add ... -auth windows` (sem `-user`). O serviço conecta como a conta virtual `NT SERVICE\AdvisorAgent` quando o SQL Server está na mesma máquina, ou como a conta da máquina (`DOMÍNIO\MÁQUINA$`, exige domínio) quando está em outra. Como o `db add` roda com a conta de quem o chama, o teste dele usa essa conta; o comando mostra o `CREATE LOGIN [...] FROM WINDOWS;` e o `sqlcmd` do script de permissões para o login do serviço. Fora do Windows, `-auth windows` é recusado com mensagem clara. **Pendente:** teste real no Windows Server do responsável (conta virtual com SQL Server local e conta da máquina com SQL Server remoto em domínio); gMSA fica para depois.
 
 ### 2.1 SQL Server — usuário de monitoramento e `db add` (E09-22, E09-23)
 
@@ -104,7 +104,7 @@ Passo a passo no servidor do agente:
    `sqlcmd -S <servidor> -E -b -i sqlserver-2022.sql -v ADVISOR_LOGIN="advisor_monitor" ADVISOR_PASSWORD="<senha forte>"`
 3. Cadastrar o banco (a senha é pedida sem eco; em automação, `-password-stdin`):
    `advisor-agent db add -instance-ref <id do banco no app> -name ERP -host sql01 -user advisor_monitor`
-   Opções: `-port`, `-instance` (instância nomeada), `-encrypt true|strict|false` (padrão `true`), `-trust-server-certificate` (só para teste), `-interval` (15 s a 1 h, padrão 60 s; vale até a config remota mandar outro, T-95).
+   Opções: `-auth windows` (autenticação integrada, só no Windows, sem `-user` nem senha; ver §2), `-port`, `-instance` (instância nomeada), `-encrypt true|strict|false` (padrão `true`), `-trust-server-certificate` (só para teste), `-interval` (15 s a 1 h, padrão 60 s; vale até a config remota mandar outro, T-95).
 4. O `db add` conecta, mostra versão, edição e bancos com Query Store, confere as permissões e roda uma coleta de teste. Se faltar permissão, mostra o comando exato (ex.: `GRANT CONNECT ANY DATABASE TO [advisor_monitor];`) e **não grava nada** (código de saída 3). Só grava quando tudo passa.
 5. Reiniciar o serviço do agente. Outros comandos: `db test`, `db list` (sem senha), `db remove`.
 

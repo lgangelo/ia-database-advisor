@@ -252,6 +252,9 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
 - **Senhas dos bancos** (E09-22, T-63): digitadas sem eco no servidor do agente, nunca por argumento
   nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com AES-256-GCM e chave local `credentials.key` em arquivo separado, ambos 0600 (T-93); erros do driver
   passam por um filtro que remove a senha; `db list` não mostra senha.
+- **Autenticação integrada do Windows** (T-96): com `db add -auth windows` nenhuma senha é guardada;
+  o serviço usa a conta virtual `NT SERVICE\AdvisorAgent` ou a conta da máquina, que recebem só as
+  permissões do script de monitoramento (nunca sysadmin). Recusada fora do Windows.
 - **Certificado TLS com serial negativo** (T-94): o binário do agente é compilado com
   `//go:debug x509negativeserial=1`, porque o certificado autoassinado que o SQL Server 2017 gera tem
   número de série negativo, que o Go recusa desde a 1.23. A opção só relaxa a checagem do formato do

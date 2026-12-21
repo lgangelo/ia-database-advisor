@@ -136,3 +136,42 @@ func TestCorruptFile(t *testing.T) {
 		t.Error("arquivo corrompido deveria dar erro, não lista vazia")
 	}
 }
+
+func TestWindowsAuthEntry(t *testing.T) {
+	s := Open(t.TempDir())
+	e := entry(ref1, "ERP")
+	e.User, e.Password, e.Auth = "", logging.Secret{}, AuthWindows
+	if err := s.Put(e); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(s.Path())
+	if !strings.Contains(string(raw), `"auth": "windows"`) || !strings.Contains(string(raw), `"scheme": "none"`) {
+		t.Fatalf("arquivo:\n%s", raw)
+	}
+	got, ok, err := s.Get(ref1)
+	if err != nil || !ok || got.Auth != AuthWindows || !got.Password.Empty() || got.User != "" {
+		t.Fatalf("entrada: %+v %v %v", got, ok, err)
+	}
+	bad := []func(*Entry){
+		func(e *Entry) { e.User = "advisor_monitor" },
+		func(e *Entry) { e.Password = logging.NewSecret("x") },
+		func(e *Entry) { e.Engine = "postgresql" },
+		func(e *Entry) { e.Auth = "kerberos" },
+	}
+	for i, f := range bad {
+		b := e
+		f(&b)
+		if b.Validate() == nil {
+			t.Errorf("caso %d deveria ser recusado: %+v", i, b)
+		}
+	}
+	// "none" só vale para autenticação integrada: entrada com login e sem senha é recusada.
+	f := fileFormat{Version: fileVersion, Databases: []fileEntry{{Entry: entry(ref2, "BI"), Secret: sealedSecret{Scheme: schemeNone}}}}
+	b, _ := json.Marshal(f)
+	if err := os.WriteFile(s.Path(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(); err == nil {
+		t.Error("login SQL sem senha deveria ser ilegível")
+	}
+}

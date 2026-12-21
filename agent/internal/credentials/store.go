@@ -33,14 +33,16 @@ const fileVersion = 1
 
 // Entry é um banco monitorado.
 type Entry struct {
-	InstanceRef            string         `json:"instanceRef"`
-	Name                   string         `json:"name"`
-	Engine                 string         `json:"engine"`
-	Host                   string         `json:"host"`
-	Port                   int            `json:"port,omitempty"`
-	Instance               string         `json:"instance,omitempty"` // SQL Server: instância nomeada
-	Database               string         `json:"database,omitempty"` // PostgreSQL: banco da conexão
-	User                   string         `json:"user"`
+	InstanceRef string `json:"instanceRef"`
+	Name        string `json:"name"`
+	Engine      string `json:"engine"`
+	Host        string `json:"host"`
+	Port        int    `json:"port,omitempty"`
+	Instance    string `json:"instance,omitempty"` // SQL Server: instância nomeada
+	Database    string `json:"database,omitempty"` // PostgreSQL: banco da conexão
+	User        string `json:"user"`
+	// Auth: "" (login e senha) ou AuthWindows (autenticação integrada do Windows, SQL Server).
+	Auth                   string         `json:"auth,omitempty"`
 	Password               logging.Secret `json:"-"`
 	Encrypt                string         `json:"encrypt,omitempty"`
 	TrustServerCertificate bool           `json:"trustServerCertificate,omitempty"`
@@ -53,6 +55,9 @@ type Entry struct {
 func (e Entry) Interval() time.Duration { return time.Duration(e.IntervalSeconds) * time.Second }
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// AuthWindows: autenticação integrada do Windows (SSPI), sem login nem senha guardados.
+const AuthWindows = "windows"
 
 // Limites do intervalo de coleta (AGENT_LIMITS do contrato).
 const (
@@ -69,6 +74,13 @@ func (e Entry) Validate() error {
 		return fmt.Errorf("engine %q ainda não suportada por este agente (disponíveis: sqlserver, postgresql)", e.Engine)
 	case e.IntervalSeconds < MinIntervalSeconds || e.IntervalSeconds > MaxIntervalSeconds:
 		return fmt.Errorf("intervalo de coleta deve ficar entre %d s e %d s", MinIntervalSeconds, MaxIntervalSeconds)
+	case e.Auth != "" && e.Auth != AuthWindows:
+		return fmt.Errorf("autenticação %q desconhecida (use sql ou windows)", e.Auth)
+	case e.Auth == AuthWindows && e.Engine != "sqlserver":
+		return errors.New("autenticação integrada do Windows só existe para SQL Server")
+	case e.Auth == AuthWindows && (e.Host == "" || e.User != "" || !e.Password.Empty()):
+		return errors.New("com autenticação integrada do Windows, informe o servidor e nada de login ou senha")
+	case e.Auth == AuthWindows:
 	case e.Host == "" || e.User == "" || e.Password.Empty():
 		return errors.New("servidor, login e senha são obrigatórios")
 	}
@@ -77,9 +89,12 @@ func (e Entry) Validate() error {
 
 // sealedSecret é a senha como fica no arquivo.
 type sealedSecret struct {
-	Scheme string `json:"scheme"` // dpapi-machine (Windows) ou aes256gcm-keyfile (Linux; file-0600 legado)
+	Scheme string `json:"scheme"` // dpapi-machine (Windows), aes256gcm-keyfile (Linux; file-0600 legado) ou none (autenticação integrada)
 	Data   string `json:"data"`
 }
+
+// schemeNone: entrada sem senha (autenticação integrada do Windows).
+const schemeNone = "none"
 
 type fileEntry struct {
 	Entry
@@ -113,6 +128,10 @@ func (s *Store) List() ([]Entry, error) {
 	}
 	out := make([]Entry, 0, len(f.Databases))
 	for _, fe := range f.Databases {
+		if fe.Auth == AuthWindows && fe.Secret.Scheme == schemeNone {
+			out = append(out, fe.Entry)
+			continue
+		}
 		pw, err := unseal(s.dir, fe.InstanceRef, fe.Secret)
 		if err != nil {
 			return nil, fmt.Errorf("credencial de %s ilegível: %w", fe.InstanceRef, err)
@@ -151,9 +170,11 @@ func (s *Store) Put(e Entry) error {
 	if err := s.upgradeLegacy(&f); err != nil {
 		return err
 	}
-	sealed, err := seal(s.dir, e.InstanceRef, e.Password.Reveal())
-	if err != nil {
-		return fmt.Errorf("proteger a senha: %w", err)
+	sealed := sealedSecret{Scheme: schemeNone}
+	if e.Auth != AuthWindows {
+		if sealed, err = seal(s.dir, e.InstanceRef, e.Password.Reveal()); err != nil {
+			return fmt.Errorf("proteger a senha: %w", err)
+		}
 	}
 	fe := fileEntry{Entry: e, Secret: sealed}
 	replaced := false

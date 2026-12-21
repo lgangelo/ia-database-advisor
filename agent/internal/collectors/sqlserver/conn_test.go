@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -77,5 +78,30 @@ func TestOpenDoesNotLeakPassword(t *testing.T) {
 	_, err := Open(Target{Host: "h", User: "u", Password: logging.NewSecret(pw), Encrypt: "talvez"})
 	if err == nil || strings.Contains(err.Error(), pw) {
 		t.Fatalf("erro: %v", err)
+	}
+}
+
+func TestTargetIntegrated(t *testing.T) {
+	tg := Target{Host: "sql01", Integrated: true}
+	err := tg.Validate()
+	if runtime.GOOS != "windows" {
+		if err == nil || err.Error() != ErrIntegratedNotWindows {
+			t.Fatalf("fora do Windows deveria recusar: %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(tg.dsn())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.User != nil || u.Query().Get("authenticator") != "winsspi" {
+		t.Fatalf("dsn integrado: %s", u.Redacted())
+	}
+	withUser := Target{Host: "sql01", Integrated: true, User: "sa", Password: logging.NewSecret("x")}
+	if withUser.Validate() == nil {
+		t.Fatal("integrado com login e senha deveria ser recusado")
 	}
 }
