@@ -180,7 +180,8 @@ function makeDist({ withWindows = true, packed = false } = {}) {
   return dir;
 }
 
-describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', () => {
+// gpg, bash e o build são lentos no Windows (vários segundos por teste): timeout folgado no bloco.
+describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', { timeout: 30_000 }, () => {
   let gnupghome;
   let fpr;
   let otherFpr;
@@ -643,7 +644,7 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', () => {
 
 // ---------------------------------------------------------------------------------------------
 const isWindows = process.platform === 'win32';
-describe.skipIf(!isWindows)('verify-release.ps1 (Windows PowerShell)', () => {
+describe.skipIf(!isWindows)('verify-release.ps1 (Windows PowerShell)', { timeout: 30_000 }, () => {
   let d;
   // A trava do modo dev vale por padrão nestes testes; o último argumento troca parâmetros e ambiente.
   const ps = (
