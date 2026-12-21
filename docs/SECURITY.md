@@ -27,6 +27,18 @@ Até lá, fale diretamente com o responsável pelo repositório; não abra issue
 
 Pendente: MFA, SSO.
 
+Pendências conhecidas (mudam o comportamento do produto; aguardam decisão do responsável):
+
+- **Enumeração por tempo em cadastro e "esqueci a senha":** a resposta é a mesma (`202`), mas o tempo
+  não. O argon2id do cadastro já roda nos dois caminhos, mas só o e-mail novo grava token e auditoria e
+  enfileira o e-mail; o pedido de redefinição só gera token e e-mail quando a conta existe. Medindo o
+  tempo, dá para saber se um e-mail tem conta. Correção possível: fazer o trabalho caro e o enfileiramento em segundo
+  plano nos dois casos, ou igualar o tempo de resposta.
+- **Login antes de confirmar o e-mail:** hoje a conta entra sem e-mail verificado (só criar
+  organização e aceitar convite exigem verificação). Exigir a verificação no login muda o fluxo de
+  cadastro.
+- **CAPTCHA** no login e no cadastro: fora por ora, porque exige escolher um fornecedor externo.
+
 ## 2. Sessões e cookies
 
 - **Access token:** JWT HS256 (`jose`), 10 min, no cookie `__Host-adv_access` (`HttpOnly; Secure; SameSite=Lax; Path=/`).
