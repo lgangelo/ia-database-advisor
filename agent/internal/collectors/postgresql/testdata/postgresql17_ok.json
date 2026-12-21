@@ -18,9 +18,18 @@
       }
     ],
     "postgresql.databases": [
-      { "database": "advisor_dev", "has_access": true },
-      { "database": "postgres", "has_access": true },
-      { "database": "vendas", "has_access": false }
+      {
+        "database": "advisor_dev",
+        "has_access": true
+      },
+      {
+        "database": "postgres",
+        "has_access": true
+      },
+      {
+        "database": "vendas",
+        "has_access": false
+      }
     ],
     "postgresql.sessions": [
       {
@@ -46,9 +55,18 @@
       }
     ],
     "postgresql.locks": [
-      { "database": "advisor_dev", "blocked_sessions": 2 },
-      { "database": "postgres", "blocked_sessions": 0 },
-      { "database": "vendas", "blocked_sessions": 0 }
+      {
+        "database": "advisor_dev",
+        "blocked_sessions": 2
+      },
+      {
+        "database": "postgres",
+        "blocked_sessions": 0
+      },
+      {
+        "database": "vendas",
+        "blocked_sessions": 0
+      }
     ],
     "postgresql.stat_database#1": [
       {
@@ -103,17 +121,70 @@
       }
     ],
     "postgresql.database_size": [
-      { "database": "advisor_dev", "size_bytes": 52428800 },
-      { "database": "postgres", "size_bytes": 7500000 },
-      { "database": "vendas", "size_bytes": null }
+      {
+        "database": "advisor_dev",
+        "size_bytes": 52428800
+      },
+      {
+        "database": "postgres",
+        "size_bytes": 7500000
+      },
+      {
+        "database": "vendas",
+        "size_bytes": null
+      }
     ],
     "postgresql.statements#1": [
-      { "database": "advisor_dev", "calls": 100, "total_exec_ms": 500 },
-      { "database": "postgres", "calls": 10, "total_exec_ms": 20 }
+      {
+        "database": "advisor_dev",
+        "calls": 100,
+        "total_exec_ms": 500
+      },
+      {
+        "database": "postgres",
+        "calls": 10,
+        "total_exec_ms": 20
+      }
     ],
     "postgresql.statements#2": [
-      { "database": "advisor_dev", "calls": 140, "total_exec_ms": 1300 },
-      { "database": "postgres", "calls": 10, "total_exec_ms": 20 }
+      {
+        "database": "advisor_dev",
+        "calls": 140,
+        "total_exec_ms": 1300
+      },
+      {
+        "database": "postgres",
+        "calls": 10,
+        "total_exec_ms": 20
+      }
+    ],
+    "postgresql.waits": [
+      {
+        "wait_event_type": "IO",
+        "sessions": 1
+      },
+      {
+        "wait_event_type": "Lock",
+        "sessions": 2
+      },
+      {
+        "wait_event_type": "Timeout",
+        "sessions": 1
+      }
+    ],
+    "postgresql.waits#2": [
+      {
+        "wait_event_type": "Lock",
+        "sessions": 3
+      },
+      {
+        "wait_event_type": "LWLock",
+        "sessions": 1
+      },
+      {
+        "wait_event_type": "IPC",
+        "sessions": 1
+      }
     ]
   }
 }

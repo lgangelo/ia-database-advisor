@@ -17,7 +17,7 @@ import (
 // Coletores de cada ciclo. O rápido roda no intervalo da instância; o lento (tamanho dos bancos e
 // pg_stat_statements) nunca abaixo de 5 min.
 var (
-	FastCollectors = []string{"postgresql.sessions", "postgresql.locks", "postgresql.stat_database"}
+	FastCollectors = []string{"postgresql.sessions", "postgresql.locks", "postgresql.stat_database", "postgresql.waits"}
 	SlowCollectors = []string{"postgresql.database_size", "postgresql.statements"}
 )
 
@@ -56,6 +56,7 @@ type Collector struct {
 	caps      *Capabilities
 	cachePrev *cacheTotals
 	stmtPrev  map[string]stmtTotals
+	waitAcc   waitState
 }
 
 // New cria o coletor de uma instância.
@@ -115,6 +116,8 @@ func (c *Collector) CollectFast(ctx context.Context) []payload.TelemetryItem {
 			it = c.runScript(ctx, id, caps, nil, normLocks)
 		case "postgresql.stat_database":
 			it = c.runScript(ctx, id, caps, nil, c.statDatabase)
+		case "postgresql.waits":
+			it = c.runScript(ctx, id, caps, nil, c.waits)
 		}
 		if it != nil {
 			out = append(out, *it)

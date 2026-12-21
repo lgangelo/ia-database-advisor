@@ -17,7 +17,12 @@
         "pgss_version": null
       }
     ],
-    "postgresql.databases": [{ "database": "postgres", "has_access": true }],
+    "postgresql.databases": [
+      {
+        "database": "postgres",
+        "has_access": true
+      }
+    ],
     "postgresql.sessions": [
       {
         "database": "postgres",
@@ -27,7 +32,12 @@
         "connections_usable_max": 97
       }
     ],
-    "postgresql.locks": [{ "database": "postgres", "blocked_sessions": 0 }],
+    "postgresql.locks": [
+      {
+        "database": "postgres",
+        "blocked_sessions": 0
+      }
+    ],
     "postgresql.stat_database": [
       {
         "database": "postgres",
@@ -38,6 +48,12 @@
         "deadlocks": 0
       }
     ],
-    "postgresql.database_size": [{ "database": "postgres", "size_bytes": 7500000 }]
+    "postgresql.database_size": [
+      {
+        "database": "postgres",
+        "size_bytes": 7500000
+      }
+    ],
+    "postgresql.waits": []
   }
 }

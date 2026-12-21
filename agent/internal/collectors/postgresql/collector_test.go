@@ -104,8 +104,8 @@ func TestCollectFastPostgreSQL17(t *testing.T) {
 	ctx := context.Background()
 	first := c.CollectFast(ctx)
 	assertCatalog(t, first)
-	if len(first) != 4 {
-		t.Fatalf("itens: %d, esperados 4 (instance, sessions, locks, stat_database)", len(first))
+	if len(first) != 5 {
+		t.Fatalf("itens: %d, esperados 5 (instance, sessions, locks, stat_database, waits)", len(first))
 	}
 	checks := []struct {
 		collector, metric string
@@ -325,5 +325,40 @@ func TestTasksEnqueueTelemetryBatches(t *testing.T) {
 	}
 	if len(s.items) != 2 {
 		t.Fatalf("lotes no buffer: %d", len(s.items))
+	}
+}
+
+// Esperas: sessões × tempo entre amostras, por classe; ociosas fora; buraco grande não multiplica.
+func TestWaitsAccumulate(t *testing.T) {
+	r, err := postgresqltest.Load("testdata/postgresql17_ok.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := t0
+	log := slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
+	c, err := postgresql.New(postgresql.Options{InstanceRef: ref, Querier: r, Log: log, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	first := c.CollectFast(ctx)
+	assertCatalog(t, first)
+	for _, class := range postgresql.WaitClasses {
+		if got := find(t, first, "postgresql.waits", "db_wait_duration_ms", map[string]string{"wait_class": class}); got != 0 {
+			t.Errorf("primeira amostra %s = %v, esperado 0", class, got)
+		}
+	}
+	now = t0.Add(time.Minute) // 2ª amostra: Lock 3, LWLock 1, IPC 1
+	second := c.CollectFast(ctx)
+	want := map[string]float64{"lock": 3 * 60000, "latch": 60000, "other": 60000, "buffer_io": 0, "buffer_latch": 0, "network_io": 0}
+	for class, w := range want {
+		if got := find(t, second, "postgresql.waits", "db_wait_duration_ms", map[string]string{"wait_class": class}); got != w {
+			t.Errorf("%s = %v, esperado %v", class, got, w)
+		}
+	}
+	now = now.Add(time.Hour) // buraco: a amostra não é multiplicada por 1 h
+	third := c.CollectFast(ctx)
+	if got := find(t, third, "postgresql.waits", "db_wait_duration_ms", map[string]string{"wait_class": "lock"}); got != 3*60000 {
+		t.Errorf("depois do buraco lock = %v, esperado %v", got, 3*60000)
 	}
 }

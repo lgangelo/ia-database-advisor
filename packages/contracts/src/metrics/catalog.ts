@@ -153,7 +153,9 @@ export const METRIC_CATALOG = [
     type: 'counter',
     unit: 'ms',
     labels: ['wait_class'],
-    description: 'Tempo acumulado de espera por classe de wait desde o reset do contador.',
+    description:
+      'Tempo acumulado de espera por classe de wait desde o reset do contador. ' +
+      'PostgreSQL: estimado pelo agente por amostragem de pg_stat_activity.wait_event_type (sessões ativas esperando × tempo entre coletas), zera quando o agente reinicia (T-98).',
   }),
   metric('db_cpu_usage_ratio', {
     type: 'gauge',
