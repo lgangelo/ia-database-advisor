@@ -143,6 +143,24 @@ A janela é maior que a das outras regras. O worker lê cada métrica pela maior
 
 A pesquisa de limiares não cobre DB-005: todos os valores e as severidades são provisórios. Bordas: 10% e 1 GiB exatos disparam; 512 MiB (mesmo com 50%) não; exatamente 3 h de amostras mede. Limitação: a comparação é entre as pontas da janela. Um encolhimento no meio (por exemplo, truncar o log) subestima o crescimento, o que é conservador. Baseline histórica fica para a E11-12.
 
+### DB-006 — Waits elevados (v1) · dimensão: performance
+
+Só **SQL Server**, porque o coletor PostgreSQL não envia waits. `db_wait_duration_ms` é contador por classe de wait (`wait_class`), e o agente já tira as esperas ociosas (`waitclass.go`). Em cada intervalo de coleta, o aumento somado das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média. Queda do contador é reset e conta o valor novo.
+- **MEDIUM:** média ≥ `minWaitingTasks` por pelo menos `minDurationMs`.
+- **HIGH:** um trecho com média ≥ `highWaitingTasks` dura `minDurationMs`.
+
+O texto traz as três classes dominantes, com a participação de cada uma. Evidências: a média em cada intervalo do trecho, a média por classe e os limiares. Menos de duas amostras → `insufficient_data`.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 15 min | **sim** | convenção nossa |
+| `minWaitingTasks` | 2 | **sim** | convenção nossa |
+| `highWaitingTasks` | 8 | **sim** | convenção nossa |
+| `minDurationMs` | 5 min | não | mesmo padrão de 5 min do Zabbix e do PMM para saturação (pesquisa A.0 e A.3) |
+| `maxGapMs` | 3 min (efetivo: max(3 min, 2 × intervalo)) | não | pesquisa A.2/A.3 |
+
+Bordas: exatamente 2 por exatamente 5 min dispara e 4 min não. Um pico curto, mesmo alto, não dispara. Limitação: a média não leva em conta quantos núcleos a instância tem; 8 tarefas esperando pesam mais numa máquina de 4 núcleos que numa de 64. Esse dado ainda não é coletado.
+
 ### DB-010 — Falha de coleta (v2) · dimensão: saúde operacional
 
 Por coletor (label reservado `collector`):

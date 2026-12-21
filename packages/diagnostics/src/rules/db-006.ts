@@ -1,0 +1,179 @@
+import { defineRule } from '../engine';
+import {
+  collectionIntervalMs,
+  combineByTime,
+  counterSteps,
+  effectiveMaxGapMs,
+  formatDuration,
+  isoUtc,
+  longestRun,
+  peak,
+  runs,
+  sum,
+} from '../series';
+import type { Point, RuleEvaluation } from '../types';
+
+// A pesquisa de limiares (D-18) não cobre DB-006: valores de convenção nossa (provisórios),
+// salvo a duração mínima, que segue o padrão de 5 min das regras de saturação.
+const params = {
+  windowMs: {
+    value: 15 * 60_000,
+    unit: 'ms',
+    provisional: true,
+    description: 'Janela olhada para trás a partir do fim da avaliação.',
+  },
+  minWaitingTasks: {
+    value: 2,
+    unit: 'count',
+    provisional: true,
+    description:
+      'Tarefas esperando ao mesmo tempo, em média no intervalo (ms de espera ÷ ms do intervalo), para a coleta contar.',
+  },
+  highWaitingTasks: {
+    value: 8,
+    unit: 'count',
+    provisional: true,
+    description: 'Média de tarefas esperando que, sustentada por minDurationMs, eleva para HIGH.',
+  },
+  minDurationMs: {
+    value: 5 * 60_000,
+    unit: 'ms',
+    provisional: false,
+    description: 'Tempo mínimo com espera acima do limiar para abrir o finding.',
+  },
+  maxGapMs: {
+    value: 3 * 60_000,
+    unit: 'ms',
+    provisional: false,
+    description:
+      'Buraco máximo entre amostras dentro do trecho (vale o maior entre este valor e 2 intervalos de coleta).',
+  },
+} as const;
+
+const fmt = (v: number): string => (Math.round(v * 10) / 10).toFixed(1).replace('.', ',');
+
+/** Média de tarefas em espera por intervalo: aumento do contador (ms) ÷ duração (ms). */
+function waitingTasks(points: readonly Point[]): Point[] {
+  return counterSteps(points).map((s) => ({ t: s.t, v: s.increase / (s.t - s.from) }));
+}
+
+/**
+ * DB-006 — Waits elevados (PRODUCT §10.2). `db_wait_duration_ms` é contador por classe de
+ * wait (o agente já tira as esperas ociosas). Em cada intervalo de coleta, o aumento somado
+ * das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média.
+ * Finding quando essa média fica ≥ `minWaitingTasks` por `minDurationMs`; HIGH quando um
+ * trecho ≥ `highWaitingTasks` dura `minDurationMs`. Só SQL Server: o coletor PostgreSQL não
+ * envia waits.
+ */
+export const db006 = defineRule({
+  id: 'DB-006',
+  version: 1,
+  title: 'Waits elevados',
+  dimension: 'performance',
+  engines: ['sqlserver'],
+  minEngineVersion: null,
+  requiredCapabilities: [],
+  metrics: ['db_wait_duration_ms'],
+  params,
+  defaultSeverity: 'MEDIUM',
+  severityProvisional: true,
+  findingTemplate:
+    'Em média, {avg} tarefa(s) ficaram esperando ao mesmo tempo por {duration}, a partir de {from} (pico de {peak}); principais classes de espera: {top}.',
+  recommendationTemplate:
+    'Olhe a classe de espera dominante antes de agir: lock aponta para bloqueio entre transações; I/O de disco ou de log, para armazenamento; cpu e worker_thread, para falta de processador ou consultas caras; network_io costuma ser a aplicação lendo o resultado devagar. Compare com o período normal da instância antes de mudar configuração.',
+  evaluate(ctx): RuleEvaluation {
+    const series = ctx.series('db_wait_duration_ms');
+    const byClass = series.map((s) => ({
+      waitClass: s.labels.wait_class ?? 'other',
+      rates: waitingTasks(s.points),
+    }));
+    const total = combineByTime(
+      byClass.map((c) => ({ metric: 'db_wait_duration_ms', labels: {}, points: c.rates })),
+      sum,
+    );
+    if (total.length === 0) {
+      return {
+        status: 'insufficient_data',
+        reason: 'menos de duas amostras de db_wait_duration_ms na janela',
+      };
+    }
+    const intervalMs = collectionIntervalMs(ctx.expectedCollectors, series[0]?.points ?? []);
+    const maxGapMs = effectiveMaxGapMs(ctx.params.maxGapMs, intervalMs);
+    const above = (n: number) =>
+      runs(total, (p) => p.v >= n, maxGapMs).filter(
+        (r) => r.durationMs >= ctx.params.minDurationMs,
+      );
+    const high = longestRun(above(ctx.params.highWaitingTasks));
+    const worst = high
+      ? above(ctx.params.minWaitingTasks).find((r) => r.start <= high.start && r.end >= high.end)
+      : longestRun(above(ctx.params.minWaitingTasks));
+    if (!worst) {
+      return {
+        status: 'ok',
+        reason: `no máximo ${fmt(peak(total))} tarefa(s) esperando em média, sem espera alta sustentada`,
+      };
+    }
+    const inRun = (p: Point) => p.t >= worst.start && p.t <= worst.end;
+    const avg = worst.points.reduce((a, p) => a + p.v, 0) / worst.points.length;
+    const classes = new Map<string, number>();
+    for (const c of byClass) {
+      const v = c.rates.filter(inRun).reduce((a, p) => a + p.v, 0) / worst.points.length;
+      classes.set(c.waitClass, (classes.get(c.waitClass) ?? 0) + v);
+    }
+    const ranked = [...classes].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    const top = ranked
+      .slice(0, 3)
+      .map(([c, v]) => `${c} (${Math.round((v / avg) * 100)}%)`)
+      .join(', ');
+    const last = total[total.length - 1]!;
+    return {
+      status: 'triggered',
+      findings: [
+        {
+          subject: 'instance',
+          severity: high ? 'HIGH' : 'MEDIUM',
+          vars: {
+            avg: fmt(avg),
+            duration: formatDuration(worst.durationMs),
+            from: isoUtc(worst.start),
+            peak: fmt(peak(worst.points)),
+            top,
+          },
+          evidence: [
+            {
+              kind: 'series',
+              description:
+                'Tarefas esperando ao mesmo tempo, em média, em cada intervalo de coleta do trecho (todas as classes).',
+              metric: 'db_wait_duration_ms',
+              points: worst.points,
+              values: {
+                from: isoUtc(worst.start),
+                to: isoUtc(worst.end),
+                durationMs: worst.durationMs,
+                average: avg,
+                ongoing: last.t === worst.end,
+              },
+            },
+            {
+              kind: 'series',
+              description: 'Média de tarefas em espera por classe no trecho.',
+              metric: 'db_wait_duration_ms',
+              values: Object.fromEntries(ranked.map(([c, v]) => [c, Math.round(v * 100) / 100])),
+            },
+            {
+              kind: 'threshold',
+              description: 'Limiares aplicados.',
+              values: {
+                minWaitingTasks: ctx.params.minWaitingTasks,
+                highWaitingTasks: ctx.params.highWaitingTasks,
+                minDurationMs: ctx.params.minDurationMs,
+                maxGapMs,
+                intervalMs,
+              },
+            },
+          ],
+        },
+      ],
+    };
+  },
+});
