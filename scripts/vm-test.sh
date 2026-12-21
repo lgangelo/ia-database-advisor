@@ -53,6 +53,9 @@ env_file() {
     echo "JWT_SECRET=$(openssl rand -hex 32)" >>infrastructure/docker/.env
     echo "JWT_SECRET gerado e gravado em infrastructure/docker/.env"
   fi
+  # Só o dono lê: o .env tem JWT_SECRET, AGENT_CREDENTIAL_KEY e as senhas do banco e do Redis.
+  chmod 600 infrastructure/docker/.env
+  if [ -f infrastructure/docker/.env.staging ]; then chmod 600 infrastructure/docker/.env.staging; fi
 }
 unit_tests()    {
   # Testa exatamente o que está commitado (git archive), dentro de um contêiner Node limpo.
