@@ -1,0 +1,498 @@
+// Testes do pipeline de assinatura (P-25, P-26, ADR-0006).
+//
+// - artifact-check.mjs: sempre (só Node).
+// - sign-release.sh / verify-release.sh: precisam de bash, gpg e gpgv. Sem eles (raro: o Git for
+//   Windows, a imagem node:26 do vm-test.sh e o runner do CI têm os três) os testes são PULADOS com
+//   aviso, como o agent-go.mjs faz com o Go.
+// - verify-release.ps1: só no Windows (Get-AuthenticodeSignature é do Windows).
+//
+// A chave OpenPGP é gerada na hora, num GNUPGHOME temporário, e jogada fora no fim. O assinador
+// Authenticode é FALSO (testdata/fake-authenticode.mjs): exercita o encanamento, não a criptografia
+// do Windows, que só um certificado real valida (ver ADR-0006, "o que falta validar").
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { checkArtifact, inspectPe, ps1HasSignature } from './artifact-check.mjs';
+
+const here = resolve(fileURLToPath(import.meta.url), '..');
+const SIGN = join(here, 'sign-release.sh');
+const VERIFY = join(here, 'verify-release.sh');
+const VERIFY_PS1 = join(here, 'verify-release.ps1');
+const FAKE_SIGNER = join(here, 'testdata', 'fake-authenticode.mjs');
+const CHECK = join(here, 'artifact-check.mjs');
+const fwd = (p) => p.replaceAll('\\', '/');
+
+// ---------------------------------------------------------------------------------------------
+// PE sintético (PE32+, AMD64) com seções escolhidas e, opcionalmente, recurso de versão.
+function makePe({ versionInfo = true, extraSections = [] } = {}) {
+  const sections = [{ name: '.text', va: 0x1000, raw: 0x400, size: 0x200 }];
+  if (versionInfo) sections.push({ name: '.rsrc', va: 0x2000, raw: 0x600, size: 0x200 });
+  extraSections.forEach((name, i) =>
+    sections.push({ name, va: 0x3000 + i * 0x1000, raw: 0x800 + i * 0x200, size: 0x200 }),
+  );
+  const total = 0x400 + sections.length * 0x200;
+  const b = Buffer.alloc(total);
+  b.writeUInt16LE(0x5a4d, 0);
+  b.writeUInt32LE(0x40, 0x3c);
+  b.writeUInt32LE(0x00004550, 0x40);
+  const coff = 0x44;
+  b.writeUInt16LE(0x8664, coff);
+  b.writeUInt16LE(sections.length, coff + 2);
+  b.writeUInt16LE(240, coff + 16);
+  const opt = coff + 20;
+  b.writeUInt16LE(0x20b, opt);
+  b.writeUInt32LE(16, opt + 108);
+  const dd = opt + 112;
+  if (versionInfo) {
+    b.writeUInt32LE(0x2000, dd + 2 * 8);
+    b.writeUInt32LE(0x20, dd + 2 * 8 + 4);
+  }
+  const table = opt + 240;
+  sections.forEach((s, i) => {
+    const o = table + i * 40;
+    b.write(s.name, o, 8, 'latin1');
+    b.writeUInt32LE(s.size, o + 8);
+    b.writeUInt32LE(s.va, o + 12);
+    b.writeUInt32LE(s.size, o + 16);
+    b.writeUInt32LE(s.raw, o + 20);
+  });
+  if (versionInfo) {
+    b.writeUInt16LE(1, 0x600 + 14); // uma entrada por ID
+    b.writeUInt32LE(16, 0x600 + 16); // RT_VERSION
+    b.writeUInt32LE(0x80000018, 0x600 + 20);
+  }
+  return b;
+}
+
+describe('artifact-check (estrutura dos artefatos Windows)', () => {
+  it('lê PE sem assinatura, com recurso de versão e sem empacotador', () => {
+    const info = inspectPe(makePe());
+    expect(info).toMatchObject({
+      pe32plus: true,
+      authenticode: false,
+      versionInfo: true,
+      packers: [],
+    });
+  });
+
+  it('detecta UPX e outros empacotadores como erro, mesmo sem exigir assinatura', () => {
+    const r = checkArtifact('a.exe', makePe({ extraSections: ['UPX0', 'UPX1'] }));
+    expect(r.errors.join()).toMatch(/empacotado \(UPX0, UPX1\)/);
+  });
+
+  it('exige assinatura Authenticode quando pedido', () => {
+    expect(checkArtifact('a.exe', makePe(), { requireSignature: true }).errors.join()).toMatch(
+      /sem assinatura Authenticode/,
+    );
+  });
+
+  it('sem VERSIONINFO: aviso por padrão, erro com --require-version-info', () => {
+    const pe = makePe({ versionInfo: false });
+    expect(checkArtifact('a.exe', pe).warnings.join()).toMatch(/recurso de versão/);
+    expect(checkArtifact('a.exe', pe, { requireVersionInfo: true }).errors.join()).toMatch(
+      /recurso de versão/,
+    );
+  });
+
+  it('recusa arquivo que não é PE', () => {
+    expect(checkArtifact('a.exe', Buffer.from('#!/bin/sh\n')).errors.join()).toMatch(
+      /não é um executável PE/,
+    );
+  });
+
+  it('reconhece o bloco de assinatura de script PowerShell', () => {
+    expect(ps1HasSignature('Write-Host 1\r\n')).toBe(false);
+    expect(
+      ps1HasSignature(
+        'x\r\n# SIG # Begin signature block\r\n# abc\r\n# SIG # End signature block\r\n',
+      ),
+    ).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+const tools = spawnSync(
+  'bash',
+  ['-c', 'command -v gpg && command -v gpgv && command -v base64 && command -v awk'],
+  { encoding: 'utf8' },
+);
+const haveBash = !tools.error && tools.status === 0;
+if (!haveBash) {
+  process.stderr.write(
+    '[signing] bash, gpg ou gpgv ausentes: testes do sign-release.sh PULADOS.\n',
+  );
+}
+
+function bash(script, args = [], env = {}) {
+  const r = spawnSync('bash', ['-c', script, 'teste', ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+  return { status: r.status, out: r.stdout, err: r.stderr };
+}
+
+// install.sh mínimo que segue o contrato do sign-release.sh (marcadores) e verifica o binário.
+const FAKE_INSTALL_SH = `#!/usr/bin/env bash
+set -euo pipefail
+ADVISOR_RELEASE_SIGNING='required'  # @advisor-signing-mode@
+ADVISOR_RELEASE_KEY_B64=''  # @advisor-release-key@
+ADVISOR_RELEASE_FPR=''  # @advisor-release-fpr@
+# @advisor-verify-release@
+advisor_verify_release "$ADVISOR_RELEASE_SIGNING" "$ADVISOR_RELEASE_KEY_B64" "$ADVISOR_RELEASE_FPR" "$1" advisor-agent_linux_amd64
+echo INSTALADO
+`;
+const FAKE_INSTALL_PS1 = `param([string]$Dir)
+$AdvisorReleaseSigning = 'required'  # @advisor-signing-mode@
+$AdvisorPublisher = ''  # @advisor-authenticode-publisher@
+# @advisor-verify-release@
+Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Directory $Dir -Files @('advisor-agent_windows_amd64.exe')
+Write-Host INSTALADO
+`;
+
+function makeDist({ withWindows = true, packed = false } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'advisor-dist-'));
+  writeFileSync(join(dir, 'advisor-agent_linux_amd64'), Buffer.from('\x7fELF binário de teste'));
+  writeFileSync(join(dir, 'install.sh'), FAKE_INSTALL_SH);
+  chmodSync(join(dir, 'install.sh'), 0o755);
+  if (withWindows) {
+    writeFileSync(
+      join(dir, 'advisor-agent_windows_amd64.exe'),
+      makePe(packed ? { extraSections: ['UPX0'] } : {}),
+    );
+    writeFileSync(join(dir, 'install.ps1'), FAKE_INSTALL_PS1);
+  }
+  return dir;
+}
+
+describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', () => {
+  let gnupghome;
+  let fpr;
+  let otherFpr;
+  const dirs = [];
+  const dist = (o) => {
+    const d = makeDist(o);
+    dirs.push(d);
+    return d;
+  };
+  const run = (dir, env) =>
+    bash('bash "$1" "$2"', [fwd(SIGN), fwd(dir)], { GNUPGHOME: gnupghome, ...env });
+  const requiredEnv = () => ({
+    ADVISOR_SIGNING_MODE: 'required',
+    ADVISOR_GPG_KEY_FPR: fpr,
+    ADVISOR_AUTHENTICODE_SIGN_CMD: `node ${fwd(FAKE_SIGNER)}`,
+    ADVISOR_AUTHENTICODE_VERIFY_CMD: `node ${fwd(CHECK)} --require-signature`,
+    ADVISOR_AUTHENTICODE_PUBLISHER: 'CN=Empresa Teste Ltda, O=Empresa Teste Ltda, C=BR',
+  });
+  const verify = (dir, mode, keyfile, f, files = ['advisor-agent_linux_amd64']) =>
+    bash('bash "$@"', [fwd(VERIFY), mode, keyfile, f, fwd(dir), ...files], {
+      GNUPGHOME: gnupghome,
+    });
+
+  beforeAll(() => {
+    // GNUPGHOME curto e criado pelo próprio bash (caminho que o gpg do Git for Windows entende).
+    const g = bash(`set -e
+      h="$(mktemp -d)"; export GNUPGHOME="$h"
+      for n in release outra; do
+        gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key "Teste $n <$n@exemplo.test>" ed25519 sign never 2>/dev/null
+      done
+      echo "$h"
+      gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10}'`);
+    expect(g.status, g.err).toBe(0);
+    const lines = g.out.trim().split('\n');
+    gnupghome = lines[0];
+    // A primeira "fpr" de cada chave é a primária (sem subchaves aqui).
+    [fpr, otherFpr] = lines.slice(1);
+    expect(fpr).toMatch(/^[0-9A-F]{40}$/);
+  }, 60_000);
+
+  afterAll(() => {
+    if (gnupghome)
+      bash('gpgconf --kill gpg-agent >/dev/null 2>&1; rm -rf "$GNUPGHOME"', [], {
+        GNUPGHOME: gnupghome,
+      });
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+
+  describe('modo required (falha fechado)', () => {
+    it('sem ADVISOR_GPG_KEY_FPR: falha antes de alterar qualquer arquivo', () => {
+      const d = dist();
+      const r = run(d, { ...requiredEnv(), ADVISOR_GPG_KEY_FPR: '' });
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/ADVISOR_GPG_KEY_FPR ausente/);
+      expect(readFileSync(join(d, 'install.sh'), 'utf8')).toBe(FAKE_INSTALL_SH);
+      expect(existsSync(join(d, 'SHA256SUMS'))).toBe(false);
+    });
+
+    it('modo é required quando a variável não é definida', () => {
+      const r = run(dist(), { ADVISOR_SIGNING_MODE: '', ADVISOR_GPG_KEY_FPR: '' });
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/ADVISOR_GPG_KEY_FPR ausente/);
+    });
+
+    it('com artefato Windows e sem certificado Authenticode configurado: falha citando P-25', () => {
+      const env = requiredEnv();
+      delete env.ADVISOR_AUTHENTICODE_SIGN_CMD;
+      const r = run(dist(), env);
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/ADVISOR_AUTHENTICODE_SIGN_CMD ausente.*P-25/);
+    });
+
+    it('assinador que não assina de verdade: a checagem estrutural recusa', () => {
+      const r = run(dist(), { ...requiredEnv(), ADVISOR_AUTHENTICODE_SIGN_CMD: 'true' });
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/sem assinatura Authenticode/);
+    });
+
+    it('instalador sem o marcador de verificação: falha', () => {
+      const d = dist({ withWindows: false });
+      writeFileSync(join(d, 'install.sh'), '#!/usr/bin/env bash\necho sem verificação\n');
+      const r = run(d, requiredEnv());
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/@advisor-verify-release@/);
+    });
+
+    it('pacotes ainda não suportados são recusados em vez de saírem sem assinatura', () => {
+      const d = dist({ withWindows: false });
+      writeFileSync(join(d, 'advisor-agent.rpm'), 'x');
+      const r = run(d, requiredEnv());
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/E09-21/);
+    });
+  });
+
+  describe('fluxo completo assinado', () => {
+    let d;
+    beforeAll(() => {
+      d = dist();
+      const r = run(d, requiredEnv());
+      expect(r.status, r.err).toBe(0);
+    }, 60_000);
+
+    it('gera SHA256SUMS assinado, install.sh.asc e a chave pública', () => {
+      for (const f of ['SHA256SUMS', 'SHA256SUMS.asc', 'install.sh.asc', 'release-key.gpg.b64']) {
+        expect(existsSync(join(d, f)), f).toBe(true);
+      }
+      expect(existsSync(join(d, 'DEV-UNSIGNED.txt'))).toBe(false);
+      const sums = readFileSync(join(d, 'SHA256SUMS'), 'utf8');
+      for (const f of [
+        'advisor-agent_linux_amd64',
+        'advisor-agent_windows_amd64.exe',
+        'install.sh',
+        'install.ps1',
+      ]) {
+        expect(sums).toMatch(new RegExp(`^[0-9a-f]{64}  ${f.replace('.', '\\.')}$`, 'm'));
+      }
+    });
+
+    it('embute a verificação, a chave e o fingerprint no install.sh, e o editor no install.ps1', () => {
+      const sh = readFileSync(join(d, 'install.sh'), 'utf8');
+      expect(sh).toContain("ADVISOR_RELEASE_SIGNING='required'");
+      expect(sh).toContain(`ADVISOR_RELEASE_FPR='${fpr}'`);
+      expect(sh).toMatch(/^advisor_verify_release\(\) \{$/m);
+      expect(sh).not.toContain('@fim-embutivel@');
+      expect(sh).not.toContain('Execução direta');
+      const ps1 = readFileSync(join(d, 'install.ps1'), 'utf8');
+      expect(ps1).toContain(
+        "$AdvisorPublisher = 'CN=Empresa Teste Ltda, O=Empresa Teste Ltda, C=BR'",
+      );
+      expect(ps1).toMatch(/^function Test-AdvisorRelease \{$/m);
+      expect(ps1).toContain('# SIG # Begin signature block');
+    });
+
+    it('o install.sh gerado instala o que confere', () => {
+      const r = bash('bash "$1/install.sh" "$1"', [fwd(d)]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toContain('INSTALADO');
+    });
+
+    it('verify-release.sh aceita com a chave e o fingerprint certos', () => {
+      const r = verify(d, 'required', fwd(join(d, 'release-key.gpg.b64')), fpr);
+      expect(r.status, r.err).toBe(0);
+    });
+
+    it('recusa fingerprint diferente do fixado, mesmo com assinatura válida', () => {
+      const r = verify(d, 'required', fwd(join(d, 'release-key.gpg.b64')), otherFpr);
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/chave diferente da fixada/);
+    });
+
+    it('recusa instalador sem chave configurada (falha fechado)', () => {
+      const r = verify(d, 'required', '-', '-');
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/não tem a chave pública de release/);
+    });
+
+    it('recusa binário adulterado e SHA256SUMS adulterado; o instalador não instala', () => {
+      const t = mkdtempSync(join(tmpdir(), 'advisor-tamper-'));
+      dirs.push(t);
+      cpSync(d, t, { recursive: true });
+      writeFileSync(join(t, 'advisor-agent_linux_amd64'), 'binário trocado');
+      let r = bash('bash "$1/install.sh" "$1"', [fwd(t)]);
+      expect(r.status).not.toBe(0);
+      expect(r.out).not.toContain('INSTALADO');
+      expect(r.err).toMatch(/checksum de advisor-agent_linux_amd64 não confere/);
+
+      // Atacante recalcula o SHA256SUMS: a assinatura deixa de valer.
+      bash(
+        'cd "$1" && h=$(sha256sum advisor-agent_linux_amd64 | cut -d" " -f1) && sed -i "s/^[0-9a-f]*  advisor-agent_linux_amd64$/$h  advisor-agent_linux_amd64/" SHA256SUMS',
+        [fwd(t)],
+      );
+      r = bash('bash "$1/install.sh" "$1"', [fwd(t)]);
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/assinatura do SHA256SUMS inválida/);
+    });
+
+    it('recusa quando o SHA256SUMS.asc some', () => {
+      const t = mkdtempSync(join(tmpdir(), 'advisor-noasc-'));
+      dirs.push(t);
+      cpSync(d, t, { recursive: true });
+      rmSync(join(t, 'SHA256SUMS.asc'));
+      const r = bash('bash "$1/install.sh" "$1"', [fwd(t)]);
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/assinatura ausente/);
+    });
+
+    it('recusa SHA256SUMS assinado por outra chave', () => {
+      const t = mkdtempSync(join(tmpdir(), 'advisor-otherkey-'));
+      dirs.push(t);
+      cpSync(d, t, { recursive: true });
+      const s = bash(
+        'cd "$1" && gpg --batch --yes --local-user "$2!" --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS',
+        [fwd(t), otherFpr],
+        {
+          GNUPGHOME: gnupghome,
+        },
+      );
+      expect(s.status, s.err).toBe(0);
+      const r = bash('bash "$1/install.sh" "$1"', [fwd(t)]);
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/assinatura do SHA256SUMS inválida/);
+    });
+
+    it('arquivo que não consta do SHA256SUMS é recusado', () => {
+      writeFileSync(join(d, 'intruso'), 'x');
+      const r = verify(d, 'required', fwd(join(d, 'release-key.gpg.b64')), fpr, ['intruso']);
+      rmSync(join(d, 'intruso'));
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/não consta do SHA256SUMS/);
+    });
+  });
+
+  describe('modo de desenvolvimento (explícito e visível)', () => {
+    it('não assina, marca o dist e avisa em letras grandes; o instalador também avisa', () => {
+      const d = dist();
+      const r = run(d, { ADVISOR_SIGNING_MODE: 'dev' });
+      expect(r.status, r.err).toBe(0);
+      expect(r.err).toContain('MODO DE DESENVOLVIMENTO');
+      expect(existsSync(join(d, 'DEV-UNSIGNED.txt'))).toBe(true);
+      expect(existsSync(join(d, 'SHA256SUMS.asc'))).toBe(false);
+      expect(readFileSync(join(d, 'install.sh'), 'utf8')).toContain(
+        "ADVISOR_RELEASE_SIGNING='dev'",
+      );
+      const i = bash('bash "$1/install.sh" "$1"', [fwd(d)]);
+      expect(i.status, i.err).toBe(0);
+      expect(i.err).toContain('MODO DE DESENVOLVIMENTO');
+    });
+
+    it('mesmo em dev, checksum adulterado é recusado', () => {
+      const d = dist({ withWindows: false });
+      expect(run(d, { ADVISOR_SIGNING_MODE: 'dev' }).status).toBe(0);
+      writeFileSync(join(d, 'advisor-agent_linux_amd64'), 'trocado');
+      const i = bash('bash "$1/install.sh" "$1"', [fwd(d)]);
+      expect(i.status).not.toBe(0);
+      expect(i.err).toMatch(/não confere/);
+    });
+
+    it('é recusado numa publicação de versão (ADVISOR_RELEASE=1)', () => {
+      const r = run(dist(), { ADVISOR_SIGNING_MODE: 'dev', ADVISOR_RELEASE: '1' });
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/nunca sai sem assinatura/);
+    });
+
+    it('empacotador continua proibido em dev', () => {
+      const r = run(dist({ packed: true }), { ADVISOR_SIGNING_MODE: 'dev' });
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/empacotado/);
+    });
+
+    it('modo desconhecido é erro', () => {
+      const r = run(dist(), { ADVISOR_SIGNING_MODE: 'talvez' });
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/desconhecido/);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+const isWindows = process.platform === 'win32';
+describe.skipIf(!isWindows)('verify-release.ps1 (Windows PowerShell)', () => {
+  let d;
+  const ps = (mode, publisher, files = ['advisor-agent_windows_amd64.exe']) => {
+    const script = `. '${VERIFY_PS1}'; try { Test-AdvisorRelease -Mode '${mode}' -Publisher '${publisher}' -Directory '${d}' -Files @(${files.map((f) => `'${f}'`).join(',')}); exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`;
+    const r = spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { encoding: 'utf8' },
+    );
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+
+  beforeAll(() => {
+    d = mkdtempSync(join(tmpdir(), 'advisor-ps-'));
+    const exe = makePe();
+    writeFileSync(join(d, 'advisor-agent_windows_amd64.exe'), exe);
+    writeFileSync(
+      join(d, 'SHA256SUMS'),
+      `${createHash('sha256').update(exe).digest('hex')}  advisor-agent_windows_amd64.exe\n`,
+    );
+  });
+  afterAll(() => rmSync(d, { recursive: true, force: true }));
+
+  it('required sem editor configurado: falha fechado', () => {
+    const r = ps('required', '');
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/nao tem o editor/);
+  });
+
+  it('required com .exe sem assinatura: falha fechado', () => {
+    const r = ps('required', 'CN=Empresa Teste Ltda');
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/invalida ou ausente \(NotSigned\)/);
+  }, 30_000);
+
+  it('dev: aceita sem assinatura, com aviso visível', () => {
+    const r = ps('dev', '');
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain('MODO DE DESENVOLVIMENTO');
+  }, 30_000);
+
+  it('dev: checksum adulterado é recusado', () => {
+    writeFileSync(join(d, 'outro.exe'), makePe({ versionInfo: false }));
+    writeFileSync(
+      join(d, 'SHA256SUMS'),
+      readFileSync(join(d, 'SHA256SUMS'), 'utf8') + `${'0'.repeat(64)}  outro.exe\n`,
+    );
+    const r = ps('dev', '', ['outro.exe']);
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/Checksum de outro.exe nao confere/);
+  }, 30_000);
+
+  it('arquivo fora do SHA256SUMS é recusado', () => {
+    writeFileSync(join(d, 'intruso.exe'), makePe());
+    const r = ps('dev', '', ['intruso.exe']);
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/nao consta do SHA256SUMS/);
+  }, 30_000);
+});

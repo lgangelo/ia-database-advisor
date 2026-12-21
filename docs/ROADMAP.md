@@ -151,7 +151,7 @@ Sprint 1 acima. Sprint 2:
 - E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle).
 - E09-14 Detecção de capabilities e diagnóstico de permissões por engine.
 - E09-15 mTLS (CA interna, CSR, rotação) → ⛔ ADR específica.
-- E09-16 Binário assinado, versionamento semântico, canal stable/beta.
+- E09-16 Binário assinado, versionamento semântico, canal stable/beta. Pipeline de assinatura e verificação pronto (`scripts/signing/`, T-70, ADR-0006) → ⛔ certificado Authenticode e chave OpenPGP de release (P-25, P-26).
 - E09-17 Testes de resiliência (rede instável, banco caído, restart).
 - E09-18 Pré-cadastro do agente no app + geração dos comandos de instalação Linux/Windows com token de uso único → comando expira e não pode ser reutilizado.
 - E09-19 `install.sh` (systemd, usuário sem root, verificação de assinatura) → instala e conecta numa VM limpa Ubuntu/RHEL com um comando.

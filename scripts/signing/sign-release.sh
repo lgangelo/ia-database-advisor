@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Assina e verifica os artefatos de uma versão do agente (P-25, P-26, ADR-0006).
+#
+#   bash scripts/signing/sign-release.sh <diretório-dist>
+#
+# O diretório tem os artefatos já compilados (ex.: advisor-agent_linux_amd64,
+# advisor-agent_windows_amd64.exe, install.sh, install.ps1). Tudo é feito no lugar.
+#
+# Variáveis (nada de segredo vai para o repositório; tudo chega pelo ambiente do CI):
+#
+#   ADVISOR_SIGNING_MODE              required (padrão) | dev
+#       required: sem configuração de assinatura, FALHA. Nada sai sem assinatura.
+#       dev:      MODO DE DESENVOLVIMENTO explícito, para a VM de testes. Não assina nada, grava
+#                 DEV-UNSIGNED.txt no dist e gera instaladores que avisam em letras grandes.
+#   ADVISOR_RELEASE                   1 = publicação de versão; recusa o modo dev.
+#
+#   Windows (Authenticode, P-25) — o provedor é plugável (certificado OV em HSM de nuvem da CA,
+#   Azure Key Vault, token USB num runner próprio…). O comando recebe o caminho do arquivo como
+#   último argumento; use um script wrapper se precisar de aspas.
+#   ADVISOR_AUTHENTICODE_SIGN_CMD     assina no lugar um .exe ou .ps1 (com carimbo de tempo RFC 3161)
+#   ADVISOR_AUTHENTICODE_VERIFY_CMD   verificação completa (cadeia, carimbo, identidade)
+#   ADVISOR_AUTHENTICODE_PUBLISHER    Subject exato do certificado (ex.: "CN=Empresa Ltda, O=Empresa Ltda, L=…, S=…, C=BR");
+#                                     fixado no install.ps1, que recusa qualquer outro editor
+#
+#   Linux (OpenPGP, P-26)
+#   ADVISOR_GPG_KEY_FPR               fingerprint (40 hex) da chave primária de release. A chave
+#                                     secreta fica no GNUPGHOME do CI (ou num cartão/HSM do gpg).
+#
+#   ADVISOR_REQUIRE_VERSION_INFO      1 = falha se o .exe não tiver recurso de versão (VERSIONINFO)
+#
+# Saída no dist: SHA256SUMS (+ .asc), install.sh.asc, release-key.gpg.b64 (chave pública
+# embutida no install.sh), artefatos Windows assinados. O resultado é conferido com o MESMO código
+# de verificação que vai dentro do install.sh (verify-release.sh) antes de terminar.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=verify-release.sh
+. "$HERE/verify-release.sh"
+
+die() { printf 'sign-release: ERRO: %s\n' "$*" >&2; exit 1; }
+log() { printf 'sign-release: %s\n' "$*" >&2; }
+
+[[ $# -eq 1 ]] || die 'uso: sign-release.sh <diretório-dist>'
+DIST="$(cd "$1" && pwd)" || die "diretório inexistente: $1"
+MODE="${ADVISOR_SIGNING_MODE:-required}"
+
+case "$MODE" in
+  required) ;;
+  dev)
+    [[ "${ADVISOR_RELEASE:-0}" != 1 ]] || die 'ADVISOR_RELEASE=1 com ADVISOR_SIGNING_MODE=dev: versão publicada nunca sai sem assinatura'
+    advisor_dev_banner
+    ;;
+  *) die "ADVISOR_SIGNING_MODE desconhecido: '$MODE' (use required ou dev)" ;;
+esac
+
+shopt -s nullglob
+cd "$DIST"
+# Arquivos de assinatura/listas de uma execução anterior não entram de novo.
+rm -f SHA256SUMS SHA256SUMS.asc install.sh.asc release-key.gpg.b64 DEV-UNSIGNED.txt
+
+ARTIFACTS=()
+for f in *; do [[ -f "$f" ]] && ARTIFACTS+=("$f"); done
+[[ ${#ARTIFACTS[@]} -gt 0 ]] || die "nenhum artefato em $DIST"
+
+WINDOWS=()
+for f in "${ARTIFACTS[@]}"; do
+  case "${f,,}" in
+    *.exe | *.ps1 | *.dll) WINDOWS+=("$f") ;;
+    *.msi | *.deb | *.rpm)
+      # Pacotes chegam com o E09-21; assinar .rpm (rpmsign) e o repositório APT ainda não existe aqui.
+      [[ "$MODE" == dev ]] || die "$f: assinatura de pacotes .msi/.deb/.rpm ainda não implementada (E09-21)"
+      ;;
+  esac
+done
+
+# --- 1. Configuração exigida (falha antes de tocar em qualquer arquivo) ---------------------
+if [[ "$MODE" == required ]]; then
+  FPR="$(printf '%s' "${ADVISOR_GPG_KEY_FPR:-}" | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
+  [[ "$FPR" =~ ^[0-9A-F]{40}$ ]] || die 'ADVISOR_GPG_KEY_FPR ausente ou inválido (40 dígitos hex)'
+  command -v gpg >/dev/null || die 'gpg não encontrado'
+  if [[ ${#WINDOWS[@]} -gt 0 ]]; then
+    [[ -n "${ADVISOR_AUTHENTICODE_SIGN_CMD:-}" ]] || die 'ADVISOR_AUTHENTICODE_SIGN_CMD ausente: há artefatos Windows e o certificado Authenticode não está configurado (P-25)'
+    [[ -n "${ADVISOR_AUTHENTICODE_VERIFY_CMD:-}" ]] || die 'ADVISOR_AUTHENTICODE_VERIFY_CMD ausente: assinatura Windows sem verificação completa não é aceita'
+    [[ -n "${ADVISOR_AUTHENTICODE_PUBLISHER:-}" ]] || die 'ADVISOR_AUTHENTICODE_PUBLISHER ausente: o install.ps1 precisa do editor fixado'
+    [[ "$ADVISOR_AUTHENTICODE_PUBLISHER" != *"'"* ]] || die 'ADVISOR_AUTHENTICODE_PUBLISHER não pode conter aspas simples'
+  fi
+  KEY_B64="$(gpg --batch --export "$FPR" | base64 | tr -d '\n')"
+  [[ -n "$KEY_B64" ]] || die "chave pública $FPR não encontrada no GNUPGHOME"
+else
+  FPR=''
+  KEY_B64=''
+fi
+
+# --- 2. Verificação embutida nos instaladores (antes de assinar e de calcular hashes) --------
+# Contrato com o install.sh / install.ps1 (E09-19, E09-20): linhas com os marcadores abaixo são
+# substituídas; a linha "# @advisor-verify-release@" vira o código de verificação.
+embed() { # embed <instalador> <biblioteca> <linhas-de-constantes…>
+  local target="$1" lib="$2" tmp
+  shift 2
+  grep -q '@advisor-verify-release@' "$target" || {
+    [[ "$MODE" == dev ]] && { log "AVISO: $target sem o marcador @advisor-verify-release@; não verifica nada"; return 0; }
+    die "$target não tem o marcador '# @advisor-verify-release@': o instalador não verificaria a assinatura"
+  }
+  tmp="$(mktemp)"
+  awk -v lib="$lib" '
+    BEGIN {
+      while ((getline line < lib) > 0) { if (line ~ /@fim-embutivel@/) break; code = code line "\n" }
+      for (i = 1; i < ARGC; i++) { split(ARGV[i], kv, "\t"); repl[kv[1]] = kv[2]; ARGV[i] = "" }
+      ARGV[1] = "-"; ARGC = 2
+    }
+    /^[[:space:]]*# @advisor-verify-release@[[:space:]]*$/ { printf "%s", code; next }
+    {
+      for (m in repl) if (index($0, "# " m) > 0) { print repl[m] "  # " m; seen[m] = 1; next }
+      print
+    }
+    END { for (m in repl) if (!(m in seen)) { print "marcador ausente: " m > "/dev/stderr"; exit 3 } }
+  ' "$@" <"$target" >"$tmp" || { rm -f "$tmp"; die "$target: marcadores de configuração da verificação ausentes"; }
+  # Preserva o modo do arquivo (install.sh executável).
+  cat "$tmp" >"$target"
+  rm -f "$tmp"
+}
+
+TAB=$'\t'
+if [[ -f install.sh ]]; then
+  embed install.sh "$HERE/verify-release.sh" \
+    "@advisor-signing-mode@${TAB}ADVISOR_RELEASE_SIGNING='$MODE'" \
+    "@advisor-release-key@${TAB}ADVISOR_RELEASE_KEY_B64='$KEY_B64'" \
+    "@advisor-release-fpr@${TAB}ADVISOR_RELEASE_FPR='$FPR'"
+fi
+if [[ -f install.ps1 ]]; then
+  embed install.ps1 "$HERE/verify-release.ps1" \
+    "@advisor-signing-mode@${TAB}\$AdvisorReleaseSigning = '$MODE'" \
+    "@advisor-authenticode-publisher@${TAB}\$AdvisorPublisher = '${ADVISOR_AUTHENTICODE_PUBLISHER:-}'"
+fi
+
+# --- 3. Authenticode (Windows) -------------------------------------------------------------
+CHECK_ARGS=()
+[[ "${ADVISOR_REQUIRE_VERSION_INFO:-0}" == 1 ]] && CHECK_ARGS+=(--require-version-info)
+if [[ ${#WINDOWS[@]} -gt 0 ]]; then
+  if [[ "$MODE" == required ]]; then
+    read -r -a SIGN_CMD <<<"$ADVISOR_AUTHENTICODE_SIGN_CMD"
+    read -r -a VERIFY_CMD <<<"$ADVISOR_AUTHENTICODE_VERIFY_CMD"
+    for f in "${WINDOWS[@]}"; do
+      log "Authenticode: assinando $f"
+      "${SIGN_CMD[@]}" "$DIST/$f" || die "falha ao assinar $f"
+    done
+    node "$HERE/artifact-check.mjs" --require-signature "${CHECK_ARGS[@]}" "${WINDOWS[@]}" || die 'artefato Windows sem assinatura ou empacotado'
+    for f in "${WINDOWS[@]}"; do
+      "${VERIFY_CMD[@]}" "$DIST/$f" || die "verificação Authenticode falhou: $f"
+    done
+  else
+    node "$HERE/artifact-check.mjs" "${CHECK_ARGS[@]}" "${WINDOWS[@]}" || die 'artefato Windows inválido ou empacotado'
+  fi
+fi
+
+# --- 4. Checksums e assinatura OpenPGP ------------------------------------------------------
+for f in "${ARTIFACTS[@]}"; do
+  printf '%s  %s\n' "$(advisor_sha256 "$f")" "$f"
+done | LC_ALL=C sort -k2 >SHA256SUMS
+
+if [[ "$MODE" == required ]]; then
+  gpg --batch --yes --local-user "$FPR!" --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
+  if [[ -f install.sh ]]; then
+    # Para quem baixa o install.sh antes de rodar (ambientes restritos): gpg --verify install.sh.asc install.sh
+    gpg --batch --yes --local-user "$FPR!" --armor --detach-sign --output install.sh.asc install.sh
+  fi
+  printf '%s\n' "$KEY_B64" >release-key.gpg.b64
+else
+  cat >DEV-UNSIGNED.txt <<'EOF'
+BUILD DE DESENVOLVIMENTO — NADA AQUI ESTÁ ASSINADO.
+Gerado com ADVISOR_SIGNING_MODE=dev para a VM de testes. Não distribua a clientes.
+EOF
+fi
+
+# --- 5. Autoverificação com o mesmo código do instalador -------------------------------------
+advisor_verify_release "$MODE" "$KEY_B64" "$FPR" "$DIST" "${ARTIFACTS[@]}" || die 'o resultado não passou na verificação do instalador'
+if [[ "$MODE" == required && -f install.sh ]]; then
+  KR="$(mktemp)"
+  printf '%s' "$KEY_B64" | base64 -d >"$KR"
+  gpgv --keyring "$KR" install.sh.asc install.sh 2>/dev/null || { rm -f "$KR"; die 'install.sh.asc não confere'; }
+  rm -f "$KR"
+fi
+
+if [[ "$MODE" == required ]]; then
+  log "pronto: ${#ARTIFACTS[@]} artefato(s) assinados e verificados (OpenPGP $FPR)"
+else
+  log "pronto (MODO DE DESENVOLVIMENTO): ${#ARTIFACTS[@]} artefato(s) SEM assinatura"
+fi

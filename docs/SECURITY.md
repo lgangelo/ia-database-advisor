@@ -167,3 +167,30 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
   fica com o instalador, E09-20).
 - **Sem recursos pagos das engines (D-02)**: guarda de licenciamento no `go test` (T-43).
 
+
+## 10. Assinatura de código do agente e dos instaladores (P-25, P-26)
+
+**Assinatura obrigatória** (decisão do responsável). Recomendação em
+[ADR-0006](adr/0006-assinatura-de-codigo-do-agente.md), **aguardando escolha do responsável**:
+Authenticode com certificado OV (chave em HSM de nuvem da CA) no Windows; OpenPGP (GnuPG) no Linux.
+Ainda **não há certificado nem chave de release**: nenhum artefato publicado é assinado hoje.
+
+- **Falha fechado**: o `install.sh` verifica o `SHA256SUMS.asc` com `gpgv`, keyring temporário e
+  fingerprint da chave primária fixado no próprio script; o `install.ps1` exige
+  `Get-AuthenticodeSignature` = `Valid`, carimbo de tempo e o *Subject* do editor fixado. Assinatura
+  ausente, inválida, de outra chave, checksum divergente, arquivo fora da lista ou instalador sem
+  chave configurada → nada é instalado.
+- **Fonte única**: a verificação vive em `scripts/signing/verify-release.sh` e `verify-release.ps1`,
+  é embutida nos instaladores pelo `sign-release.sh` e reaproveitada por ele para conferir o
+  resultado do build (T-70).
+- **Modo de desenvolvimento** só existe num build feito com `ADVISOR_SIGNING_MODE=dev`: faixa
+  "MODO DE DESENVOLVIMENTO" no build e na instalação, `DEV-UNSIGNED.txt` no dist, checksum ainda
+  obrigatório. Publicação de versão (`ADVISOR_RELEASE=1`) recusa esse modo; um instalador de
+  produção não pode ser trocado para dev por variável de ambiente.
+- **Segredos**: chave privada Authenticode só em HSM (exigência do CA/Browser Forum); chave
+  primária OpenPGP offline com dois guardiões, só a subchave de assinatura no segredo do CI. Nada
+  disso fica no repositório.
+- **Anti-falso-positivo**: empacotadores (UPX e afins) são recusados pelo `artifact-check.mjs`; build
+  reprodutível conferido no `vm-test.sh`; envio de cada versão ao Microsoft Security Intelligence
+  como desenvolvedor; nenhum binário é enviado a serviço externo pelo pipeline (consulta ao
+  VirusTotal só por hash, manual).

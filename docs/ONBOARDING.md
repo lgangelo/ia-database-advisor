@@ -43,7 +43,7 @@ sudo advisor-agent install --token <ENROLLMENT_TOKEN>
 ### 1.2 O que o instalador faz
 
 1. Detecta SO e arquitetura; recusa versões não suportadas com mensagem clara.
-2. Baixa o binário da versão estável por HTTPS e **verifica checksum e assinatura** antes de executar (P-25, P-26).
+2. Baixa o binário da versão estável por HTTPS e **verifica checksum e assinatura** antes de executar (P-25, P-26; ver [ADR-0006](adr/0006-assinatura-de-codigo-do-agente.md)). Sem assinatura válida, nada é instalado.
 3. Linux: cria o usuário de sistema `advisor-agent` (sem shell, sem root), instala em `/opt/advisor-agent`, config em `/etc/advisor-agent` (0600), serviço systemd com reinício automático.
    Windows: instala em `Program Files`, dados em `ProgramData` com ACL restrita, serviço Windows com conta virtual `NT SERVICE\AdvisorAgent` e reinício automático.
 4. Executa o enrollment (`POST /agent/v1/enroll`) com o token; recebe a credencial individual do agente e grava localmente protegida.

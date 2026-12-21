@@ -79,6 +79,44 @@ agent_go_tests() {
     GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/advisor-agent.exe ./cmd/advisor-agent
     echo "binários: $(du -h /tmp/advisor-agent | cut -f1) (linux), $(du -h /tmp/advisor-agent.exe | cut -f1) (windows)"'
 }
+signing_pipeline() {
+  # Assinatura (P-25, P-26, ADR-0006): o agente compila de forma REPRODUTÍVEL (dois builds limpos
+  # do mesmo commit, bit a bit iguais, linux e windows) e o pipeline roda em MODO DE DESENVOLVIMENTO
+  # sobre os binários reais: sem empacotador, SHA256SUMS gerado, instalador marcado como dev.
+  # A assinatura de verdade (certificado e chave de release) não existe ainda: required é testado
+  # com chave descartável no pnpm verify (scripts/signing/signing.test.mjs).
+  local tmp; tmp="$(mktemp -d)"
+  git archive --format=tar HEAD agent | docker run --rm -i \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+    "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x && cd agent
+    go mod download >&2
+    mkdir -p /out/1 /out/2
+    for i in 1 2; do
+      go clean -cache
+      GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X main.version=0.0.0-vm" -o /out/$i/advisor-agent_linux_amd64 ./cmd/advisor-agent
+      GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X main.version=0.0.0-vm" -o /out/$i/advisor-agent_windows_amd64.exe ./cmd/advisor-agent
+    done
+    (cd /out && sha256sum 1/* 2/* >&2)
+    cmp /out/1/advisor-agent_linux_amd64 /out/2/advisor-agent_linux_amd64 >&2
+    cmp /out/1/advisor-agent_windows_amd64.exe /out/2/advisor-agent_windows_amd64.exe >&2
+    echo "build reprodutível: os dois builds são idênticos" >&2
+    tar -C /out/1 -cf - .' >"$tmp/dist.tar" || { rm -rf "$tmp"; return 1; }
+  git archive --format=tar HEAD scripts/signing | docker run --rm -i -v "$tmp/dist.tar:/dist.tar:ro" \
+    "$NODE_IMAGE" bash -euo pipefail -c '
+    mkdir /repo /dist && cd /repo && tar -x && tar -C /dist -xf /dist.tar
+    node scripts/signing/artifact-check.mjs /dist/advisor-agent_windows_amd64.exe
+    ADVISOR_SIGNING_MODE=dev bash scripts/signing/sign-release.sh /dist
+    cat /dist/SHA256SUMS
+    test -f /dist/DEV-UNSIGNED.txt
+    if ADVISOR_SIGNING_MODE=required bash scripts/signing/sign-release.sh /dist 2>/dev/null; then
+      echo "ERRO: modo required passou sem chave configurada"; exit 1
+    fi
+    echo "modo required sem chave: recusado (falha fechado)"'
+  local rc=$?
+  rm -rf "$tmp"
+  return $rc
+}
 integration_tests() {
   # Testes de integração contra o PostgreSQL da VM (banco advisor_test, recriado a cada execução).
   # Os testes que precisam de Redis ficam "skipped" aqui (sem REDIS_URL): ver redis_integration_tests.
@@ -549,6 +587,7 @@ step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
 step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
 step "agente Go: gofmt, vet, testes (buffer, transporte, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests
+step "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline
 step "postgresql da VM acessível pelos contêineres" postgres_from_containers
 step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
 step "migrations no banco advisor_dev (contêiner migrate)" migrations
