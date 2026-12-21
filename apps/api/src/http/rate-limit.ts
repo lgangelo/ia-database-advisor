@@ -1,4 +1,4 @@
-import { AppError } from '@advisor/core';
+import { AppError, ipRateLimitKey } from '@advisor/core';
 import {
   type CanActivate,
   type ExecutionContext,
@@ -81,7 +81,8 @@ export class RateLimitGuard implements CanActivate {
         ctx.getClass(),
       ]) ?? DEFAULT_RATE_LIMIT;
     const req = ctx.switchToHttp().getRequest<Request>();
-    const key = `adv:rl:${rule.name}:${req.clientIp}`;
+    // IPv6 conta pelo /64: um cliente costuma ter o prefixo inteiro e trocaria de endereço a cada tentativa.
+    const key = `adv:rl:${rule.name}:${ipRateLimitKey(req.clientIp)}`;
     const { count, ttlSec } = await this.store.hit(key, rule.windowSec);
     if (count > rule.limit) {
       throw new AppError(

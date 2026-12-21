@@ -85,7 +85,7 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
 
 ## 5. Proteções HTTP
 
-- **Rate limit** (Redis, por IP): cadastro 5/min, login 10/min, verificação 10/min, refresh 30/min,
+- **Rate limit** (Redis, por IP; IPv6 conta pelo prefixo /64, que um único cliente costuma controlar): cadastro 5/min, login 10/min, verificação 10/min, refresh 30/min,
   pedido de redefinição de senha 5/min, redefinição 10/min,
   aceite de convite 10/min, criar organização 10/h, convites 30/h. Resposta `429` com `Retry-After`.
 - **IP real:** `CF-Connecting-IP` só é aceito quando `TRUST_CF_CONNECTING_IP=true` e a requisição veio

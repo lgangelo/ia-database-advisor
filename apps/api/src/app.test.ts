@@ -47,6 +47,12 @@ class ProbeController {
     throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
   }
 
+  @Get('limited-v6')
+  @RateLimit({ name: 'test-v6', limit: 2, windowSec: 60 })
+  limitedV6() {
+    return { ok: true };
+  }
+
   @Get('limited')
   @RateLimit({ name: 'test', limit: 2, windowSec: 60 })
   limited() {
@@ -178,6 +184,16 @@ describe('segurança HTTP', () => {
     const res = await http().get('/test/limited').expect(429);
     expect(res.body.code).toBe('RATE_LIMITED');
     expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('rate limit conta IPv6 pelo /64: trocar de endereço no mesmo prefixo não escapa', async () => {
+    // O harness confia no proxy de loopback, então X-Forwarded-For define o IP do cliente.
+    const from = (ip: string) => http().get('/test/limited-v6').set('X-Forwarded-For', ip);
+    await from('2001:db8:1:2::a').expect(200);
+    await from('2001:db8:1:2:ffff::b').expect(200);
+    await from('2001:db8:1:2:1234:5678:9abc:def0').expect(429);
+    // Outro /64 tem a própria cota.
+    await from('2001:db8:1:3::a').expect(200);
   });
 
   it('log de acesso não contém cabeçalhos sensíveis', async () => {
