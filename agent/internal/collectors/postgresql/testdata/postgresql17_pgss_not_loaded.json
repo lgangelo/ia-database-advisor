@@ -17,11 +17,22 @@
         "pgss_version": "1.11"
       }
     ],
-    "postgresql.databases": [{ "database": "postgres", "has_access": true }],
-    "postgresql.database_size": [{ "database": "postgres", "size_bytes": 7500000 }],
+    "postgresql.databases": [
+      {
+        "database": "postgres",
+        "has_access": true
+      }
+    ],
+    "postgresql.database_size": [
+      {
+        "database": "postgres",
+        "size_bytes": 7500000
+      }
+    ],
     "postgresql.statements": {
       "sqlstate": "55000",
       "message": "pg_stat_statements must be loaded via \"shared_preload_libraries\""
-    }
+    },
+    "postgresql.table_stats": []
   }
 }

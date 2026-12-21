@@ -54,6 +54,7 @@
         "size_bytes": 7500000
       }
     ],
-    "postgresql.waits": []
+    "postgresql.waits": [],
+    "postgresql.table_stats": []
   }
 }

@@ -3,13 +3,17 @@ package postgresql_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"advisor/agent/internal/buffer"
+	"advisor/agent/internal/collectors/collect"
 	"advisor/agent/internal/collectors/postgresql"
 	"advisor/agent/internal/collectors/postgresql/postgresqltest"
 	"advisor/agent/internal/payload"
@@ -144,7 +148,7 @@ func TestCollectFastPostgreSQL17(t *testing.T) {
 	}
 	for _, s := range c.Statuses() {
 		want := postgresql.StateOK
-		if strings.HasPrefix(s.Collector, "postgresql.database_size") || s.Collector == "postgresql.statements" {
+		if slices.Contains(postgresql.SlowCollectors, s.Collector) {
 			want = postgresql.StateStarting
 		}
 		if s.State != want {
@@ -360,5 +364,45 @@ func TestWaitsAccumulate(t *testing.T) {
 	third := c.CollectFast(ctx)
 	if got := find(t, third, "postgresql.waits", "db_wait_duration_ms", map[string]string{"wait_class": "lock"}); got != 3*60000 {
 		t.Errorf("depois do buraco lock = %v, esperado %v", got, 3*60000)
+	}
+}
+
+// DB-009: top N tabelas do banco da conexão; sem idade quando nunca analisada.
+func TestTableStats(t *testing.T) {
+	c, _ := newCollector(t, "postgresql17_ok.json", nil)
+	ctx := context.Background()
+	c.CollectFast(ctx)
+	items := c.CollectSlow(ctx)
+	assertCatalog(t, items)
+	tbl := func(name string) map[string]string { return map[string]string{"database": "postgres", "table": name} }
+	if got := find(t, items, "postgresql.table_stats", "db_table_stats_modified_rows", tbl("public.pedidos")); got != 120000 {
+		t.Errorf("modificadas: %v", got)
+	}
+	if got := find(t, items, "postgresql.table_stats", "db_table_live_rows", tbl("public.pedidos")); got != 400000 {
+		t.Errorf("vivas: %v", got)
+	}
+	if got := find(t, items, "postgresql.table_stats", "db_table_stats_age_ms", tbl("public.pedidos")); got != 259200000 {
+		t.Errorf("idade: %v", got)
+	}
+	if has(items, "postgresql.table_stats", "db_table_stats_age_ms", tbl("app.nunca_analisada")) {
+		t.Error("tabela nunca analisada não tem idade")
+	}
+	for _, it := range items {
+		if p := postgresql.ValidateCardinality(it.Metrics); len(p) > 0 {
+			t.Errorf("%s: %v", it.Collector, p)
+		}
+	}
+}
+
+// O LIMIT dos scripts por objeto é o teto do catálogo.
+func TestObjectScriptsLimit(t *testing.T) {
+	for _, name := range []string{"table_stats.sql"} {
+		b, err := os.ReadFile("../../../scripts/postgresql/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), fmt.Sprintf("LIMIT %d;", collect.ObjectSeriesPerDatabase)) {
+			t.Errorf("%s: LIMIT diferente de ObjectSeriesPerDatabase (%d)", name, collect.ObjectSeriesPerDatabase)
+		}
 	}
 }

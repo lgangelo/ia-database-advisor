@@ -170,15 +170,16 @@ Versões: 15–19 (D-17). Detalhes de permissões e do `db add -engine postgresq
 no banco informado: todas as visões usadas cobrem a instância inteira. O texto das queries nunca
 é lido.
 
-| Coletor                    | Script                          | Métricas                                                                                                                  | Ciclo  |
-| -------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `postgresql.instance`      | `instance.sql`, `databases.sql` | `db_up`                                                                                                                   | rápido |
-| `postgresql.sessions`      | `sessions.sql`                  | `db_connections_total`, `db_connections_max`, `db_connections_usable_max` (sem os slots reservados), `db_active_sessions` | rápido |
-| `postgresql.locks`         | `locks.sql`                     | `db_blocked_sessions`                                                                                                     | rápido |
-| `postgresql.stat_database` | `stat_database.sql`             | `db_transactions_total`, `db_io_read_bytes_total`, `db_deadlocks_total`, `db_cache_hit_ratio`                             | rápido |
-| `postgresql.waits`         | `waits.sql`                     | `db_wait_duration_ms{wait_class}` (estimado por amostragem, T-98)                                                         | rápido |
-| `postgresql.database_size` | `database_size.sql`             | `db_database_size_bytes`                                                                                                  | lento  |
-| `postgresql.statements`    | `statements.sql` (se instalado) | `db_query_duration_ms`                                                                                                    | lento  |
+| Coletor                    | Script                                            | Métricas                                                                                                                  | Ciclo  |
+| -------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `postgresql.instance`      | `instance.sql`, `databases.sql`                   | `db_up`                                                                                                                   | rápido |
+| `postgresql.sessions`      | `sessions.sql`                                    | `db_connections_total`, `db_connections_max`, `db_connections_usable_max` (sem os slots reservados), `db_active_sessions` | rápido |
+| `postgresql.locks`         | `locks.sql`                                       | `db_blocked_sessions`                                                                                                     | rápido |
+| `postgresql.stat_database` | `stat_database.sql`                               | `db_transactions_total`, `db_io_read_bytes_total`, `db_deadlocks_total`, `db_cache_hit_ratio`                             | rápido |
+| `postgresql.waits`         | `waits.sql`                                       | `db_wait_duration_ms{wait_class}` (estimado por amostragem, T-98)                                                         | rápido |
+| `postgresql.database_size` | `database_size.sql`                               | `db_database_size_bytes`                                                                                                  | lento  |
+| `postgresql.statements`    | `statements.sql` (se instalado)                   | `db_query_duration_ms`                                                                                                    | lento  |
+| `postgresql.table_stats`   | `table_stats.sql` (só o banco da conexão, top 20) | `db_table_stats_modified_rows`, `db_table_live_rows`, `db_table_stats_age_ms` (T-99)                                      | lento  |
 
 ## Testes
 

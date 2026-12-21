@@ -18,7 +18,7 @@ import (
 // pg_stat_statements) nunca abaixo de 5 min.
 var (
 	FastCollectors = []string{"postgresql.sessions", "postgresql.locks", "postgresql.stat_database", "postgresql.waits"}
-	SlowCollectors = []string{"postgresql.database_size", "postgresql.statements"}
+	SlowCollectors = []string{"postgresql.database_size", "postgresql.statements", "postgresql.table_stats"}
 )
 
 // CollectorInstance é o coletor que testa a conexão e lê as capacidades (db_up).
@@ -146,6 +146,9 @@ func (c *Collector) CollectSlow(ctx context.Context) []payload.TelemetryItem {
 		out = append(out, *it)
 	}
 	if it := c.statements(ctx, *caps); it != nil {
+		out = append(out, *it)
+	}
+	if it := c.runScript(ctx, "postgresql.table_stats", *caps, nil, normTableStats); it != nil {
 		out = append(out, *it)
 	}
 	return out

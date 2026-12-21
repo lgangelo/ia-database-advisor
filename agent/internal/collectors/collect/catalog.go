@@ -4,6 +4,7 @@
 package collect
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -18,7 +19,13 @@ type MetricDef struct {
 	Type   string
 	Unit   string
 	Labels []string
+	// MaxPerDatabase: teto de séries por banco em cada item (métricas por objeto); 0 = sem teto.
+	MaxPerDatabase int
 }
+
+// ObjectSeriesPerDatabase acompanha OBJECT_SERIES_PER_DATABASE (provisório, T-99): os scripts
+// das métricas por objeto trazem só o top N (LIMIT) e a ingestão recusa o excedente.
+const ObjectSeriesPerDatabase = 20
 
 // CatalogVersion acompanha METRIC_CATALOG_VERSION.
 const CatalogVersion = 1
@@ -30,28 +37,32 @@ var Catalog = map[string]MetricDef{}
 var catalogEntries = []struct {
 	name, typ, unit string
 	labels          []string
+	maxPerDB        int
 }{
-	{"db_up", "gauge", "bool", nil},
-	{"db_collector_up", "gauge", "bool", nil},
-	{"db_connections_total", "gauge", "connections", nil},
-	{"db_connections_max", "gauge", "connections", nil},
-	{"db_connections_usable_max", "gauge", "connections", nil},
-	{"db_active_sessions", "gauge", "sessions", []string{"database"}},
-	{"db_blocked_sessions", "gauge", "sessions", []string{"database"}},
-	{"db_deadlocks_total", "counter", "count", nil},
-	{"db_transactions_total", "counter", "count", []string{"database"}},
-	{"db_database_size_bytes", "gauge", "bytes", []string{"database"}},
-	{"db_cache_hit_ratio", "gauge", "ratio", nil},
-	{"db_query_duration_ms", "gauge", "ms", []string{"database"}},
-	{"db_wait_duration_ms", "counter", "ms", []string{"wait_class"}},
-	{"db_cpu_usage_ratio", "gauge", "ratio", nil},
-	{"db_io_read_bytes_total", "counter", "bytes", []string{"database"}},
-	{"db_io_write_bytes_total", "counter", "bytes", []string{"database"}},
+	{"db_up", "gauge", "bool", nil, 0},
+	{"db_collector_up", "gauge", "bool", nil, 0},
+	{"db_connections_total", "gauge", "connections", nil, 0},
+	{"db_connections_max", "gauge", "connections", nil, 0},
+	{"db_connections_usable_max", "gauge", "connections", nil, 0},
+	{"db_active_sessions", "gauge", "sessions", []string{"database"}, 0},
+	{"db_blocked_sessions", "gauge", "sessions", []string{"database"}, 0},
+	{"db_deadlocks_total", "counter", "count", nil, 0},
+	{"db_transactions_total", "counter", "count", []string{"database"}, 0},
+	{"db_database_size_bytes", "gauge", "bytes", []string{"database"}, 0},
+	{"db_cache_hit_ratio", "gauge", "ratio", nil, 0},
+	{"db_query_duration_ms", "gauge", "ms", []string{"database"}, 0},
+	{"db_wait_duration_ms", "counter", "ms", []string{"wait_class"}, 0},
+	{"db_cpu_usage_ratio", "gauge", "ratio", nil, 0},
+	{"db_io_read_bytes_total", "counter", "bytes", []string{"database"}, 0},
+	{"db_io_write_bytes_total", "counter", "bytes", []string{"database"}, 0},
+	{"db_table_stats_modified_rows", "gauge", "count", []string{"database", "table"}, ObjectSeriesPerDatabase},
+	{"db_table_live_rows", "gauge", "count", []string{"database", "table"}, ObjectSeriesPerDatabase},
+	{"db_table_stats_age_ms", "gauge", "ms", []string{"database", "table"}, ObjectSeriesPerDatabase},
 }
 
 func init() {
 	for _, e := range catalogEntries {
-		Catalog[e.name] = MetricDef{Type: e.typ, Unit: e.unit, Labels: e.labels}
+		Catalog[e.name] = MetricDef{Type: e.typ, Unit: e.unit, Labels: e.labels, MaxPerDatabase: e.maxPerDB}
 	}
 }
 
@@ -141,3 +152,34 @@ func ValidateSample(s payload.TelemetrySample) []string {
 }
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
+
+// ValidateCardinality confere o teto de séries por banco nas amostras de UM item, como
+// validateMetricCardinality da plataforma faz na ingestão. Lista vazia = dentro do limite.
+func ValidateCardinality(samples []payload.TelemetrySample) []string {
+	type key struct{ name, database string }
+	series := map[key]map[string]bool{}
+	for _, s := range samples {
+		def, ok := Catalog[s.Name]
+		if !ok || def.MaxPerDatabase == 0 {
+			continue
+		}
+		k := key{s.Name, s.Labels["database"]}
+		if series[k] == nil {
+			series[k] = map[string]bool{}
+		}
+		names := make([]string, 0, len(s.Labels))
+		for l, v := range s.Labels {
+			names = append(names, l+"="+v)
+		}
+		slices.Sort(names)
+		series[k][strings.Join(names, "\x00")] = true
+	}
+	var out []string
+	for k, set := range series {
+		if max := Catalog[k.name].MaxPerDatabase; len(set) > max {
+			out = append(out, fmt.Sprintf("%s tem %d séries no banco %q; máximo %d", k.name, len(set), k.database, max))
+		}
+	}
+	slices.Sort(out)
+	return out
+}

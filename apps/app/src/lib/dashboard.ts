@@ -116,6 +116,9 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_cpu_usage_ratio: 'CPU',
   db_io_read_bytes_total: 'Leitura em disco',
   db_io_write_bytes_total: 'Escrita em disco',
+  db_table_stats_modified_rows: 'Linhas modificadas desde as estatísticas',
+  db_table_live_rows: 'Linhas por tabela',
+  db_table_stats_age_ms: 'Idade das estatísticas',
 };
 
 /** Texto da cobertura: quantas métricas do catálogo chegaram, para a engine deste banco. */

@@ -35,6 +35,9 @@ func labelValue(s string) string { return collect.LabelValue(s) }
 // ValidateSample confere uma amostra contra o catálogo, como a ingestão da plataforma faz.
 func ValidateSample(s payload.TelemetrySample) []string { return collect.ValidateSample(s) }
 
+// ValidateCardinality confere o teto de séries por banco das amostras de um item.
+func ValidateCardinality(s []payload.TelemetrySample) []string { return collect.ValidateCardinality(s) }
+
 // LoadScripts lê os scripts de coleta embutidos (postgresql/*.sql), indexados pelo coletor.
 func LoadScripts() (map[string]Script, error) {
 	return collect.LoadScripts(scripts.FS, "postgresql", "postgresql")

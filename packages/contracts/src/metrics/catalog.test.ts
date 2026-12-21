@@ -6,7 +6,9 @@ import {
   getMetricDefinition,
   metricNameSchema,
   metricSampleSchema,
+  validateMetricCardinality,
   validateMetricSample,
+  OBJECT_SERIES_PER_DATABASE,
   type MetricSample,
 } from './index';
 
@@ -127,5 +129,41 @@ describe('validateMetricSample', () => {
     expect(metricSampleSchema.safeParse({ ...sample(), value: Number.NaN }).success).toBe(false);
     const inf = { ...sample(), value: Number.POSITIVE_INFINITY };
     expect(validateMetricSample(inf, 'oracle')[0]?.code).toBe('invalid_value');
+  });
+});
+
+describe('teto de séries por banco (T-99)', () => {
+  const t = (db: string, table: string, name = 'db_table_live_rows') =>
+    sample({
+      name,
+      unit: name === 'db_table_stats_age_ms' ? 'ms' : 'count',
+      labels: { database: db, table },
+    });
+
+  it('métricas com o rótulo table sempre têm teto', () => {
+    for (const m of METRIC_CATALOG) {
+      if ((m.labels as readonly string[]).includes('table')) {
+        expect(m.maxSeriesPerDatabase, m.name).toBe(OBJECT_SERIES_PER_DATABASE);
+      }
+    }
+  });
+
+  it('conta por métrica e por banco; o excedente gera cardinality_exceeded', () => {
+    const ok = Array.from({ length: OBJECT_SERIES_PER_DATABASE }, (_, i) => [
+      t('erp', `s.t${i}`),
+      t('bi', `s.t${i}`),
+    ]).flat();
+    ok.push(t('erp', 's.t0')); // repetida não conta duas vezes
+    ok.push(t('erp', 's.extra', 'db_table_stats_age_ms')); // outra métrica, outra conta
+    expect(validateMetricCardinality(ok)).toEqual([]);
+    const issues = validateMetricCardinality([...ok, t('erp', 's.extra')]);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: 'cardinality_exceeded' });
+    expect(issues[0]!.message).toContain('db_table_live_rows tem 21 séries no banco erp');
+  });
+
+  it('métricas sem teto não são contadas', () => {
+    const many = Array.from({ length: 200 }, (_, i) => sample({ labels: { database: `db${i}` } }));
+    expect(validateMetricCardinality(many)).toEqual([]);
   });
 });

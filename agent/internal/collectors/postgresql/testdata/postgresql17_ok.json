@@ -185,6 +185,29 @@
         "wait_event_type": "IPC",
         "sessions": 1
       }
+    ],
+    "postgresql.table_stats": [
+      {
+        "database": "postgres",
+        "table_name": "public.pedidos",
+        "modified_rows": 120000,
+        "live_rows": 400000,
+        "stats_age_ms": 259200000
+      },
+      {
+        "database": "postgres",
+        "table_name": "public.clientes",
+        "modified_rows": 50,
+        "live_rows": 10000,
+        "stats_age_ms": 3600000
+      },
+      {
+        "database": "postgres",
+        "table_name": "app.nunca_analisada",
+        "modified_rows": 10,
+        "live_rows": 10,
+        "stats_age_ms": null
+      }
     ]
   }
 }

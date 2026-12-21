@@ -1,11 +1,15 @@
 package collect
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"advisor/agent/internal/payload"
 )
 
 // catalogTS fica fora de agent/; o vm-test.sh e o CI levam o arquivo junto (git archive).
@@ -41,6 +45,21 @@ func TestCatalogMatchesContracts(t *testing.T) {
 		}
 		if def.Type != m[2] || def.Unit != m[3] || !slices.Equal(def.Labels, labels) {
 			t.Errorf("%s: Go %v/%v/%v, TypeScript %v/%v/%v", m[1], def.Type, def.Unit, def.Labels, m[2], m[3], labels)
+		}
+	}
+	// Teto de séries por banco: a constante e as métricas que a usam.
+	if m := regexp.MustCompile(`OBJECT_SERIES_PER_DATABASE = (\d+);`).FindStringSubmatch(src); m == nil || m[1] != strconv.Itoa(ObjectSeriesPerDatabase) {
+		t.Errorf("OBJECT_SERIES_PER_DATABASE do TypeScript difere de ObjectSeriesPerDatabase (%d): %v", ObjectSeriesPerDatabase, m)
+	}
+	for _, chunk := range strings.Split(src, "metric('")[1:] {
+		name := chunk[:strings.Index(chunk, "'")]
+		body := chunk[:strings.Index(chunk, "}),")]
+		want := 0
+		if strings.Contains(body, "maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE") {
+			want = ObjectSeriesPerDatabase
+		}
+		if def, ok := Catalog[name]; ok && def.MaxPerDatabase != want {
+			t.Errorf("%s: teto Go %d, TypeScript %d", name, def.MaxPerDatabase, want)
 		}
 	}
 	if found != len(Catalog) {
@@ -86,5 +105,21 @@ func TestTruncateUTF16(t *testing.T) {
 	// Emoji ocupa duas unidades: não pode ser partido ao meio.
 	if got := TruncateUTF16("a\U0001F600", 2); got != "a" {
 		t.Errorf("emoji: %q", got)
+	}
+}
+
+func TestValidateCardinality(t *testing.T) {
+	var ss []payload.TelemetrySample
+	for i := range ObjectSeriesPerDatabase {
+		ss = append(ss, Sample("db_table_live_rows", 1, map[string]string{"database": "app", "table": fmt.Sprintf("public.t%d", i)}))
+		ss = append(ss, Sample("db_table_live_rows", 1, map[string]string{"database": "outro", "table": fmt.Sprintf("public.t%d", i)}))
+	}
+	ss = append(ss, Sample("db_active_sessions", 1, map[string]string{"database": "app"}))
+	if p := ValidateCardinality(ss); len(p) != 0 {
+		t.Fatalf("no limite (por banco) deveria passar: %v", p)
+	}
+	ss = append(ss, Sample("db_table_live_rows", 1, map[string]string{"database": "app", "table": "public.extra"}))
+	if p := ValidateCardinality(ss); len(p) != 1 || !strings.Contains(p[0], "db_table_live_rows tem 21 séries") {
+		t.Fatalf("acima do limite: %v", p)
 	}
 }

@@ -6,6 +6,7 @@ import {
   type TelemetryBatch,
   countSamples,
   telemetryBatchSchema,
+  validateMetricCardinality,
   validateMetricSample,
 } from '@advisor/contracts';
 import { AppError, type Clock, type Logger } from '@advisor/core';
@@ -64,6 +65,9 @@ export function validateBatchAgainstCatalog(
         });
       }
     });
+    for (const issue of validateMetricCardinality(item.metrics)) {
+      errors.push({ path: `items.${i}.metrics`, message: `${issue.code}: ${issue.message}` });
+    }
   });
   return errors;
 }

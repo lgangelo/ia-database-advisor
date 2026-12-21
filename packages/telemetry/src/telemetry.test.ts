@@ -14,6 +14,8 @@ import {
   seriesKey,
   VictoriaMetricsWriter,
 } from './index';
+import { validateBatchAgainstCatalog } from './ingestion.service';
+import { OBJECT_SERIES_PER_DATABASE, telemetryBatchSchema } from '@advisor/contracts';
 
 const ORG = '0193f6c2-0000-7000-8000-00000000000a';
 const AGENT = '0193f6c2-0000-7000-8000-0000000000a1';
@@ -184,6 +186,32 @@ describe('ingestão de telemetria (E09-06)', () => {
         ],
       },
     });
+  });
+
+  it('cardinalidade por objeto: mais que o top N de tabelas por banco num item → recusado (T-99)', () => {
+    const table = (db: string, t: string) => ({
+      name: 'db_table_live_rows',
+      type: 'gauge' as const,
+      value: 1,
+      unit: 'count' as const,
+      labels: { database: db, table: t },
+    });
+    const b = batch();
+    const metrics = b.items[0]!.metrics as unknown[];
+    for (let i = 0; i < OBJECT_SERIES_PER_DATABASE; i++) {
+      metrics.push(table('erp', `public.t${i}`), table('bi', `public.t${i}`));
+    }
+    const pg = () => 'postgresql' as const;
+    expect(validateBatchAgainstCatalog(telemetryBatchSchema.parse(b), pg)).toEqual([]);
+    metrics.push(table('erp', 'public.extra'));
+    expect(validateBatchAgainstCatalog(telemetryBatchSchema.parse(b), pg)).toEqual([
+      {
+        path: 'items.0.metrics',
+        message: expect.stringContaining(
+          'cardinality_exceeded: db_table_live_rows tem 21 séries no banco erp',
+        ),
+      },
+    ]);
   });
 
   it('janela de tempo: amostra no futuro ou com mais de 7 dias → 422', async () => {

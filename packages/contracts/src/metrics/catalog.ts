@@ -45,8 +45,17 @@ export const RESERVED_LABELS = [
 ] as const;
 export type ReservedLabel = (typeof RESERVED_LABELS)[number];
 
-/** Labels que o agente pode enviar, sempre de baixa cardinalidade (nunca SQL, session id ou dado de negócio). */
-export const metricLabelSchema = z.enum(['database', 'wait_class']);
+/**
+ * Labels que o agente pode enviar (nunca SQL, session id ou dado de negócio). `table` (schema.tabela)
+ * identifica um objeto: as métricas que o usam têm teto de séries por banco (`maxSeriesPerDatabase`).
+ */
+export const metricLabelSchema = z.enum(['database', 'wait_class', 'table']);
+
+/**
+ * Teto PROVISÓRIO de séries por banco, em cada item de telemetria, das métricas por objeto
+ * (tabela, índice, consulta): o agente envia só o top N e a ingestão recusa o excedente (T-99).
+ */
+export const OBJECT_SERIES_PER_DATABASE = 20;
 export type MetricLabel = z.infer<typeof metricLabelSchema>;
 
 export interface MetricDefinition {
@@ -57,6 +66,8 @@ export interface MetricDefinition {
   readonly labels: readonly MetricLabel[];
   readonly engines: readonly Engine[];
   readonly description: string;
+  /** Métrica por objeto: no máximo este número de séries por banco em cada item. */
+  readonly maxSeriesPerDatabase?: number;
 }
 
 const ALL = ENGINES;
@@ -169,6 +180,35 @@ export const METRIC_CATALOG = [
     labels: ['database'],
     description: 'Bytes lidos do disco desde o reset do contador.',
   }),
+  metric('db_table_stats_modified_rows', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database', 'table'],
+    engines: ['postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Linhas modificadas desde a última atualização das estatísticas do otimizador da tabela (DB-009). ' +
+      'PostgreSQL: pg_stat_user_tables.n_mod_since_analyze, só do banco da conexão, top N por modificações.',
+  }),
+  metric('db_table_live_rows', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database', 'table'],
+    engines: ['postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Linhas estimadas da tabela (PostgreSQL: n_live_tup), para relativizar as modificações (DB-009). Mesmas tabelas de db_table_stats_modified_rows.',
+  }),
+  metric('db_table_stats_age_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'table'],
+    engines: ['postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Tempo desde a última atualização das estatísticas da tabela (PostgreSQL: o mais recente entre last_analyze e last_autoanalyze). ' +
+      'Ausente quando a tabela nunca foi analisada desde o último reset das estatísticas.',
+  }),
   metric('db_io_write_bytes_total', {
     type: 'counter',
     unit: 'bytes',
@@ -219,7 +259,8 @@ export type MetricSampleIssueCode =
   | 'reserved_label'
   | 'label_not_allowed'
   | 'invalid_label_value'
-  | 'invalid_value';
+  | 'invalid_value'
+  | 'cardinality_exceeded';
 
 export interface MetricSampleIssue {
   readonly code: MetricSampleIssueCode;
@@ -281,6 +322,39 @@ export function validateMetricSample(sample: MetricSample, engine: Engine): Metr
       issues.push({
         code: 'invalid_label_value',
         message: `valor inválido no label ${key} (1 a ${MAX_LABEL_VALUE_LENGTH} caracteres, sem caracteres de controle)`,
+      });
+    }
+  }
+  return issues;
+}
+
+/**
+ * Confere o teto de séries por banco (`maxSeriesPerDatabase`) nas amostras de UM item de
+ * telemetria. Lista vazia = dentro do limite. Usada pela ingestão (rejeitar) e pelos testes.
+ */
+export function validateMetricCardinality(samples: readonly MetricSample[]): MetricSampleIssue[] {
+  const series = new Map<string, Set<string>>();
+  for (const s of samples) {
+    const max = getMetricDefinition(s.name)?.maxSeriesPerDatabase;
+    if (max === undefined) continue;
+    const key = JSON.stringify([s.name, s.labels.database ?? '']);
+    const labels = JSON.stringify(
+      Object.keys(s.labels)
+        .sort()
+        .map((k) => [k, s.labels[k]]),
+    );
+    let set = series.get(key);
+    if (!set) series.set(key, (set = new Set()));
+    set.add(labels);
+  }
+  const issues: MetricSampleIssue[] = [];
+  for (const [key, set] of series) {
+    const [name, database] = JSON.parse(key) as [string, string];
+    const max = getMetricDefinition(name)!.maxSeriesPerDatabase!;
+    if (set.size > max) {
+      issues.push({
+        code: 'cardinality_exceeded',
+        message: `${name} tem ${set.size} séries no banco ${database || '(sem banco)'}; máximo ${max} (top N)`,
       });
     }
   }
