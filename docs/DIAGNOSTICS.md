@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** regras DB-001 a DB-006, DB-009 (PostgreSQL) e DB-010 com código pronto, conjunto de regras v11. Achados persistidos, worker, API e página validados na VM em a539751. DB-007, DB-008 e DB-009 aguardam métricas que o agente ainda não coleta (§6).
+**Status:** regras DB-001 a DB-006, DB-008, DB-009 (PostgreSQL) e DB-010 com código pronto, conjunto de regras v12. Achados persistidos, worker, API e página validados na VM em a539751. DB-007, DB-008 e DB-009 aguardam métricas que o agente ainda não coleta (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -161,6 +161,27 @@ O texto traz as três classes dominantes, com a participação de cada uma. Evid
 
 Bordas: exatamente 2 por exatamente 5 min dispara e 4 min não. Um pico curto, mesmo alto, não dispara. Limitação: a média não leva em conta quantos núcleos a instância tem; 8 tarefas esperando pesam mais numa máquina de 4 núcleos que numa de 64. Esse dado ainda não é coletado.
 
+### DB-008 — Possível problema de índice (v1) · dimensão: performance
+
+Por tabela, com base no **uso real na janela** (aumento dos contadores), nunca só porque há varredura (PRODUCT §10.5). Na mesma coleta, o reset das estatísticas conta o valor novo.
+- **PostgreSQL** (`db_table_seq_scans_total`, `db_table_seq_rows_read_total`, `db_table_index_scans_total`): **LOW** quando há varreduras sequenciais frequentes (`minSeqScans`), que leem muitas linhas cada (`minRowsPerScan` = Δlinhas ÷ Δvarreduras) e são a maior parte do acesso à tabela (`minSeqShare` = sequenciais ÷ (sequenciais + buscas por índice)). Tabela pequena e tabela já acessada sobretudo por índice ficam de fora.
+- **PostgreSQL**, índices comuns nunca usados (`db_table_unused_indexes`): **INFO**, em finding separado (assunto `banco:indices-sem-uso`), com o aviso de que as estatísticas podem ter sido zeradas há pouco.
+- **SQL Server** (`db_table_missing_index_uses_total`, `db_table_missing_index_impact_ratio`): índice sugerido pelo otimizador que teria sido usado na janela (`minMissingIndexUses`, aumento do contador, não o acumulado desde o início da instância) com ganho estimado ≥ `minImpactRatio` → **LOW**; ganho ≥ `highImpactRatio` → **MEDIUM**.
+
+Há um finding por banco (assunto = nome do banco), com até 5 tabelas no texto e todas nas evidências. Sem nenhuma dessas métricas → `insufficient_data`. Seletividade e cardinalidade por coluna ainda não são coletadas: a recomendação pede para conferir antes de criar ou remover índice.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 1 h | **sim** | convenção nossa |
+| `minSeqScans` | 60 | **sim** | convenção nossa (cerca de uma por minuto) |
+| `minRowsPerScan` | 10.000 | **sim** | convenção nossa |
+| `minSeqShare` | 0,5 | **sim** | convenção nossa |
+| `minMissingIndexUses` | 100 | **sim** | convenção nossa |
+| `minImpactRatio` | 0,5 | **sim** | convenção nossa |
+| `highImpactRatio` | 0,8 | **sim** | convenção nossa |
+
+Bordas: exatamente 60 varreduras, 10 mil linhas por varredura e 50% dos acessos disparam; 9.999 linhas ou 49% não. 100 usos e 50% de ganho exatos disparam LOW.
+
 ### DB-009 — Estatísticas potencialmente desatualizadas (v1) · dimensão: performance
 
 Só **PostgreSQL**. No SQL Server, ler `sys.stats` depende da decisão sobre permissão de metadados. Por tabela, a regra divide as linhas modificadas desde a última atualização das estatísticas (`db_table_stats_modified_rows`, de `n_mod_since_analyze`) pelas linhas da tabela (`db_table_live_rows`). A tabela conta quando passa de `minModifiedRatio` **e** de `minModifiedRows` por pelo menos `minPersistMs` até a última coleta. Uma carga grande que o autoanalyze logo resolve não conta.
@@ -236,7 +257,7 @@ O catálogo E10-01 e os coletores atuais não trazem o sinal destas regras. Nenh
 | Regra | Falta | Por que as métricas atuais não servem |
 |---|---|---|
 | DB-007 Regressão SQL | duração (e CPU, leituras) **por consulta**, com identificador estável (SQL Server: `query_hash`/`plan_hash` ou Query Store; PostgreSQL: `queryid` do `pg_stat_statements`) | `db_query_duration_ms` é média por banco: uma consulta que piora some na média das outras, e não há como apontar qual regrediu |
-| DB-008 Possível problema de índice | leituras lógicas e linhas lidas × devolvidas por consulta, varreduras × buscas por índice e índices ausentes sugeridos (SQL Server: `sys.dm_db_index_usage_stats`, `sys.dm_db_missing_index_*`; PostgreSQL: `pg_stat_user_tables.seq_scan`/`idx_scan`, `pg_stat_user_indexes`) | nada sobre índices é coletado. PRODUCT §10.5 exige seletividade, cardinalidade e workload: só full scan não basta |
+| DB-008 no SQL Server, índices existentes | uso de cada índice (`sys.dm_db_index_usage_stats`) | depende da permissão de metadados; os índices ausentes sugeridos já entram na regra |
 | DB-009 no SQL Server | idade e linhas modificadas desde a última atualização (`sys.dm_db_stats_properties`: `last_updated`, `modification_counter`) | depende da permissão de metadados (`sys.stats`); no PostgreSQL a regra já existe |
 
 As três primeiras pedem métricas por objeto (consulta, índice, tabela). A cardinalidade precisa de teto no agente e na ingestão, igual ao limite de séries por lote.
