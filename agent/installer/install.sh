@@ -27,7 +27,8 @@
 #   --url URL                  endereço da plataforma (https; http só para localhost/*.localhost)
 #   --version V                versão do agente (padrão: latest)
 #   --download-url URL         onde estão os binários (padrão: gravado no build do pacote)
-#   --no-start                 instala e registra, mas não inicia o serviço (ou máquina sem systemd)
+#   --no-start                 instala e registra, mas não inicia o serviço. Obrigatório numa
+#                              máquina sem systemd ativo (sem ele, o instalador recusa antes de tudo)
 #   --uninstall                para e remove o serviço, o binário e o usuário (mantém
 #                              /etc/advisor-agent e /var/lib/advisor-agent, salvo com --purge)
 #   --purge                    com --uninstall: remove também configuração, credencial e buffer
@@ -87,7 +88,7 @@ while [[ $# -gt 0 ]]; do
     --uninstall) uninstall=1; shift ;;
     --purge) purge=1; shift ;;
     -h | --help)
-      sed -n '2,39p' "$0" 2>/dev/null || echo "veja o cabeçalho de install.sh"
+      sed -n '2,40p' "$0" 2>/dev/null || echo "veja o cabeçalho de install.sh"
       exit 0
       ;;
     *) die "opção desconhecida: $1" ;;
@@ -100,10 +101,10 @@ done
 have_systemd() { [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null; }
 
 if [[ $uninstall -eq 1 ]]; then
-  if have_systemd && [[ -f "$UNIT" ]]; then
-    systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
+  if [[ -f "$UNIT" ]]; then
+    have_systemd && { systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true; }
     rm -f "$UNIT"
-    systemctl daemon-reload
+    have_systemd && systemctl daemon-reload
   fi
   rm -rf "$PREFIX"
   if [[ $purge -eq 1 ]]; then
@@ -121,6 +122,14 @@ if [[ $uninstall -eq 1 ]]; then
 fi
 
 # --- validação -------------------------------------------------------------------------------
+# Sem systemd ativo (contêiner, WSL sem systemd, outro init) o serviço não sobe: falha aqui, antes de
+# baixar, criar o usuário ou gastar o token. Com --no-start instala mesmo assim (a unit fica gravada
+# para quando houver systemd) e o agente pode ser rodado por outro supervisor.
+if ! have_systemd; then
+  [[ $no_start -eq 1 ]] ||
+    die "systemd não está ativo nesta máquina; o agente roda como serviço systemd. Para só instalar e registrar (sem iniciar o serviço), use --no-start"
+  warn "systemd não está ativo: a unit será gravada em $UNIT, mas o serviço não será registrado nem iniciado"
+fi
 case "$(uname -m)" in
   x86_64 | amd64) arch=amd64 ;;
   aarch64 | arm64) arch=arm64 ;;
@@ -272,6 +281,7 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 EOF
+install -d -m 0755 -o root -g root "$(dirname "$UNIT")"
 install -m 0644 -o root -g root "$tmp/unit" "$UNIT"
 
 if [[ $no_start -eq 0 ]] && have_systemd; then
@@ -282,7 +292,7 @@ if [[ $no_start -eq 0 ]] && have_systemd; then
   systemctl is-active --quiet "$SERVICE" || die "o serviço não ficou ativo; veja: journalctl -u $SERVICE"
   say "serviço $SERVICE ativo. Logs: journalctl -u $SERVICE -f"
 else
-  have_systemd || warn "systemd não encontrado: o serviço foi gravado em $UNIT, mas não iniciado"
+  have_systemd || warn "systemd não está ativo: o serviço foi gravado em $UNIT, mas não iniciado"
   say "para iniciar: systemctl daemon-reload && systemctl enable --now $SERVICE"
 fi
 say "instalação concluída. O servidor aparece como online no app em até 1 minuto."

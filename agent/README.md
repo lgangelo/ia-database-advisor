@@ -54,6 +54,8 @@ curl -fsSL <base>/install.sh | sudo bash -s -- --token aet_… --url https://app
 `install.sh` (E09-19, T-48) confere a assinatura do `SHA256SUMS` com a chave embutida e o checksum,
 cria o usuário `advisor-agent`, instala em `/opt/advisor-agent`, faz o enroll e ativa
 `advisor-agent.service`. O `install.sh` do repositório, sem passar pelo build, **recusa instalar**.
+Numa máquina sem systemd ativo (contêiner, outro init), o instalador recusa antes de baixar ou gastar o
+token; com `--no-start` instala e registra, grava a unit e deixa o agente para outro supervisor.
 Remover: `sudo bash install.sh --uninstall` (`--purge` apaga também configuração, credencial e buffer;
 sem ele, os dados mantidos passam para root).
 

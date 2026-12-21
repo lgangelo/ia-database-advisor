@@ -51,6 +51,27 @@ describe('agent/installer/install.sh', () => {
     }
   });
 
+  it('sem systemd ativo: recusa antes de baixar, criar usuário ou gastar o token, salvo com --no-start', () => {
+    const check = sh.indexOf('if ! have_systemd; then');
+    expect(check).toBeGreaterThan(sh.indexOf('if [[ $uninstall -eq 1 ]]; then'));
+    for (const later of ['curl ', 'useradd --system', '" enroll -config']) {
+      expect(sh.indexOf(later, check), later).toBeGreaterThan(check);
+    }
+    const block = sh.slice(check, sh.indexOf('\nfi\n', check));
+    expect(block).toContain('[[ $no_start -eq 1 ]] ||');
+    expect(block).toContain('die "systemd não está ativo nesta máquina');
+    // Com --no-start, a unit é gravada mesmo sem /etc/systemd/system (contêiner).
+    expect(sh).toContain('install -d -m 0755 -o root -g root "$(dirname "$UNIT")"');
+    // --uninstall remove a unit mesmo sem systemd ativo.
+    expect(sh).toMatch(/if \[\[ -f "\$UNIT" \]\]; then\n\s+have_systemd && \{ systemctl disable/);
+  });
+
+  it('--help mostra o cabeçalho inteiro, até a linha antes do set -euo', () => {
+    const lines = sh.split('\n');
+    const setLine = lines.indexOf('set -euo pipefail') + 1;
+    expect(sh).toContain(`sed -n '2,${setLine - 1}p' "$0"`);
+  });
+
   it('passa o token ao enroll só por variável de ambiente', () => {
     expect(sh).toContain(
       'ADVISOR_AGENT_ENROLLMENT_TOKEN="$token" runuser -u "$SVC_USER" -- "$BIN" enroll',
