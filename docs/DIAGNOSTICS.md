@@ -127,6 +127,22 @@ Bordas: exatamente 85% por exatamente 5 min dispara. 83 de 100 brutos não satur
 
 **Oracle:** sem coletor ainda. O denominador será o maior entre sessions% e processes% de `V$RESOURCE_LIMIT`, com métricas próprias (nota no catálogo).
 
+### DB-005 — Crescimento acelerado (v1) · dimensão: capacidade
+
+Por banco (label `database`), compara a última e a primeira amostra de `db_database_size_bytes` (dados + log) na janela de 6 h. Há um finding por banco (assunto = nome do banco) quando o crescimento é de pelo menos `minGrowthBytes` **e** de pelo menos `minGrowthRatio` do tamanho inicial. A severidade é **MEDIUM**, ou **HIGH** a partir de `highGrowthRatio`. O texto traz a projeção por dia no ritmo medido. Banco com menos de `minCoverageMs` entre a primeira e a última amostra não é medido. Se nenhum banco tiver essa cobertura → `insufficient_data`. Banco encolhendo não dispara.
+
+A janela é maior que a das outras regras. O worker lê cada métrica pela maior janela entre as regras que a declaram (`DiagnosticsEvaluator.metricLookbacks`): 6 h só de `db_database_size_bytes`. O tamanho é coletado no ciclo lento do agente (SQL Server: nunca abaixo de 5 min).
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 6 h | **sim** | convenção nossa |
+| `minCoverageMs` | 3 h | **sim** | convenção nossa |
+| `minGrowthBytes` | 1 GiB | **sim** | convenção nossa (evita alarme em banco pequeno) |
+| `minGrowthRatio` | 0,10 | **sim** | convenção nossa |
+| `highGrowthRatio` | 0,50 | **sim** | convenção nossa |
+
+A pesquisa de limiares não cobre DB-005: todos os valores e as severidades são provisórios. Bordas: 10% e 1 GiB exatos disparam; 512 MiB (mesmo com 50%) não; exatamente 3 h de amostras mede. Limitação: a comparação é entre as pontas da janela. Um encolhimento no meio (por exemplo, truncar o log) subestima o crescimento, o que é conservador. Baseline histórica fica para a E11-12.
+
 ### DB-010 — Falha de coleta (v2) · dimensão: saúde operacional
 
 Por coletor (label reservado `collector`):
@@ -166,7 +182,7 @@ Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor
 ```text
 agendador (a cada DIAGNOSTICS_INTERVAL_MS) → instances_due_for_evaluation() → job por banco (id = banco + janela)
   → DiagnosticsEvaluator: banco e coletores esperados (último heartbeat) sob RLS
-  → MetricsQueryService.rawSeries (todas as métricas do catálogo, maior janela entre as regras)
+  → MetricsQueryService.rawSeries (cada métrica pela maior janela entre as regras que a usam)
   → advisory lock do banco → achados não resolvidos → evaluate(DEFAULT_RULE_SET, openFindings) → planLifecycle → findings/finding_evidences
 ```
 

@@ -199,3 +199,16 @@ export function counterSteps(points: readonly Point[]): CounterStep[] {
   }
   return out;
 }
+
+/** Tamanho legível em pt-BR, base 1024 (ex.: `512 MiB`, `1,5 GiB`). */
+export function formatBytes(bytes: number): string {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let v = bytes;
+  let i = 0;
+  while (Math.abs(v) >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  const text = Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ',');
+  return `${text} ${units[i]}`;
+}

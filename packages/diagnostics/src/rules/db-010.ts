@@ -83,7 +83,8 @@ export const db010 = defineRule({
   engines: ENGINES,
   minEngineVersion: null,
   requiredCapabilities: [],
-  metrics: ['db_collector_up'],
+  // O silêncio olha qualquer métrica do coletor: a leitura precisa trazer todas.
+  metrics: ALL_METRICS,
   params,
   defaultSeverity: 'MEDIUM',
   severityProvisional: false,

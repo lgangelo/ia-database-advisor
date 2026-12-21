@@ -56,7 +56,7 @@ export interface ExpectedCollector {
  */
 export interface ParamSpec {
   readonly value: number;
-  readonly unit: 'ms' | 'ratio' | 'sessions' | 'count';
+  readonly unit: 'ms' | 'ratio' | 'sessions' | 'count' | 'bytes';
   readonly provisional: boolean;
   readonly description: string;
 }

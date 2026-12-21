@@ -47,9 +47,28 @@ export type EvaluationOutcome =
 export class DiagnosticsEvaluator {
   constructor(private readonly deps: DiagnosticsEvaluatorDeps) {}
 
-  /** Maior janela entre as regras do conjunto: uma única leitura serve a todas. */
+  /** Maior janela entre as regras do conjunto. */
   lookbackMs(): number {
     return Math.max(...this.deps.ruleSet.rules.map((r) => resolveParams(r).windowMs!));
+  }
+
+  /**
+   * Métricas agrupadas pela janela de leitura: cada métrica é lida pela maior janela entre
+   * as regras que a declaram em `metrics` (a DB-005 lê 6 h de tamanho, não de tudo).
+   * Métrica que nenhuma regra usa não é lida.
+   */
+  metricLookbacks(): Map<number, MetricName[]> {
+    const byMetric = new Map<MetricName, number>();
+    for (const rule of this.deps.ruleSet.rules) {
+      const windowMs = resolveParams(rule).windowMs!;
+      for (const m of rule.metrics) byMetric.set(m, Math.max(byMetric.get(m) ?? 0, windowMs));
+    }
+    const groups = new Map<number, MetricName[]>();
+    for (const m of ALL_METRICS) {
+      const ms = byMetric.get(m);
+      if (ms !== undefined) groups.set(ms, [...(groups.get(ms) ?? []), m]);
+    }
+    return groups;
   }
 
   async evaluateInstance(
@@ -76,10 +95,16 @@ export class DiagnosticsEvaluator {
     if (instance.org_status !== 'active')
       return this.skipInactive(orgId, instanceId, instance.org_status);
 
-    const series = await this.deps.metrics.rawSeries(
-      { orgId, instanceId },
-      { metrics: ALL_METRICS, startMs: windowEnd - this.lookbackMs(), endMs: windowEnd },
-    );
+    const series = (
+      await Promise.all(
+        [...this.metricLookbacks()].map(([lookbackMs, metrics]) =>
+          this.deps.metrics.rawSeries(
+            { orgId, instanceId },
+            { metrics, startMs: windowEnd - lookbackMs, endMs: windowEnd },
+          ),
+        ),
+      )
+    ).flat();
     const intervalMs =
       (instance.collection_interval_seconds ?? DEFAULT_COLLECTION_INTERVAL_SEC) * 1000;
     const expectedCollectors: ExpectedCollector[] = (instance.last_heartbeat?.collectors ?? [])
