@@ -191,4 +191,6 @@ func parseRetryAfter(v string, now time.Time) time.Duration {
 }
 
 // IsNetwork indica se o erro é de rede (sem resposta HTTP).
-func (r Result) IsNetwork() bool { return r.Status == 0 && r.Err != nil && !errors.Is(r.Err, context.Canceled) }
+func (r Result) IsNetwork() bool {
+	return r.Status == 0 && r.Err != nil && !errors.Is(r.Err, context.Canceled)
+}
