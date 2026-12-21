@@ -1,0 +1,44 @@
+# Lista negada da guarda de licenciamento (E09-24, decisão D-02).
+#
+# Nenhum script do agente (agent/scripts/**, agent/internal/collectors/**) pode referenciar
+# estes objetos. Quem verifica: agent/internal/licensing (go test), no CI e no vm-test.sh.
+#
+# Formato: <engine> <OBJETO>  # motivo
+#   engine: oracle, sqlserver, postgres ou * (todas)
+#   OBJETO: nome sem diferenciar maiúsculas; "*" no fim = qualquer objeto com esse prefixo.
+#   O motivo é obrigatório (qual pack ou edição paga exige o objeto).
+#
+# Para incluir um item: abra um PR com a fonte (documentação de licenciamento da Oracle /
+# Microsoft). Para remover: só com decisão registrada em docs/DECISIONS.md.
+#
+# Versão inicial montada a partir de ROADMAP §3.2 e D-02; precisa da revisão do responsável
+# (conhecimento de licenciamento Oracle) antes do primeiro coletor Oracle (E09-12).
+#
+# SQL Server: D-02 proíbe depender de recurso exclusivo da edição Enterprise, mas não há
+# objeto de catálogo que seja "pago" por si; os itens entram aqui quando os coletores
+# (E09-10) identificarem algum.
+
+# --- Oracle Diagnostics Pack (AWR, ASH, ADDM) ---
+oracle DBA_HIST_*                    # Diagnostics Pack: repositório AWR
+oracle CDB_HIST_*                    # Diagnostics Pack: AWR em CDB
+oracle AWR_ROOT_*                    # Diagnostics Pack: visões AWR do root (12.2+)
+oracle AWR_PDB_*                     # Diagnostics Pack: visões AWR da PDB (12.2+)
+oracle AWR_CDB_*                     # Diagnostics Pack: visões AWR do CDB (12.2+)
+oracle V$ACTIVE_SESSION_HISTORY      # Diagnostics Pack: ASH
+oracle GV$ACTIVE_SESSION_HISTORY     # Diagnostics Pack: ASH (RAC)
+oracle DBMS_WORKLOAD_REPOSITORY      # Diagnostics Pack: snapshots e relatórios AWR
+oracle DBMS_ADDM                     # Diagnostics Pack: ADDM
+oracle DBA_ADDM_*                    # Diagnostics Pack: resultados do ADDM
+oracle DBMS_PERF                     # Diagnostics/Tuning Pack: relatórios de desempenho
+
+# --- Oracle Tuning Pack (SQL Monitor, SQL Tuning/Access Advisor) ---
+oracle V$SQL_MONITOR*                # Tuning Pack: Real-Time SQL Monitoring
+oracle GV$SQL_MONITOR*               # Tuning Pack: Real-Time SQL Monitoring (RAC)
+oracle V$SQL_PLAN_MONITOR            # Tuning Pack: Real-Time SQL Monitoring
+oracle GV$SQL_PLAN_MONITOR           # Tuning Pack: Real-Time SQL Monitoring (RAC)
+oracle DBMS_SQL_MONITOR              # Tuning Pack: Real-Time SQL Monitoring
+oracle DBMS_SQLTUNE                  # Tuning Pack: SQL Tuning Advisor
+oracle DBMS_AUTO_SQLTUNE             # Tuning Pack: SQL Tuning Advisor automático
+oracle DBA_SQLTUNE_*                 # Tuning Pack: resultados do SQL Tuning Advisor
+oracle DBA_ADVISOR_*                 # Tuning/Diagnostics Pack: resultados de advisors (conservador: bloqueia também os gratuitos)
+oracle DBMS_ADVISOR                  # Tuning Pack: SQL Access Advisor e ADDM (conservador: bloqueia também os gratuitos)

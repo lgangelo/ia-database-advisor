@@ -129,3 +129,19 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
 A IA **nunca** acessa bancos de clientes. O agente local coleta, mascara literais de SQL e envia por
 HTTPS de saída; o motor de regras gera os achados; a IA só explica achados já calculados. A
 implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.md](ROADMAP.md)).
+
+## 9. Agente local (base, E09-07..09)
+
+- **Sem porta de entrada**: só HTTPS de saída para `platformUrl`; HTTP é recusado fora de
+  `localhost`. TLS 1.2 ou superior, raízes do sistema, proxy pelo `HTTPS_PROXY` do ambiente.
+  Redirecionamentos não são seguidos (um request assinado nunca muda de destino).
+- **Segredos fora da configuração**: a URL da plataforma não aceita usuário, senha nem query; o
+  arquivo de configuração recusa campos desconhecidos. Credencial do agente e senhas de banco
+  chegam com E09-02/E09-22, em armazenamento próprio.
+- **Logs sem segredos**: valores do tipo `Secret` saem sempre como `[REDACTED]` (texto, JSON e
+  log); atributos com nome sensível (password, token, secret, credential, authorization, dsn…) são
+  mascarados mesmo como texto puro; URLs perdem usuário, senha e query.
+- **Buffer protegido**: diretório 0700 e arquivo 0600 (no Windows, a ACL do diretório de dados
+  fica com o instalador, E09-20).
+- **Sem recursos pagos das engines (D-02)**: guarda de licenciamento no `go test` (T-43).
+

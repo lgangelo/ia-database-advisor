@@ -300,3 +300,13 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | Tarefa | Status | Validação |
 |---|---|---|
 | E09-01 Schemas do agente | código pronto, Aguardando VM | zod em `packages/contracts/src/agent/` → JSON Schema 2020-12 gerado em `packages/contracts/schemas/agent/` (T-30); fixtures válidas e inválidas em `packages/contracts/fixtures/agent/` e vetores da assinatura HMAC em `fixtures/agent/hmac/v1-vectors.json`, para o agente Go validar os mesmos arquivos; 26 testes (schema commitado = gerado, sem lookahead, fixtures, vetores) |
+
+## 9. Status da Sprint 4 (agente Go)
+
+| Tarefa | Status | Validação |
+|---|---|---|
+| E09-07 Esqueleto do agente | código pronto, Aguardando VM | `agent/` (Go 1.27.5, T-40): config JSON + `ADVISOR_AGENT_*` com validação em pt-BR; log JSON com mascaramento (tipo `Secret`, nomes sensíveis, URL sem usuário/query); scheduler com jitter, sem sobreposição e parada ordenada; SIGINT/SIGTERM com prazo (`shutdownTimeout`). Testes de config, log, scheduler, app (entrega e parada com envio travado) e CLI |
+| E09-08 Buffer persistente | código pronto, Aguardando VM | SQLite Go puro (`modernc.org/sqlite`, T-41): WAL, `synchronous=FULL`, 0600; teto descarta o mais antigo; idade máxima (mín. 24 h); descartes contados por motivo; idempotente por `batchId`. Teste simula 24 h sem rede (5 760 lotes a cada 15 s) com restart no meio e no fim, sem perda e na ordem |
+| E09-09 Transporte | código pronto, Aguardando VM | retry com backoff exponencial e jitter, `Retry-After`, circuit breaker, classificação das respostas, gzip, `Idempotency-Key`, sem seguir redirecionamento (T-42); formato isolado em `payload.Envelope` e assinatura em `transport.Signer`; lote de telemetria conferido contra as fixtures do E09-01 (T-45). Testes com servidor HTTP real: queda e volta da plataforma, 401, 422, tipo sem rota. **Falta:** assinatura HMAC no agente (com o enrollment) |
+| E09-24 Guarda de licenciamento | código pronto, Aguardando VM | `agent/internal/licensing` + `agent/scripts/licensing/denylist.txt` (T-43); ainda não há scripts de coleta, então hoje a varredura passa sem arquivos. **Pendente:** revisão da lista pelo responsável |
+

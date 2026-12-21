@@ -296,3 +296,24 @@ compose.staging.yml (projeto advisor-staging) ──────────┘
 - **Validação** (`vm-test.sh`): gera as imagens do commit testado e confere rótulo de commit e usuário;
   confere que o compose de staging recusa subir sem versões fixas; com `.env.staging`, aplica as
   migrations, sobe o staging e confere app, API, site, read-only e ausência de portas publicadas.
+
+---
+
+## 10. Agente local Go (E09-07..09, E09-24)
+
+```text
+coletores (E09-10+) ──Envelope──> payload.ToItem (JSON + gzip ≤ 1 MiB) ──> buffer (SQLite, disco)
+                                                                              │
+scheduler ── buffer.flush (5 s ± jitter) ──> Forwarder ── Breaker ── Client ──┴──HTTPS 443──> /agent/v1/*
+          └─ buffer.prune (10 min) ──> descarte por idade + estatísticas
+```
+
+- **Tudo passa pelo buffer**: o coletor nunca espera a rede. Sem plataforma, os lotes ficam no
+  SQLite (mínimo 24 h, padrão 72 h, teto padrão 512 MiB); o excesso descarta o mais antigo.
+- **Formato isolado**: buffer e transporte só conhecem `payload.Envelope` (tipo, `batchId`,
+  content type, bytes). O lote de telemetria segue o contrato v1 de `packages/contracts` (T-45).
+- **Autenticação plugável**: `transport.Signer` recebe o request e os bytes exatos do corpo
+  (já comprimidos), que é o que a assinatura ADV1-HMAC-SHA256 (T-31) cobre. Hoje o agente não
+  assina (não há enrollment); a plataforma responde 401 e o agente pausa sem perder dados.
+- **Detalhes e decisões**: [agent/README.md](../agent/README.md), DECISIONS T-40 a T-45.
+

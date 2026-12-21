@@ -10,6 +10,7 @@ cd "$ROOT"
 LOG="$(mktemp -t advisor-vm-test.XXXXXX.log)"
 COMPOSE=(docker compose -f infrastructure/docker/compose.dev.yml --env-file infrastructure/docker/.env)
 NODE_IMAGE="${NODE_IMAGE:-node:26}"
+GO_IMAGE="${GO_IMAGE:-golang:1.27.5-bookworm}"
 PNPM_VERSION="$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' package.json)"
 
 declare -a RESULTS=()
@@ -52,6 +53,25 @@ unit_tests()    {
     npm i -g pnpm@${PNPM_VERSION} >/dev/null 2>&1
     pnpm install --frozen-lockfile
     pnpm verify"
+}
+agent_go_tests() {
+  # Agente Go (E09-07..09, E09-24): o que está commitado em agent/, num contêiner golang de
+  # versão fixa, sem CGO (SQLite em Go puro) e com go.sum só leitura. gofmt mostra o diff se
+  # algo estiver fora do padrão; o build para Windows confere que o binário compila lá também.
+  # As fixtures do contrato (E09-01) vão junto: o teste do payload decodifica cada uma.
+  git archive --format=tar HEAD agent packages/contracts/fixtures/agent | docker run --rm -i \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+    "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x && cd agent
+    go version
+    if [ -n "$(gofmt -l .)" ]; then echo "gofmt: arquivos fora do padrão:"; gofmt -d . | head -n 80; exit 1; fi
+    go mod verify
+    go vet ./...
+    GOOS=windows GOARCH=amd64 go vet ./...
+    go test -count=1 ./...
+    go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent && /tmp/advisor-agent -version
+    GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/advisor-agent.exe ./cmd/advisor-agent
+    echo "binários: $(du -h /tmp/advisor-agent | cut -f1) (linux), $(du -h /tmp/advisor-agent.exe | cut -f1) (windows)"'
 }
 integration_tests() {
   # Testes de integração contra o PostgreSQL da VM (banco advisor_test, recriado a cada execução).
@@ -410,6 +430,7 @@ postgres_checks() {
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
 step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
+step "agente Go: gofmt, vet, testes (buffer, transporte, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests
 step "postgresql da VM acessível pelos contêineres" postgres_from_containers
 step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
 step "migrations no banco advisor_dev (contêiner migrate)" migrations

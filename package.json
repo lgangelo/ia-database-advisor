@@ -14,7 +14,8 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm agent:test",
+    "agent:test": "node scripts/agent-go.mjs",
     "test:integration": "node scripts/turbo.mjs run test:integration --concurrency=1"
   },
   "devDependencies": {

@@ -1,0 +1,21 @@
+{
+  "platformUrl": "https://advisor-app.exemplo.com.br",
+  "dataDir": "/var/lib/advisor-agent",
+  "logLevel": "info",
+  "shutdownTimeout": "15s",
+  "buffer": {
+    "maxBytes": 536870912,
+    "maxAge": "72h"
+  },
+  "transport": {
+    "requestTimeout": "30s",
+    "flushInterval": "5s",
+    "backoffBase": "1s",
+    "backoffMax": "5m",
+    "breakerFailures": 5,
+    "breakerCooldown": "30s"
+  },
+  "scheduler": {
+    "jitter": 0.1
+  }
+}
