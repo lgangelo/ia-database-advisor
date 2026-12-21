@@ -122,6 +122,7 @@ export function Servers() {
         {manage && (
           <button
             type="button"
+            className={formOpen ? 'secondary' : undefined}
             aria-expanded={formOpen}
             aria-controls="novo-servidor"
             onClick={() => setFormOpen((v) => !v)}

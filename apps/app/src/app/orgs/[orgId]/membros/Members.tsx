@@ -102,6 +102,7 @@ export function Members() {
         {manage && (
           <button
             type="button"
+            className={inviteOpen ? 'secondary' : undefined}
             aria-expanded={inviteOpen}
             aria-controls="convidar"
             onClick={() => setInviteOpen((v) => !v)}
