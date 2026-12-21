@@ -219,6 +219,47 @@ describe('RLS — aceite de convite', () => {
       expect(await count(client, 'invitations')).toBe(0);
     });
   });
+
+  it('só com o token não dá para mudar organização, papel, e-mail nem o hash do convite', async () => {
+    for (const set of [
+      `organization_id = '${orgB}'`,
+      `role = 'admin'`,
+      `email = 'atacante@exemplo.test'`,
+      `token_hash = 'outro-hash'`,
+      `expires_at = now() + interval '100 days'`,
+    ]) {
+      await expect(
+        withTenant(app, { userId: userB, invitationTokenHash: inviteHashA }, ({ client }) =>
+          client.query(`UPDATE invitations SET ${set} WHERE token_hash = $1`, [inviteHashA]),
+        ),
+        set,
+      ).rejects.toMatchObject({ code: '42501' });
+    }
+    await withTenant(app, { orgId: orgA }, async ({ client }) => {
+      const { rows } = await client.query<{ role: string; organization_id: string }>(
+        'SELECT role, organization_id FROM invitations WHERE token_hash = $1',
+        [inviteHashA],
+      );
+      expect(rows).toEqual([{ role: 'member', organization_id: orgA }]);
+    });
+  });
+
+  it('só com o token, registrar o aceite continua permitido (e só uma vez)', async () => {
+    const hash = 'hash-convite-aceite';
+    await withTenant(app, { orgId: orgA }, ({ client }) =>
+      client.query(
+        `INSERT INTO invitations (id, organization_id, email, role, token_hash, invited_by, expires_at)
+         VALUES ($1, $2, 'aceite@exemplo.test', 'viewer', $3, $4, now() + interval '1 day')`,
+        [newId(), orgA, hash, userA],
+      ),
+    );
+    const accept = () =>
+      withTenant(app, { userId: userB, invitationTokenHash: hash }, ({ client }) =>
+        client.query('UPDATE invitations SET accepted_at = now() WHERE token_hash = $1', [hash]),
+      );
+    expect((await accept()).rowCount).toBe(1);
+    await expect(accept()).rejects.toMatchObject({ code: '42501' });
+  });
 });
 
 describe('contexto não vaza entre transações', () => {

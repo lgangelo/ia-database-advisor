@@ -82,6 +82,8 @@ Matriz em código, versionada e testada: `packages/organizations/src/permissions
 - removido perde o acesso imediatamente (a membership é conferida a cada request).
 
 Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail convidado e já verificado.
+No banco, quem só tem o token (sem o contexto da organização) consegue apenas registrar o aceite:
+mudar organização, papel, e-mail, hash ou validade do convite é recusado por trigger (migration `0007`).
 
 ## 5. Proteções HTTP
 

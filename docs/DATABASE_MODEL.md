@@ -43,7 +43,7 @@ CREATE POLICY tenant_isolation ON <t>
    |---|---|---|
    | organizations | org ativa **ou** membro ativo (`app.user_id`) | só a org ativa |
    | memberships | org ativa **ou** as do próprio usuário | só a org ativa |
-   | invitations | org ativa **ou** quem tem o hash do token | org ativa (UPDATE também pelo hash, para o aceite) |
+   | invitations | org ativa **ou** quem tem o hash do token | org ativa (UPDATE também pelo hash, mas só para registrar o aceite: trigger da migration `0007`) |
    | audit_logs | org ativa | org ativa ou evento global (`organization_id` NULL); sem UPDATE/DELETE |
    | users, sessions, email_verification_tokens | sem RLS (identidade global); acesso restrito ao módulo `auth` | — |
 3. **Papéis de banco**: `advisor_migrator` (dono do schema, roda migrations) e `advisor_app` (DML apenas, **sem** `BYPASSRLS`). Operações sistêmicas cross-tenant (ex.: job de expiração de trial) usarão um papel `advisor_system` dedicado, auditado, usado somente pelo worker (**ainda não criado**).
