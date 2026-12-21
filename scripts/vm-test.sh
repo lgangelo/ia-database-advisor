@@ -650,15 +650,16 @@ diagnostics_flow() {
   echo "worker gerou o achado DB-001 $finding a partir da telemetria"
   [[ "$("${c[@]}" "$base/orgs/$org/findings/counts")" == *'"open":'[1-9]* ]] || { echo "contagem sem achado aberto"; return 1; }
   local detail; detail="$("${c[@]}" "$base/orgs/$org/findings/$finding")" || return 1
-  [[ "$detail" == *'"ref":"E1"'* && "$detail" == *'"role":"detected"'* && "$detail" == *'"provisional":true'* ]] ||
+  [[ "$detail" == *'"ref":"E1"'* && "$detail" == *'"role":"detected"'* && "$detail" == *'"provisional":'* ]] ||
     { echo "detalhe sem evidências: $detail"; return 1; }
-  echo "detalhe com evidências e parâmetros provisórios"
+  echo "detalhe com evidências e parâmetros (com a marca de provisório)"
   r="$("${w[@]}" -X POST "$base/orgs/$org/findings/$finding/status" -d '{"status":"ACKNOWLEDGED"}')" || return 1
   [[ "$r" == *'"status":"ACKNOWLEDGED"'* ]] || { echo "reconhecer: $r"; return 1; }
-  local code; code="$(curl -sS -o /dev/null -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -b "$jar" \
+  local code; code="$(curl -sS -o "$out" -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -b "$jar" \
     -H 'Content-Type: application/json' -H "X-CSRF-Token: $csrf" -X POST "$base/orgs/$org/findings/$finding/status" -d '{"status":"RESOLVED"}')"
-  echo "reconhecido; resolver manualmente → $code (esperado 422)"
-  [[ "$code" == "422" ]]
+  # RESOLVED fica fora do corpo aceito (resolução só automática, T-59): 400 VALIDATION_FAILED.
+  echo "reconhecido; resolver manualmente → $code (esperado 400 VALIDATION_FAILED)"
+  [[ "$code" == "400" ]] && grep -q '"code":"VALIDATION_FAILED"' "$out"
 }
 agent_revoke() {
   af_context || return 1

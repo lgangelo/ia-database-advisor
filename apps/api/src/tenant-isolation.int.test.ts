@@ -280,8 +280,9 @@ describe('achados de diagnóstico (Sprint 6)', () => {
     await withTenant(appPool, { orgId, userId }, async ({ client }) => {
       await client.query(
         `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
-         VALUES ($1, $2, 'Servidor', 'linux', $3, now())`,
-        [agentId, orgId, userId],
+         VALUES ($1, $2, $3, 'linux', $4, now())`,
+        // Nome único por chamada: agents_unique_name vale por organização.
+        [agentId, orgId, `Servidor ${agentId}`, userId],
       );
       await client.query(
         `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
@@ -313,7 +314,14 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       const list = await http().get(`/api/v1/orgs/${orgA}/findings`).set(headers(s)).expect(200);
       expect(list.body.items.map((f: { id: string }) => f.id)).toContain(findingId);
     }
-    await http().get(`/api/v1/orgs/${orgA}/findings`).set(headers(billingA)).expect(403);
+    // billingA foi removido de A num teste anterior (não-membro → 404); aqui, um billing ativo.
+    const billing = await signUp('billing-achados-a@exemplo.test', 'Billing Achados A');
+    await invite(ownerA, orgA, 'billing-achados-a@exemplo.test', 'billing', billing);
+    const denied = await http()
+      .get(`/api/v1/orgs/${orgA}/findings`)
+      .set(headers(billing))
+      .expect(403);
+    expect(denied.body.code).toBe('ORG_FORBIDDEN');
     const detail = await http()
       .get(`/api/v1/orgs/${orgA}/findings/${findingId}`)
       .set(headers(viewerA))
@@ -334,7 +342,7 @@ describe('achados de diagnóstico (Sprint 6)', () => {
     await http().get(`/api/v1/orgs/${orgB}/findings/${findingId}`).set(headers(ownerB)).expect(404);
   });
 
-  it('viewer não muda status; member reconhece; RESOLVED manual é recusado; filtro inválido 422', async () => {
+  it('viewer não muda status; member reconhece; RESOLVED manual é recusado; filtro inválido 400', async () => {
     const findingId = await seedFinding(orgA, ownerA.userId);
     const url = `/api/v1/orgs/${orgA}/findings/${findingId}/status`;
     await http().post(url).set(headers(viewerA)).send({ status: 'ACKNOWLEDGED' }).expect(403);
@@ -344,7 +352,13 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       .send({ status: 'ACKNOWLEDGED' })
       .expect(200);
     expect(ok.body.status).toBe('ACKNOWLEDGED');
-    await http().post(url).set(headers(adminA)).send({ status: 'RESOLVED' }).expect(422);
+    // RESOLVED não faz parte do corpo aceito (só automático, T-59): o schema recusa.
+    const resolved = await http()
+      .post(url)
+      .set(headers(adminA))
+      .send({ status: 'RESOLVED' })
+      .expect(400);
+    expect(resolved.body.code).toBe('VALIDATION_FAILED');
     // Repetir a mesma situação é idempotente (200, sem nova auditoria).
     const again = await http()
       .post(url)
@@ -355,7 +369,7 @@ describe('achados de diagnóstico (Sprint 6)', () => {
     await http()
       .get(`/api/v1/orgs/${orgA}/findings?severity=GRAVE`)
       .set(headers(ownerA))
-      .expect(422);
+      .expect(400);
     const audit = await http()
       .get(`/api/v1/orgs/${orgA}/audit-logs`)
       .set(headers(ownerA))
