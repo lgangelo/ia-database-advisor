@@ -844,6 +844,32 @@ go_agent_online() { # o app mostra o agente GA_AGENT como online
   done
   echo "agente $GA_AGENT não ficou online no app"; return 1
 }
+go_e2e_outage() { # go_e2e_outage <dir> <pid>: queda da plataforma durante o e2e do agente Go
+  # O teste cria <dir>/ready; a api do compose para e <dir>/down avisa o teste. Quando o agente
+  # registra a falha de envio, o teste cria <dir>/retrying; depois de alguns segundos a api volta.
+  # Para a api (não o compose inteiro): a VM tem 3,6 GB e nada novo sobe nesse tempo.
+  local sig="$1" pid="$2" f _ ok
+  for f in ready retrying; do
+    ok=0
+    for _ in $(seq 1 300); do
+      [[ -e "$sig/$f" ]] && { ok=1; break; }
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 1
+    done
+    if [[ "$f" == ready ]]; then
+      [[ $ok -eq 1 ]] || { echo "o teste Go não chegou à fase de queda da plataforma"; return 1; }
+      "${COMPOSE[@]}" stop -t 10 api >/dev/null 2>&1 || { echo "falha ao parar a api"; return 1; }
+      echo "queda da plataforma: api parada"
+      : >"$sig/down"
+    fi
+  done
+  [[ $ok -eq 1 ]] && sleep 5
+  # A api volta sempre, mesmo se o teste falhou: os passos seguintes precisam dela.
+  "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api >/dev/null 2>&1 ||
+    { echo "a api não voltou depois da queda"; return 1; }
+  echo "queda da plataforma: api de volta"
+  [[ $ok -eq 1 ]] || { echo "o agente não registrou a falha de envio com a api fora"; return 1; }
+}
 agent_go_e2e() {
   # Agente Go real contra a plataforma (Sprint 4, item 1): o binário compilado do commit faz enroll
   # com o token de uso único, heartbeat assinado, busca a config remota e entrega um lote de
@@ -853,14 +879,20 @@ agent_go_e2e() {
   # O token vai por variável de ambiente (nunca na linha de comando do contêiner). Saída completa
   # num arquivo: no sucesso, só o resumo; na falha, tudo (inclusive o log do agente que o teste
   # imprime), para mostrar o motivo.
-  local gout rc=0; gout="$(mktemp)"
+  # O teste roda em segundo plano: no meio dele (fase 3b, E09-17) a api do compose cai e volta,
+  # coordenado por arquivos no diretório $sig (ver go_e2e_outage).
+  local gout sig pid rc=0; gout="$(mktemp)"; sig="$(mktemp -d)"; chmod 0777 "$sig"
   git archive --format=tar HEAD agent packages/contracts/fixtures/agent | ADVISOR_E2E_TOKEN="$GA_TOKEN" docker run --rm -i \
-    --network host --add-host "app.localhost:${GA_IP}" \
+    --network host --add-host "app.localhost:${GA_IP}" -v "$sig:/sig" -e ADVISOR_E2E_SIGNAL_DIR=/sig \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local -e ADVISOR_E2E_TOKEN \
     -e ADVISOR_E2E_URL="$GA_URL" -e ADVISOR_E2E_AGENT_ID="$GA_AGENT" -e ADVISOR_E2E_INSTANCE="$GA_INST" \
     "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x && cd agent
-    go test -count=1 -tags e2e -v -run TestAgentAgainstPlatform ./e2e/' >"$gout" 2>&1 || rc=1
+    go test -count=1 -timeout 15m -tags e2e -v -run TestAgentAgainstPlatform ./e2e/' >"$gout" 2>&1 &
+  pid=$!
+  go_e2e_outage "$sig" "$pid" || rc=1
+  wait "$pid" || rc=1
+  rm -rf "$sig"
   if [[ $rc -ne 0 ]]; then cat "$gout"; rm -f "$gout"; return 1; fi
   grep -E '^(=== RUN|--- |E2E_RESULT|PASS|FAIL|ok|\s+e2e_test)' "$gout"; rm -f "$gout"
 
@@ -869,12 +901,16 @@ agent_go_e2e() {
   q="$(printf 'db_active_sessions{organization_id="%s"}' "$GA_ORG" | sed 's/{/%7B/; s/}/%7D/; s/"/%22/g; s/=/%3D/')"
   for _ in $(seq 1 30); do
     series="$("${COMPOSE[@]}" exec -T victoriametrics wget -qO- "http://127.0.0.1:8428/api/v1/series?match%5B%5D=$q")"
-    [[ "$series" == *'"database":"go-e2e"'* ]] && break
+    [[ "$series" == *'"database":"go-e2e"'* && "$series" == *'"database":"go-e2e-queda"'* ]] && break
     sleep 1
   done
   [[ "$series" == *"\"agent_id\":\"$GA_AGENT\""* && "$series" == *"\"instance_id\":\"$GA_INST\""* && "$series" == *'"database":"go-e2e"'* ]] ||
     { echo "série do agente Go não encontrada no VictoriaMetrics: $series"; return 1; }
   echo "VictoriaMetrics: série do agente Go com organization_id, agent_id e instance_id"
+  # O lote gravado com a api fora (fase 3b) também chegou.
+  [[ "$series" == *'"database":"go-e2e-queda"'* ]] ||
+    { echo "série do lote gravado durante a queda da api não encontrada no VictoriaMetrics: $series"; return 1; }
+  echo "VictoriaMetrics: lote gravado durante a queda da api entregue depois da volta"
   # O teste termina reusando o token, o que revoga a credencial; o status do agente no app vem do
   # último heartbeat aceito, então ele ainda aparece online.
   go_agent_online || return 1
