@@ -40,25 +40,3 @@ ALTER ROLE :"ADVISOR_LOGIN" SET statement_timeout = '15s';
 ALTER ROLE :"ADVISOR_LOGIN" SET lock_timeout = '1s';
 
 \echo 'OK: papel de monitoramento pronto (pg_monitor e CONNECT no banco informado).'
-,
-              'o papel ' || :'ADVISOR_LOGIN' || ' já existe e é superusuário; escolha outro nome')
- WHERE EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = :'ADVISOR_LOGIN' AND rolsuper) \gexec
-
-SELECT format('CREATE ROLE %I LOGIN', :'ADVISOR_LOGIN')
- WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = :'ADVISOR_LOGIN') \gexec
-
-ALTER ROLE :"ADVISOR_LOGIN" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
-  CONNECTION LIMIT 5 PASSWORD :'ADVISOR_PASSWORD';
-
--- Leitura das visões de estatística e de configuração (pg_read_all_stats, pg_read_all_settings,
--- pg_stat_scan_tables). Não dá acesso aos dados das tabelas.
-GRANT pg_monitor TO :"ADVISOR_LOGIN";
-
-GRANT CONNECT ON DATABASE :"ADVISOR_DATABASE" TO :"ADVISOR_LOGIN";
-
--- Defesa extra: toda transação do papel é somente leitura e nenhuma consulta passa de 15 s.
-ALTER ROLE :"ADVISOR_LOGIN" SET default_transaction_read_only = on;
-ALTER ROLE :"ADVISOR_LOGIN" SET statement_timeout = '15s';
-ALTER ROLE :"ADVISOR_LOGIN" SET lock_timeout = '1s';
-
-\echo 'OK: papel de monitoramento pronto (pg_monitor e CONNECT no banco informado).'

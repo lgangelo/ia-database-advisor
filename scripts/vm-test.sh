@@ -242,7 +242,8 @@ postgresql_collector_vm() {
   if sudo -n -u postgres true 2>/dev/null; then
     { printf '\\set ADVISOR_PASSWORD %s\n' "$ADVISOR_MONITOR_PASSWORD"; git show "HEAD:$grant"; } |
       sudo -n -u postgres psql -X -q -v ON_ERROR_STOP=1 -v ADVISOR_LOGIN=advisor_monitor \
-        -v ADVISOR_DATABASE=advisor_dev -f - || return 1
+        -v ADVISOR_DATABASE=advisor_dev -f - ||
+      { echo "script de GRANT falhou: db add e coleta não rodaram"; return 1; }
     echo "papel advisor_monitor criado/atualizado pelo script de GRANT ($grant)"
   elif PGPASSWORD="$ADVISOR_MONITOR_PASSWORD" psql -h "$host" -p "$port" -U advisor_monitor -d advisor_dev \
       -X -Atc 'select 1' >/dev/null 2>&1; then
@@ -286,7 +287,7 @@ postgresql_collector_container() {
     echo "papel advisor_monitor criado pelo script de GRANT da versão $major" &&
     ADVISOR_PG_PASSWORD="$mon_pw" ADVISOR_PG_ADMIN_PASSWORD="$adm_pw" \
       postgresql_collector_go 127.0.0.1 "$port" postgres "$major" 1 advisor_semgrant
-  } || rc=1
+  } || { rc=1; echo "postgres:$major: o passo parou no primeiro erro (acima); o que vem depois não rodou"; }
   docker rm -f "$name" >/dev/null 2>&1 || true
   return $rc
 }
