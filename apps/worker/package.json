@@ -16,6 +16,7 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@advisor/audit": "workspace:*",
     "@advisor/config": "workspace:*",
     "@advisor/contracts": "workspace:*",
     "@advisor/core": "workspace:*",

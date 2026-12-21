@@ -671,6 +671,27 @@ agent_installer_linux() {
   go_agent_online || return 1
   echo "agente instalado aparece online no app"
 }
+vm_delete_series() {
+  # D-12: depois do expurgo no PostgreSQL, o worker apaga as séries da organização com
+  # POST /api/v1/admin/tsdb/delete_series. Aqui, a mesma chamada sobre a organização do
+  # agent_flow (o prazo real de 30 dias não cabe no teste): as séries dela somem.
+  # A chamada do worker em si está nos testes unitários (VM falso).
+  af_context || return 1
+  local org="${AF[6]}" q sel before after i
+  vm_get() { "${COMPOSE[@]}" exec -T victoriametrics wget -qO- "$@"; }
+  sel="$(printf '{organization_id="%s"}' "$org" | sed 's/{/%7B/; s/}/%7D/; s/"/%22/g; s/=/%3D/')"
+  before="$(vm_get "http://127.0.0.1:8428/api/v1/series?match%5B%5D=$sel")"
+  [[ "$before" == *"\"organization_id\":\"$org\""* ]] || { echo "sem séries da organização antes: $before"; return 1; }
+  vm_get --post-data "match%5B%5D=$sel" "http://127.0.0.1:8428/api/v1/admin/tsdb/delete_series" >/dev/null ||
+    { echo "delete_series recusado"; return 1; }
+  for i in $(seq 1 10); do
+    after="$(vm_get "http://127.0.0.1:8428/api/v1/series?match%5B%5D=$sel")"
+    [[ "$after" != *"\"organization_id\":\"$org\""* ]] && break
+    sleep 1
+  done
+  [[ "$after" != *"\"organization_id\":\"$org\""* ]] || { echo "séries continuam: $after"; return 1; }
+  echo "séries da organização $org apagadas do VictoriaMetrics"
+}
 platform_metrics() {
   # Observabilidade (E01-24): api e worker enviam métricas por push ao VictoriaMetrics.
   # A consulta roda DENTRO do contêiner do VM (rede interna); o VM não publica porta.
@@ -898,6 +919,7 @@ step "fluxo ponta a ponta: cadastro → e-mail → login → organização → m
 step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics" agent_flow
 step "diagnósticos: telemetria db_up = 0 → worker → achado DB-001 com evidências na API → reconhecer" diagnostics_flow
 step "agent gateway: revogação (credencial recusada na hora, ausente dos logs)" agent_revoke
+step "expurgo D-12: séries de uma organização apagadas do VictoriaMetrics (delete_series)" vm_delete_series
 step "agente Go real: enroll → heartbeat → config → telemetria do buffer → VictoriaMetrics → SIGTERM (contêiner ${GO_IMAGE})" agent_go_e2e
 step "install.sh (E09-19) em Rocky Linux 10: falha fechado sem verificação, checksum, usuário de sistema, enroll, agente online, desinstalação (contêiner ${AGENT_INSTALL_IMAGE})" agent_installer_linux
 step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics

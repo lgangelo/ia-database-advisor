@@ -97,4 +97,31 @@ describe('expurgo de organizações encerradas', () => {
     );
     await scheduler.onApplicationShutdown();
   });
+
+  it('para cada organização apagada, apaga séries e chaves Redis e audita', async () => {
+    const { logger, lines } = capturingLogger();
+    const scheduler = new OrganizationPurgeScheduler(config, logger);
+    const ids = ['0190f000-0000-7000-8000-000000000001', '0190f000-0000-7000-8000-000000000002'];
+    const { pool, calls } = fakePool([ids]);
+    const deleted: string[] = [];
+    const scanned: string[] = [];
+    scheduler.start(pool, {
+      series: { deleteOrganizationSeries: async (id) => void deleted.push(id) },
+      redis: {
+        scan: async (_c, _m, pattern) => {
+          scanned.push(pattern);
+          return ['0', []];
+        },
+        unlink: async () => 0,
+      },
+    });
+    await vi.waitFor(() =>
+      expect(lines.some((l) => l.msg === 'expurgo de organizações verificado')).toBe(true),
+    );
+    expect(deleted).toEqual(ids);
+    expect(scanned).toEqual(ids.map((id) => `adv:${id}:*`));
+    const audits = calls.filter((c) => String(c[0]).includes('INSERT INTO audit_logs'));
+    expect(audits).toHaveLength(2);
+    await scheduler.onApplicationShutdown();
+  });
 });

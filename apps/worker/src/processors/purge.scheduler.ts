@@ -4,19 +4,28 @@ import {
   purgeClosedOrganizations,
   purgeExpiredIngestionBatches,
 } from '@advisor/database';
+import { VictoriaMetricsAdmin } from '@advisor/telemetry';
 import {
   Inject,
   Injectable,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
+import { Redis } from 'ioredis';
 import type pg from 'pg';
 import type { WorkerConfig } from '../config';
 import { LOGGER, WORKER_CONFIG } from '../tokens';
+import {
+  type OrganizationKeyStore,
+  type OrganizationSeriesDeleter,
+  purgeOrganizationExternalData,
+} from './org-data-purge';
 
 /**
  * Expurgo periódico das organizações encerradas há mais de 30 dias (E01-23, D-12).
  * Roda na partida e a cada PURGE_INTERVAL_MS. Sem DATABASE_URL, fica desligado (com aviso).
+ * Para cada organização apagada, apaga também as séries no VictoriaMetrics (sem
+ * VICTORIAMETRICS_URL, avisa) e as chaves `adv:{orgId}:*` no Redis, e audita o resultado.
  * Vários workers podem rodar juntos: a função SQL usa um advisory lock e os demais saem.
  * Se o worker subir antes da migration 0003 (função ainda inexistente), avisa e tenta de novo
  * em PENDING_MIGRATION_RETRY_MS, sem esperar a próxima hora.
@@ -38,6 +47,8 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
   private timer: NodeJS.Timeout | undefined;
   private retry: NodeJS.Timeout | undefined;
   private running: Promise<void> | undefined;
+  private external: { series?: OrganizationSeriesDeleter; redis?: OrganizationKeyStore } = {};
+  private ownedRedis: Redis | undefined;
   private readonly logger: Logger;
 
   constructor(
@@ -52,18 +63,37 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
       this.logger.warn('DATABASE_URL ausente: expurgo de organizações encerradas desligado');
       return;
     }
+    if (!this.config.VICTORIAMETRICS_URL) {
+      this.logger.warn(
+        'VICTORIAMETRICS_URL ausente: séries de organizações apagadas ficam até vencer a retenção',
+      );
+    }
+    this.ownedRedis = new Redis(this.config.REDIS_URL, {
+      lazyConnect: true,
+      maxRetriesPerRequest: 2,
+    });
     this.start(
       createPool({
         connectionString: this.config.DATABASE_URL,
         max: 2,
         applicationName: 'advisor-worker',
       }),
+      {
+        series: this.config.VICTORIAMETRICS_URL
+          ? new VictoriaMetricsAdmin(this.config.VICTORIAMETRICS_URL)
+          : undefined,
+        redis: this.ownedRedis,
+      },
     );
   }
 
   /** Separado do bootstrap para os testes injetarem um pool falso. */
-  start(pool: pg.Pool): void {
+  start(
+    pool: pg.Pool,
+    external: { series?: OrganizationSeriesDeleter; redis?: OrganizationKeyStore } = {},
+  ): void {
     this.pool = pool;
+    this.external = external;
     void this.runOnce();
     this.timer = setInterval(() => void this.runOnce(), this.config.PURGE_INTERVAL_MS);
     this.timer.unref();
@@ -77,6 +107,14 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
       .then(async (ids) => {
         if (ids.length) {
           this.logger.info({ organizations: ids }, 'organizações encerradas apagadas');
+        }
+        // Séries e chaves Redis das organizações apagadas (D-12). Uma por vez; cada falha é
+        // registrada e auditada sem impedir as demais.
+        for (const orgId of ids) {
+          await purgeOrganizationExternalData(
+            { pool, logger: this.logger, ...this.external },
+            orgId,
+          );
         }
         this.logger.info({ purged: ids.length }, 'expurgo de organizações verificado');
         // Recibos de lotes de telemetria com mais de 7 dias (migration 0004).
@@ -112,5 +150,6 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
     if (this.retry) clearTimeout(this.retry);
     await this.running;
     await this.pool?.end();
+    this.ownedRedis?.disconnect();
   }
 }

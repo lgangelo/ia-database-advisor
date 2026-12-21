@@ -356,6 +356,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@advisor/audit':
+        specifier: workspace:*
+        version: link:../../packages/audit
       '@advisor/config':
         specifier: workspace:*
         version: link:../../packages/config
