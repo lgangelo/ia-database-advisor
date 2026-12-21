@@ -7,6 +7,7 @@
 //	                                              troca o token de uso único pela credencial
 //	advisor-agent -check-config                   valida a configuração e sai
 //	advisor-agent -version                        mostra a versão
+//	advisor-agent db <comando>                    cadastra e testa bancos (db add|test|list|remove|grants)
 //
 // O token do enroll também pode vir de ADVISOR_AGENT_ENROLLMENT_TOKEN (é o que os instaladores
 // usam, para o token não aparecer na lista de processos).
@@ -51,6 +52,9 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "enroll" {
 		return runEnroll(args[1:], stdout, stderr, os.Getenv)
+	}
+	if len(args) > 0 && args[0] == "db" {
+		return runDB(args[1:], stdout, stderr)
 	}
 	fs := flag.NewFlagSet("advisor-agent", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -119,6 +123,9 @@ func runAgent(ctx context.Context, cfgPath string, logOut io.Writer) int {
 	if err != nil {
 		log.Error("falha ao iniciar o agente", "err", err)
 		return 1
+	}
+	for _, closeFn := range registerCollectors(a, cfg, log, version) {
+		defer closeFn()
 	}
 	if err := a.Run(ctx); err != nil {
 		log.Error("agente terminou com erro", "err", err)

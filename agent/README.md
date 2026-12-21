@@ -6,28 +6,34 @@ leitura e envia à plataforma **só por HTTPS de saída** (porta 443). Não abre
 Estado atual: base do agente (E09-07, E09-08, E09-09), guarda de licenciamento (E09-24) e
 ligação com o Agent Gateway (Sprint 4): enrollment com token de uso único, credencial
 individual, assinatura ADV1-HMAC-SHA256 em toda requisição, heartbeat, config remota com ETag e
-envio de telemetria. **Ainda não há coletores** (E09-10 em diante): o agente se registra, fica
-online, recebe a lista de bancos e entrega o que estiver no buffer, mas nada novo entra nele.
+envio de telemetria; e o **coletor SQL Server** (E09-10, E09-14, E09-22, E09-23). Os bancos são
+cadastrados com `advisor-agent db add`; cada um ganha duas tarefas no scheduler (ciclo rápido e
+lento) que gravam lotes de telemetria no buffer.
 
 ## Estrutura
 
-| Caminho                          | O que faz                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------- |
-| `cmd/advisor-agent`              | binário: `enroll`, `-config`, `-check-config`, `-version`; SIGINT/SIGTERM e serviço Windows |
-| `internal/identity`              | credencial (`identity.json` 0600) e assinatura ADV1-HMAC-SHA256 (vetores do contrato)       |
-| `internal/platform`              | enrollment, heartbeat, config remota e leitura da resposta de telemetria                    |
-| `internal/service`               | integração com o gerenciador de serviços do Windows (`x/sys/windows/svc`)                   |
-| `internal/config`                | arquivo JSON + variáveis `ADVISOR_AGENT_*`, validação com mensagens em pt-BR                |
-| `internal/logging`               | log JSON (`log/slog`) com mascaramento de segredos                                          |
-| `internal/scheduler`             | tarefas periódicas com jitter, sem sobreposição, parada ordenada                            |
-| `internal/buffer`                | buffer persistente em SQLite Go puro (`modernc.org/sqlite`, sem CGO)                        |
-| `internal/transport`             | cliente HTTPS, classificação de respostas, backoff, circuit breaker, ponto de assinatura    |
-| `internal/payload`               | `Envelope`, UUIDv7 e as mensagens do contrato v1 (conferidas contra as fixtures)            |
-| `e2e`                            | teste ponta a ponta contra a plataforma real (tag `e2e`, rodado pelo vm-test)               |
-| `internal/licensing`             | guarda de licenciamento (D-02)                                                              |
-| `internal/app`                   | montagem e ciclo de vida                                                                    |
-| `scripts/licensing/denylist.txt` | objetos de recursos pagos proibidos nos scripts                                             |
-| `configs/agent.example.json`     | exemplo de configuração                                                                     |
+| Caminho                          | O que faz                                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `cmd/advisor-agent`              | binário: `enroll`, `db`, `-config`, `-check-config`, `-version`; SIGINT/SIGTERM e serviço Windows |
+| `internal/identity`              | credencial (`identity.json` 0600) e assinatura ADV1-HMAC-SHA256 (vetores do contrato)             |
+| `internal/platform`              | enrollment, heartbeat, config remota e leitura da resposta de telemetria                          |
+| `internal/service`               | integração com o gerenciador de serviços do Windows (`x/sys/windows/svc`)                         |
+| `internal/config`                | arquivo JSON + variáveis `ADVISOR_AGENT_*`, validação com mensagens em pt-BR                      |
+| `internal/logging`               | log JSON (`log/slog`) com mascaramento de segredos                                                |
+| `internal/scheduler`             | tarefas periódicas com jitter, sem sobreposição, parada ordenada                                  |
+| `internal/buffer`                | buffer persistente em SQLite Go puro (`modernc.org/sqlite`, sem CGO)                              |
+| `internal/transport`             | cliente HTTPS, classificação de respostas, backoff, circuit breaker, ponto de assinatura          |
+| `internal/payload`               | `Envelope`, UUIDv7 e as mensagens do contrato v1 (conferidas contra as fixtures)                  |
+| `e2e`                            | teste ponta a ponta contra a plataforma real (tag `e2e`, rodado pelo vm-test)                     |
+| `internal/licensing`             | guarda de licenciamento (D-02)                                                                    |
+| `internal/app`                   | montagem e ciclo de vida; `AddTask` é o ponto de extensão dos coletores                           |
+| `internal/collectors/sqlserver`  | coletor SQL Server: scripts, capacidades/permissões, normalização para o catálogo                 |
+| `internal/credentials`           | `databases.json`: senhas dos bancos (DPAPI + ACL no Windows, 0600 no Linux)                       |
+| `cmd/advisor-agent/db.go`        | `advisor-agent db add/test/list/remove/grants`                                                    |
+| `scripts/sqlserver/*.sql`        | scripts de coleta (somente leitura; versão mínima no cabeçalho)                                   |
+| `scripts/grants/sqlserver/*.sql` | usuário de monitoramento por versão (2017, 2019, 2022, 2025)                                      |
+| `scripts/licensing/denylist.txt` | objetos de recursos pagos proibidos nos scripts                                                   |
+| `configs/agent.example.json`     | exemplo de configuração                                                                           |
 
 ## Instalação
 
@@ -119,13 +125,31 @@ código 3 e indica o `enroll`. Os instaladores (E09-19, E09-20) fazem isso sozin
 - **Parada**: SIGINT/SIGTERM param o agendamento; o que está em andamento tem até
   `shutdownTimeout`; um envio interrompido continua no buffer e sai na próxima execução.
 
+## Coletor SQL Server
+
+Versões: 2017–2025 (provisório, T-62). Detalhes de permissões e do `db add` em
+[docs/ONBOARDING.md §2.1](../docs/ONBOARDING.md); normalização em DECISIONS T-64.
+
+| Coletor                   | Script                                             | Métricas                                                                      | Ciclo  |
+| ------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------- | ------ |
+| `sqlserver.instance`      | `instance.sql`, `permissions.sql`, `databases.sql` | `db_up`                                                                       | rápido |
+| `sqlserver.sessions`      | `sessions.sql`                                     | `db_connections_total`, `db_connections_max`, `db_active_sessions`            | rápido |
+| `sqlserver.waits`         | `waits.sql`                                        | `db_wait_duration_ms{wait_class}`                                             | rápido |
+| `sqlserver.locks`         | `locks.sql`                                        | `db_blocked_sessions`                                                         | rápido |
+| `sqlserver.deadlocks`     | `deadlocks.sql`                                    | `db_deadlocks_total` (+ log dos relatórios do `system_health`)                | rápido |
+| `sqlserver.database_size` | `database_size.sql`                                | `db_database_size_bytes`, `db_io_read_bytes_total`, `db_io_write_bytes_total` | lento  |
+| `sqlserver.query_store`   | `query_store.sql` (por banco)                      | `db_query_duration_ms`                                                        | lento  |
+
+Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco; lento = `max(intervalo, 5 min)`.
+
 ## Testes
 
 Não há Go nas máquinas Windows de desenvolvimento. Os testes rodam:
 
 - no `bash scripts/vm-test.sh` (passo "agente Go", contêiner `golang:1.27.5-bookworm`), e o
   passo "agente Go real" roda `e2e/` contra a plataforma subida no compose: enroll → heartbeat →
-  config → telemetria → série no VictoriaMetrics → SIGTERM;
+  config → telemetria → série no VictoriaMetrics → SIGTERM; e o passo
+  "coletor SQL Server" sobe os contêineres oficiais 2017 e 2025 e roda `go test -tags integration`;
 - no CI (`actions/setup-go` + `pnpm verify`);
 - em qualquer máquina com Go 1.27: `pnpm agent:test` (sem Go, o passo avisa e é pulado).
 

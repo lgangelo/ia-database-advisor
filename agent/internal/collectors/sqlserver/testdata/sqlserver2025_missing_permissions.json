@@ -1,0 +1,57 @@
+{
+  "description": "SQL Server 2025 com um login sem as permissões de monitoramento: só CONNECT SQL e o VIEW ANY DATABASE do public. As DMVs devolvem o erro 300.",
+  "results": {
+    "sqlserver.instance": [
+      {
+        "product_version": "17.0.1000.7",
+        "product_level": "RTM",
+        "product_update_level": null,
+        "edition": "Enterprise Developer Edition (64-bit)",
+        "engine_edition": 3,
+        "hadr_enabled": 0,
+        "login_name": "monitor]teste",
+        "is_sysadmin": 0
+      }
+    ],
+    "sqlserver.permissions": [
+      { "permission_name": "CONNECT SQL" },
+      { "permission_name": "VIEW ANY DATABASE" }
+    ],
+    "sqlserver.databases": [
+      {
+        "database_id": 1,
+        "database_name": "master",
+        "is_read_only": 0,
+        "has_access": 1,
+        "query_store_on": 0
+      },
+      {
+        "database_id": 5,
+        "database_name": "vendas",
+        "is_read_only": 0,
+        "has_access": 0,
+        "query_store_on": 1
+      }
+    ],
+    "sqlserver.sessions": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.waits": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.locks": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.deadlocks": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.database_size": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    }
+  }
+}

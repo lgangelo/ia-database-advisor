@@ -1,0 +1,27 @@
+{
+  "description": "SQL Server 2016 (fora do suporte da Microsoft desde julho de 2026): conecta, mas a coleta fica desligada.",
+  "results": {
+    "sqlserver.instance": [
+      {
+        "product_version": "13.0.6300.2",
+        "product_level": "SP3",
+        "product_update_level": null,
+        "edition": "Standard Edition (64-bit)",
+        "engine_edition": 2,
+        "hadr_enabled": 0,
+        "login_name": "advisor_monitor",
+        "is_sysadmin": 0
+      }
+    ],
+    "sqlserver.permissions": [{ "permission_name": "VIEW SERVER STATE" }],
+    "sqlserver.databases": [
+      {
+        "database_id": 1,
+        "database_name": "master",
+        "is_read_only": 0,
+        "has_access": 1,
+        "query_store_on": 0
+      }
+    ]
+  }
+}

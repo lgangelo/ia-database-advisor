@@ -78,7 +78,35 @@ App ─ Agente X ─ [ Adicionar banco ]
 
 Os scripts de criação do usuário são mantidos pela equipe em `agent/scripts/grants/<engine>/<versão>.sql`, versionados e testados contra contêineres das engines.
 
-Para SQL Server, quando o agente roda no Windows em domínio, é possível usar **autenticação integrada** (conta virtual ou gMSA): nenhuma senha é cadastrada.
+Para SQL Server, quando o agente roda no Windows em domínio, será possível usar **autenticação integrada** (conta virtual ou gMSA), sem senha cadastrada. **Ainda não implementado:** hoje o `db add` usa login SQL.
+
+### 2.1 SQL Server — usuário de monitoramento e `db add` (E09-22, E09-23)
+
+Versões suportadas: **2017, 2019, 2022 e 2025** — padrão provisório até a decisão P-27 (DECISIONS T-62). Edições: Express, Standard, Enterprise e Developer. SQL Server 2016 e anteriores são recusados com mensagem clara.
+
+Permissões por versão (todas no nível do servidor; nenhuma dá acesso a dados de tabela, nenhuma é sysadmin):
+
+| Versão | Permissões | Script |
+|---|---|---|
+| 2017 (14.x) | `VIEW SERVER STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE` | `agent/scripts/grants/sqlserver/sqlserver-2017.sql` |
+| 2019 (15.x) | `VIEW SERVER STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE` | `agent/scripts/grants/sqlserver/sqlserver-2019.sql` |
+| 2022 (16.x) | `VIEW SERVER PERFORMANCE STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE` | `agent/scripts/grants/sqlserver/sqlserver-2022.sql` |
+| 2025 (17.x) | `VIEW SERVER PERFORMANCE STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE` | `agent/scripts/grants/sqlserver/sqlserver-2025.sql` |
+
+Por quê: `VIEW SERVER STATE` / `VIEW SERVER PERFORMANCE STATE` leem as DMVs de sessões, waits, locks, arquivos, contadores e a sessão `system_health` (no 2022+ a permissão mais estreita, sem o estado de segurança); `CONNECT ANY DATABASE` deixa o agente entrar em cada banco para ler o Query Store sem criar usuário banco a banco; `VIEW ANY DATABASE` lista os bancos (já é do `public` por padrão). O Query Store só é lido onde o cliente já o ligou: o agente nunca o habilita.
+
+Passo a passo no servidor do agente:
+
+1. Mostrar o script da versão (ou pegar no repositório): `advisor-agent db grants -version 2022`.
+2. Um sysadmin executa:
+   `sqlcmd -S <servidor> -E -b -i sqlserver-2022.sql -v ADVISOR_LOGIN="advisor_monitor" ADVISOR_PASSWORD="<senha forte>"`
+3. Cadastrar o banco (a senha é pedida sem eco; em automação, `-password-stdin`):
+   `advisor-agent db add -instance-ref <id do banco no app> -name ERP -host sql01 -user advisor_monitor`
+   Opções: `-port`, `-instance` (instância nomeada), `-encrypt true|strict|false` (padrão `true`), `-trust-server-certificate` (só para teste), `-interval` (15 s a 1 h, padrão 60 s).
+4. O `db add` conecta, mostra versão, edição e bancos com Query Store, confere as permissões e roda uma coleta de teste. Se faltar permissão, mostra o comando exato (ex.: `GRANT CONNECT ANY DATABASE TO [advisor_monitor];`) e **não grava nada** (código de saída 3). Só grava quando tudo passa.
+5. Reiniciar o serviço do agente. Outros comandos: `db test`, `db list` (sem senha), `db remove`.
+
+Códigos de saída do `db`: 0 ok · 1 conexão ou coleta falhou · 2 uso inválido · 3 falta permissão ou versão/edição não suportada.
 
 ---
 
@@ -88,14 +116,14 @@ O documento mestre exige que as credenciais de banco fiquem locais (§28). Há d
 
 | | Opção A — Local (padrão proposto) | Opção B — No app, com criptografia ponta a ponta |
 |---|---|---|
-| Como | O app mostra um segundo comando: `advisor-agent db add --ref <id>`. O agente pede a senha no terminal do servidor. | O agente gera um par de chaves no enrollment e publica só a chave pública. O navegador cifra a senha com essa chave; a API apenas repassa o texto cifrado; só o agente consegue decifrar. |
+| Como | O app mostra um segundo comando: `advisor-agent db add -instance-ref <id>`. O agente pede a senha no terminal do servidor. | O agente gera um par de chaves no enrollment e publica só a chave pública. O navegador cifra a senha com essa chave; a API apenas repassa o texto cifrado; só o agente consegue decifrar. |
 | Cliques | +1 comando no servidor | Tudo no app |
 | A plataforma vê a senha? | Nunca | Não em claro, mas o texto cifrado passa por ela |
 | Risco | Baixo | Um código malicioso no frontend (XSS ou comprometimento da plataforma) poderia capturar a senha antes de cifrar |
 
 Decisão (D-08): **A como padrão** e B como opção que cada organização pode habilitar. Autenticação integrada do Windows (sem senha) sempre que possível.
 
-Armazenamento local da credencial: Windows com DPAPI (escopo de máquina, ACL do serviço); Linux em arquivo `0600` do usuário `advisor-agent`. No Linux isso protege contra outros usuários, não contra o root do servidor — limitação documentada para o cliente.
+Armazenamento local da credencial (implementado, T-63): arquivo `databases.json` no diretório de dados do agente. Windows com DPAPI (escopo de máquina) e ACL só para SYSTEM, Administradores, quem rodou o `db add` e (leitura) a conta do serviço `NT SERVICE\AdvisorAgent`; Linux em arquivo `0600` do usuário do serviço. No Linux isso protege contra outros usuários, não contra o root do servidor — limitação documentada para o cliente.
 
 ---
 

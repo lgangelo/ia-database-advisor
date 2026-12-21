@@ -172,6 +172,13 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
 - **Buffer protegido**: diretório 0700 e arquivo 0600 (no Windows, a ACL do diretório de dados
   fica com o instalador, E09-20).
 - **Sem recursos pagos das engines (D-02)**: guarda de licenciamento no `go test` (T-43).
+- **Coletor SQL Server só lê** (E09-10): scripts próprios, cada um uma única consulta `SELECT`/`WITH`
+  (teste que recusa INSERT/UPDATE/DELETE/DDL/EXEC/USE/SET…); login de monitoramento com o mínimo
+  por versão, nunca sysadmin (T-65); o Query Store só é lido, nunca ligado. Métricas sem SQL, session
+  id ou dado de negócio: só contagens, tempos e tamanhos com os rótulos `database` e `wait_class`.
+- **Senhas dos bancos** (E09-22, T-63): digitadas sem eco no servidor do agente, nunca por argumento
+  nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com arquivo 0600; erros do driver
+  passam por um filtro que remove a senha; `db list` não mostra senha.
 
 
 ## 10. Assinatura de código do agente e dos instaladores (P-25, P-26)

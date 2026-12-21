@@ -70,7 +70,8 @@ agent_go_tests() {
   # versão fixa, sem CGO (SQLite em Go puro) e com go.sum só leitura. gofmt mostra o diff se
   # algo estiver fora do padrão; o build para Windows confere que o binário compila lá também.
   # As fixtures do contrato (E09-01) vão junto: o teste do payload decodifica cada uma.
-  git archive --format=tar HEAD agent packages/contracts/fixtures/agent | docker run --rm -i \
+  # O catálogo de métricas (E10-01) também: o coletor SQL Server confere o seu contra ele.
+  git archive --format=tar HEAD agent packages/contracts/fixtures/agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
     "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x && cd agent
@@ -121,6 +122,87 @@ signing_pipeline() {
     echo "modo required sem chave: recusado (falha fechado)"'
   local rc=$?
   rm -rf "$tmp"
+  return $rc
+}
+sqlserver_collector() {
+  # Coletor SQL Server (E09-10, E09-14, E09-22, E09-23) contra os contêineres oficiais Developer
+  # da versão mais antiga e da mais nova suportadas (padrão provisório, P-27 / DECISIONS T-62).
+  # Um de cada vez (cada um pede ~2 GB de RAM), só em 127.0.0.1, removido no fim. Para cada versão:
+  #   1. o "cliente" (sa) cria um banco e liga o Query Store nele (o agente nunca liga);
+  #   2. o login de monitoramento é criado PELO SCRIPT DE GRANT da versão (agent/scripts/grants);
+  #   3. "advisor-agent db add" com esse login: conexão, permissões e coleta de teste → exit 0;
+  #   4. um login sem GRANT: "db add" sai com 3 e mostra o GRANT exato que falta;
+  #   5. go test -tags integration: coleta real, catálogo, Query Store com carga, escrita recusada.
+  local tag major port rc=0
+  for spec in "2017-latest 14 14331" "2025-latest 17 14332"; do
+    read -r tag major port <<<"$spec"
+    sqlserver_collector_one "$tag" "$major" "$port" || rc=1
+  done
+  return $rc
+}
+sqlserver_collector_one() {
+  local tag="$1" major="$2" port="$3"
+  local name="advisor-mssql-test-$major" image="mcr.microsoft.com/mssql/server:$tag"
+  local year; case "$major" in 14) year=2017;; 15) year=2019;; 16) year=2022;; *) year=2025;; esac
+  local sa_pw mon_pw; sa_pw="Sa1!$(openssl rand -hex 12)"; mon_pw="Mon1!$(openssl rand -hex 12)"
+  echo "== SQL Server $tag ($image) =="
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$name" -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e "MSSQL_SA_PASSWORD=$sa_pw" \
+    -p "127.0.0.1:$port:1433" "$image" >/dev/null || return 1
+  # sqlcmd: mssql-tools18 nas imagens novas (-C confia no certificado do contêiner), mssql-tools na 2017.
+  local sqlcmd
+  if docker exec "$name" test -x /opt/mssql-tools18/bin/sqlcmd 2>/dev/null; then sqlcmd="/opt/mssql-tools18/bin/sqlcmd -C"
+  else sqlcmd="/opt/mssql-tools/bin/sqlcmd"; fi
+  local ok=0
+  for _ in $(seq 1 60); do
+    if docker exec "$name" $sqlcmd -S localhost -U sa -P "$sa_pw" -b -Q "SELECT 1" >/dev/null 2>&1; then ok=1; break; fi
+    sleep 2
+  done
+  [[ $ok == 1 ]] || { echo "SQL Server $tag não subiu"; docker logs --tail 30 "$name"; docker rm -f "$name" >/dev/null; return 1; }
+  local rc=0
+  {
+    docker exec "$name" $sqlcmd -S localhost -U sa -P "$sa_pw" -b -Q "
+      CREATE DATABASE advisor_qs;
+      ALTER DATABASE advisor_qs SET QUERY_STORE = ON;
+      ALTER DATABASE advisor_qs SET QUERY_STORE (OPERATION_MODE = READ_WRITE, QUERY_CAPTURE_MODE = ALL);
+      CREATE LOGIN advisor_semgrant WITH PASSWORD = N'$mon_pw', CHECK_POLICY = OFF;" &&
+    git show "HEAD:agent/scripts/grants/sqlserver/sqlserver-$year.sql" |
+      docker exec -i "$name" bash -c "cat > /tmp/grant.sql" &&
+    docker exec "$name" $sqlcmd -S localhost -U sa -P "$sa_pw" -b -i /tmp/grant.sql \
+      -v ADVISOR_LOGIN=advisor_monitor "ADVISOR_PASSWORD=$mon_pw" &&
+    echo "login advisor_monitor criado pelo script de GRANT da versão $major" &&
+    git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i --network host \
+      -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+      -e ADVISOR_MSSQL_HOST=127.0.0.1 -e "ADVISOR_MSSQL_PORT=$port" -e ADVISOR_MSSQL_USER=advisor_monitor \
+      -e "ADVISOR_MSSQL_PASSWORD=$mon_pw" -e "ADVISOR_MSSQL_SA_PASSWORD=$sa_pw" -e ADVISOR_MSSQL_QS_DB=advisor_qs \
+      -e "ADVISOR_MSSQL_MAJOR=$major" \
+      -e ADVISOR_AGENT_PLATFORM_URL=https://localhost -e ADVISOR_AGENT_DATA_DIR=/tmp/advisor-agent \
+      "$GO_IMAGE" bash -euo pipefail -c '
+      mkdir /repo && cd /repo && tar -x && cd agent
+      go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent
+      ref=0b6f2c1e-6f7a-4c8e-9a51-3d2f4b5c6d7e
+      echo "--- db add (login do script de GRANT)"
+      printf "%s\n" "$ADVISOR_MSSQL_PASSWORD" | /tmp/advisor-agent db add -config /nao-existe.json -instance-ref $ref \
+        -name vm-test -host 127.0.0.1 -port "$ADVISOR_MSSQL_PORT" -user advisor_monitor -password-stdin \
+        -trust-server-certificate -interval 15s | tee /tmp/add.out
+      grep -q "\[ok      \] sqlserver.query_store" /tmp/add.out
+      /tmp/advisor-agent db list -config /nao-existe.json
+      if grep -rq "$ADVISOR_MSSQL_PASSWORD" /tmp/add.out; then echo "ERRO: senha na saída"; exit 1; fi
+      test "$(stat -c %a /tmp/advisor-agent/databases.json)" = 600
+      echo "--- db add (login sem GRANT): deve sair com 3 e mostrar o GRANT"
+      set +e
+      printf "%s\n" "$ADVISOR_MSSQL_PASSWORD" | /tmp/advisor-agent db add -config /nao-existe.json \
+        -instance-ref 11111111-2222-4333-8444-555555555555 -host 127.0.0.1 -port "$ADVISOR_MSSQL_PORT" \
+        -user advisor_semgrant -password-stdin -trust-server-certificate > /tmp/semgrant.out
+      code=$?
+      set -e
+      cat /tmp/semgrant.out
+      test $code = 3
+      grep -q "GRANT CONNECT ANY DATABASE TO \[advisor_semgrant\];" /tmp/semgrant.out
+      echo "--- coleta real (go test -tags integration)"
+      go test -count=1 -tags integration -run Integration -v ./internal/collectors/sqlserver/'
+  } || rc=1
+  docker rm -f "$name" >/dev/null 2>&1 || true
   return $rc
 }
 integration_tests() {
@@ -803,6 +885,7 @@ step "arquivo infrastructure/docker/.env" env_file
 step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
 step "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests
 step "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline
+step "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector
 step "postgresql da VM acessível pelos contêineres" postgres_from_containers
 step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
 step "migrations no banco advisor_dev (contêiner migrate)" migrations

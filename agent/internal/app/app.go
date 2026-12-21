@@ -53,6 +53,8 @@ type App struct {
 	sched   *scheduler.Scheduler
 	fwd     *transport.Forwarder
 	session *platform.Session
+
+	collectorTasks int
 }
 
 // New monta o agente com a credencial do enrollment. hostname vai no heartbeat.
@@ -123,6 +125,15 @@ func New(cfg config.Config, log *slog.Logger, version, hostname string, id ident
 	return a, nil
 }
 
+// AddTask registra uma tarefa periódica extra (ponto de extensão dos coletores). Só antes de Run.
+func (a *App) AddTask(t scheduler.Task) error {
+	if err := a.sched.Add(t); err != nil {
+		return err
+	}
+	a.collectorTasks++
+	return nil
+}
+
 // Store expõe o buffer (coletores gravam nele; testes também).
 func (a *App) Store() *buffer.Store { return a.store }
 
@@ -150,7 +161,11 @@ func (a *App) Run(ctx context.Context) error {
 		"buffer_max_bytes", a.cfg.Buffer.MaxBytes,
 		"buffer_max_age", a.cfg.Buffer.MaxAge.D().String(),
 	)
-	a.log.Info("nenhum coletor disponível nesta versão (E09-10); o agente envia heartbeat e o que estiver no buffer")
+	if a.collectorTasks == 0 {
+		a.log.Info("nenhum banco cadastrado (advisor-agent db add); o agente envia heartbeat e o que estiver no buffer")
+	} else {
+		a.log.Info("coletores ativos", "tasks", a.collectorTasks)
+	}
 
 	a.sched.Start(ctx)
 	<-ctx.Done()

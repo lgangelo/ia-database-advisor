@@ -15,8 +15,9 @@
 # (conhecimento de licenciamento Oracle) antes do primeiro coletor Oracle (E09-12).
 #
 # SQL Server: D-02 proíbe depender de recurso exclusivo da edição Enterprise, mas não há
-# objeto de catálogo que seja "pago" por si; os itens entram aqui quando os coletores
-# (E09-10) identificarem algum.
+# objeto de catálogo que seja "pago" por si. Os scripts do coletor (E09-10) usam só DMVs, o
+# Query Store e a sessão system_health, presentes em todas as edições (Express inclusive);
+# nenhum item de SQL Server foi necessário até aqui.
 
 # --- Oracle Diagnostics Pack (AWR, ASH, ADDM) ---
 oracle DBA_HIST_*                    # Diagnostics Pack: repositório AWR

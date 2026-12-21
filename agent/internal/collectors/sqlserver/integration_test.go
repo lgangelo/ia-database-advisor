@@ -1,0 +1,150 @@
+//go:build integration
+
+package sqlserver_test
+
+// Teste de integração contra um SQL Server de verdade (contêiner oficial Developer), rodado pelo
+// passo "sqlserver" do scripts/vm-test.sh:
+//
+//	ADVISOR_MSSQL_HOST, ADVISOR_MSSQL_PORT   instância
+//	ADVISOR_MSSQL_USER, ADVISOR_MSSQL_PASSWORD   login criado pelo script de GRANT
+//	ADVISOR_MSSQL_SA_PASSWORD   sa, só para gerar carga no banco de teste entre as coletas
+//	ADVISOR_MSSQL_QS_DB         banco com Query Store ligado pelo "cliente" (o setup do teste)
+//	ADVISOR_MSSQL_MAJOR         versão principal esperada (14, 17…)
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"advisor/agent/internal/collectors/sqlserver"
+	"advisor/agent/internal/logging"
+	"advisor/agent/internal/payload"
+)
+
+func env(t *testing.T, k string) string {
+	t.Helper()
+	v := os.Getenv(k)
+	if v == "" {
+		t.Fatalf("variável %s não definida (rode pelo scripts/vm-test.sh)", k)
+	}
+	return v
+}
+
+func target(t *testing.T, user, pwVar string) sqlserver.Target {
+	port, err := strconv.Atoi(env(t, "ADVISOR_MSSQL_PORT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := sqlserver.Target{Host: env(t, "ADVISOR_MSSQL_HOST"), Port: port, User: user, Password: logging.NewSecret(env(t, pwVar))}
+	tg.TrustServerCertificate = true // certificado autoassinado do contêiner
+	return tg
+}
+
+func TestIntegrationRealCollection(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	mon, err := sqlserver.Open(target(t, env(t, "ADVISOR_MSSQL_USER"), "ADVISOR_MSSQL_PASSWORD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mon.Close()
+	sa, err := sqlserver.Open(target(t, "sa", "ADVISOR_MSSQL_SA_PASSWORD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sa.Close()
+	qsDB := env(t, "ADVISOR_MSSQL_QS_DB")
+	major, _ := strconv.Atoi(env(t, "ADVISOR_MSSQL_MAJOR"))
+
+	scripts, err := sqlserver.LoadScripts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err := sqlserver.Detect(ctx, mon, scripts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("instância: %s %s, %s, login %s", sqlserver.ProductName(caps.Version.Major), caps.Version.Raw, caps.Edition, caps.Login)
+	if caps.Version.Major != major {
+		t.Fatalf("versão %d, esperada %d", caps.Version.Major, major)
+	}
+	if caps.Sysadmin {
+		t.Fatal("o login do script de GRANT não pode ser sysadmin")
+	}
+	if m := caps.MissingPermissions(); len(m) != 0 {
+		t.Fatalf("o script de GRANT deixou faltando: %v", sqlserver.GrantStatements(caps.Login, m))
+	}
+	if p := caps.Check(); len(p) != 0 {
+		t.Fatalf("instância recusada: %+v", p)
+	}
+	qsOK := false
+	for _, d := range caps.QueryStoreDatabases() {
+		qsOK = qsOK || d.Name == qsDB
+	}
+	if !qsOK {
+		t.Fatalf("Query Store do banco %s não detectado: %+v", qsDB, caps.Databases)
+	}
+
+	// Somente leitura de verdade: o login de monitoramento não consegue escrever.
+	if _, err := mon.Query(ctx, qsDB, "CREATE TABLE dbo.advisor_nao_pode (id int)"); err == nil {
+		t.Fatal("o login de monitoramento conseguiu criar tabela")
+	} else if code, _ := sqlserver.Classify(err); code != sqlserver.CodePermissionDenied {
+		t.Logf("escrita recusada com código %s: %v", code, err)
+	}
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	c, err := sqlserver.New(sqlserver.Options{InstanceRef: ref, Querier: mon, Log: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fast := c.CollectFast(ctx)
+	assertCatalog(t, fast)
+	if v := find(t, fast, "sqlserver.instance", "db_up", nil); v != 1 {
+		t.Fatalf("db_up = %v", v)
+	}
+	for _, id := range sqlserver.FastCollectors {
+		if v := find(t, fast, id, "db_collector_up", nil); v != 1 {
+			t.Errorf("%s falhou: %+v", id, c.Statuses())
+		}
+	}
+	if v := find(t, fast, "sqlserver.sessions", "db_connections_total", nil); v < 1 {
+		t.Errorf("conexões: %v", v)
+	}
+	if v := find(t, fast, "sqlserver.sessions", "db_connections_max", nil); v < 1 {
+		t.Errorf("limite de conexões: %v", v)
+	}
+
+	slow1 := c.CollectSlow(ctx)
+	assertCatalog(t, slow1)
+	if v := find(t, slow1, "sqlserver.database_size", "db_database_size_bytes", db(qsDB)); v <= 0 {
+		t.Errorf("tamanho do banco %s: %v", qsDB, v)
+	}
+	// Carga entre as duas leituras do Query Store (como sa, simulando a aplicação do cliente).
+	for i := 0; i < 30; i++ {
+		if _, err := sa.Query(ctx, qsDB, "SELECT COUNT(*) AS n FROM sys.objects AS a CROSS JOIN sys.objects AS b WHERE a.object_id > "+strconv.Itoa(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slow2 := c.CollectSlow(ctx)
+	assertCatalog(t, slow2)
+	if v := find(t, slow2, "sqlserver.query_store", "db_collector_up", nil); v != 1 {
+		t.Fatalf("query_store falhou: %+v", c.Statuses())
+	}
+	avg := find(t, slow2, "sqlserver.query_store", "db_query_duration_ms", db(qsDB))
+	t.Logf("db_query_duration_ms{database=%s} = %.3f", qsDB, avg)
+	if avg <= 0 {
+		t.Errorf("média do Query Store: %v", avg)
+	}
+
+	// O lote completo passa pelo formato do contrato.
+	all := append(append(fast, slow1...), slow2...)
+	if _, err := payload.NewTelemetryBatch(time.Now(), "0.0.0-vm", all); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range c.Statuses() {
+		t.Logf("%-26s %-8s %s", s.Collector, s.State, s.ErrorMessage)
+	}
+}

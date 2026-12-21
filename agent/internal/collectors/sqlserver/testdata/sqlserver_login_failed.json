@@ -1,0 +1,6 @@
+{
+  "description": "Senha errada: o SQL Server recusa o login (erro 18456).",
+  "results": {
+    "*": { "error": 18456, "message": "login error: Login failed for user 'advisor_monitor'." }
+  }
+}

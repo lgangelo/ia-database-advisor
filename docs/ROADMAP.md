@@ -145,11 +145,11 @@ Sprint 1 acima. Sprint 2:
 - E09-07 Agente: esqueleto Go (config, logging sem segredos, scheduler com jitter, graceful shutdown).
 - E09-08 Agente: buffer persistente (SQLite Go puro) com limite de tamanho e descarte controlado → sobrevive a restart e a 24 h sem rede.
 - E09-09 Agente: transporte com retry, backoff, circuit breaker.
-- E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**.
+- E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**. SQL Server: código pronto (T-60, T-64), Aguardando VM.
 - E09-11 Spike Oracle: `go-ora` × `godror` → relatório e decisão.
 - E09-12 Adapter Oracle com scripts próprios: `V$SESSION`, `V$SQL`, `V$SYSTEM_EVENT`, `V$SYSSTAT`, `V$LOCK`, tablespaces, CDB/PDB; **amostragem própria de sessões** no lugar de ASH (D-02) → ⛔ política RAC.
 - E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle).
-- E09-14 Detecção de capabilities e diagnóstico de permissões por engine.
+- E09-14 Detecção de capabilities e diagnóstico de permissões por engine. SQL Server: código pronto, Aguardando VM.
 - E09-15 mTLS (CA interna, CSR, rotação) → ⛔ ADR específica.
 - E09-16 Binário assinado, versionamento semântico, canal stable/beta. Pipeline de assinatura e verificação pronto (`scripts/signing/`, T-70, ADR-0006) → ⛔ certificado Authenticode e chave OpenPGP de release (P-25, P-26).
 - E09-17 Testes de resiliência (rede instável, banco caído, restart).
@@ -157,8 +157,8 @@ Sprint 1 acima. Sprint 2:
 - E09-19 `install.sh` (systemd, usuário sem root, verificação de assinatura) → instala e conecta numa VM limpa Ubuntu/RHEL com um comando.
 - E09-20 `install.ps1` + serviço Windows (conta virtual) → instala e conecta numa VM limpa Windows Server com um comando.
 - E09-21 Pacotes `.deb`/`.rpm`/`.msi` para ambientes sem `curl | bash`.
-- E09-22 `advisor-agent db add` (credencial local, DPAPI no Windows) + teste de conexão e de permissões com o GRANT faltante exato.
-- E09-23 Scripts de usuário de monitoramento por engine/versão em `agent/scripts/grants/`, testados contra contêineres.
+- E09-22 `advisor-agent db add` (credencial local, DPAPI no Windows) + teste de conexão e de permissões com o GRANT faltante exato. Código pronto para SQL Server (T-63), Aguardando VM.
+- E09-23 Scripts de usuário de monitoramento por engine/versão em `agent/scripts/grants/`, testados contra contêineres. SQL Server: código pronto (T-65), Aguardando VM.
 - E09-24 Guarda de licenciamento: teste em CI que falha se qualquer script do agente referenciar objeto de pack pago (lista negada em `agent/scripts/licensing/denylist.txt`).
 
 ### Épico 10 — Métricas e Dashboard
@@ -333,8 +333,22 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | E09-07 Esqueleto do agente | código pronto, Aguardando VM | `agent/` (Go 1.27.5, T-40): config JSON + `ADVISOR_AGENT_*` com validação em pt-BR; log JSON com mascaramento (tipo `Secret`, nomes sensíveis, URL sem usuário/query); scheduler com jitter, sem sobreposição e parada ordenada; SIGINT/SIGTERM com prazo (`shutdownTimeout`). Testes de config, log, scheduler, app (entrega e parada com envio travado) e CLI |
 | E09-08 Buffer persistente | código pronto, Aguardando VM | SQLite Go puro (`modernc.org/sqlite`, T-41): WAL, `synchronous=FULL`, 0600; teto descarta o mais antigo; idade máxima (mín. 24 h); descartes contados por motivo; idempotente por `batchId`. Teste simula 24 h sem rede (5 760 lotes a cada 15 s) com restart no meio e no fim, sem perda e na ordem |
 | E09-09 Transporte | código pronto, Aguardando VM | retry com backoff exponencial e jitter, `Retry-After`, circuit breaker, classificação das respostas, gzip, `Idempotency-Key`, sem seguir redirecionamento (T-42); formato isolado em `payload.Envelope` e assinatura em `transport.Signer`; lote de telemetria conferido contra as fixtures do E09-01 (T-45). Testes com servidor HTTP real: queda e volta da plataforma, 401, 422, tipo sem rota. **Falta:** nada (assinatura HMAC entrou com a ligação ao gateway, abaixo) |
-| E09-24 Guarda de licenciamento | código pronto, Aguardando VM | `agent/internal/licensing` + `agent/scripts/licensing/denylist.txt` (T-43); ainda não há scripts de coleta, então hoje a varredura passa sem arquivos. **Pendente:** revisão da lista pelo responsável |
-| Agente ↔ Agent Gateway | código pronto, Aguardando VM | `advisor-agent enroll` (token de uso único → `identity.json` 0600), assinatura ADV1-HMAC-SHA256 conferida contra os vetores do contrato, heartbeat no intervalo da plataforma, config remota com `If-None-Match`, leitura de `telemetry-accepted` (`duplicate`, `droppedSamples`) e dos códigos de 401 (T-46, T-47). Ponta a ponta no vm-test (`agent_go_e2e`): binário real → API → VictoriaMetrics → SIGTERM. **Sem coletores ainda** (E09-10): o teste grava o lote no buffer como um coletor faria |
+| E09-24 Guarda de licenciamento | código pronto, Aguardando VM | `agent/internal/licensing` + `agent/scripts/licensing/denylist.txt` (T-43); varre também os scripts SQL Server da Sprint 5. **Pendente:** revisão da lista pelo responsável |
+| Agente ↔ Agent Gateway | código pronto, Aguardando VM | `advisor-agent enroll` (token de uso único → `identity.json` 0600), assinatura ADV1-HMAC-SHA256 conferida contra os vetores do contrato, heartbeat no intervalo da plataforma, config remota com `If-None-Match`, leitura de `telemetry-accepted` (`duplicate`, `droppedSamples`) e dos códigos de 401 (T-46, T-47). Ponta a ponta no vm-test (`agent_go_e2e`): binário real → API → VictoriaMetrics → SIGTERM. o teste grava o lote no buffer direto; o coletor real (SQL Server) está na Sprint 5, abaixo |
 | E09-19 Instalador Linux | código pronto, Aguardando VM | `agent/installer/install.sh` + `build-release.sh` (T-48): verificação de assinatura e checksum pelo contrato do ADR-0006 (falha fechado), usuário de sistema, enroll, unit systemd endurecida, reinstalação e desinstalação. vm-test `agent_installer_linux` em Rocky Linux 10 (árvore em modo dev; contêiner sem systemd: unit conferida como arquivo e agente rodado como o usuário do serviço). **Pendente:** chave de release real (P-26), hospedagem dos pacotes (P-31) e teste com systemd real numa VM limpa |
 | E09-20 Instalador Windows | código pronto, **validar num Windows Server** | `agent/installer/install.ps1` (T-49): verificação pelo ADR-0006 (falha fechado), serviço `AdvisorAgent` com conta virtual, ACL restrita em `%ProgramData%\AdvisorAgent`, enroll, reinício em falha, `-Uninstall [-Purge]`; binário com modo serviço (`internal/service`). Testes: parser do PowerShell e verificações estáticas no `pnpm verify`, incorporação real da verificação pelo `sign-release.sh` (CI Linux) e build windows/amd64 no vm-test. **Pendente:** rodar num Windows Server limpo (não há VM Windows), certificado Authenticode (P-25) e hospedagem (P-31) |
+
+## 10. Status da Sprint 5 (coletor SQL Server)
+
+Versões: padrão **provisório** 2017–2025 (T-62, aguardando P-27). Testado contra 2017 e 2025.
+
+| Tarefa | Status | Validação |
+|---|---|---|
+| E09-10 Adapter SQL Server com scripts próprios | código pronto, Aguardando VM | `agent/scripts/sqlserver/*.sql` (sessões e requests, waits, locks e bloqueios, tamanho e crescimento, Query Store só se o cliente ligou, deadlocks via `system_health`), cabeçalho com versão mínima; `agent/internal/collectors/sqlserver` normaliza para o catálogo E10-01 (T-64) com driver `go-mssqldb` (T-60). Testes com resultados gravados (2019 ok, 2025 sem permissões, 2016 recusado, instância fora, login recusado), teste de somente leitura dos scripts e conferência do catálogo Go contra o TypeScript |
+| E09-14 Capabilities e permissões (SQL Server) | código pronto, Aguardando VM | versão, edição, Query Store por banco, acesso por banco, sysadmin e permissões efetivas (`fn_my_permissions`) com o GRANT exato que falta |
+| E09-22 `advisor-agent db add` | código pronto, Aguardando VM | `db add/test/list/remove/grants`; senha sem eco ou `-password-stdin`; DPAPI + ACL no Windows (testado no Windows), 0600 no Linux (T-63); só grava se conexão, permissões e coleta de teste passarem; senha nunca na saída nem no log |
+| E09-23 Scripts do usuário de monitoramento | código pronto, Aguardando VM | `agent/scripts/grants/sqlserver/sqlserver-{2017,2019,2022,2025}.sql` (T-65); teste garante que concedem exatamente o que o coletor exige |
+| Integração na VM | Aguardando VM | passo "coletor SQL Server" do `vm-test.sh`: contêineres oficiais 2017 e 2025 (Developer), login criado pelo script de GRANT, `db add` (sucesso e login sem GRANT com exit 3), `go test -tags integration` com coleta real, Query Store com carga e escrita recusada |
+
+**Pendente nesta sprint:** dashboard por instância; heartbeat com o estado dos coletores (`Collector.Statuses()` já existe, falta ligar no heartbeat do agente); autenticação integrada do Windows (sem senha) no `db add`.
 

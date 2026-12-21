@@ -1,0 +1,286 @@
+{
+  "description": "SQL Server 2019 Developer com o login do script de GRANT; Query Store ligado só no banco app; login sem acesso ao banco legado. Valores no formato que o go-mssqldb devolve depois de passar por JSON (decimal como texto).",
+  "results": {
+    "sqlserver.instance": [
+      {
+        "product_version": "15.0.4415.2",
+        "product_level": "RTM",
+        "product_update_level": "CU32",
+        "edition": "Developer Edition (64-bit)",
+        "engine_edition": 3,
+        "hadr_enabled": 0,
+        "login_name": "advisor_monitor",
+        "is_sysadmin": 0
+      }
+    ],
+    "sqlserver.permissions": [
+      { "permission_name": "CONNECT SQL" },
+      { "permission_name": "VIEW ANY DATABASE" },
+      { "permission_name": "VIEW SERVER STATE" },
+      { "permission_name": "CONNECT ANY DATABASE" }
+    ],
+    "sqlserver.databases": [
+      {
+        "database_id": 1,
+        "database_name": "master",
+        "is_read_only": 0,
+        "has_access": 1,
+        "query_store_on": 0
+      },
+      {
+        "database_id": 2,
+        "database_name": "tempdb",
+        "is_read_only": 0,
+        "has_access": 1,
+        "query_store_on": 0
+      },
+      {
+        "database_id": 3,
+        "database_name": "model",
+        "is_read_only": 0,
+        "has_access": 1,
+        "query_store_on": 0
+      },
+      {
+        "database_id": 4,
+        "database_name": "msdb",
+        "is_read_only": 0,
+        "has_access": 1,
+        "query_store_on": 0
+      },
+      {
+        "database_id": 5,
+        "database_name": "app",
+        "is_read_only": 0,
+        "has_access": 1,
+        "query_store_on": 1
+      },
+      {
+        "database_id": 6,
+        "database_name": "legado",
+        "is_read_only": 1,
+        "has_access": 0,
+        "query_store_on": 1
+      }
+    ],
+    "sqlserver.sessions": [
+      {
+        "database_name": "master",
+        "active_sessions": 1,
+        "connections_total": 23,
+        "connections_max": 32767
+      },
+      {
+        "database_name": "tempdb",
+        "active_sessions": 0,
+        "connections_total": 23,
+        "connections_max": 32767
+      },
+      {
+        "database_name": "model",
+        "active_sessions": 0,
+        "connections_total": 23,
+        "connections_max": 32767
+      },
+      {
+        "database_name": "msdb",
+        "active_sessions": 0,
+        "connections_total": 23,
+        "connections_max": 32767
+      },
+      {
+        "database_name": "app",
+        "active_sessions": 4,
+        "connections_total": 23,
+        "connections_max": 32767
+      },
+      {
+        "database_name": "legado",
+        "active_sessions": 0,
+        "connections_total": 23,
+        "connections_max": 32767
+      }
+    ],
+    "sqlserver.waits": [
+      {
+        "wait_type": "LCK_M_X",
+        "waiting_tasks_count": 12,
+        "wait_time_ms": 5400,
+        "signal_wait_time_ms": 3
+      },
+      {
+        "wait_type": "LCK_M_S",
+        "waiting_tasks_count": 3,
+        "wait_time_ms": 600,
+        "signal_wait_time_ms": 1
+      },
+      {
+        "wait_type": "PAGEIOLATCH_SH",
+        "waiting_tasks_count": 900,
+        "wait_time_ms": 12000,
+        "signal_wait_time_ms": 40
+      },
+      {
+        "wait_type": "WRITELOG",
+        "waiting_tasks_count": 2000,
+        "wait_time_ms": 8000,
+        "signal_wait_time_ms": 100
+      },
+      {
+        "wait_type": "SOS_SCHEDULER_YIELD",
+        "waiting_tasks_count": 50000,
+        "wait_time_ms": 3000,
+        "signal_wait_time_ms": 2990
+      },
+      {
+        "wait_type": "CXPACKET",
+        "waiting_tasks_count": 400,
+        "wait_time_ms": 7000,
+        "signal_wait_time_ms": 200
+      },
+      {
+        "wait_type": "CXCONSUMER",
+        "waiting_tasks_count": 300,
+        "wait_time_ms": 1000,
+        "signal_wait_time_ms": 10
+      },
+      {
+        "wait_type": "ASYNC_NETWORK_IO",
+        "waiting_tasks_count": 80,
+        "wait_time_ms": 900,
+        "signal_wait_time_ms": 5
+      },
+      {
+        "wait_type": "SOME_NEW_WAIT_2026",
+        "waiting_tasks_count": 1,
+        "wait_time_ms": 7,
+        "signal_wait_time_ms": 0
+      },
+      {
+        "wait_type": "LAZYWRITER_SLEEP",
+        "waiting_tasks_count": 99999,
+        "wait_time_ms": 999999999,
+        "signal_wait_time_ms": 1
+      },
+      {
+        "wait_type": "SLEEP_TASK",
+        "waiting_tasks_count": 99999,
+        "wait_time_ms": 888888888,
+        "signal_wait_time_ms": 1
+      },
+      {
+        "wait_type": "XE_TIMER_EVENT",
+        "waiting_tasks_count": 5000,
+        "wait_time_ms": 777777777,
+        "signal_wait_time_ms": 0
+      }
+    ],
+    "sqlserver.locks": [
+      {
+        "database_name": "master",
+        "blocked_sessions": 0,
+        "max_wait_ms": 0,
+        "waiting_lock_requests": 0
+      },
+      {
+        "database_name": "tempdb",
+        "blocked_sessions": 0,
+        "max_wait_ms": 0,
+        "waiting_lock_requests": 0
+      },
+      {
+        "database_name": "model",
+        "blocked_sessions": 0,
+        "max_wait_ms": 0,
+        "waiting_lock_requests": 0
+      },
+      {
+        "database_name": "msdb",
+        "blocked_sessions": 0,
+        "max_wait_ms": 0,
+        "waiting_lock_requests": 0
+      },
+      {
+        "database_name": "app",
+        "blocked_sessions": 2,
+        "max_wait_ms": 15300,
+        "waiting_lock_requests": 2
+      },
+      {
+        "database_name": "legado",
+        "blocked_sessions": 0,
+        "max_wait_ms": 0,
+        "waiting_lock_requests": 0
+      }
+    ],
+    "sqlserver.deadlocks": [
+      {
+        "deadlocks_total": 7,
+        "system_health_running": 1,
+        "deadlock_reports": 2,
+        "last_deadlock_utc": "2026-12-20T13:01:02.345"
+      }
+    ],
+    "sqlserver.deadlocks#2": [
+      {
+        "deadlocks_total": 8,
+        "system_health_running": 1,
+        "deadlock_reports": 3,
+        "last_deadlock_utc": "2026-12-20T14:10:00.000"
+      }
+    ],
+    "sqlserver.database_size": [
+      {
+        "database_name": "master",
+        "size_bytes": "6815744",
+        "read_bytes": "3145728",
+        "written_bytes": "1048576",
+        "file_count": 2
+      },
+      {
+        "database_name": "tempdb",
+        "size_bytes": "75497472",
+        "read_bytes": "1048576",
+        "written_bytes": "8388608",
+        "file_count": 9
+      },
+      {
+        "database_name": "model",
+        "size_bytes": "16777216",
+        "read_bytes": "524288",
+        "written_bytes": "65536",
+        "file_count": 2
+      },
+      {
+        "database_name": "msdb",
+        "size_bytes": "20185088",
+        "read_bytes": "2097152",
+        "written_bytes": "131072",
+        "file_count": 2
+      },
+      {
+        "database_name": "app",
+        "size_bytes": "5368709120",
+        "read_bytes": "987654321",
+        "written_bytes": "123456789",
+        "file_count": 2
+      },
+      {
+        "database_name": "legado",
+        "size_bytes": "1073741824",
+        "read_bytes": "1000",
+        "written_bytes": "0",
+        "file_count": 2
+      }
+    ],
+    "sqlserver.query_store@app": [
+      { "interval_id": 41, "executions": 1000, "total_duration_us": 50000000 },
+      { "interval_id": 42, "executions": 200, "total_duration_us": 4000000 }
+    ],
+    "sqlserver.query_store@app#2": [
+      { "interval_id": 41, "executions": 1000, "total_duration_us": 50000000 },
+      { "interval_id": 42, "executions": 500, "total_duration_us": 10000000 },
+      { "interval_id": 43, "executions": 100, "total_duration_us": 5000000 }
+    ]
+  }
+}

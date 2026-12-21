@@ -1,0 +1,394 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
+	"advisor/agent/internal/collectors/sqlserver"
+	"advisor/agent/internal/config"
+	"advisor/agent/internal/credentials"
+	"advisor/agent/internal/logging"
+)
+
+// Códigos de saída do subcomando db.
+const (
+	exitOK         = 0
+	exitFailure    = 1 // conexão ou coleta falhou
+	exitUsage      = 2 // uso ou configuração inválidos
+	exitPermission = 3 // falta permissão, ou versão/edição não suportada
+)
+
+const dbUsage = `Uso: advisor-agent db <comando> [opções]
+
+Comandos:
+  add      cadastra um banco: testa conexão, permissões e uma coleta real; só grava se tudo passar
+  test     testa de novo um banco cadastrado
+  list     lista os bancos cadastrados (sem senha)
+  remove   remove um banco cadastrado
+  grants   mostra o script do usuário de monitoramento de uma versão
+
+Exemplo:
+  advisor-agent db add -instance-ref <uuid do app> -name ERP -host sql01 -user advisor_monitor
+
+A senha é pedida sem eco no terminal (ou lida da entrada padrão com -password-stdin) e fica
+só nesta máquina: DPAPI no Windows, arquivo 0600 no Linux. Nunca vai para a plataforma.
+`
+
+// stdinFile e connect são trocados nos testes.
+var (
+	stdinFile *os.File = os.Stdin
+	connect            = func(t sqlserver.Target) (sqlserver.Querier, func() error, error) {
+		db, err := sqlserver.Open(t)
+		if err != nil {
+			return nil, nil, err
+		}
+		return db, db.Close, nil
+	}
+)
+
+func runDB(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, dbUsage)
+		return exitUsage
+	}
+	switch args[0] {
+	case "add":
+		return dbAdd(args[1:], stdout, stderr)
+	case "test":
+		return dbTest(args[1:], stdout, stderr)
+	case "list":
+		return dbList(args[1:], stdout, stderr)
+	case "remove":
+		return dbRemove(args[1:], stdout, stderr)
+	case "grants":
+		return dbGrants(args[1:], stdout, stderr)
+	case "-h", "-help", "--help", "help":
+		fmt.Fprint(stdout, dbUsage)
+		return exitOK
+	}
+	fmt.Fprintf(stderr, "comando desconhecido: db %s\n\n%s", args[0], dbUsage)
+	return exitUsage
+}
+
+func newFlags(name string, stderr io.Writer) (*flag.FlagSet, *string) {
+	fs := flag.NewFlagSet("advisor-agent db "+name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfg := fs.String("config", config.DefaultPath(), "arquivo de configuração JSON")
+	return fs, cfg
+}
+
+func openStore(cfgPath string, stderr io.Writer) (*credentials.Store, bool) {
+	cfg, err := config.Load(cfgPath, os.Getenv)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return nil, false
+	}
+	return credentials.Open(cfg.DataDir), true
+}
+
+func dbAdd(args []string, stdout, stderr io.Writer) int {
+	fs, cfgPath := newFlags("add", stderr)
+	ref := fs.String("instance-ref", "", "UUID do banco cadastrado na plataforma (obrigatório)")
+	name := fs.String("name", "", "nome para exibição (padrão: o servidor)")
+	engine := fs.String("engine", "sqlserver", "engine do banco (por enquanto só sqlserver)")
+	host := fs.String("host", "", "servidor (nome ou IP)")
+	port := fs.Int("port", 0, "porta TCP (padrão 1433; com -instance, a do SQL Browser)")
+	instance := fs.String("instance", "", "instância nomeada (opcional)")
+	user := fs.String("user", "", "login de monitoramento")
+	pwStdin := fs.Bool("password-stdin", false, "ler a senha da primeira linha da entrada padrão")
+	encrypt := fs.String("encrypt", sqlserver.EncryptTrue, "criptografia: true, strict ou false")
+	trust := fs.Bool("trust-server-certificate", false, "aceitar certificado não verificável (só para teste)")
+	interval := fs.Duration("interval", time.Minute, "intervalo de coleta (15s a 1h)")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	store, ok := openStore(*cfgPath, stderr)
+	if !ok {
+		return exitUsage
+	}
+	if *name == "" {
+		*name = *host
+	}
+	e := credentials.Entry{InstanceRef: strings.TrimSpace(*ref), Name: *name, Engine: *engine, Host: *host, Port: *port}
+	e.Instance, e.User, e.Encrypt, e.TrustServerCertificate = *instance, *user, *encrypt, *trust
+	e.IntervalSeconds = int(interval.Seconds())
+	e.AddedAt = time.Now().UTC().Truncate(time.Second)
+
+	// Confere os campos antes de pedir a senha (a senha provisória só serve para a validação).
+	e.Password = logging.NewSecret("-")
+	if err := e.Validate(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	pw, err := readPassword(*pwStdin, *user, stderr)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	e.Password = logging.NewSecret(pw)
+	if err := e.Validate(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	if err := targetOf(e).Validate(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	if code := check(e, stdout); code != exitOK {
+		fmt.Fprintln(stdout, "\nNada foi gravado. Corrija o que foi apontado e rode o comando de novo.")
+		return code
+	}
+	if err := store.Put(e); err != nil {
+		fmt.Fprintln(stderr, "falha ao gravar a credencial:", err)
+		return exitFailure
+	}
+	fmt.Fprintf(stdout, "\nBanco %q cadastrado (%s). Reinicie o serviço do agente para começar a coletar.\n", e.Name, store.Path())
+	return exitOK
+}
+
+func dbTest(args []string, stdout, stderr io.Writer) int {
+	fs, cfgPath := newFlags("test", stderr)
+	ref := fs.String("instance-ref", "", "UUID do banco cadastrado")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	store, ok := openStore(*cfgPath, stderr)
+	if !ok {
+		return exitUsage
+	}
+	e, found, err := store.Get(*ref)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitFailure
+	}
+	if !found {
+		fmt.Fprintf(stderr, "banco %q não cadastrado (veja advisor-agent db list)\n", *ref)
+		return exitUsage
+	}
+	return check(e, stdout)
+}
+
+func dbList(args []string, stdout, stderr io.Writer) int {
+	fs, cfgPath := newFlags("list", stderr)
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	store, ok := openStore(*cfgPath, stderr)
+	if !ok {
+		return exitUsage
+	}
+	all, err := store.List()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitFailure
+	}
+	if len(all) == 0 {
+		fmt.Fprintln(stdout, "Nenhum banco cadastrado.")
+		return exitOK
+	}
+	for _, e := range all {
+		where := e.Host
+		if e.Instance != "" {
+			where += `\` + e.Instance
+		}
+		if e.Port != 0 {
+			where += fmt.Sprintf(",%d", e.Port)
+		}
+		fmt.Fprintf(stdout, "%s  %-20s  %-9s  %s  login %s  a cada %s\n", e.InstanceRef, e.Name, e.Engine, where, e.User, e.Interval())
+	}
+	return exitOK
+}
+
+func dbRemove(args []string, stdout, stderr io.Writer) int {
+	fs, cfgPath := newFlags("remove", stderr)
+	ref := fs.String("instance-ref", "", "UUID do banco cadastrado")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	store, ok := openStore(*cfgPath, stderr)
+	if !ok {
+		return exitUsage
+	}
+	removed, err := store.Remove(*ref)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitFailure
+	}
+	if !removed {
+		fmt.Fprintf(stderr, "banco %q não cadastrado\n", *ref)
+		return exitUsage
+	}
+	fmt.Fprintln(stdout, "Banco removido. Reinicie o serviço do agente para parar a coleta.")
+	return exitOK
+}
+
+func dbGrants(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("advisor-agent db grants", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	version := fs.Int("version", 2022, "versão do SQL Server: 2017, 2019, 2022 ou 2025")
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	majors := map[int]int{2017: 14, 2019: 15, 2022: 16, 2025: 17}
+	major, ok := majors[*version]
+	if !ok {
+		fmt.Fprintln(stderr, "versão não suportada; use 2017, 2019, 2022 ou 2025")
+		return exitUsage
+	}
+	g, err := sqlserver.GrantScriptFor(major)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitFailure
+	}
+	fmt.Fprint(stdout, g.Text)
+	return exitOK
+}
+
+func readPassword(fromStdin bool, user string, stderr io.Writer) (string, error) {
+	if fromStdin {
+		return readLine(stdinFile)
+	}
+	fmt.Fprintf(stderr, "Senha do login %s: ", user)
+	pw, isTerm, err := readHidden(stdinFile)
+	fmt.Fprintln(stderr)
+	if !isTerm {
+		return "", errors.New("sem terminal para digitar a senha: use -password-stdin")
+	}
+	return pw, err
+}
+
+// readLine lê até o fim da linha, byte a byte (não consome além da senha).
+func readLine(r io.Reader) (string, error) {
+	var b []byte
+	buf := make([]byte, 1)
+	for {
+		n, err := r.Read(buf)
+		if n == 1 {
+			if buf[0] == '\n' {
+				break
+			}
+			b = append(b, buf[0])
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return strings.TrimRight(string(b), "\r"), nil
+}
+
+func targetOf(e credentials.Entry) sqlserver.Target {
+	t := sqlserver.Target{Host: e.Host, Port: e.Port, Instance: e.Instance, User: e.User, Password: e.Password}
+	t.Encrypt, t.TrustServerCertificate = e.Encrypt, e.TrustServerCertificate
+	return t
+}
+
+// check testa conexão, versão, permissões e uma coleta real, imprimindo o relatório.
+func check(e credentials.Entry, w io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	q, closeFn, err := connect(targetOf(e))
+	if err != nil {
+		fmt.Fprintln(w, "Conexão: parâmetros inválidos —", err)
+		return exitUsage
+	}
+	defer closeFn()
+
+	scripts, err := sqlserver.LoadScripts()
+	if err != nil {
+		fmt.Fprintln(w, "scripts de coleta inválidos:", err)
+		return exitFailure
+	}
+	caps, err := sqlserver.Detect(ctx, q, scripts)
+	if err != nil {
+		code, msg := sqlserver.Classify(err)
+		fmt.Fprintf(w, "Conexão: FALHOU — %s [%s]\n  detalhe: %v\n", msg, code, err)
+		if code == sqlserver.CodePermissionDenied {
+			return exitPermission
+		}
+		return exitFailure
+	}
+	fmt.Fprintf(w, "Conexão: ok — %s %s (%s %s), %s, login %s\n", sqlserver.ProductName(caps.Version.Major),
+		caps.Version.Raw, caps.ProductLevel, caps.UpdateLevel, caps.Edition, caps.Login)
+	if problems := caps.Check(); len(problems) > 0 {
+		for _, p := range problems {
+			fmt.Fprintf(w, "Não suportado: %s [%s]\n", p.Message, p.Code)
+		}
+		return exitPermission
+	}
+	qs := caps.QueryStoreDatabases()
+	names := make([]string, 0, len(qs))
+	for _, d := range qs {
+		names = append(names, d.Name)
+	}
+	fmt.Fprintf(w, "Bancos online: %d; Query Store ligado (pelo cliente) em %d", len(caps.Databases), len(qs))
+	if len(names) > 0 {
+		fmt.Fprintf(w, ": %s", strings.Join(names, ", "))
+	}
+	fmt.Fprintln(w)
+	for _, warn := range caps.Warnings() {
+		fmt.Fprintln(w, "Aviso:", warn)
+	}
+
+	missing := caps.MissingPermissions()
+	fmt.Fprintln(w, "Permissões:")
+	miss := map[string]bool{}
+	for _, p := range missing {
+		miss[p.Name] = true
+	}
+	for _, p := range sqlserver.RequiredPermissions(caps.Version.Major) {
+		mark := "ok      "
+		if miss[p.Name] {
+			mark = "FALTANDO"
+		}
+		fmt.Fprintf(w, "  [%s] %s — %s\n", mark, p.Name, p.Why)
+	}
+	if len(missing) > 0 {
+		fmt.Fprintln(w, "\nPeça a um sysadmin para rodar exatamente:")
+		for _, g := range sqlserver.GrantStatements(caps.Login, missing) {
+			fmt.Fprintln(w, "  "+g)
+		}
+		fmt.Fprintf(w, "(script completo desta versão: advisor-agent db grants -version %s)\n",
+			strings.TrimPrefix(sqlserver.ProductName(caps.Version.Major), "SQL Server "))
+		return exitPermission
+	}
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	col, err := sqlserver.New(sqlserver.Options{InstanceRef: e.InstanceRef, Querier: q, Log: log})
+	if err != nil {
+		fmt.Fprintln(w, err)
+		return exitFailure
+	}
+	items := append(col.CollectFast(ctx), col.CollectSlow(ctx)...)
+	fmt.Fprintln(w, "Coleta de teste:")
+	byID := map[string]int{}
+	for _, it := range items {
+		byID[it.Collector] = len(it.Metrics)
+	}
+	code := exitOK
+	for _, s := range col.Statuses() {
+		switch s.State {
+		case sqlserver.StateOK:
+			fmt.Fprintf(w, "  [ok      ] %s — %d métrica(s)\n", s.Collector, byID[s.Collector])
+		case sqlserver.StateDisabled:
+			fmt.Fprintf(w, "  [desligado] %s — %s\n", s.Collector, s.ErrorMessage)
+		default:
+			fmt.Fprintf(w, "  [FALHOU  ] %s — %s [%s]\n", s.Collector, s.ErrorMessage, s.ErrorCode)
+			if s.ErrorCode == sqlserver.CodePermissionDenied && code == exitOK {
+				code = exitPermission
+			} else if code == exitOK {
+				code = exitFailure
+			}
+		}
+	}
+	return code
+}

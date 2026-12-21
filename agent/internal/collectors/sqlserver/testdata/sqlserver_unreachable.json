@@ -1,0 +1,4 @@
+{
+  "description": "Instância fora do ar: toda consulta falha na conexão.",
+  "results": { "*": { "network": true } }
+}

@@ -1,0 +1,312 @@
+package sqlserver_test
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"advisor/agent/internal/buffer"
+	"advisor/agent/internal/collectors/sqlserver"
+	"advisor/agent/internal/collectors/sqlserver/sqlservertest"
+	"advisor/agent/internal/payload"
+)
+
+const ref = "0b6f2c1e-6f7a-4c8e-9a51-3d2f4b5c6d7e"
+
+var t0 = time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+
+func newCollector(t *testing.T, fixture string, logs *bytes.Buffer) (*sqlserver.Collector, *sqlservertest.Replay) {
+	t.Helper()
+	r, err := sqlservertest.Load("testdata/" + fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if logs == nil {
+		logs = &bytes.Buffer{}
+	}
+	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	c, err := sqlserver.New(sqlserver.Options{InstanceRef: ref, Querier: r, Log: log, Now: func() time.Time { return t0 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, r
+}
+
+// find devolve o valor da amostra (nome + rótulos) num conjunto de itens.
+func find(t *testing.T, items []payload.TelemetryItem, collector, name string, labels map[string]string) float64 {
+	t.Helper()
+	for _, it := range items {
+		if it.Collector != collector {
+			continue
+		}
+		for _, m := range it.Metrics {
+			if m.Name == name && sameLabels(m.Labels, labels) {
+				return m.Value
+			}
+		}
+	}
+	t.Fatalf("amostra %s %v não encontrada em %s", name, labels, collector)
+	return 0
+}
+
+func has(items []payload.TelemetryItem, collector, name string) bool {
+	for _, it := range items {
+		if it.Collector == collector {
+			for _, m := range it.Metrics {
+				if m.Name == name {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func sameLabels(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range b {
+		if a[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+func db(name string) map[string]string { return map[string]string{"database": name} }
+
+func TestCollectFastSQLServer2019(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver2019_ok.json", nil)
+	items := c.CollectFast(context.Background())
+	assertCatalog(t, items)
+
+	want := map[string]bool{"sqlserver.instance": true, "sqlserver.sessions": true, "sqlserver.waits": true, "sqlserver.locks": true, "sqlserver.deadlocks": true}
+	if len(items) != len(want) {
+		t.Fatalf("itens: %d, esperados %d", len(items), len(want))
+	}
+	for _, it := range items {
+		if !want[it.Collector] {
+			t.Errorf("coletor inesperado %s", it.Collector)
+		}
+		if it.InstanceRef != ref || !it.CollectedAt.Equal(t0) {
+			t.Errorf("%s: instanceRef/collectedAt errados: %s %s", it.Collector, it.InstanceRef, it.CollectedAt)
+		}
+		if find(t, items, it.Collector, "db_collector_up", nil) != 1 {
+			t.Errorf("%s: db_collector_up deveria ser 1", it.Collector)
+		}
+	}
+	checks := []struct {
+		collector, metric string
+		labels            map[string]string
+		want              float64
+	}{
+		{"sqlserver.instance", "db_up", nil, 1},
+		{"sqlserver.sessions", "db_connections_total", nil, 23},
+		{"sqlserver.sessions", "db_connections_max", nil, 32767},
+		{"sqlserver.sessions", "db_active_sessions", db("app"), 4},
+		{"sqlserver.sessions", "db_active_sessions", db("tempdb"), 0},
+		{"sqlserver.locks", "db_blocked_sessions", db("app"), 2},
+		{"sqlserver.locks", "db_blocked_sessions", db("master"), 0},
+		{"sqlserver.deadlocks", "db_deadlocks_total", nil, 7},
+		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "lock"}, 6000},
+		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "buffer_io"}, 12000},
+		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "tran_log_io"}, 8000},
+		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "cpu"}, 3000},
+		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "parallelism"}, 8000},
+		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "network_io"}, 900},
+		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "other"}, 7},
+	}
+	for _, k := range checks {
+		if got := find(t, items, k.collector, k.metric, k.labels); got != k.want {
+			t.Errorf("%s %v = %v, esperado %v", k.metric, k.labels, got, k.want)
+		}
+	}
+	// As esperas ociosas (LAZYWRITER_SLEEP, SLEEP_TASK, XE_TIMER_EVENT) não viram métrica.
+	for _, it := range items {
+		if it.Collector != "sqlserver.waits" {
+			continue
+		}
+		if n := len(it.Metrics); n != 8 { // 7 classes + db_collector_up
+			t.Errorf("waits: %d amostras, esperadas 8", n)
+		}
+	}
+	caps := c.Capabilities()
+	if caps == nil || caps.Version.Major != 15 || len(caps.QueryStoreDatabases()) != 1 || len(caps.MissingPermissions()) != 0 {
+		t.Fatalf("capacidades: %+v", caps)
+	}
+}
+
+func TestCollectSlowQueryStoreDelta(t *testing.T) {
+	var logs bytes.Buffer
+	c, r := newCollector(t, "sqlserver2019_ok.json", &logs)
+	ctx := context.Background()
+	c.CollectFast(ctx)
+
+	first := c.CollectSlow(ctx)
+	assertCatalog(t, first)
+	if find(t, first, "sqlserver.database_size", "db_database_size_bytes", db("app")) != 5368709120 {
+		t.Error("tamanho do banco app")
+	}
+	if find(t, first, "sqlserver.database_size", "db_io_read_bytes_total", db("app")) != 987654321 {
+		t.Error("bytes lidos do banco app")
+	}
+	if find(t, first, "sqlserver.database_size", "db_io_write_bytes_total", db("legado")) != 0 {
+		t.Error("bytes escritos do banco legado")
+	}
+	// Primeira leitura do Query Store: sem base de comparação, nenhuma média (nada inventado).
+	if has(first, "sqlserver.query_store", "db_query_duration_ms") {
+		t.Error("a primeira coleta do Query Store não deveria ter média")
+	}
+	if find(t, first, "sqlserver.query_store", "db_collector_up", nil) != 1 {
+		t.Error("query_store deveria estar ok")
+	}
+
+	second := c.CollectSlow(ctx)
+	// Execuções novas: intervalo 42 (+300 exec, +6 s) e 43 (+100 exec, +5 s) → 11 s / 400 = 27,5 ms.
+	if got := find(t, second, "sqlserver.query_store", "db_query_duration_ms", db("app")); math.Abs(got-27.5) > 1e-9 {
+		t.Errorf("db_query_duration_ms = %v, esperado 27.5", got)
+	}
+	// Banco legado tem Query Store ligado, mas o login não tem acesso: nunca é consultado.
+	if n := r.Calls("sqlserver.query_store@legado"); n != 0 {
+		t.Errorf("banco sem acesso consultado %d vez(es)", n)
+	}
+	if n := r.Calls("sqlserver.query_store@app"); n != 2 {
+		t.Errorf("Query Store do app consultado %d vez(es), esperado 2", n)
+	}
+
+	// Deadlock novo no system_health entre duas coletas: aviso no log, sem texto de SQL.
+	c.CollectFast(ctx)
+	if !strings.Contains(logs.String(), "deadlock registrado pela sessão system_health") {
+		t.Errorf("deveria registrar o deadlock novo no log: %s", logs.String())
+	}
+}
+
+func TestMissingPermissionsSQLServer2025(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver2025_missing_permissions.json", nil)
+	items := c.CollectFast(context.Background())
+	assertCatalog(t, items)
+	caps := c.Capabilities()
+	if caps == nil {
+		t.Fatal("sem capacidades")
+	}
+	got := sqlserver.GrantStatements(caps.Login, caps.MissingPermissions())
+	want := []string{
+		"GRANT VIEW SERVER PERFORMANCE STATE TO [monitor]]teste];",
+		"GRANT CONNECT ANY DATABASE TO [monitor]]teste];",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("GRANTs:\n%s\nesperado:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if find(t, items, "sqlserver.instance", "db_up", nil) != 1 {
+		t.Error("a instância respondeu: db_up = 1")
+	}
+	for _, id := range sqlserver.FastCollectors {
+		if find(t, items, id, "db_collector_up", nil) != 0 {
+			t.Errorf("%s deveria falhar", id)
+		}
+	}
+	for _, s := range c.Statuses() {
+		if s.Collector == "sqlserver.sessions" && (s.State != sqlserver.StateError || s.ErrorCode != sqlserver.CodePermissionDenied) {
+			t.Errorf("status de sessions: %+v", s)
+		}
+	}
+	// Sem acesso a nenhum banco com Query Store: coletor desligado, sem item.
+	slow := c.CollectSlow(context.Background())
+	if has(slow, "sqlserver.query_store", "db_collector_up") {
+		t.Error("query_store sem banco acessível não deveria gerar item")
+	}
+}
+
+func TestUnsupportedVersionDisablesCollection(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver2016_unsupported.json", nil)
+	items := c.CollectFast(context.Background())
+	if len(items) != 1 || items[0].Collector != "sqlserver.instance" {
+		t.Fatalf("só o item da instância era esperado: %+v", items)
+	}
+	if find(t, items, "sqlserver.instance", "db_up", nil) != 1 || find(t, items, "sqlserver.instance", "db_collector_up", nil) != 0 {
+		t.Error("versão antiga: db_up = 1 e db_collector_up = 0")
+	}
+	if len(c.CollectSlow(context.Background())) != 0 {
+		t.Error("coleta lenta deveria ficar desligada")
+	}
+	for _, s := range c.Statuses() {
+		if s.Collector != sqlserver.CollectorInstance && s.State != sqlserver.StateDisabled {
+			t.Errorf("%s deveria estar desligado: %+v", s.Collector, s)
+		}
+	}
+}
+
+func TestUnreachableInstance(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver_unreachable.json", nil)
+	items := c.CollectFast(context.Background())
+	if len(items) != 1 {
+		t.Fatalf("instância fora: só o item da instância, veio %d", len(items))
+	}
+	if find(t, items, "sqlserver.instance", "db_up", nil) != 0 {
+		t.Error("db_up deveria ser 0")
+	}
+	if got := c.CollectSlow(context.Background()); len(got) != 0 {
+		t.Errorf("coleta lenta com a instância fora: %d itens", len(got))
+	}
+	st := c.Statuses()
+	for _, s := range st {
+		if s.Collector == sqlserver.CollectorInstance && s.ErrorCode != sqlserver.CodeConnection {
+			t.Errorf("código: %+v", s)
+		}
+	}
+}
+
+type sink struct{ items []buffer.Item }
+
+func (s *sink) Enqueue(_ context.Context, it buffer.Item) (int, error) {
+	s.items = append(s.items, it)
+	return 0, nil
+}
+
+func TestTasksEnqueueTelemetryBatches(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver2019_ok.json", nil)
+	var s sink
+	tasks := c.Tasks(&s, "1.2.3", 30*time.Second)
+	if len(tasks) != 2 || tasks[0].Interval != 30*time.Second || tasks[1].Interval != sqlserver.MinSlowInterval {
+		t.Fatalf("tarefas: %+v", tasks)
+	}
+	if tasks[0].Name == tasks[1].Name || !strings.Contains(tasks[0].Name, ref) {
+		t.Fatalf("nomes: %s %s", tasks[0].Name, tasks[1].Name)
+	}
+	for _, task := range tasks {
+		if err := task.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(s.items) != 2 {
+		t.Fatalf("lotes: %d", len(s.items))
+	}
+	for _, it := range s.items {
+		if it.Kind != "telemetry" || it.ContentEncoding != "gzip" {
+			t.Fatalf("item: %+v", it)
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(it.Body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(zr)
+		var b payload.TelemetryBatch
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&b); err != nil {
+			t.Fatal(err)
+		}
+		if b.SchemaVersion != 1 || b.AgentVersion != "1.2.3" || b.ID != it.ID || len(b.Items) == 0 {
+			t.Fatalf("lote: %+v", b)
+		}
+		assertCatalog(t, b.Items)
+	}
+}
