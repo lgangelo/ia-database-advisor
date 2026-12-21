@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { api } from '@/lib/api';
 import { ROLE_LABELS, canManageMembers } from '@/lib/roles';
+import { inviteSkippedKey, inviteStepState } from '@/lib/workspace';
 
 /**
  * Visão geral da organização. Servidores e diagnósticos ainda não existem: aparecem como
@@ -13,9 +14,11 @@ import { ROLE_LABELS, canManageMembers } from '@/lib/roles';
 export function Overview() {
   const { org } = useWorkspace();
   const [members, setMembers] = useState<number | null>(null);
+  const [skipped, setSkipped] = useState(false);
 
   useEffect(() => {
     if (!org) return;
+    setSkipped(localStorage.getItem(inviteSkippedKey(org.id)) === '1');
     api
       .get<Page<Member>>(`/orgs/${encodeURIComponent(org.id)}/members?limit=100`)
       .then((res) => setMembers(res.items.length))
@@ -25,7 +28,13 @@ export function Overview() {
   if (!org) return null;
   const base = `/orgs/${encodeURIComponent(org.id)}`;
   const manage = canManageMembers(org.role);
-  const teamInvited = members !== null && members > 1;
+  const invite = inviteStepState(members, skipped);
+
+  function inviteLater() {
+    if (!org) return;
+    localStorage.setItem(inviteSkippedKey(org.id), '1');
+    setSkipped(true);
+  }
 
   return (
     <>
@@ -71,19 +80,35 @@ export function Overview() {
               <span className="muted">O espaço da sua empresa está pronto.</span>
             </span>
           </li>
-          <li className={teamInvited ? 'is-done' : undefined}>
+          <li
+            className={
+              invite === 'done' ? 'is-done' : invite === 'skipped' ? 'is-skipped' : undefined
+            }
+          >
             <span className="check" aria-hidden="true">
-              {teamInvited ? '✓' : '2'}
+              {invite === 'done' ? '✓' : invite === 'skipped' ? '–' : '2'}
             </span>
             <span>
               <strong>Convidar a equipe</strong>
               <span className="muted">
-                DBAs, desenvolvedores e gestores, cada um com o papel certo.
+                {invite === 'skipped'
+                  ? 'Deixado para depois. Dá para convidar a qualquer momento em Membros.'
+                  : 'DBAs, desenvolvedores e gestores, cada um com o papel certo. Opcional.'}
               </span>
             </span>
-            {manage && !teamInvited && (
+            {manage && invite === 'pending' && (
+              <span className="checklist-actions">
+                <button type="button" className="secondary" onClick={inviteLater}>
+                  Fazer depois
+                </button>
+                <a className="button-link" href={`${base}/membros#convidar`}>
+                  Convidar
+                </a>
+              </span>
+            )}
+            {manage && invite === 'skipped' && (
               <a className="button-link" href={`${base}/membros#convidar`}>
-                Convidar
+                Convidar agora
               </a>
             )}
           </li>

@@ -3,7 +3,14 @@ import { ApiClient, ApiError, errorMessage, safeNext } from '@/lib/api';
 import { deviceLabel } from '@/lib/device';
 import type { MeResponse, Role } from '@advisor/contracts';
 import { assignableRoles, canManageMembers } from '@/lib/roles';
-import { activeNav, auditActionLabel, orgNav, pickCurrentOrg } from '@/lib/workspace';
+import {
+  activeNav,
+  auditActionLabel,
+  inviteSkippedKey,
+  inviteStepState,
+  orgNav,
+  pickCurrentOrg,
+} from '@/lib/workspace';
 
 function jsonResponse(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -236,5 +243,15 @@ describe('navegação do app', () => {
   it('ações da auditoria em português; desconhecida aparece como veio', () => {
     expect(auditActionLabel('organization.created')).toBe('Organização criada');
     expect(auditActionLabel('x.y')).toBe('x.y');
+  });
+});
+
+describe('passo "Convidar a equipe"', () => {
+  it('não bloqueia: pode ficar para depois e conta como feito com mais de um membro', () => {
+    expect(inviteStepState(1, false)).toBe('pending');
+    expect(inviteStepState(1, true)).toBe('skipped');
+    expect(inviteStepState(null, true)).toBe('skipped');
+    expect(inviteStepState(2, true)).toBe('done');
+    expect(inviteSkippedKey('org-1')).not.toBe(inviteSkippedKey('org-2'));
   });
 });

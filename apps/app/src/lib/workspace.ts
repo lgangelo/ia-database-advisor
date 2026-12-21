@@ -67,3 +67,19 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 export function auditActionLabel(action: string): string {
   return AUDIT_ACTION_LABELS[action] ?? action;
 }
+
+/** Chave (por organização) de quem escolheu convidar a equipe depois. */
+export function inviteSkippedKey(orgId: string): string {
+  return `adv:convite-depois:${orgId}`;
+}
+
+export type InviteStep = 'done' | 'skipped' | 'pending';
+
+/**
+ * Passo "Convidar a equipe" da visão geral. Não é pré-requisito de nada: pode ser deixado
+ * para depois, e conta como feito assim que houver mais alguém na organização.
+ */
+export function inviteStepState(memberCount: number | null, skipped: boolean): InviteStep {
+  if (memberCount !== null && memberCount > 1) return 'done';
+  return skipped ? 'skipped' : 'pending';
+}
