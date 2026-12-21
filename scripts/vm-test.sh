@@ -524,17 +524,19 @@ agent_flow() {
     { echo "comando de instalação inesperado: ${enrollment//$etoken/aet_***}"; return 1; }
   echo "pré-cadastro: agente $agent, comando gerado (instalador marcado como indisponível)"
 
-  # 2. Enrollment: troca o token de uso único pela credencial; segunda tentativa é recusada.
-  local enroll_body='{"schemaVersion":1,"enrollmentToken":"'"$etoken"'","agent":{"hostname":"vm-test","os":"linux","arch":"amd64","version":"0.0.0-vm"}}'
-  local enrolled secret code
-  enrolled="$(curl -fsS --resolve "app.localhost:${port}:${host}" -H 'Content-Type: application/json' \
-    -X POST "$origin/agent/v1/enroll" -d "$enroll_body")" || { echo "enroll falhou"; return 1; }
+  # 2. Enrollment: troca o token de uso único pela credencial. O reuso do token (que revoga a
+  # credencial emitida) fica no fim, com um segundo agente: este segue válido para os próximos passos.
+  enroll() {
+    curl -sS -w '\n%{http_code}' --resolve "app.localhost:${port}:${host}" -H 'Content-Type: application/json' \
+      -X POST "$origin/agent/v1/enroll" \
+      -d '{"schemaVersion":1,"enrollmentToken":"'"$1"'","agent":{"hostname":"vm-test","os":"linux","arch":"amd64","version":"0.0.0-vm"}}'
+  }
+  local enrolled secret
+  enrolled="$(enroll "$etoken")"
+  [[ "${enrolled##*$'\n'}" == 201 ]] || { echo "enroll falhou: ${enrolled##*$'\n'}"; return 1; }
   secret="$(json secret <<<"$enrolled")"
   [[ ${#secret} -eq 43 ]] || { echo "credencial não recebida"; return 1; }
-  code="$(curl -sS -o /dev/null -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -H 'Content-Type: application/json' \
-    -X POST "$origin/agent/v1/enroll" -d "$enroll_body")"
-  echo "enrollment ok; reuso do mesmo token → $code (esperado 401)"
-  [[ "$code" == "401" ]] || return 1
+  echo "enrollment ok"
 
   # Requisição assinada: agent_req <MÉTODO> <caminho> [corpo] → imprime "<status> <corpo>".
   local bodyfile out; bodyfile="$(mktemp)"; out="$(mktemp)"
@@ -582,6 +584,24 @@ agent_flow() {
   [[ "$series" == *"\"agent_id\":\"$agent\""* && "$series" == *'"engine":"postgresql"'* ]] ||
     { echo "série não encontrada no VictoriaMetrics: $series"; return 1; }
   echo "VictoriaMetrics: série com organization_id, agent_id, instance_id e engine injetados"
+
+  # 6. Reuso do token, com um segundo agente: a segunda tentativa é recusada e revoga a credencial
+  # emitida na primeira (quem reusa pode ser quem copiou o comando). O agente principal não é afetado.
+  local agent2 tok2 enr2 secret2
+  agent2="$("${w[@]}" -X POST "$base/orgs/$org/agents" -d '{"name":"Servidor VM reuso","os":"linux"}' | json id)"
+  tok2="$("${w[@]}" -X POST "$base/orgs/$org/agents/$agent2/enrollments" | json enrollmentToken)"
+  [[ -n "$agent2" && "$tok2" == aet_* ]] || { echo "falha no pré-cadastro do segundo agente"; return 1; }
+  enr2="$(enroll "$tok2")"; secret2="$(json secret <<<"$enr2")"
+  [[ "${enr2##*$'\n'}" == 201 && ${#secret2} -eq 43 ]] || { echo "enroll do segundo agente falhou"; return 1; }
+  r="$(agent=$agent2 secret=$secret2 agent_req POST /agent/v1/heartbeat "$hb")"
+  [[ "$r" == 200* ]] || { echo "heartbeat do segundo agente: $r"; return 1; }
+  enr2="$(enroll "$tok2")"
+  [[ "${enr2##*$'\n'}" == 401 ]] || { echo "reuso do token: ${enr2##*$'\n'} (esperado 401)"; return 1; }
+  r="$(agent=$agent2 secret=$secret2 agent_req POST /agent/v1/heartbeat "$hb")"
+  [[ "$r" == 401* && "$r" == *AGENT_REVOKED* ]] || { echo "após o reuso, heartbeat: $r (esperado 401 AGENT_REVOKED)"; return 1; }
+  r="$(agent_req POST /agent/v1/heartbeat "$hb")"
+  [[ "$r" == 200* ]] || { echo "agente principal afetado pelo reuso do outro: $r"; return 1; }
+  echo "reuso do token → 401 e a credencial do segundo agente revogada (AGENT_REVOKED); agente principal segue ativo"
 
   # Contexto para os passos seguintes (diagnósticos e revogação), que usam o mesmo agente.
   AF=("$base" "$origin" "$port" "$host" "$jar" "$csrf" "$org" "$agent" "$inst" "$secret" "$bodyfile" "$out" "$hb")
@@ -697,14 +717,19 @@ agent_go_e2e() {
   # telemetria; a série precisa aparecer no VictoriaMetrics. Sem coletores ainda (E09-10): o teste
   # Go grava o lote no buffer como um coletor faria.
   go_agent_setup e2e || return 1
-  # O token vai por variável de ambiente (nunca na linha de comando do contêiner).
+  # O token vai por variável de ambiente (nunca na linha de comando do contêiner). Saída completa
+  # num arquivo: no sucesso, só o resumo; na falha, tudo (inclusive o log do agente que o teste
+  # imprime), para mostrar o motivo.
+  local gout rc=0; gout="$(mktemp)"
   git archive --format=tar HEAD agent packages/contracts/fixtures/agent | ADVISOR_E2E_TOKEN="$GA_TOKEN" docker run --rm -i \
     --network host --add-host "app.localhost:${GA_IP}" \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local -e ADVISOR_E2E_TOKEN \
     -e ADVISOR_E2E_URL="$GA_URL" -e ADVISOR_E2E_AGENT_ID="$GA_AGENT" -e ADVISOR_E2E_INSTANCE="$GA_INST" \
     "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x && cd agent
-    go test -count=1 -tags e2e -v -run TestAgentAgainstPlatform ./e2e/' | grep -E '^(=== RUN|--- |E2E_RESULT|PASS|FAIL|ok|\s+e2e_test)' || return 1
+    go test -count=1 -tags e2e -v -run TestAgentAgainstPlatform ./e2e/' >"$gout" 2>&1 || rc=1
+  if [[ $rc -ne 0 ]]; then cat "$gout"; rm -f "$gout"; return 1; fi
+  grep -E '^(=== RUN|--- |E2E_RESULT|PASS|FAIL|ok|\s+e2e_test)' "$gout"; rm -f "$gout"
 
   # Série entregue pelo agente Go, com os rótulos que a API injeta.
   local series="" q _
@@ -717,6 +742,8 @@ agent_go_e2e() {
   [[ "$series" == *"\"agent_id\":\"$GA_AGENT\""* && "$series" == *"\"instance_id\":\"$GA_INST\""* && "$series" == *'"database":"go-e2e"'* ]] ||
     { echo "série do agente Go não encontrada no VictoriaMetrics: $series"; return 1; }
   echo "VictoriaMetrics: série do agente Go com organization_id, agent_id e instance_id"
+  # O teste termina reusando o token, o que revoga a credencial; o status do agente no app vem do
+  # último heartbeat aceito, então ele ainda aparece online.
   go_agent_online || return 1
   echo "agente Go online no app"
 }
@@ -727,7 +754,8 @@ agent_installer_linux() {
   # release na VM (ADR-0006), então o
   # instalador confere só o checksum e mostra a faixa de desenvolvimento. O modo required (chave
   # descartável) é testado no pnpm verify (scripts/signing). Sem systemd no contêiner: --no-start,
-  # unit conferida como arquivo e agente rodado como o usuário do serviço.
+  # unit conferida como arquivo e agente rodado como o usuário do serviço; sem --no-start o
+  # instalador recusa (passo 2c).
   go_agent_setup instalador || return 1
   local rel; rel="$(mktemp -d)"; mkdir -p "$rel/dist" "$rel/out" "$rel/raw"
   git show HEAD:agent/installer/install.sh >"$rel/raw/install.sh"
@@ -774,16 +802,27 @@ agent_installer_linux() {
     grep -q "só instala de file://, localhost ou \*.localhost" /tmp/remote.log
     if id advisor-agent >/dev/null 2>&1; then echo "usuário criado por pacote dev recusado"; exit 1; fi
     echo "pacote dev: exige ADVISOR_ALLOW_DEV_SIGNING=1 e só instala de file:// ou localhost"
+    # 2c. Sem systemd ativo (este contêiner) e sem --no-start: recusa antes de criar o usuário ou
+    # gastar o token.
+    if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///release >/tmp/nosd.log 2>&1; then
+      echo "instalou sem systemd e sem --no-start"; exit 1; fi
+    grep -q "systemd não está ativo nesta máquina" /tmp/nosd.log
+    if id advisor-agent >/dev/null 2>&1; then echo "usuário criado sem systemd"; exit 1; fi
+    echo "sem systemd: exige --no-start e recusa antes de tudo (token não gasto)"
     # 3. Instalação, com o token pela entrada padrão (--token-stdin).
     printf "%s\n" "$T" | bash /release/install.sh --token-stdin --url "$URL" --download-url file:///release --no-start >/tmp/inst.log 2>&1 ||
       { cat /tmp/inst.log; exit 1; }
     grep -q "MODO DE DESENVOLVIMENTO" /tmp/inst.log
+    grep -q "systemd não está ativo: a unit será gravada" /tmp/inst.log
     if grep -qF "$T" /tmp/inst.log; then echo "token apareceu na saída do instalador"; exit 1; fi
     [[ "$(getent passwd advisor-agent | cut -d: -f7)" == */nologin ]]
     [[ "$(stat -c "%U %a" /var/lib/advisor-agent)" == "advisor-agent 700" ]]
     [[ "$(stat -c "%U %a" /var/lib/advisor-agent/identity.json)" == "advisor-agent 600" ]]
     [[ "$(stat -c "%U:%G %a" /etc/advisor-agent/agent.json)" == "root:advisor-agent 640" ]]
     [[ "$(stat -c "%U %a" /opt/advisor-agent/bin/advisor-agent)" == "root 755" ]]
+    [[ "$(stat -c "%U %a" /etc/systemd/system/advisor-agent.service)" == "root 644" ]]
+    runuser -u advisor-agent -- /opt/advisor-agent/bin/advisor-agent -check-config -config /etc/advisor-agent/agent.json >/dev/null ||
+      { echo "-check-config falhou como advisor-agent"; exit 1; }
     grep -q "^User=advisor-agent$" /etc/systemd/system/advisor-agent.service
     grep -q "^ProtectSystem=strict$" /etc/systemd/system/advisor-agent.service
     for d in ProtectProc=invisible SystemCallFilter=@system-service RestrictNamespaces=yes ProtectClock=yes ProtectHostname=yes; do
@@ -808,6 +847,7 @@ agent_installer_linux() {
     bash /release/install.sh --uninstall --purge >/dev/null
     if id advisor-agent >/dev/null 2>&1; then echo "usuário não removido"; exit 1; fi
     [[ ! -e /opt/advisor-agent && ! -e /var/lib/advisor-agent && ! -e /etc/advisor-agent ]]
+    [[ ! -e /etc/systemd/system/advisor-agent.service ]] || { echo "unit ficou após --uninstall"; exit 1; }
     echo "reinstalação mantém a credencial; --uninstall --purge remove usuário, binário e dados"' || rc=1
   docker run --rm -v "$rel:/r" "$GO_IMAGE" rm -rf /r/dist /r/out >/dev/null 2>&1 || true
   rm -rf "$rel"

@@ -6,7 +6,7 @@
 // Ainda não há coletores (E09-10): o teste grava um lote de telemetria no buffer, como um
 // coletor faria, e confere que o binário real o entrega. O resto é o caminho de produção:
 // enroll com token de uso único → identity.json 0600 → heartbeat assinado → config remota →
-// telemetria → parada com SIGTERM.
+// telemetria → parada com SIGTERM → reuso do token revoga a credencial (o agente registra isso).
 //
 // Variáveis: ADVISOR_E2E_URL (ex.: http://app.localhost:8080), ADVISOR_E2E_TOKEN (aet_…),
 // ADVISOR_E2E_AGENT_ID (o agente pré-cadastrado), ADVISOR_E2E_INSTANCE (instanceRef).
@@ -97,13 +97,6 @@ func TestAgentAgainstPlatform(t *testing.T) {
 	}
 	t.Logf("enroll: %s", strings.TrimSpace(string(enrollOut)))
 
-	// O mesmo token não vale duas vezes.
-	again := exec.Command(bin, "enroll", "-config", cfgPath, "-token", token)
-	againOut, err := again.CombinedOutput()
-	if code := again.ProcessState.ExitCode(); err == nil || code != 1 || !strings.Contains(string(againOut), "já usado") {
-		t.Fatalf("reuso do token: código %d\n%s", code, againOut)
-	}
-
 	// 2. Um lote no buffer, como um coletor gravaria (coletores chegam com E09-10).
 	now := time.Now()
 	batch, err := payload.NewTelemetryBatch(now, "0.0.0-e2e", []payload.TelemetryItem{{
@@ -160,14 +153,14 @@ func TestAgentAgainstPlatform(t *testing.T) {
 		t.Fatalf("agente não parou em 30 s\n%s", logs.String())
 	}
 	out := logs.String()
-	if !containsAll(out, append(want, "agente parado")) {
-		t.Fatalf("logs sem %v:\n%s", want, out)
+	if missing := missingFrom(out, append(want, "agente parado")); len(missing) > 0 {
+		t.Fatalf("logs sem %q\n--- log completo do agente ---\n%s--- fim do log ---", missing, out)
 	}
 	if strings.Contains(out, secret) {
 		t.Fatal("segredo apareceu no log do agente")
 	}
 	if strings.Contains(out, `"level":"ERROR"`) {
-		t.Fatalf("erro no log do agente:\n%s", out)
+		t.Fatalf("erro no log do agente\n--- log completo do agente ---\n%s--- fim do log ---", out)
 	}
 
 	// O lote saiu do buffer.
@@ -180,15 +173,50 @@ func TestAgentAgainstPlatform(t *testing.T) {
 	if st.Items != 0 {
 		t.Fatalf("buffer ainda com %d lotes", st.Items)
 	}
+
+	// 4. O mesmo token não vale duas vezes, e o reuso revoga a credencial emitida no primeiro uso
+	// (quem reusa pode ter copiado o comando). Por isso fica no fim: o agente seguinte é recusado.
+	again := exec.Command(bin, "enroll", "-config", cfgPath, "-token", token)
+	againOut, err := again.CombinedOutput()
+	if code := again.ProcessState.ExitCode(); err == nil || code != 1 || !strings.Contains(string(againOut), "já usado") {
+		t.Fatalf("reuso do token: código %d\n%s", code, againOut)
+	}
+	var revoked syncBuf
+	rerun := exec.Command(bin, "-config", cfgPath)
+	rerun.Stdout, rerun.Stderr = &revoked, &revoked
+	if err := rerun.Start(); err != nil {
+		t.Fatal(err)
+	}
+	const revokedMsg = "agente revogado no app"
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if strings.Contains(revoked.String(), revokedMsg) {
+			break
+		}
+	}
+	_ = rerun.Process.Signal(syscall.SIGTERM)
+	waitDone := make(chan struct{})
+	go func() { _ = rerun.Wait(); close(waitDone) }()
+	select {
+	case <-waitDone:
+	case <-time.After(30 * time.Second):
+		_ = rerun.Process.Kill()
+	}
+	if out := revoked.String(); !strings.Contains(out, revokedMsg) {
+		t.Fatalf("após o reuso do token, o agente não registrou a revogação\n--- log completo do agente ---\n%s--- fim do log ---", out)
+	}
 	summary, _ := json.Marshal(map[string]any{"agentId": id.AgentID, "batchId": batch.ID})
 	fmt.Println("E2E_RESULT", string(summary))
 }
 
-func containsAll(s string, subs []string) bool {
+func containsAll(s string, subs []string) bool { return len(missingFrom(s, subs)) == 0 }
+
+// missingFrom devolve os trechos de subs que não aparecem em s.
+func missingFrom(s string, subs []string) []string {
+	var missing []string
 	for _, x := range subs {
 		if !strings.Contains(s, x) {
-			return false
+			missing = append(missing, x)
 		}
 	}
-	return true
+	return missing
 }
