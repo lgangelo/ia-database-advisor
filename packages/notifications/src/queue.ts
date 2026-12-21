@@ -1,5 +1,5 @@
 import { AppError } from '@advisor/core';
-import { EMAIL_QUEUE, emailJobSchema, type EmailJob } from '@advisor/contracts';
+import { EMAIL_QUEUE, emailJobSchema, type EmailJob, type EmailTemplate } from '@advisor/contracts';
 import type { JobsOptions, QueueOptions } from 'bullmq';
 
 export { EMAIL_QUEUE };
@@ -18,6 +18,33 @@ export const EMAIL_JOB_OPTIONS = {
   removeOnComplete: { age: 24 * 3600, count: 1_000 },
   removeOnFail: { age: 7 * 24 * 3600 },
 } as const satisfies JobsOptions;
+
+/**
+ * Templates cujo payload leva um link com token de uso único (verificação, redefinição de senha,
+ * convite). O job só existe no Redis enquanto é processado: concluído ou falho de vez, sai na
+ * hora. Na DLQ fica só o id do job e o template (`emailDeadLetterData`).
+ */
+export const LINK_TOKEN_TEMPLATES: ReadonlySet<EmailTemplate> = new Set<EmailTemplate>([
+  'email_verification',
+  'organization_invitation',
+  'password_reset',
+]);
+
+/** Opções de enfileiramento do template: links com token não ficam guardados no Redis. */
+export function emailJobOptions(template: EmailTemplate): JobsOptions {
+  return LINK_TOKEN_TEMPLATES.has(template)
+    ? { ...EMAIL_JOB_OPTIONS, removeOnComplete: true, removeOnFail: true }
+    : { ...EMAIL_JOB_OPTIONS };
+}
+
+/**
+ * O que a DLQ guarda de um job de e-mail: só o template. Destinatário e dados (com o link e seu
+ * token) ficam de fora; o id do job original já vai na própria entrada.
+ */
+export function emailDeadLetterData(data: unknown): { template: string | undefined } {
+  const template = (data as { template?: unknown } | null)?.template;
+  return { template: typeof template === 'string' ? template : undefined };
+}
 
 /**
  * Opções de conexão do BullMQ a partir de REDIS_URL. Produtores (api) e consumidores (worker)
@@ -56,7 +83,7 @@ export async function enqueueEmail(
     });
   }
   const added = await queue.add(parsed.data.template, parsed.data, {
-    ...EMAIL_JOB_OPTIONS,
+    ...emailJobOptions(parsed.data.template),
     ...opts,
   });
   return { jobId: added.id, job: parsed.data };

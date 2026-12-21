@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   EMAIL_DLQ,
   EMAIL_JOB_OPTIONS,
+  LINK_TOKEN_TEMPLATES,
+  emailDeadLetterData,
   EMAIL_QUEUE,
   enqueueEmail,
   escapeHtml,
@@ -130,6 +132,31 @@ describe('enqueueEmail', () => {
     expect(added[0]!.name).toBe('email_verification');
     expect(added[0]!.data.locale).toBe('pt-BR');
     expect(added[0]!.opts).toMatchObject({ attempts: 5, backoff: { type: 'exponential' } });
+  });
+
+  it('jobs com link de token saem do Redis assim que concluem ou falham de vez', async () => {
+    const { queue, added } = fakeQueue();
+    for (const [template, data] of [
+      ['email_verification', { name: 'Ana', verificationUrl: 'https://x.test/v#token=a' }],
+      ['password_reset', { name: 'Ana', resetUrl: 'https://x.test/r#token=b' }],
+      [
+        'organization_invitation',
+        { inviterName: 'Ana', organizationName: 'Org', invitationUrl: 'https://x.test/c#token=c' },
+      ],
+    ] as const) {
+      await enqueueEmail(queue, { template, to: 'ana@exemplo.test', data });
+      expect(LINK_TOKEN_TEMPLATES.has(template)).toBe(true);
+    }
+    for (const job of added) {
+      expect(job.opts).toMatchObject({ attempts: 5, removeOnComplete: true, removeOnFail: true });
+    }
+  });
+
+  it('emailDeadLetterData guarda só o template', () => {
+    expect(
+      emailDeadLetterData({ template: 'password_reset', to: 'a@b.c', data: { resetUrl: 'u' } }),
+    ).toEqual({ template: 'password_reset' });
+    expect(emailDeadLetterData(null)).toEqual({ template: undefined });
   });
 
   it('não enfileira job inválido e não ecoa os valores no erro', async () => {

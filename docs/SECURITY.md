@@ -105,6 +105,11 @@ Convites: 7 dias, token guardado só como hash, aceitos somente pelo e-mail conv
 - `recordAudit` **recusa** metadados cujo nome pareça segredo (`password`, `token`, `secret`, `hash`,
   `cookie`, `authorization`). Há teste que procura senhas e tokens no conteúdo gravado.
 - Logs da API em JSON (pino) com `requestId`; o log de acesso não registra corpo, cookies nem cabeçalhos sensíveis.
+  O log de erro 500 guarda só `type`, `message`, `code`, `constraint`, `table`, `schema`, `column` e
+  `stack`: `detail`, `where` e parâmetros dos erros do pg (com valores de linhas) ficam de fora.
+- Fila de e-mail: jobs com link de token (verificação, redefinição, convite) saem do Redis assim que
+  concluem ou falham de vez (`removeOnComplete`/`removeOnFail: true`); a DLQ guarda só o id do job e o
+  template, sem destinatário nem link.
 - Pendente: quem pode ler eventos de identidade sem organização (`organization_id` NULL) — hoje ninguém
   pelo app; será decidido junto com a tela de auditoria.
 

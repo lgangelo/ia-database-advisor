@@ -68,11 +68,16 @@ export function deadLetterJobId(originalJobId: string): string {
   return `dead-${originalJobId}`;
 }
 
-export interface DeadLetterOptions {
+export interface DeadLetterOptions<T = unknown> {
   queueName: string;
   dlq: DeadLetterQueue;
   logger: Logger;
   clock?: Clock;
+  /**
+   * O que a DLQ guarda do payload. Padrão: tudo. A fila de e-mail guarda só o template, porque
+   * o payload tem destinatário e link com token.
+   */
+  entryData?: (data: T) => unknown;
   /** Chamado depois de o job entrar na DLQ (métrica `advisor_queue_dead_lettered_total`). */
   onDeadLettered?: () => void;
 }
@@ -86,7 +91,7 @@ export interface DeadLetterOptions {
  */
 export function withDeadLetter<T, R>(
   handler: (job: JobLike<T>) => Promise<R>,
-  opts: DeadLetterOptions,
+  opts: DeadLetterOptions<T>,
 ): (job: JobLike<T>) => Promise<R> {
   return async (job) => {
     try {
@@ -94,6 +99,7 @@ export function withDeadLetter<T, R>(
     } catch (err) {
       if (!shouldDeadLetter(job, err)) throw err;
       const entry = deadLetterEntry(opts.queueName, job, err, opts.clock);
+      if (opts.entryData) entry.data = opts.entryData(job.data);
       try {
         await opts.dlq.add(job.name, entry, job.id ? { jobId: deadLetterJobId(job.id) } : {});
       } catch (dlqErr) {

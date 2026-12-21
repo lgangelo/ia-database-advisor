@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { Writable } from 'node:stream';
 import { AppError, createLogger, FixedClock } from '@advisor/core';
-import type { EmailMessage, EmailSender } from '@advisor/notifications';
+import { emailDeadLetterData, type EmailMessage, type EmailSender } from '@advisor/notifications';
 import { UnrecoverableError } from 'bullmq';
 import { describe, expect, it } from 'vitest';
 import { loadWorkerConfig } from './config';
@@ -138,6 +138,27 @@ describe('roteamento para a DLQ', () => {
     expect(added).toHaveLength(1);
     expect(added[0]!.opts).toEqual({ jobId: 'dead-42' });
     expect(added[0]!.data.reason.message).toBe('falhou de novo');
+  });
+
+  it('DLQ de e-mail guarda só o template e o id do job, sem destinatário nem link', async () => {
+    const { dlq, added } = fakeDlq();
+    const run = withDeadLetter(
+      async () => {
+        throw new Error('provedor recusou');
+      },
+      {
+        queueName: 'notifications.email',
+        dlq,
+        logger: silentLogger,
+        entryData: emailDeadLetterData,
+      },
+    );
+    await expect(run(job(4))).rejects.toThrow('provedor recusou');
+    expect(added[0]!.data.data).toEqual({ template: 'email_verification' });
+    expect(added[0]!.data.originalJobId).toBe('42');
+    const raw = JSON.stringify(added[0]);
+    expect(raw).not.toContain('token=abc');
+    expect(raw).not.toContain('ana@exemplo.test');
   });
 
   it('falha de validação vira UnrecoverableError (BullMQ não repete)', async () => {

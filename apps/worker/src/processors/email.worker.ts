@@ -1,6 +1,12 @@
 import type { Logger } from '@advisor/core';
 import type { QueueMetrics } from '@advisor/monitoring';
-import { EMAIL_DLQ, EMAIL_QUEUE, queueOptions, type EmailSender } from '@advisor/notifications';
+import {
+  EMAIL_DLQ,
+  EMAIL_QUEUE,
+  emailDeadLetterData,
+  queueOptions,
+  type EmailSender,
+} from '@advisor/notifications';
 import {
   Inject,
   Injectable,
@@ -52,6 +58,8 @@ export class EmailWorker
       queueName: EMAIL_QUEUE,
       dlq: this.dlq,
       logger: this.logger,
+      // Sem destinatário nem link com token na DLQ: só o template (e o id do job, na entrada).
+      entryData: emailDeadLetterData,
       onDeadLettered: () => this.metrics.jobDeadLettered(EMAIL_QUEUE),
     });
 

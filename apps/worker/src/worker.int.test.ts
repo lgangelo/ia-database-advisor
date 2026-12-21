@@ -92,7 +92,8 @@ describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', { timeout: 20_000 },
     expect(saved.to).toBe('ana@exemplo.test');
     expect(saved.subject).toBe('Confirme seu e-mail no AI Database Advisor');
     expect(saved.html).toContain('href="https://app.exemplo.test/verify?token=abc"');
-    await waitFor(async () => (await queue.getJobState(jobId!)) === 'completed');
+    // Link com token: o job concluído sai do Redis na hora (removeOnComplete: true).
+    await waitFor(async () => !(await queue.getJob(jobId!)));
   });
 
   it('job que sempre falha termina na DLQ após esgotar as tentativas', async () => {
@@ -112,9 +113,12 @@ describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', { timeout: 20_000 },
       attemptsMade: 3,
       reason: { message: 'provedor indisponível (simulado)', permanent: false },
     });
-    await waitFor(async () => (await queue.getJobState(jobId!)) === 'failed');
-    const original = await queue.getJob(jobId!);
-    expect(original?.attemptsMade).toBe(3);
+    // A DLQ guarda só o template: sem destinatário nem link com token.
+    expect(dead.data.data).toEqual({ template: 'email_verification' });
+    expect(JSON.stringify(dead.data)).not.toContain('token=def');
+    expect(JSON.stringify(dead.data)).not.toContain('falha@exemplo.test');
+    // E o job falho também sai da fila original (removeOnFail: true).
+    await waitFor(async () => !(await queue.getJob(jobId!)));
   });
 
   it('payload inválido vai direto para a DLQ, sem novas tentativas', async () => {
@@ -154,6 +158,7 @@ describe.skipIf(!redisUrl)('worker de e-mail (Redis real)', { timeout: 20_000 },
     await app!.close();
     app = undefined;
     expect(slowFinished).toContain('lento@exemplo.test');
-    expect(await queue.getJobState(jobId!)).toBe('completed');
+    // Concluído e já removido (removeOnComplete: true); se tivesse sido interrompido, estaria na fila.
+    expect(await queue.getJob(jobId!)).toBeFalsy();
   });
 });
