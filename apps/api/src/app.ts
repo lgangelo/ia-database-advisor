@@ -14,11 +14,16 @@ import {
 import { InstancesService } from '@advisor/instances';
 import {
   type CounterStore,
+  DASHBOARD_QUERY_MAX_RANGE_MS,
   IngestionService,
+  InstanceDashboardService,
   MemoryCounterStore,
   MemorySeriesLimiter,
+  MetricsQueryService,
+  type MetricsReader,
   type MetricsWriter,
   type SeriesLimiter,
+  VictoriaMetricsReader,
   VictoriaMetricsWriter,
 } from '@advisor/telemetry';
 import { OrganizationsService } from '@advisor/organizations';
@@ -39,6 +44,7 @@ import {
 } from './agents/agent-installer.controller';
 import { AgentsController } from './agents/agents.controller';
 import { FindingsController } from './findings/findings.controller';
+import { InstancesController } from './instances/instances.controller';
 import { agentRawBody } from './agents/raw-body';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
@@ -58,6 +64,7 @@ import { requestOriginGuard } from './http/request-origin';
 import { requestContext } from './http/request-context';
 import {
   AGENTS_SERVICE,
+  DASHBOARD_SERVICE,
   FINDINGS_SERVICE,
   AUTH_SERVICE,
   INGESTION_SERVICE,
@@ -95,6 +102,8 @@ export interface AppDeps {
   seriesLimiter?: SeriesLimiter;
   /** Lotes por agente por minuto (produção: Redis). Padrão: memória. */
   telemetryCounters?: CounterStore;
+  /** Leitura de métricas do dashboard. Padrão: VictoriaMetrics de VICTORIAMETRICS_URL (ou indisponível). */
+  metricsReader?: MetricsReader;
   /** Controllers/módulos extras (ex.: rotas de teste). */
   extraModules?: DynamicModule[];
 }
@@ -102,6 +111,13 @@ export interface AppDeps {
 /** Sem VICTORIAMETRICS_URL a ingestão responde 503 (o agente guarda o lote e tenta depois). */
 const unavailableWriter: MetricsWriter = {
   write: async () => {
+    throw new Error('VICTORIAMETRICS_URL não configurado');
+  },
+};
+
+/** Sem VICTORIAMETRICS_URL o dashboard responde 503 METRICS_UNAVAILABLE. */
+const unavailableReader: MetricsReader = {
+  exportRaw: async () => {
     throw new Error('VICTORIAMETRICS_URL não configurado');
   },
 };
@@ -142,7 +158,21 @@ function agentGatewayServices(deps: AppDeps) {
     counters: deps.telemetryCounters ?? new MemoryCounterStore(() => deps.clock.now().getTime()),
     series: deps.seriesLimiter ?? new MemorySeriesLimiter(),
   });
-  return { agents, instances, ingestion };
+  // Dashboard por banco (E10-03): só pelo MetricsQueryService (escopo de tenant, E10-02).
+  const dashboard = new InstanceDashboardService({
+    instances,
+    metrics: new MetricsQueryService({
+      pool: deps.pool,
+      reader:
+        deps.metricsReader ??
+        (config.VICTORIAMETRICS_URL
+          ? new VictoriaMetricsReader(config.VICTORIAMETRICS_URL)
+          : unavailableReader),
+      maxRangeMs: DASHBOARD_QUERY_MAX_RANGE_MS,
+    }),
+    clock: deps.clock,
+  });
+  return { agents, instances, ingestion, dashboard };
 }
 
 @Module({})
@@ -166,6 +196,7 @@ export class AppModule {
         AgentGatewayController,
         AgentInstallerController,
         FindingsController,
+        InstancesController,
       ],
       providers: [
         { provide: CONFIG, useValue: deps.config },
@@ -202,6 +233,7 @@ export class AppModule {
         { provide: AGENTS_SERVICE, useValue: gateway.agents },
         { provide: INSTANCES_SERVICE, useValue: gateway.instances },
         { provide: INGESTION_SERVICE, useValue: gateway.ingestion },
+        { provide: DASHBOARD_SERVICE, useValue: gateway.dashboard },
         { provide: FINDINGS_SERVICE, useValue: new FindingsService({ pool: deps.pool }) },
         TenantGuard,
         // Ordem importa: limite de taxa → CSRF → autenticação.

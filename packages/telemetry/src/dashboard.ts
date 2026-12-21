@@ -1,0 +1,307 @@
+import {
+  DASHBOARD_BUCKETS,
+  DASHBOARD_RANGES,
+  type DashboardPoint,
+  type DashboardRange,
+  type DashboardStat,
+  type DashboardTopItem,
+  type DatabaseInstance,
+  ErrorCodes,
+  type InstanceDashboard,
+  METRIC_CATALOG,
+  type MetricName,
+  type MetricUnit,
+} from '@advisor/contracts';
+import { AppError, type Clock, isAppError } from '@advisor/core';
+import type { MetricsQueryService, RawSeries } from './query.service';
+
+/**
+ * Dashboard por banco (E10-03, E10-06). Só lê pelo `MetricsQueryService` (escopo de tenant,
+ * E10-02); aqui ficam apenas contas sobre as amostras cruas: agrupar em intervalos, somar bancos,
+ * calcular aumento de contadores com reinício. Sem dado → null, nunca 0 inventado.
+ */
+
+export interface Buckets {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly stepMs: number;
+  readonly count: number;
+}
+
+export function makeBuckets(endMs: number, rangeMs: number, count = DASHBOARD_BUCKETS): Buckets {
+  const stepMs = Math.max(1000, Math.ceil(rangeMs / count / 1000) * 1000);
+  // Alinha o fim ao passo: o mesmo instante gera os mesmos intervalos (cache e comparação).
+  const alignedEnd = Math.ceil(endMs / stepMs) * stepMs;
+  return { startMs: alignedEnd - stepMs * count, endMs: alignedEnd, stepMs, count };
+}
+
+function bucketOf(b: Buckets, t: number): number {
+  if (t < b.startMs || t >= b.endMs) return -1;
+  return Math.floor((t - b.startMs) / b.stepMs);
+}
+
+const byTime = (s: RawSeries) => [...s.samples].sort((a, c) => a.t - c.t);
+
+/**
+ * Gauges somados entre séries (ex.: sessões de cada `database`): em cada intervalo, o último valor
+ * de cada série; o intervalo é null se nenhuma série teve amostra nele.
+ */
+export function gaugeBuckets(series: readonly RawSeries[], b: Buckets): (number | null)[] {
+  const out: (number | null)[] = Array.from({ length: b.count }, () => null);
+  for (const s of series) {
+    const last = new Map<number, number>();
+    for (const { t, v } of byTime(s)) {
+      const i = bucketOf(b, t);
+      if (i >= 0) last.set(i, v);
+    }
+    for (const [i, v] of last) out[i] = (out[i] ?? 0) + v;
+  }
+  return out;
+}
+
+/**
+ * Aumento de contadores por intervalo, somado entre séries. Queda de valor = reinício do
+ * contador: conta o valor novo inteiro (como `increase` do Prometheus). O aumento vai para o
+ * intervalo da amostra mais nova do par.
+ */
+export function counterIncreaseBuckets(
+  series: readonly RawSeries[],
+  b: Buckets,
+): (number | null)[] {
+  const out: (number | null)[] = Array.from({ length: b.count }, () => null);
+  for (const s of series) {
+    const samples = byTime(s);
+    for (let k = 1; k < samples.length; k++) {
+      const i = bucketOf(b, samples[k]!.t);
+      if (i < 0) continue;
+      const prev = samples[k - 1]!.v;
+      const cur = samples[k]!.v;
+      out[i] = (out[i] ?? 0) + (cur >= prev ? cur - prev : cur);
+    }
+  }
+  return out;
+}
+
+function sumNullable(values: readonly (number | null)[]): number | null {
+  let total: number | null = null;
+  for (const v of values) if (v !== null) total = (total ?? 0) + v;
+  return total;
+}
+
+function lastSampleAt(series: readonly RawSeries[]): string | null {
+  let max = -Infinity;
+  for (const s of series) for (const { t } of s.samples) if (t > max) max = t;
+  return Number.isFinite(max) ? new Date(max).toISOString() : null;
+}
+
+export function statOf(
+  values: readonly (number | null)[],
+  unit: MetricUnit,
+  series: readonly RawSeries[],
+): DashboardStat {
+  const withData = values.filter((v): v is number => v !== null);
+  return {
+    current: withData.length ? withData[withData.length - 1]! : null,
+    first: withData.length > 1 ? withData[0]! : null,
+    unit,
+    lastSampleAt: lastSampleAt(series),
+  };
+}
+
+function points(b: Buckets, values: readonly (number | null)[]): DashboardPoint[] {
+  return values.map((v, i) => [b.startMs + i * b.stepMs, v]);
+}
+
+function groupBy(series: readonly RawSeries[], label: string): Map<string, RawSeries[]> {
+  const out = new Map<string, RawSeries[]>();
+  for (const s of series) {
+    const key = s.labels[label] ?? '';
+    out.set(key, [...(out.get(key) ?? []), s]);
+  }
+  return out;
+}
+
+function latestValue(series: readonly RawSeries[]): { v: number; t: number } | null {
+  let best: { v: number; t: number } | null = null;
+  for (const s of series) for (const p of s.samples) if (!best || p.t > best.t) best = p;
+  return best;
+}
+
+const TOP = 5;
+const MAX_WAIT_CLASSES = 12;
+
+/** Monta o dashboard a partir das séries cruas da janela. Função pura (testável sem I/O). */
+export function buildInstanceDashboard(
+  instance: DatabaseInstance,
+  range: DashboardRange,
+  b: Buckets,
+  raw: readonly RawSeries[],
+  now: Date,
+): InstanceDashboard {
+  const of = (m: MetricName) => raw.filter((s) => s.metric === m && s.samples.length > 0);
+
+  const active = of('db_active_sessions');
+  const blocked = of('db_blocked_sessions');
+  const conns = of('db_connections_total');
+  const usable = of('db_connections_usable_max');
+  const activeB = gaugeBuckets(active, b);
+  const blockedB = gaugeBuckets(blocked, b);
+  const connsB = gaugeBuckets(conns, b);
+  const usableB = gaugeBuckets(usable, b);
+  // Uso só quando há limite (> 0): no SQL Server 0 quer dizer "sem limite configurado".
+  const usageB = connsB.map((c, i) => {
+    const max = usableB[i];
+    return c !== null && max !== null && max !== undefined && max > 0 ? c / max : null;
+  });
+
+  // Waits: aumento do contador por classe e intervalo, convertido para ms de espera por segundo.
+  const waitTotals: { cls: string; total: number; perBucket: (number | null)[] }[] = [];
+  for (const [cls, group] of groupBy(of('db_wait_duration_ms'), 'wait_class')) {
+    const perBucket = counterIncreaseBuckets(group, b);
+    const total = sumNullable(perBucket);
+    if (total !== null) waitTotals.push({ cls: cls || '(sem classe)', total, perBucket });
+  }
+  waitTotals.sort((x, y) => y.total - x.total || x.cls.localeCompare(y.cls));
+  const shown = waitTotals.slice(0, MAX_WAIT_CLASSES);
+  const cells: [number, number, number][] = [];
+  shown.forEach((w, ci) =>
+    w.perBucket.forEach((v, bi) => {
+      if (v !== null) cells.push([bi, ci, Math.round((v / (b.stepMs / 1000)) * 100) / 100]);
+    }),
+  );
+
+  const sizes: DashboardTopItem[] = [];
+  for (const [db, group] of groupBy(of('db_database_size_bytes'), 'database')) {
+    const last = latestValue(group);
+    if (last) sizes.push({ label: db || '(instância)', value: last.v });
+  }
+  sizes.sort((x, y) => y.value - x.value || x.label.localeCompare(y.label));
+
+  const collectors = [...groupBy(of('db_collector_up'), 'collector')]
+    .map(([collector, group]) => {
+      const last = latestValue(group);
+      const all = group.flatMap((s) => s.samples);
+      return {
+        collector: collector || '(sem nome)',
+        up: last ? last.v === 1 : null,
+        lastSampleAt: last ? new Date(last.t).toISOString() : null,
+        failures: all.filter((p) => p.v === 0).length,
+        samples: all.length,
+      };
+    })
+    .sort((x, y) => x.collector.localeCompare(y.collector));
+
+  const up = latestValue(of('db_up'));
+  const expected = METRIC_CATALOG.filter((m) => m.engines.includes(instance.engine)).map(
+    (m) => m.name,
+  );
+  const received = expected.filter((m) => of(m).length > 0);
+  const missing = expected.filter((m) => !received.includes(m));
+
+  return {
+    instance,
+    range: { key: range, startMs: b.startMs, endMs: b.endMs, stepMs: b.stepMs },
+    generatedAt: now.toISOString(),
+    hasData: raw.some((s) => s.samples.length > 0),
+    availability: {
+      up: up ? up.v === 1 : null,
+      lastSampleAt: up ? new Date(up.t).toISOString() : null,
+    },
+    stats: {
+      activeSessions: statOf(activeB, 'sessions', active),
+      blockedSessions: statOf(blockedB, 'sessions', blocked),
+      connections: statOf(connsB, 'connections', conns),
+      connectionsUsableMax: statOf(usableB, 'connections', usable),
+      connectionUsage: statOf(usageB, 'ratio', [...conns, ...usable]),
+      cacheHitRatio: statOf(
+        gaugeBuckets(of('db_cache_hit_ratio'), b),
+        'ratio',
+        of('db_cache_hit_ratio'),
+      ),
+      cpuUsage: statOf(
+        gaugeBuckets(of('db_cpu_usage_ratio'), b),
+        'ratio',
+        of('db_cpu_usage_ratio'),
+      ),
+      deadlocks: { total: sumNullable(counterIncreaseBuckets(of('db_deadlocks_total'), b)) },
+    },
+    series: {
+      sessions: [
+        { key: 'active', label: 'Sessões ativas', unit: 'sessions', points: points(b, activeB) },
+        {
+          key: 'blocked',
+          label: 'Sessões bloqueadas',
+          unit: 'sessions',
+          points: points(b, blockedB),
+        },
+      ],
+      connections: [
+        { key: 'open', label: 'Conexões abertas', unit: 'connections', points: points(b, connsB) },
+        {
+          key: 'usable_max',
+          label: 'Limite utilizável',
+          unit: 'connections',
+          points: points(b, usableB),
+        },
+      ],
+    },
+    waits: {
+      classes: shown.map((w) => w.cls),
+      buckets: Array.from({ length: b.count }, (_, i) => b.startMs + i * b.stepMs),
+      cells,
+      top: waitTotals.slice(0, TOP).map((w) => ({ label: w.cls, value: w.total })),
+    },
+    topDatabasesBySize: sizes.slice(0, TOP),
+    collectors,
+    coverage: {
+      expected,
+      received,
+      missing,
+      ratio: expected.length ? received.length / expected.length : 0,
+    },
+  };
+}
+
+export interface InstanceDashboardServiceDeps {
+  instances: { get(orgId: string, instanceId: string): Promise<DatabaseInstance> };
+  metrics: Pick<MetricsQueryService, 'rawSeries'>;
+  clock: Clock;
+}
+
+/**
+ * Janela máxima que o MetricsQueryService do dashboard precisa aceitar: 24 h + um passo antes do
+ * início (aumento de contador) + o alinhamento do fim ao passo. Usar ao montar o serviço.
+ */
+export const DASHBOARD_QUERY_MAX_RANGE_MS = DASHBOARD_RANGES['24h'] + 3 * 60 * 60_000;
+
+/** Métricas lidas pelo dashboard: todo o catálogo (a cobertura precisa saber o que chegou). */
+const DASHBOARD_METRICS: readonly MetricName[] = METRIC_CATALOG.map((m) => m.name);
+
+export class InstanceDashboardService {
+  constructor(private readonly deps: InstanceDashboardServiceDeps) {}
+
+  async get(orgId: string, instanceId: string, range: DashboardRange): Promise<InstanceDashboard> {
+    // RLS: banco de outra organização ou inexistente → 404 antes de qualquer leitura de métricas.
+    const instance = await this.deps.instances.get(orgId, instanceId);
+    const now = this.deps.clock.now();
+    const b = makeBuckets(now.getTime(), DASHBOARD_RANGES[range]);
+    let raw: RawSeries[];
+    try {
+      raw = await this.deps.metrics.rawSeries(
+        { orgId, instanceId },
+        // O primeiro ponto do contador precisa da amostra anterior ao início: um passo a mais.
+        { metrics: DASHBOARD_METRICS, startMs: b.startMs - b.stepMs, endMs: b.endMs },
+      );
+    } catch (err) {
+      if (isAppError(err)) throw err;
+      throw new AppError(
+        'unavailable',
+        ErrorCodes.METRICS_UNAVAILABLE,
+        'As métricas estão indisponíveis no momento. Tente de novo em instantes.',
+        undefined,
+        { cause: err },
+      );
+    }
+    return buildInstanceDashboard(instance, range, b, raw, now);
+  }
+}

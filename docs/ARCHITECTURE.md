@@ -323,3 +323,18 @@ advisor-agent enroll ── token aet_ ──> /agent/v1/enroll ──> identity
   com a credencial do enrollment. Heartbeat e config não passam pelo buffer (T-47).
 - **Detalhes e decisões**: [agent/README.md](../agent/README.md), DECISIONS T-40 a T-47.
 
+## 11. Dashboard por banco (E10-03, E10-06)
+
+```
+navegador ──/api/v1/orgs/:org/instances/:id/dashboard──▶ api (TenantGuard, org.read)
+                                                          │ InstanceDashboardService
+                                                          │  ├─ InstancesService.get (RLS)
+                                                          │  └─ MetricsQueryService.rawSeries (escopo de tenant)
+                                                          ▼
+                                                    VictoriaMetrics (/api/v1/export, rede interna)
+```
+
+- A agregação fica em `packages/telemetry/src/dashboard.ts` (funções puras, testadas): 60 intervalos por janela, gauge somado entre séries, contador como aumento por intervalo, `null` sem amostra (T-97).
+- O app (`/orgs/[orgId]/servidores/bancos/[instanceId]`) busca o dashboard e os achados abertos do banco a cada 30 s. Os widgets ficam em `apps/app/src/components/widgets/` e a montagem das opções dos gráficos em `apps/app/src/lib/dashboard.ts`, sem navegador nos testes.
+- Gráficos: Apache ECharts (D-19), importado por módulos dentro de `useEffect`, cores lidas das variáveis CSS do tema (D-13). Top N e listas são HTML, legíveis por leitor de tela; cada gráfico tem um resumo em texto.
+- Sem telemetria na janela, a página mostra um estado vazio que explica o que falta, sem números inventados.

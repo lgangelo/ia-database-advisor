@@ -98,6 +98,11 @@ Provas automatizadas (rodam na VM a cada entrega):
 - `apps/api/src/tenant-isolation.int.test.ts` — HTTP + PostgreSQL reais: os 5 papéis da org A contra
   9 endpoints da org B, sempre 404; regras de papel; convites só para o e-mail certo.
 
+Dashboard por banco (E10-03): a API lê métricas só pelo `MetricsQueryService`, que confere o banco sob
+RLS e põe os rótulos de tenant no seletor; o navegador nunca fala com o VictoriaMetrics (as rotas
+`/api/v1/query*` e `/export` não existem na API). Os gráficos (Apache ECharts, servido pelo próprio app)
+não pedem mudança na CSP: não injetam `<style>` nem usam `eval` nos módulos importados (T-97).
+
 ## 4. Autorização (RBAC)
 
 Matriz em código, versionada e testada: `packages/organizations/src/permissions.ts`

@@ -661,6 +661,64 @@ diagnostics_flow() {
   echo "reconhecido; resolver manualmente → $code (esperado 400 VALIDATION_FAILED)"
   [[ "$code" == "400" ]] && grep -q '"code":"VALIDATION_FAILED"' "$out"
 }
+dashboard_flow() {
+  # E10-03: telemetria real (sessões, conexões, limite utilizável, waits, estado dos coletores) →
+  # VictoriaMetrics → API do dashboard (MetricsQueryService, escopo de tenant). O navegador só fala
+  # com a API; o banco de uma organização pelo caminho de outra dá 404.
+  af_context || return 1
+  local base="${AF[0]}" origin="${AF[1]}" port="${AF[2]}" host="${AF[3]}" jar="${AF[4]}" csrf="${AF[5]}"
+  local org="${AF[6]}" agent="${AF[7]}" inst="${AF[8]}" secret="${AF[9]}" bodyfile="${AF[10]}" out="${AF[11]}"
+  local c=(curl -fsS --resolve "app.localhost:${port}:${host}" -b "$jar" -c "$jar" -H 'Content-Type: application/json')
+  local w=("${c[@]}" -H "X-CSRF-Token: $csrf")
+  json() { grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4; }
+  local now t1 t2 batch r items
+  now="$(date -u +%s)"; batch="$(cat /proc/sys/kernel/random/uuid)"
+  t1="$(date -u -d "@$((now - 120))" +%Y-%m-%dT%H:%M:%SZ)"; t2="$(date -u -d "@$((now - 5))" +%Y-%m-%dT%H:%M:%SZ)"
+  item() { # item <instante> <coletor> <métricas>
+    printf '{"instanceRef":"%s","collector":"%s","collectedAt":"%s","metrics":[%s]}' "$inst" "$2" "$1" "$3"
+  }
+  local m_sess='{"name":"db_active_sessions","type":"gauge","value":7,"unit":"sessions","labels":{"database":"vmtest"}},{"name":"db_blocked_sessions","type":"gauge","value":1,"unit":"sessions","labels":{"database":"vmtest"}},{"name":"db_connections_total","type":"gauge","value":40,"unit":"connections","labels":{}},{"name":"db_connections_usable_max","type":"gauge","value":100,"unit":"connections","labels":{}},{"name":"db_up","type":"gauge","value":1,"unit":"bool","labels":{}},{"name":"db_collector_up","type":"gauge","value":1,"unit":"bool","labels":{}}'
+  waits() { # waits <Lock> <IO> <collector_up>
+    printf '{"name":"db_wait_duration_ms","type":"counter","value":%s,"unit":"ms","labels":{"wait_class":"Lock"}},{"name":"db_wait_duration_ms","type":"counter","value":%s,"unit":"ms","labels":{"wait_class":"IO"}},{"name":"db_collector_up","type":"gauge","value":%s,"unit":"bool","labels":{}}' "$1" "$2" "$3"
+  }
+  items="$(item "$t1" postgresql.sessions "$m_sess"),$(item "$t2" postgresql.sessions "$m_sess")"
+  items+=",$(item "$t1" postgresql.waits "$(waits 1000 100 1)"),$(item "$t2" postgresql.waits "$(waits 7000 700 0)")"
+  r="$(agent_req POST /agent/v1/telemetry '{"schemaVersion":1,"batchId":"'"$batch"'","sentAt":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","agentVersion":"0.0.0-vm","items":['"$items"']}')"
+  [[ "$r" == 202* ]] || { echo "telemetria do dashboard: $r"; return 1; }
+  echo "telemetria enviada: sessões, conexões (40 de 100 utilizáveis), waits (Lock, IO) e coletores"
+
+  local d="" i
+  for i in $(seq 1 30); do
+    d="$("${c[@]}" "$base/orgs/$org/instances/$inst/dashboard?range=15m")" || true
+    [[ "$d" == *'"activeSessions":{"current":7,'* && "$d" == *'"label":"Lock"'* ]] && break
+    sleep 2
+  done
+  [[ "$d" == *'"hasData":true'* ]] || { echo "dashboard sem dado: ${d:0:400}"; return 1; }
+  local expect
+  for expect in '"activeSessions":{"current":7,' '"blockedSessions":{"current":1,' \
+    '"connectionsUsableMax":{"current":100,' '"connectionUsage":{"current":0.4,' \
+    '"label":"Lock","value":6000' '"label":"IO","value":600' \
+    '"collector":"postgresql.waits","up":false' '"collector":"postgresql.sessions","up":true'; do
+    [[ "$d" == *"$expect"* ]] || { echo "dashboard sem $expect: ${d:0:800}"; return 1; }
+  done
+  echo "dashboard: 7 sessões ativas, uso de conexões 40%, waits Lock 6000 ms / IO 600 ms, coletor de waits com falha"
+  [[ "$("${c[@]}" "$base/orgs/$org/instances")" == *"\"id\":\"$inst\""* ]] || { echo "lista de bancos sem $inst"; return 1; }
+
+  # Isolamento: o mesmo usuário, numa segunda organização, não enxerga o banco da primeira.
+  local org2 code
+  org2="$("${w[@]}" -X POST "$base/orgs" -d '{"name":"Outra Empresa VM"}' | json id)"
+  [[ -n "$org2" ]] || { echo "falha ao criar a segunda organização"; return 1; }
+  code="$(curl -sS -o "$out" -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -b "$jar" \
+    "$base/orgs/$org2/instances/$inst/dashboard")"
+  [[ "$code" == 404 ]] || { echo "banco de outra organização → $code (esperado 404)"; return 1; }
+  code="$(curl -sS -o "$out" -w '%{http_code}' --resolve "app.localhost:${port}:${host}" \
+    "$base/orgs/$org/instances/$inst/dashboard")"
+  [[ "$code" == 401 ]] || { echo "sem sessão → $code (esperado 401)"; return 1; }
+  code="$(curl -sS -o "$out" -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -b "$jar" \
+    "$base/orgs/$org/instances/$inst/dashboard?range=30d")"
+  [[ "$code" == 400 ]] || { echo "intervalo inválido → $code (esperado 400)"; return 1; }
+  echo "banco de outra organização → 404; sem sessão → 401; intervalo inválido → 400"
+}
 agent_revoke() {
   af_context || return 1
   local base="${AF[0]}" origin="${AF[1]}" port="${AF[2]}" host="${AF[3]}" jar="${AF[4]}" csrf="${AF[5]}"
@@ -1121,6 +1179,7 @@ step "app e api na mesma origem via traefik (app.localhost)" app_route
 step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → sessões → redefinir senha" app_flow
 step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics" agent_flow
 step "diagnósticos: telemetria db_up = 0 → worker → achado DB-001 com evidências na API → reconhecer" diagnostics_flow
+step "dashboard por banco (E10-03): telemetria real → VictoriaMetrics → API do dashboard; isolamento entre organizações" dashboard_flow
 step "agent gateway: revogação (credencial recusada na hora, ausente dos logs)" agent_revoke
 step "expurgo D-12: séries de uma organização apagadas do VictoriaMetrics (delete_series)" vm_delete_series
 step "agente Go real: enroll → heartbeat → config → telemetria do buffer → VictoriaMetrics → SIGTERM (contêiner ${GO_IMAGE})" agent_go_e2e

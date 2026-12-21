@@ -1,0 +1,128 @@
+import type { DashboardStat, FindingSummary } from '@advisor/contracts';
+import type { ReactNode } from 'react';
+import { timeAgo } from '@/lib/agents';
+import { formatValue, NO_DATA, topNRows, trendOf } from '@/lib/dashboard';
+import { SEVERITY_LABELS } from '@/lib/findings';
+
+/** Moldura comum dos widgets (E10-06): título, conteúdo e nota de rodapé opcional. */
+export function Widget(props: {
+  title: string;
+  children: ReactNode;
+  note?: ReactNode;
+  wide?: boolean;
+  id?: string;
+}) {
+  const titleId = props.id ? `${props.id}-titulo` : undefined;
+  return (
+    <section
+      className={`panel widget${props.wide ? ' widget-wide' : ''}`}
+      aria-labelledby={titleId}
+      id={props.id}
+    >
+      <h2 className="widget-title" id={titleId}>
+        {props.title}
+      </h2>
+      {props.children}
+      {props.note && <p className="muted widget-note">{props.note}</p>}
+    </section>
+  );
+}
+
+/** Número com tendência. Sem amostra: "sem dado", nunca zero. */
+export function StatWidget(props: { title: string; stat: DashboardStat; detail?: ReactNode }) {
+  const trend = trendOf(props.stat);
+  const empty = props.stat.current === null;
+  return (
+    <Widget title={props.title}>
+      <p className={`stat-value${empty ? ' is-empty' : ''}`}>
+        {formatValue(props.stat.current, props.stat.unit)}
+      </p>
+      {trend && (
+        <p className={`stat-trend trend-${trend.direction}`}>
+          <span aria-hidden="true">
+            {trend.direction === 'up' ? '▲' : trend.direction === 'down' ? '▼' : '■'}
+          </span>{' '}
+          {trend.text}
+        </p>
+      )}
+      {props.detail && <p className="muted stat-detail">{props.detail}</p>}
+      {!empty && props.stat.lastSampleAt && (
+        <p className="muted stat-detail">
+          Última amostra{' '}
+          <time dateTime={props.stat.lastSampleAt}>{timeAgo(props.stat.lastSampleAt)}</time>
+        </p>
+      )}
+    </Widget>
+  );
+}
+
+/** Top N em barras horizontais de HTML (legível por leitor de tela, sem canvas). */
+export function TopNWidget(props: {
+  title: string;
+  items: readonly { label: string; value: number }[];
+  format: (v: number) => string;
+  empty: string;
+  note?: ReactNode;
+}) {
+  const rows = topNRows(props.items);
+  return (
+    <Widget title={props.title} note={props.note}>
+      {rows.length === 0 ? (
+        <p className="muted empty">{props.empty}</p>
+      ) : (
+        <ol className="topn">
+          {rows.map((r) => (
+            <li key={r.label}>
+              <span className="topn-label">{r.label}</span>
+              <span className="topn-bar" aria-hidden="true">
+                <span style={{ width: `${Math.max(2, Math.round(r.share * 100))}%` }} />
+              </span>
+              <span className="topn-value">{props.format(r.value)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Widget>
+  );
+}
+
+/** Lista de achados abertos do banco, com link para o detalhe. */
+export function FindingsListWidget(props: {
+  items: readonly FindingSummary[] | null;
+  base: string;
+  error?: string | null;
+}) {
+  return (
+    <Widget
+      title="Achados abertos"
+      wide
+      note={<a href={`${props.base}/diagnosticos`}>Ver todos os diagnósticos →</a>}
+    >
+      {props.error ? (
+        <p className="muted empty">{props.error}</p>
+      ) : props.items === null ? (
+        <p className="loading">Carregando…</p>
+      ) : props.items.length === 0 ? (
+        <p className="muted empty">
+          Nenhum achado aberto neste banco. As regras avaliam a telemetria a cada minuto.
+        </p>
+      ) : (
+        <ul className="finding-list">
+          {props.items.map((f) => (
+            <li key={f.id}>
+              <span className={`severity severity-${f.severity.toLowerCase()}`}>
+                {SEVERITY_LABELS[f.severity]}
+              </span>{' '}
+              <a href={`${props.base}/diagnosticos/${f.id}`}>{f.title}</a>{' '}
+              <span className="muted">
+                · {f.ruleId} · <time dateTime={f.lastSeenAt}>{timeAgo(f.lastSeenAt)}</time>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Widget>
+  );
+}
+
+export { NO_DATA };

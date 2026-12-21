@@ -1611,3 +1611,156 @@ button.text-link:hover:not(:disabled) {
 .params dd {
   margin: 0;
 }
+
+/* ---------------------------------------------------------------- Painel do banco (E10-03, E10-06) */
+.widget-grid {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+@media (min-width: 48rem) {
+  .widget-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 72rem) {
+  .widget-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.widget-grid > .widget {
+  margin: 0;
+  min-width: 0;
+}
+
+@media (min-width: 48rem) {
+  .widget-wide {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 72rem) {
+  .widget-wide {
+    grid-column: span 2;
+  }
+
+  .widget-grid > .widget-wide:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.widget-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--color-text-muted);
+}
+
+.widget-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-xs);
+}
+
+.stat-trend {
+  margin: 0.2rem 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-up > span {
+  color: var(--color-accent);
+}
+
+.trend-down > span {
+  color: var(--color-success);
+}
+
+.stat-detail {
+  margin: 0.2rem 0 0;
+  font-size: var(--font-size-xs);
+}
+
+.chart {
+  width: 100%;
+  min-height: 160px;
+}
+
+.topn {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topn > li {
+  display: grid;
+  grid-template-columns: minmax(0, 8rem) 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-small);
+}
+
+.topn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.topn-bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--color-overlay-2);
+  overflow: hidden;
+}
+
+.topn-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+}
+
+.topn-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.collector-list,
+.finding-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-small);
+}
+
+.collector-list > li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--color-text-subtle);
+}
+
+.dot-ok {
+  background: var(--color-success);
+}
+
+.dot-fail {
+  background: var(--color-danger);
+}

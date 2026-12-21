@@ -3,7 +3,7 @@ import type { AuthService, EmailOutbox } from '@advisor/auth';
 import type { OrganizationsService } from '@advisor/organizations';
 import { FixedClock, createLogger } from '@advisor/core';
 import type { HttpMetrics } from '@advisor/monitoring';
-import type { MetricsWriter } from '@advisor/telemetry';
+import type { MetricsReader, MetricsWriter } from '@advisor/telemetry';
 import type { DynamicModule } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type pg from 'pg';
@@ -33,6 +33,8 @@ export interface StartOptions {
   rateLimitStore?: RateLimitStore;
   httpMetrics?: HttpMetrics;
   metricsWriter?: MetricsWriter;
+  /** Leitura de métricas do dashboard (E10-03). */
+  metricsReader?: MetricsReader;
 }
 
 /** Store que nunca limita (só para testes). */
@@ -90,6 +92,7 @@ export async function startTestApp(opts: StartOptions = {}): Promise<Harness> {
     ...(opts.orgsService ? { orgsService: opts.orgsService } : {}),
     ...(opts.httpMetrics ? { httpMetrics: opts.httpMetrics } : {}),
     ...(opts.metricsWriter ? { metricsWriter: opts.metricsWriter } : {}),
+    ...(opts.metricsReader ? { metricsReader: opts.metricsReader } : {}),
     extraModules: opts.extraModules ?? [],
   });
   return { app, logs, state, clock };

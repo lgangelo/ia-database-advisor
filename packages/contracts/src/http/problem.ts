@@ -68,5 +68,7 @@ export const ErrorCodes = {
   TELEMETRY_UNKNOWN_INSTANCE: 'TELEMETRY_UNKNOWN_INSTANCE',
   /** Armazenamento de métricas indisponível; reenviar depois (com o mesmo batchId). */
   TELEMETRY_STORAGE_UNAVAILABLE: 'TELEMETRY_STORAGE_UNAVAILABLE',
+  /** Leitura de métricas indisponível (VictoriaMetrics fora ou não configurado); tentar depois. */
+  METRICS_UNAVAILABLE: 'METRICS_UNAVAILABLE',
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

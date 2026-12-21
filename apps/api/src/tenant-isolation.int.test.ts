@@ -7,12 +7,15 @@ import type { EmailJob } from '@advisor/contracts';
 import { FixedClock, newId } from '@advisor/core';
 import { purgeClosedOrganizations, runMigrations, withTenant } from '@advisor/database';
 import { resetSchema, testPools } from '@advisor/database/testing';
+import { MemoryMetricsReader } from '@advisor/telemetry';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Harness, startTestApp, unlimitedRateLimitStore } from './test/harness';
 
 const { migrator, app: appPool } = testPools();
 const sent: EmailJob[] = [];
+/** Séries do dashboard (E10-03): preenchidas pelo teste, filtradas pelo seletor como no VM. */
+const metricsReader = new MemoryMetricsReader();
 let h: Harness;
 const http = () => request(h.app.getHttpServer());
 
@@ -87,6 +90,7 @@ beforeAll(async () => {
     clock: new FixedClock(new Date()),
     rateLimitStore: unlimitedRateLimitStore,
     emailOutbox: { enqueue: async (j) => void sent.push(j) },
+    metricsReader,
   });
 
   ownerA = await signUp('owner-a@exemplo.test', 'Owner A');
@@ -146,6 +150,10 @@ describe('isolamento entre organizações', () => {
       `/api/v1/orgs/${orgId}/findings/0193f6c2-0000-7000-8000-000000000001/status`,
       { status: 'ACKNOWLEDGED' },
     ],
+    // E10-03 — bancos e dashboard.
+    ['get', `/api/v1/orgs/${orgId}/instances`],
+    ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
+    ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/dashboard`],
   ];
 
   it('nenhum papel da org A acessa nada da org B (sempre 404)', async () => {
@@ -376,6 +384,77 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       .set(headers(ownerA))
       .expect(200);
     expect(JSON.stringify(audit.body)).toContain('finding.status_changed');
+  });
+});
+
+describe('dashboard por banco (E10-03)', () => {
+  /** Agente e banco gravados direto, como o cadastro faria. */
+  async function seedInstance(orgId: string, userId: string): Promise<string> {
+    const agentId = newId();
+    const instanceId = newId();
+    await withTenant(appPool, { orgId, userId }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
+         VALUES ($1, $2, $3, 'linux', $4, now())`,
+        [agentId, orgId, `Servidor ${agentId}`, userId],
+      );
+      await client.query(
+        `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+         VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
+        [instanceId, orgId, agentId, `Banco Painel ${instanceId}`, userId],
+      );
+    });
+    return instanceId;
+  }
+
+  const sample = (org: string, inst: string, name: string, value: number) => ({
+    metric: { __name__: name, organization_id: org, agent_id: 'x', instance_id: inst },
+    timestamps: [Date.now() - 60_000],
+    values: [value],
+  });
+
+  it('cada organização vê só os próprios bancos e o próprio dashboard', async () => {
+    const instA = await seedInstance(orgA, ownerA.userId);
+    const instB = await seedInstance(orgB, ownerB.userId);
+    metricsReader.lines.push(
+      sample(orgA, instA, 'db_active_sessions', 7),
+      sample(orgB, instB, 'db_active_sessions', 99),
+    );
+
+    const listA = await http()
+      .get(`/api/v1/orgs/${orgA}/instances`)
+      .set(headers(viewerA))
+      .expect(200);
+    const idsA = listA.body.items.map((i: { id: string }) => i.id);
+    expect(idsA).toContain(instA);
+    expect(idsA).not.toContain(instB);
+
+    for (const s of [ownerA, adminA, memberA, viewerA]) {
+      const d = await http()
+        .get(`/api/v1/orgs/${orgA}/instances/${instA}/dashboard?range=1h`)
+        .set(headers(s))
+        .expect(200);
+      expect(d.body.instance.id).toBe(instA);
+      expect(d.body.hasData).toBe(true);
+      expect(d.body.stats.activeSessions.current).toBe(7);
+    }
+    // Banco de B pelo caminho da organização A (membro de A): 404, nunca os dados de B.
+    await http()
+      .get(`/api/v1/orgs/${orgA}/instances/${instB}/dashboard`)
+      .set(headers(ownerA))
+      .expect(404);
+    await http().get(`/api/v1/orgs/${orgA}/instances/${instB}`).set(headers(ownerA)).expect(404);
+    // Nenhuma consulta ao VictoriaMetrics saiu com o escopo de B pela organização A.
+    expect(
+      metricsReader.selectors.some((x) =>
+        x.includes(`organization_id="${orgA}",instance_id="${instB}"`),
+      ),
+    ).toBe(false);
+    // Intervalo fora da lista → 400.
+    await http()
+      .get(`/api/v1/orgs/${orgA}/instances/${instA}/dashboard?range=30d`)
+      .set(headers(ownerA))
+      .expect(400);
   });
 });
 

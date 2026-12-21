@@ -6,7 +6,7 @@ import {
   ErrorCodes,
   type InstanceEnvironment,
 } from '@advisor/contracts';
-import { AppError, newId } from '@advisor/core';
+import { AppError, isUuid, newId } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type { EntitlementService } from '@advisor/entitlements';
 import type pg from 'pg';
@@ -130,6 +130,32 @@ export class InstancesService {
         throw err;
       }
     });
+  }
+
+  /** Todos os bancos da organização (RLS), para a navegação até o dashboard (E10-03). */
+  async listForOrg(orgId: string): Promise<DatabaseInstance[]> {
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<InstanceRow>(
+        `SELECT ${COLUMNS} FROM database_instances
+          WHERE deleted_at IS NULL ORDER BY name, id`,
+      );
+      return rows.map(toInstance);
+    });
+  }
+
+  /** Um banco da organização; de outra organização (RLS) ou inexistente → 404. */
+  async get(orgId: string, instanceId: string): Promise<DatabaseInstance> {
+    const notFound = () => new AppError('not_found', ErrorCodes.NOT_FOUND, 'Banco não encontrado.');
+    if (!isUuid(instanceId)) throw notFound();
+    const found = await withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<InstanceRow>(
+        `SELECT ${COLUMNS} FROM database_instances WHERE id = $1 AND deleted_at IS NULL`,
+        [instanceId],
+      );
+      return rows[0];
+    });
+    if (!found) throw notFound();
+    return toInstance(found);
   }
 
   async listForAgent(orgId: string, agentId: string): Promise<DatabaseInstance[]> {

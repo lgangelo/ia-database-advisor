@@ -92,6 +92,16 @@ Schemas em `packages/contracts/src/http/findings.ts`. Ver: `org.read` (owner, ad
 | `GET /orgs/:orgId/findings/:findingId` | org.read | `FindingDetail`: achado + `evidence[]` (detectado, escalado, resolvido), parâmetros com marca de provisório |
 | `POST /orgs/:orgId/findings/:findingId/status` | findings.update + CSRF | `{ status: 'ACKNOWLEDGED' \| 'SUPPRESSED' \| 'OPEN' }` → `200 FindingSummary` (repetir a situação atual é idempotente); `RESOLVED` ou outro valor fora do schema → `400 VALIDATION_FAILED`; transição não permitida (ou achado resolvido) → `409 FINDING_STATUS_INVALID`; auditado como `finding.status_changed` |
 
+### 1.2.2 Bancos e dashboard por banco (E10-03)
+
+Schemas em `packages/contracts/src/http/dashboard.ts`. Ver: `org.read` (owner, admin, member, viewer; billing → `403 ORG_FORBIDDEN`). Banco de outra organização ou id que não é UUID → `404 NOT_FOUND`. Os dados vêm só do `MetricsQueryService` (escopo de tenant); o navegador nunca consulta o VictoriaMetrics.
+
+| Rota | Quem | Contrato |
+|---|---|---|
+| `GET /orgs/:orgId/instances` | org.read | `{ items: DatabaseInstance[] }`, ordenados por nome |
+| `GET /orgs/:orgId/instances/:instanceId` | org.read | `DatabaseInstance` |
+| `GET /orgs/:orgId/instances/:instanceId/dashboard` | org.read; 60 req/min por IP | query `range` = `15m`, `1h` (padrão), `6h` ou `24h` (outro valor → `400 VALIDATION_FAILED`) → `InstanceDashboard`: 60 intervalos (`range.stepMs`), `hasData`, disponibilidade, números com tendência (`current`, `first`, `null` sem amostra), séries de sessões e conexões (`[ms, valor\|null][]`), waits (mapa de calor em ms/s e top 5), maiores bancos, coletores e cobertura do catálogo. VictoriaMetrics fora → `503 METRICS_UNAVAILABLE` |
+
 ### 1.3 Mapeamento das rotas do documento mestre (§19) para o padrão proposto
 
 | Documento mestre | Proposto |
