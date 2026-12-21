@@ -270,8 +270,11 @@ Ainda **não há certificado nem chave de release**: nenhum artefato publicado �
   obrigatório. Publicação de versão (`ADVISOR_RELEASE=1`) recusa esse modo; um instalador de
   produção não pode ser trocado para dev por variável de ambiente.
 - **Segredos**: chave privada Authenticode só em HSM (exigência do CA/Browser Forum); chave
-  primária OpenPGP offline com dois guardiões, só a subchave de assinatura no segredo do CI. Nada
-  disso fica no repositório.
+  primária OpenPGP (RSA 4096, só Certify) offline em dois pendrives LUKS guardados em lugares
+  diferentes, por enquanto com um único guardião, o responsável (D-16); no CI fica só a subchave de
+  assinatura, com senha própria. Geração, backup, rotação e vazamento:
+  [signing/chave-openpgp.md](signing/chave-openpgp.md). Nada disso fica no repositório, a não ser a
+  chave **pública** e o fingerprint, depois de gerados.
 - **Anti-falso-positivo**: empacotadores (UPX e afins) são recusados pelo `artifact-check.mjs`; build
   reprodutível conferido no `vm-test.sh`; envio de cada versão ao Microsoft Security Intelligence
   como desenvolvedor; nenhum binário é enviado a serviço externo pelo pipeline (consulta ao

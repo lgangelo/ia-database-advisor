@@ -10,6 +10,11 @@ certificado, a escolha da CA e a validação da assinatura real ficam para depoi
 builds só saem em modo de desenvolvimento, para a VM, e nenhuma versão é publicada para clientes
 (`ADVISOR_RELEASE=1` recusa o modo dev).
 
+**Linux decidido (D-16, 2026-12-21):** OpenPGP, com um único guardião por enquanto (o
+responsável). Chave mestra RSA 4096 só com Certify, offline em duas cópias criptografadas; o CI usa
+só uma subchave de assinatura. O responsável gera a chave sozinho, pelo roteiro
+[docs/signing/chave-openpgp.md](../signing/chave-openpgp.md). Ainda não foi gerada.
+
 **Premissa (decisão do responsável):** assinatura é **obrigatória**. Binários e scripts não podem
 ser bloqueados por antivírus/EDR nem marcados pelo Microsoft Defender ou pelo SmartScreen.
 
@@ -124,9 +129,15 @@ O pipeline não amarra a CA: o assinador é um comando plugável (§4).
     (`gpg --verify install.sh.asc install.sh`, fingerprint publicado no site e na documentação).
   - `.rpm` com `rpmsign --addsign` e repositório APT com `InRelease` quando o E09-21 chegar (o
     pipeline hoje **recusa** pacotes em modo obrigatório, em vez de publicá-los sem assinatura).
-- Chave: primária só para certificar, **offline** (duas cópias cifradas em cofre, guardiões
-  definidos), sem validade ou com validade longa; **subchave de assinatura** com validade de 1–2
-  anos no segredo do CI. Trocar a subchave não muda o fingerprint fixado.
+- Chave: primária só para certificar, **offline** (duas cópias cifradas em lugares diferentes;
+  guardião único por enquanto, D-16), sem validade; **subchave de assinatura** com validade de 2
+  anos no segredo do CI, com senha própria. Trocar a subchave não muda o fingerprint fixado.
+- Algoritmo: **RSA 4096**. O `gpgv` dos alvos também aceita Ed25519, mas a mesma chave vai
+  assinar `.rpm` e o repositório APT (E09-21): `rpm` antigo e políticas FIPS podem recusar EdDSA,
+  e RSA 4096 é aceito por todos. Chave v4, nunca v5 ou pós-quântica, porque o `gpgv` antigo dos
+  clientes não as lê.
+- Passo a passo (onde gerar, comandos, backup, restauração, rotação, vazamento, segundo guardião):
+  [docs/signing/chave-openpgp.md](../signing/chave-openpgp.md).
 - **cosign** fica como complemento opcional no futuro (proveniência *keyless* no GitHub para
   quem audita a cadeia de suprimentos), nunca como portão do instalador. **minisign** fica
   descartado: seria um segundo sistema de chaves que não cobre `.rpm`/APT.
@@ -152,7 +163,8 @@ Variáveis do build (nada de segredo no repositório):
 | `ADVISOR_AUTHENTICODE_SIGN_CMD` | comando do provedor que assina `.exe`/`.ps1` no lugar, com carimbo de tempo |
 | `ADVISOR_AUTHENTICODE_VERIFY_CMD` | verificação completa (cadeia, carimbo, identidade) depois da assinatura |
 | `ADVISOR_AUTHENTICODE_PUBLISHER` | *Subject* exato do certificado; vai fixado no `install.ps1` |
-| `ADVISOR_GPG_KEY_FPR` | fingerprint da chave primária de release (a secreta fica no `GNUPGHOME` do CI) |
+| `ADVISOR_GPG_KEY_FPR` | fingerprint da chave primária de release, o que vai fixado no `install.sh` (a primária só certifica e fica offline; o `GNUPGHOME` do CI tem só a subchave) |
+| `ADVISOR_GPG_SIGNING_SUBKEY` | opcional: fingerprint da subchave que assina; recusado se não for subchave de `ADVISOR_GPG_KEY_FPR` |
 | `ADVISOR_REQUIRE_VERSION_INFO=1` | falha se o `.exe` não tiver VERSIONINFO (§5) |
 
 Contrato com os instaladores (E09-19, E09-20, escritos em outra frente): o `sign-release.sh` troca
@@ -214,7 +226,8 @@ Nenhum binário é enviado a serviço externo por este pipeline.
 **Escolhas**
 1. Windows: confirmar a opção A (OV + nuvem da CA) ou B (OV + Azure Key Vault), e qual CA, após
    cotação.
-2. Linux: confirmar OpenPGP; definir os **dois guardiões** da chave primária offline.
+2. Linux: ~~confirmar OpenPGP; definir os guardiões~~ **decidido (D-16)**. Falta o responsável
+   gerar a chave pelo [roteiro](../signing/chave-openpgp.md) e entregar a subchave ao CI.
 3. Aprovar (ou não) a ferramenta de build para VERSIONINFO (§5).
 4. Quem faz o envio ao WDSI a cada versão (conta Microsoft).
 
@@ -230,7 +243,9 @@ Nenhum binário é enviado a serviço externo por este pipeline.
 
 **Depois da compra** (a equipe técnica faz, com o acesso concedido):
 - Segredos no CI (P-17): credencial da API de assinatura da CA (ou federação OIDC → Azure),
-  `GNUPGHOME` com a subchave, `ADVISOR_AUTHENTICODE_PUBLISHER`, `ADVISOR_GPG_KEY_FPR`.
+  `ADVISOR_AUTHENTICODE_PUBLISHER`; para o OpenPGP, os nomes e o passo de preparação do GnuPG
+  estão no [roteiro, §5](../signing/chave-openpgp.md#5-configurar-no-repositório-e-no-ci)
+  (`ADVISOR_GPG_SUBKEY`, `ADVISOR_GPG_SUBKEY_PASSPHRASE`, `ADVISOR_GPG_KEY_FPR`).
 - Job de release (E09-16) chamando `scripts/signing/sign-release.sh` com `ADVISOR_RELEASE=1`.
 - Publicar o fingerprint OpenPGP no site e na documentação.
 

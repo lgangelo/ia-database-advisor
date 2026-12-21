@@ -392,6 +392,76 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', () => {
     });
   });
 
+  // Arranjo do D-16 e de docs/signing/chave-openpgp.md: primária só com Certify (segredo fora do
+  // CI), subchave de assinatura no GNUPGHOME do CI. O install.sh fixa o fingerprint da primária.
+  describe('chave do D-16: primária só certifica, CI só com a subchave', () => {
+    let home;
+    let primary;
+    let subkey;
+    const runD16 = (dir, extra = {}) =>
+      bash('bash "$1" "$2"', [fwd(SIGN), fwd(dir)], {
+        GNUPGHOME: home,
+        ...requiredEnv(),
+        ADVISOR_GPG_KEY_FPR: primary,
+        ...extra,
+      });
+
+    beforeAll(() => {
+      const g = bash(`set -e
+        h="$(mktemp -d)"; export GNUPGHOME="$h"
+        gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key "Teste D16 <d16@exemplo.test>" ed25519 cert never 2>/dev/null
+        p="$(gpg --batch --with-colons --list-keys | awk -F: '$1=="fpr"{print $10; exit}')"
+        gpg --batch --pinentry-mode loopback --passphrase '' --quick-add-key "$p" ed25519 sign 2y 2>/dev/null
+        # Tira o segredo da primária, como no CI (gpg passa a mostrar "sec#").
+        grip="$(gpg --batch --with-colons --with-keygrip --list-secret-keys "$p" | awk -F: '$1=="grp"{print $10; exit}')"
+        rm "$h/private-keys-v1.d/$grip.key"
+        echo "$h"
+        gpg --batch --with-colons --list-secret-keys "$p" | awk -F: '$1=="sec"{print $15} $1=="fpr"{print $10}'`);
+      expect(g.status, g.err).toBe(0);
+      const [h, secSerial, p, s] = g.out.trim().split('\n');
+      home = h;
+      primary = p;
+      subkey = s;
+      expect(secSerial).toBe('#'); // segredo da primária ausente
+      expect(subkey).toMatch(/^[0-9A-F]{40}$/);
+      expect(subkey).not.toBe(primary);
+    }, 60_000);
+
+    afterAll(() => {
+      if (home)
+        bash('gpgconf --kill gpg-agent >/dev/null 2>&1; rm -rf "$GNUPGHOME"', [], {
+          GNUPGHOME: home,
+        });
+    });
+
+    it('assina com a subchave e o install.sh aceita pelo fingerprint da primária', () => {
+      const d = dist();
+      const r = runD16(d);
+      expect(r.status, r.err).toBe(0);
+      expect(readFileSync(join(d, 'install.sh'), 'utf8')).toContain(
+        `ADVISOR_RELEASE_FPR='${primary}'`,
+      );
+      const v = verify(d, 'required', fwd(join(d, 'release-key.gpg.b64')), primary);
+      expect(v.status, v.err).toBe(0);
+      const i = bash('bash "$1/install.sh" "$1"', [fwd(d)]);
+      expect(i.status, i.err).toBe(0);
+      expect(i.out).toContain('INSTALADO');
+    }, 60_000);
+
+    it('ADVISOR_GPG_SIGNING_SUBKEY fixa a subchave certa', () => {
+      const r = runD16(dist(), { ADVISOR_GPG_SIGNING_SUBKEY: subkey.toLowerCase() });
+      expect(r.status, r.err).toBe(0);
+    }, 60_000);
+
+    it('ADVISOR_GPG_SIGNING_SUBKEY de outra chave é recusada antes de assinar', () => {
+      const d = dist();
+      const r = runD16(d, { ADVISOR_GPG_SIGNING_SUBKEY: otherFpr });
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/não é subchave de/);
+      expect(existsSync(join(d, 'SHA256SUMS'))).toBe(false);
+    });
+  });
+
   describe('modo de desenvolvimento (explícito e visível)', () => {
     const devEnv = { ADVISOR_SIGNING_MODE: 'dev', ADVISOR_ALLOW_DEV_SIGNING: '1' };
     const install = (d, env = { ADVISOR_ALLOW_DEV_SIGNING: '1' }) =>

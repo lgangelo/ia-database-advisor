@@ -29,8 +29,12 @@
 #   ADVISOR_AUTHENTICODE_ISSUER       opcional: Issuer exato da AC emissora, fixado
 #
 #   Linux (OpenPGP, P-26)
-#   ADVISOR_GPG_KEY_FPR               fingerprint (40 hex) da chave primária de release. A chave
-#                                     secreta fica no GNUPGHOME do CI (ou num cartão/HSM do gpg).
+#   ADVISOR_GPG_KEY_FPR               fingerprint (40 hex) da chave primária de release (a que vai
+#                                     fixada no install.sh). A primária só certifica e fica offline
+#                                     (D-16); o GNUPGHOME do CI tem só a subchave de assinatura.
+#   ADVISOR_GPG_SIGNING_SUBKEY        opcional: fingerprint (40 hex) da subchave que assina; tem de
+#                                     pertencer a ADVISOR_GPG_KEY_FPR. Sem ela, o gpg escolhe a
+#                                     subchave de assinatura válida mais recente dessa chave.
 #
 #   ADVISOR_REQUIRE_VERSION_INFO      1 = falha se o .exe não tiver recurso de versão (VERSIONINFO)
 #
@@ -97,6 +101,16 @@ if [[ "$MODE" == required ]]; then
   fi
   KEY_B64="$(gpg --batch --export "$FPR" | base64 | tr -d '\n')"
   [[ -n "$KEY_B64" ]] || die "chave pública $FPR não encontrada no GNUPGHOME"
+  # Sem "!" no fingerprint da primária: ela só certifica, e "FPR!" obrigaria o gpg a usá-la.
+  SIGNER="$FPR"
+  SUBKEY="$(printf '%s' "${ADVISOR_GPG_SIGNING_SUBKEY:-}" | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
+  if [[ -n "$SUBKEY" ]]; then
+    [[ "$SUBKEY" =~ ^[0-9A-F]{40}$ ]] || die 'ADVISOR_GPG_SIGNING_SUBKEY inválido (40 dígitos hex)'
+    gpg --batch --with-colons --list-keys "$FPR" |
+      awk -F: -v k="$SUBKEY" '$1 == "fpr" && $10 == k { f = 1 } END { exit !f }' ||
+      die "ADVISOR_GPG_SIGNING_SUBKEY $SUBKEY não é subchave de $FPR"
+    SIGNER="$SUBKEY!"
+  fi
 else
   FPR=''
   KEY_B64=''
@@ -172,10 +186,10 @@ for f in "${ARTIFACTS[@]}"; do
 done | LC_ALL=C sort -k2 >SHA256SUMS
 
 if [[ "$MODE" == required ]]; then
-  gpg --batch --yes --local-user "$FPR!" --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
+  gpg --batch --yes --local-user "$SIGNER" --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
   if [[ -f install.sh ]]; then
     # Para quem baixa o install.sh antes de rodar (ambientes restritos): gpg --verify install.sh.asc install.sh
-    gpg --batch --yes --local-user "$FPR!" --armor --detach-sign --output install.sh.asc install.sh
+    gpg --batch --yes --local-user "$SIGNER" --armor --detach-sign --output install.sh.asc install.sh
   fi
   printf '%s\n' "$KEY_B64" >release-key.gpg.b64
 else
