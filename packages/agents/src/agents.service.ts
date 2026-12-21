@@ -23,6 +23,7 @@ import { listInstancesOfAgent } from '@advisor/instances';
 import type pg from 'pg';
 import {
   type CredentialCipher,
+  CredentialKeyUnavailableError,
   generateAgentSecret,
   generateEnrollmentToken,
   hashSecretToken,
@@ -37,7 +38,7 @@ import { nonceKey, type NonceStore } from './nonce-store';
 type Queryable = Pick<pg.PoolClient, 'query'>;
 
 export interface AgentsSettings {
-  /** Validade do token do comando de instalação (ONBOARDING §1.3: 1 h). */
+  /** Validade do token do comando de instalação (ONBOARDING §1.3: 15 min por padrão). */
   enrollmentTokenTtlSec: number;
   heartbeatIntervalSec: number;
   installBaseUrl: string;
@@ -385,7 +386,16 @@ export class AgentsService {
           'SELECT used_at FROM agent_enrollment_tokens WHERE id = $1 FOR UPDATE',
           [token.id],
         );
-        if (locked[0]?.used_at) {
+        const usedAt = locked[0]?.used_at;
+        if (usedAt) {
+          // Token vazado: quem o usou primeiro pode ter sido o invasor. A credencial emitida
+          // naquele enroll (mesma transação, mesmo instante) deixa de valer; o dono gera um
+          // comando novo para reinstalar. Credenciais de enrolls posteriores não são tocadas.
+          const { rowCount } = await client.query(
+            `UPDATE agent_credentials SET revoked_at = $3
+              WHERE agent_id = $1 AND created_at = $2 AND revoked_at IS NULL`,
+            [token.agent_id, usedAt, now],
+          );
           await recordAudit(client, {
             organizationId: token.organization_id,
             actorType: 'system',
@@ -394,7 +404,11 @@ export class AgentsService {
             targetId: token.agent_id,
             requestId: meta.requestId ?? null,
             ip: meta.ip ?? null,
-            metadata: { hostname: req.agent.hostname, alert: 'security' },
+            metadata: {
+              hostname: req.agent.hostname,
+              alert: 'security',
+              credentialRevoked: (rowCount ?? 0) > 0,
+            },
           });
           return { reused: true };
         }
@@ -421,7 +435,10 @@ export class AgentsService {
           [agent.id, now],
         );
         const secret = generateAgentSecret();
-        const { ciphertext, keyVersion } = this.deps.cipher.encrypt(secret);
+        const { ciphertext, keyVersion } = this.deps.cipher.encrypt(secret, {
+          organizationId: token.organization_id,
+          agentId: agent.id,
+        });
         const fingerprint = secretFingerprint(secret);
         await client.query(
           `INSERT INTO agent_credentials
@@ -534,7 +551,22 @@ export class AgentsService {
     );
     if (!found?.secret_ciphertext || found.key_version === null) throw unauthenticated();
 
-    const secret = this.deps.cipher.decrypt(found.secret_ciphertext, found.key_version);
+    let secret: string;
+    try {
+      secret = this.deps.cipher.decrypt(found.secret_ciphertext, found.key_version, {
+        organizationId: found.organization_id,
+        agentId: auth.agentId,
+      });
+    } catch (err) {
+      // Chave ausente é erro de operação (500). Credencial que não decifra para ESTE agente e
+      // organização (copiada de outra linha no banco, adulterada) não autentica.
+      if (err instanceof CredentialKeyUnavailableError) throw err;
+      this.deps.logger.warn(
+        { agentId: auth.agentId },
+        'credencial do agente não decifra para este agente e organização',
+      );
+      throw unauthenticated();
+    }
     const expected = signAgentRequest(secret, {
       method: req.method,
       target: req.target,

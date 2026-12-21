@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -9,8 +9,10 @@ import {
   type AgentsServiceDeps,
   buildInstallCommands,
   CredentialCipher,
+  CredentialKeyUnavailableError,
   generateAgentSecret,
   generateEnrollmentToken,
+  isSecureOrLocalUrl,
   MemoryNonceStore,
   nonceKey,
   secretFingerprint,
@@ -62,29 +64,69 @@ describe('credencial', () => {
     expect(generateAgentSecret()).not.toBe(generateAgentSecret());
   });
 
-  it('cifra e decifra (AES-256-GCM); o texto cifrado não contém o segredo', () => {
+  const ownerA = {
+    organizationId: '0b0e0f50-0000-4000-8000-00000000000a',
+    agentId: '0b0e0f50-0000-4000-8000-0000000000a1',
+  };
+  const ownerB = {
+    organizationId: '0b0e0f50-0000-4000-8000-00000000000b',
+    agentId: '0b0e0f50-0000-4000-8000-0000000000b1',
+  };
+
+  it('cifra e decifra (AES-256-GCM, formato v2); o texto cifrado não contém o segredo', () => {
     const cipher = new CredentialCipher({ 1: key }, 1);
     const secret = generateAgentSecret();
-    const { ciphertext, keyVersion } = cipher.encrypt(secret);
+    const { ciphertext, keyVersion } = cipher.encrypt(secret, ownerA);
     expect(keyVersion).toBe(1);
+    expect(ciphertext[0]).toBe(0x02);
+    expect(ciphertext).toHaveLength(72);
     expect(ciphertext.toString('utf8')).not.toContain(secret);
-    expect(cipher.decrypt(ciphertext, 1)).toBe(secret);
+    expect(cipher.decrypt(ciphertext, 1, ownerA)).toBe(secret);
   });
 
-  it('texto cifrado adulterado falha (tag de autenticação)', () => {
+  it('organização e agente são dado associado: credencial copiada para outra linha não decifra', () => {
     const cipher = new CredentialCipher({ 1: key }, 1);
-    const { ciphertext } = cipher.encrypt(generateAgentSecret());
-    ciphertext[ciphertext.length - 1]! ^= 0xff;
-    expect(() => cipher.decrypt(ciphertext, 1)).toThrow();
+    const { ciphertext } = cipher.encrypt(generateAgentSecret(), ownerA);
+    expect(() => cipher.decrypt(ciphertext, 1, ownerB)).toThrow();
+    expect(() => cipher.decrypt(ciphertext, 1, { ...ownerA, agentId: ownerB.agentId })).toThrow();
+    expect(() =>
+      cipher.decrypt(ciphertext, 1, { ...ownerA, organizationId: ownerB.organizationId }),
+    ).toThrow();
+  });
+
+  it('compatível: credencial no formato v1 (sem dado associado) ainda decifra', () => {
+    const secret = generateAgentSecret();
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', Buffer.from(key, 'base64'), iv);
+    const ct = Buffer.concat([c.update(secret, 'utf8'), c.final()]);
+    const legacy = Buffer.concat([iv, c.getAuthTag(), ct]);
+    expect(legacy).toHaveLength(71);
+    const cipher = new CredentialCipher({ 1: key }, 1);
+    expect(cipher.decrypt(legacy, 1, ownerA)).toBe(secret);
+  });
+
+  it('texto cifrado adulterado ou de tamanho estranho falha', () => {
+    const cipher = new CredentialCipher({ 1: key }, 1);
+    const { ciphertext } = cipher.encrypt(generateAgentSecret(), ownerA);
+    const tampered = Buffer.from(ciphertext);
+    tampered[tampered.length - 1]! ^= 0xff;
+    expect(() => cipher.decrypt(tampered, 1, ownerA)).toThrow();
+    expect(() => cipher.decrypt(ciphertext.subarray(0, 60), 1, ownerA)).toThrow(/formato/);
+  });
+
+  it('chave ausente é erro próprio (operação), não credencial inválida', () => {
+    const cipher = new CredentialCipher({ 1: key }, 1);
+    const { ciphertext } = cipher.encrypt(generateAgentSecret(), ownerA);
+    expect(() => cipher.decrypt(ciphertext, 9, ownerA)).toThrow(CredentialKeyUnavailableError);
   });
 
   it('rotação: chave nova cifra, a antiga ainda decifra o que já existe', () => {
     const old = new CredentialCipher({ 1: key }, 1);
     const secret = generateAgentSecret();
-    const stored = old.encrypt(secret);
+    const stored = old.encrypt(secret, ownerA);
     const rotated = new CredentialCipher({ 1: key, 2: randomBytes(32).toString('base64') }, 2);
-    expect(rotated.encrypt(secret).keyVersion).toBe(2);
-    expect(rotated.decrypt(stored.ciphertext, 1)).toBe(secret);
+    expect(rotated.encrypt(secret, ownerA).keyVersion).toBe(2);
+    expect(rotated.decrypt(stored.ciphertext, 1, ownerA)).toBe(secret);
   });
 
   it('recusa chave com tamanho errado', () => {
@@ -120,6 +162,40 @@ describe('comando de instalação (E09-18)', () => {
     expect(() => buildInstallCommands({ ...ok, token: 'aet_x; rm -rf /' })).toThrow();
     expect(() => buildInstallCommands({ ...ok, apiUrl: 'https://x.com/$(id)' })).toThrow();
     expect(() => buildInstallCommands({ ...ok, installBaseUrl: "https://x.com' |" })).toThrow();
+  });
+
+  it('http só para localhost e *.localhost (por rede, um intermediário trocaria o script)', () => {
+    const ok = { installBaseUrl: 'https://get.x.com', apiUrl: 'https://app.x.com', token };
+    expect(() => buildInstallCommands({ ...ok, installBaseUrl: 'http://get.x.com' })).toThrow(
+      /https/,
+    );
+    expect(() => buildInstallCommands({ ...ok, apiUrl: 'http://app.x.com' })).toThrow(/https/);
+    expect(() =>
+      buildInstallCommands({ ...ok, installBaseUrl: 'http://evil.com#.localhost' }),
+    ).toThrow();
+    expect(
+      buildInstallCommands({
+        installBaseUrl: 'http://app.localhost',
+        apiUrl: 'http://localhost:3000',
+        token,
+      }).linux,
+    ).toContain('curl -fsSL http://app.localhost/install.sh');
+  });
+});
+
+describe('isSecureOrLocalUrl', () => {
+  it('https sempre; http só com host localhost ou *.localhost de verdade', () => {
+    for (const u of ['https://a.com', 'http://localhost:3000', 'http://app.localhost/x'])
+      expect(isSecureOrLocalUrl(u), u).toBe(true);
+    for (const u of [
+      'http://a.com',
+      'http://evil.com?.localhost',
+      'http://localhost.evil.com',
+      'http://x.localhost@evil.com',
+      'ftp://localhost',
+      'nao é url',
+    ])
+      expect(isSecureOrLocalUrl(u), u).toBe(false);
   });
 });
 

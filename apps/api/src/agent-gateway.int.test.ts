@@ -200,21 +200,12 @@ describe('Agent Gateway — fluxo completo', () => {
     cred = await enroll(again.body.enrollmentToken);
     expect(cred.agentId).toBe(agentId);
 
-    // Uso único: reaproveitar o comando é recusado e vira alerta na auditoria da organização.
-    const reuse = await http()
-      .post('/agent/v1/enroll')
-      .set('Content-Type', 'application/json')
-      .send(JSON.stringify(enrollBody(again.body.enrollmentToken)))
-      .expect(401);
-    expect(reuse.body.code).toBe('AGENT_ENROLLMENT_INVALID');
     const audit = await http()
       .get(`/api/v1/orgs/${orgA}/audit-logs`)
       .set(headers(ownerA))
       .expect(200);
     const actions = audit.body.items.map((i: { action: string }) => i.action);
-    expect(actions).toEqual(
-      expect.arrayContaining(['agent.created', 'agent.enrolled', 'agent.enrollment_reused']),
-    );
+    expect(actions).toEqual(expect.arrayContaining(['agent.created', 'agent.enrolled']));
     // Nem o token nem o segredo vão para a auditoria ou para o log.
     const dump = JSON.stringify(audit.body) + JSON.stringify(h.logs);
     expect(dump).not.toContain(cred.secret);
@@ -337,6 +328,51 @@ describe('Agent Gateway — fluxo completo', () => {
       .post(`/api/v1/orgs/${orgA}/agents/${agentId}/enrollments`)
       .set(headers(ownerA))
       .expect(409);
+  });
+  it('token reutilizado: recusa, alerta na auditoria e revoga a credencial do primeiro uso', async () => {
+    const { agentId, enrollment } = await preRegister(ownerA, orgA, 'Servidor do token vazado');
+    const first = await enroll(enrollment.enrollmentToken);
+    await signed(first, 'post', '/agent/v1/heartbeat', heartbeatBody).expect(200);
+
+    const reuse = await http()
+      .post('/agent/v1/enroll')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify(enrollBody(enrollment.enrollmentToken)))
+      .expect(401);
+    expect(reuse.body.code).toBe('AGENT_ENROLLMENT_INVALID');
+
+    // Quem usou o token primeiro pode ter sido o invasor: a credencial dele para na hora.
+    const res = await signed(first, 'post', '/agent/v1/heartbeat', heartbeatBody).expect(401);
+    expect(res.body.code).toBe('AGENT_REVOKED');
+    const { rows } = await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+      client.query<{ revoked_at: Date | null }>(
+        'SELECT revoked_at FROM agent_credentials WHERE agent_id = $1',
+        [agentId],
+      ),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.revoked_at).not.toBeNull();
+
+    const audit = await http()
+      .get(`/api/v1/orgs/${orgA}/audit-logs`)
+      .set(headers(ownerA))
+      .expect(200);
+    const alert = audit.body.items.find(
+      (i: { action: string; targetId: string }) =>
+        i.action === 'agent.enrollment_reused' && i.targetId === agentId,
+    );
+    expect(alert?.metadata).toMatchObject({ alert: 'security', credentialRevoked: true });
+    const dump = JSON.stringify(audit.body) + JSON.stringify(h.logs);
+    expect(dump).not.toContain(first.secret);
+    expect(dump).not.toContain(enrollment.enrollmentToken);
+
+    // O agente não é revogado: um comando novo reinstala com credencial nova.
+    const again = await http()
+      .post(`/api/v1/orgs/${orgA}/agents/${agentId}/enrollments`)
+      .set(headers(ownerA))
+      .expect(201);
+    const second = await enroll(again.body.enrollmentToken);
+    await signed(second, 'post', '/agent/v1/heartbeat', heartbeatBody).expect(200);
   });
 
   describe('isolamento entre organizações (aplicação + RLS + VictoriaMetrics)', () => {

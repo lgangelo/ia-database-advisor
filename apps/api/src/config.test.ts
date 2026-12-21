@@ -69,3 +69,30 @@ describe('config da API em produção', () => {
     expect(isSecureOrigin('não é url')).toBe(false);
   });
 });
+
+describe('config da API: agentes', () => {
+  it('token do comando de instalação vale 15 min por padrão, no máximo 1 h', () => {
+    expect(loadApiConfig(base).AGENT_ENROLLMENT_TTL_SEC).toBe(900);
+    expect(
+      loadApiConfig({ ...base, AGENT_ENROLLMENT_TTL_SEC: '3600' }).AGENT_ENROLLMENT_TTL_SEC,
+    ).toBe(3600);
+    expect(problems({ ...base, AGENT_ENROLLMENT_TTL_SEC: '3601' })).toEqual([
+      { variable: 'AGENT_ENROLLMENT_TTL_SEC', problem: expect.any(String) },
+    ]);
+  });
+
+  it('URLs do comando de instalação: https, ou http só em localhost, em qualquer ambiente', () => {
+    for (const NODE_ENV of ['production', 'development']) {
+      for (const key of ['APP_URL', 'AGENT_INSTALL_BASE_URL', 'AGENT_API_URL']) {
+        expect(problems({ ...base, NODE_ENV, [key]: 'https://get.exemplo.com' }), key).toEqual([]);
+        expect(problems({ ...base, NODE_ENV, [key]: 'http://app.localhost' }), key).toEqual([]);
+        expect(problems({ ...base, NODE_ENV, [key]: 'http://localhost:3000' }), key).toEqual([]);
+        for (const bad of ['http://get.exemplo.com', 'http://evil.com#.localhost']) {
+          expect(problems({ ...base, NODE_ENV, [key]: bad }), `${key}=${bad}`).toEqual([
+            { variable: key, problem: expect.stringContaining('https') },
+          ]);
+        }
+      }
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import { isSecureOrLocalUrl } from '@advisor/agents';
 import {
   baseEnvSchema,
   csvSchema,
@@ -7,6 +8,16 @@ import {
   redisUrlSchema,
   z,
 } from '@advisor/config';
+
+/**
+ * URL pública que entra em links e no comando de instalação (`curl <url> | sudo bash`): https,
+ * ou http só para localhost e *.localhost (desenvolvimento e VM de testes). Um host real por http
+ * deixaria qualquer intermediário na rede trocar o script do instalador.
+ */
+const publicUrlSchema = z
+  .string()
+  .url()
+  .refine(isSecureOrLocalUrl, 'use https (http só para localhost e *.localhost)');
 
 const apiEnvObject = baseEnvSchema.extend({
   ...metricsEnvSchema.shape,
@@ -26,7 +37,7 @@ const apiEnvObject = baseEnvSchema.extend({
   /** Segredo HMAC dos access tokens (32+ caracteres, gerado aleatoriamente por ambiente). */
   JWT_SECRET: z.string().min(32, 'mínimo de 32 caracteres'),
   /** URL pública do app (links em e-mails). */
-  APP_URL: z.string().url(),
+  APP_URL: publicUrlSchema,
   /**
    * Flag Secure dos cookies. "auto": Secure quando a requisição chegou por HTTPS segundo o proxy
    * confiável (X-Forwarded-Proto) — usado quando a mesma API atende o túnel (HTTPS) e testes locais
@@ -48,13 +59,14 @@ const apiEnvObject = baseEnvSchema.extend({
   AGENT_CREDENTIAL_KEY_VERSION: z.coerce.number().int().min(1).max(32_000).default(1),
   /** Chaves anteriores, só para decifrar credenciais antigas: "1:<base64>,2:<base64>". */
   AGENT_CREDENTIAL_PREVIOUS_KEYS: z.string().optional(),
-  /** Validade do token do comando de instalação (ONBOARDING §1.3: 1 h). */
-  AGENT_ENROLLMENT_TTL_SEC: z.coerce.number().int().min(300).max(86_400).default(3600),
+  /** Validade do token do comando de instalação (ONBOARDING §1.3: 15 min; no máximo 1 h). O token
+   * aparece na linha de comando do instalador (lista de processos, log do sudo, histórico). */
+  AGENT_ENROLLMENT_TTL_SEC: z.coerce.number().int().min(300).max(3600).default(900),
   AGENT_HEARTBEAT_INTERVAL_SEC: z.coerce.number().int().min(15).max(3600).default(30),
   /** Base pública dos instaladores (install.sh / install.ps1). Padrão: APP_URL. */
-  AGENT_INSTALL_BASE_URL: z.string().url().optional(),
+  AGENT_INSTALL_BASE_URL: publicUrlSchema.optional(),
   /** URL que o agente chama (namespace /agent/v1). Padrão: APP_URL (mesma origem, T-23). */
-  AGENT_API_URL: z.string().url().optional(),
+  AGENT_API_URL: publicUrlSchema.optional(),
   /** O instalador (Sprint 4) já está publicado? Enquanto "false", o app avisa que o comando ainda não instala. */
   AGENT_INSTALLER_AVAILABLE: z
     .enum(['true', 'false'])
