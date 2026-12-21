@@ -182,7 +182,7 @@ Sprint 1 acima. Sprint 2:
 
 ### Épico 11 — Intelligence Engine
 - E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro. ✔ código pronto (T-51..T-53).
-- E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55). DB-003: ✔ código pronto (T-84). DB-004: ✔ código pronto (T-56). DB-005: ✔ código pronto (T-85). DB-006: ✔ código pronto, só SQL Server (T-86).
+- E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55). DB-003: ✔ código pronto (T-84). DB-004: ✔ código pronto (T-56). DB-005: ✔ código pronto (T-85). DB-006: ✔ código pronto, só SQL Server (T-86). DB-007, DB-008 e DB-009: aguardam métricas por consulta, índice e estatística que o coletor ainda não envia ([DIAGNOSTICS.md](DIAGNOSTICS.md) §6).
 - E11-11 Deduplicação e lifecycle (resolução automática só com evidência). Código pronto (T-58, T-59), ✔ validado na VM (a539751).
 - E11-12 Baseline histórica.
 - E11-13 Health Score versionado com cobertura → ⛔ regra para dimensões ausentes (I-12).

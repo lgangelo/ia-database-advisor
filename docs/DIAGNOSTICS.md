@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** E11-01 (rule engine + DB-010) DB-001, DB-002 e DB-004 com código pronto. Só lógica pura e testes unitários: ainda sem persistência de findings, sem migrations, sem endpoints e sem leitura do VictoriaMetrics.
+**Status:** regras DB-001 a DB-006 e DB-010 com código pronto (DB-006 só SQL Server), conjunto de regras v9. Achados persistidos, worker, API e página validados na VM em a539751. DB-007, DB-008 e DB-009 aguardam métricas que o agente ainda não coleta (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -212,3 +212,16 @@ Os limiares foram decididos em D-18. Ficam em aberto:
 - revisar os valores **provisórios** da §3 (convenção nossa) com os dados reais do piloto;
 - o denominador da DB-004 no Oracle, quando houver coletor (§3, DB-004);
 - a versão mínima de engine de cada regra (`minEngineVersion: null`), que depende de P-27.
+
+### Regras que aguardam métricas (não implementadas)
+
+O catálogo E10-01 e os coletores atuais não trazem o sinal destas regras. Nenhuma métrica foi inventada; os pedidos foram encaminhados ao Coletor.
+
+| Regra | Falta | Por que as métricas atuais não servem |
+|---|---|---|
+| DB-007 Regressão SQL | duração (e CPU, leituras) **por consulta**, com identificador estável (SQL Server: `query_hash`/`plan_hash` ou Query Store; PostgreSQL: `queryid` do `pg_stat_statements`) | `db_query_duration_ms` é média por banco: uma consulta que piora some na média das outras, e não há como apontar qual regrediu |
+| DB-008 Possível problema de índice | leituras lógicas e linhas lidas × devolvidas por consulta, varreduras × buscas por índice e índices ausentes sugeridos (SQL Server: `sys.dm_db_index_usage_stats`, `sys.dm_db_missing_index_*`; PostgreSQL: `pg_stat_user_tables.seq_scan`/`idx_scan`, `pg_stat_user_indexes`) | nada sobre índices é coletado. PRODUCT §10.5 exige seletividade, cardinalidade e workload: só full scan não basta |
+| DB-009 Estatísticas potencialmente desatualizadas | idade e linhas modificadas desde a última atualização (SQL Server: `sys.dm_db_stats_properties`: `last_updated`, `modification_counter`; PostgreSQL: `pg_stat_user_tables`: `n_mod_since_analyze`, `last_analyze`/`last_autoanalyze`) | nada sobre estatísticas é coletado |
+| DB-006 no PostgreSQL | tempo ou contagem de espera por classe (amostra de `wait_event_type` em `pg_stat_activity`) | o coletor PostgreSQL não envia `db_wait_duration_ms`; a regra hoje é só SQL Server |
+
+As três primeiras pedem métricas por objeto (consulta, índice, tabela). A cardinalidade precisa de teto no agente e na ingestão, igual ao limite de séries por lote.
