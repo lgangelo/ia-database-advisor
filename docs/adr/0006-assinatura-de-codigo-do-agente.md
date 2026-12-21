@@ -4,6 +4,12 @@
 (`scripts/signing/`) está pronto e testado com chaves descartáveis; **não existe certificado nem
 chave de release** ainda, e nada foi comprado ou cadastrado.
 
+**Decisão do responsável (2026-12-21):** o agente Windows roda **no Windows** (sem contorno
+"Linux primeiro" para clientes de SQL Server). O pipeline fica pronto agora; a compra do
+certificado, a escolha da CA e a validação da assinatura real ficam para depois (§7). Até lá, os
+builds só saem em modo de desenvolvimento, para a VM, e nenhuma versão é publicada para clientes
+(`ADVISOR_RELEASE=1` recusa o modo dev).
+
 **Premissa (decisão do responsável):** assinatura é **obrigatória**. Binários e scripts não podem
 ser bloqueados por antivírus/EDR nem marcados pelo Microsoft Defender ou pelo SmartScreen.
 
@@ -223,6 +229,9 @@ Nenhum binário é enviado a serviço externo por este pipeline.
 - Publicar o fingerprint OpenPGP no site e na documentação.
 
 ## 7. O que falta validar
+
+Adiado por decisão do responsável (2026-12-21) até a compra do certificado; a lista abaixo é o
+roteiro dessa validação.
 
 - **Na VM Linux** (`bash scripts/vm-test.sh`): o passo "assinatura" (build reprodutível do agente
   linux/windows e pipeline em modo dev nos binários reais) e o `pnpm verify` dentro do contêiner
