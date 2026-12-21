@@ -780,76 +780,84 @@ agent_installer_linux() {
   ADVISOR_AGENT_ENROLLMENT_TOKEN="$GA_TOKEN" docker run --rm -i --network host --add-host "app.localhost:${GA_IP}" \
     -v "$rel/out:/release:ro" -v "$rel/raw:/raw:ro" -e ADVISOR_AGENT_ENROLLMENT_TOKEN -e URL="$GA_URL" "$AGENT_INSTALL_IMAGE" bash -euo pipefail -c '
     T="$ADVISOR_AGENT_ENROLLMENT_TOKEN"; unset ADVISOR_AGENT_ENROLLMENT_TOKEN
+    # Toda checagem que falha diz o quê e mostra os logs; o trap pega o que ainda sair por set -e
+    # (o texto do comando, sem expandir: o token não aparece).
+    fail() { echo "FALHOU: $1"; shift; for f in "$@"; do echo "--- $f:"; cat "$f" 2>/dev/null || true; done; exit 1; }
+    want() { [[ "$2" == $3 ]] || fail "$1: obtido [$2], esperado [$3]"; }
+    trap "echo \"FALHOU (linha \$LINENO): \$BASH_COMMAND\"" ERR
     command -v useradd >/dev/null && command -v runuser >/dev/null || dnf -y -q install shadow-utils util-linux >/dev/null
     grep PRETTY_NAME /etc/os-release
     # 1. install.sh do repositório (sem passar pelo build): falha fechado.
     if bash /raw/install.sh --token "$T" --url "$URL" --download-url file:///release/releases --no-start >/tmp/raw.log 2>&1; then
       echo "install.sh sem verificação embutida instalou"; exit 1; fi
-    grep -q "não passou pelo build de distribuição" /tmp/raw.log
+    grep -q "não passou pelo build de distribuição" /tmp/raw.log || fail "install.sh cru: mensagem esperada ausente" /tmp/raw.log
     echo "install.sh do repositório (sem chave/verificação) recusa instalar"
     # 2. Binário adulterado: checksum não confere, nada é instalado.
     mkdir -p /bad/latest && cp -r /release/releases/latest/download /bad/latest/ && printf x >>/bad/latest/download/advisor-agent_linux_amd64
     if ADVISOR_ALLOW_DEV_SIGNING=1 bash /release/install.sh --token "$T" --url "$URL" --download-url file:///bad --no-start >/tmp/bad.log 2>&1; then
       echo "binário adulterado foi aceito"; exit 1; fi
-    grep -q "checksum de advisor-agent_linux_amd64 não confere" /tmp/bad.log
+    grep -q "checksum de advisor-agent_linux_amd64 não confere" /tmp/bad.log || fail "binário adulterado: mensagem esperada ausente" /tmp/bad.log
     if id advisor-agent >/dev/null 2>&1; then echo "usuário criado mesmo com binário adulterado"; exit 1; fi
     echo "binário adulterado recusado (checksum), nada instalado"
     # 2b. Pacote de desenvolvimento: sem a trava no ambiente, ou de um servidor, não instala.
     if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///release/releases --no-start >/tmp/nodev.log 2>&1; then
       echo "pacote dev instalou sem ADVISOR_ALLOW_DEV_SIGNING=1"; exit 1; fi
-    grep -q "ADVISOR_ALLOW_DEV_SIGNING=1" /tmp/nodev.log
+    grep -q "ADVISOR_ALLOW_DEV_SIGNING=1" /tmp/nodev.log || fail "pacote dev sem trava: mensagem esperada ausente" /tmp/nodev.log
     export ADVISOR_ALLOW_DEV_SIGNING=1
     if bash /release/install.sh --token "$T" --url "$URL" --download-url https://downloads.exemplo.test --no-start >/tmp/remote.log 2>&1; then
       echo "pacote dev aceitou download de servidor"; exit 1; fi
-    grep -q "só instala de file://, localhost ou \*.localhost" /tmp/remote.log
+    grep -q "só instala de file://, localhost ou \*.localhost" /tmp/remote.log || fail "pacote dev remoto: mensagem esperada ausente" /tmp/remote.log
     if id advisor-agent >/dev/null 2>&1; then echo "usuário criado por pacote dev recusado"; exit 1; fi
     echo "pacote dev: exige ADVISOR_ALLOW_DEV_SIGNING=1 e só instala de file:// ou localhost"
     # 2c. Sem systemd ativo (este contêiner) e sem --no-start: recusa antes de criar o usuário ou
     # gastar o token.
     if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///release/releases >/tmp/nosd.log 2>&1; then
       echo "instalou sem systemd e sem --no-start"; exit 1; fi
-    grep -q "systemd não está ativo nesta máquina" /tmp/nosd.log
+    grep -q "systemd não está ativo nesta máquina" /tmp/nosd.log || fail "sem systemd: mensagem esperada ausente" /tmp/nosd.log
     if id advisor-agent >/dev/null 2>&1; then echo "usuário criado sem systemd"; exit 1; fi
     echo "sem systemd: exige --no-start e recusa antes de tudo (token não gasto)"
     # 3. Instalação, com o token pela entrada padrão (--token-stdin).
     printf "%s\n" "$T" | bash /release/install.sh --token-stdin --url "$URL" --download-url file:///release/releases --no-start >/tmp/inst.log 2>&1 ||
-      { cat /tmp/inst.log; exit 1; }
-    grep -q "MODO DE DESENVOLVIMENTO" /tmp/inst.log
-    grep -q "systemd não está ativo: a unit será gravada" /tmp/inst.log
+      fail "instalação" /tmp/inst.log
+    grep -q "MODO DE DESENVOLVIMENTO" /tmp/inst.log || fail "faixa de desenvolvimento ausente" /tmp/inst.log
+    grep -q "systemd não está ativo: a unit será gravada" /tmp/inst.log || fail "aviso de systemd ausente" /tmp/inst.log
     if grep -qF "$T" /tmp/inst.log; then echo "token apareceu na saída do instalador"; exit 1; fi
-    [[ "$(getent passwd advisor-agent | cut -d: -f7)" == */nologin ]]
-    [[ "$(stat -c "%U %a" /var/lib/advisor-agent)" == "advisor-agent 700" ]]
-    [[ "$(stat -c "%U %a" /var/lib/advisor-agent/identity.json)" == "advisor-agent 600" ]]
-    [[ "$(stat -c "%U:%G %a" /etc/advisor-agent/agent.json)" == "root:advisor-agent 640" ]]
-    [[ "$(stat -c "%U %a" /opt/advisor-agent/bin/advisor-agent)" == "root 755" ]]
-    [[ "$(stat -c "%U %a" /etc/systemd/system/advisor-agent.service)" == "root 644" ]]
-    runuser -u advisor-agent -- /opt/advisor-agent/bin/advisor-agent -check-config -config /etc/advisor-agent/agent.json >/dev/null ||
-      { echo "-check-config falhou como advisor-agent"; exit 1; }
-    grep -q "^User=advisor-agent$" /etc/systemd/system/advisor-agent.service
-    grep -q "^ProtectSystem=strict$" /etc/systemd/system/advisor-agent.service
-    for d in ProtectProc=invisible SystemCallFilter=@system-service RestrictNamespaces=yes ProtectClock=yes ProtectHostname=yes; do
-      grep -qx "$d" /etc/systemd/system/advisor-agent.service || { echo "unit sem $d"; exit 1; }
+    want "shell do usuário" "$(getent passwd advisor-agent | cut -d: -f7)" "*/nologin"
+    want "/var/lib/advisor-agent" "$(stat -c "%U %a" /var/lib/advisor-agent)" "advisor-agent 700"
+    want "identity.json" "$(stat -c "%U %a" /var/lib/advisor-agent/identity.json)" "advisor-agent 600"
+    want "agent.json" "$(stat -c "%U:%G %a" /etc/advisor-agent/agent.json)" "root:advisor-agent 640"
+    want "binário" "$(stat -c "%U %a" /opt/advisor-agent/bin/advisor-agent)" "root 755"
+    want "unit" "$(stat -c "%U %a" /etc/systemd/system/advisor-agent.service)" "root 644"
+    runuser -u advisor-agent -- /opt/advisor-agent/bin/advisor-agent -check-config -config /etc/advisor-agent/agent.json >/tmp/check.log 2>&1 ||
+      fail "-check-config como advisor-agent" /tmp/check.log /etc/advisor-agent/agent.json
+    for d in User=advisor-agent ProtectSystem=strict ProtectProc=invisible SystemCallFilter=@system-service RestrictNamespaces=yes ProtectClock=yes ProtectHostname=yes; do
+      grep -qx "$d" /etc/systemd/system/advisor-agent.service || fail "unit sem $d" /etc/systemd/system/advisor-agent.service
     done
     echo "instalado: usuário sem login, identity.json 0600, config 0640, unit systemd endurecida"
     # 4. O agente como o usuário do serviço (o que a unit faria).
     runuser -u advisor-agent -- /opt/advisor-agent/bin/advisor-agent -config /etc/advisor-agent/agent.json >/tmp/agent.log 2>&1 &
     pid=$!
     for _ in $(seq 1 60); do grep -q "config remota recebida" /tmp/agent.log && break; sleep 1; done
-    kill -TERM "$pid"; wait "$pid"
-    grep -q "config remota recebida" /tmp/agent.log && grep -q "agente parado" /tmp/agent.log ||
-      { cat /tmp/agent.log; exit 1; }
+    kill -TERM "$pid"
+    # O runuser repassa o SIGTERM ao agente e, quando ele termina, se mata com o mesmo sinal
+    # (util-linux): 143 é o esperado. Com set -e, um "wait" seco encerrava o passo sem mensagem.
+    rc_agent=0; wait "$pid" || rc_agent=$?
+    [[ $rc_agent -eq 0 || $rc_agent -eq 143 ]] || fail "agente saiu com código $rc_agent" /tmp/agent.log
+    grep -q "config remota recebida" /tmp/agent.log || fail "agente não recebeu a config remota em 60 s" /tmp/agent.log
+    grep -q "agente parado" /tmp/agent.log || fail "agente não registrou a parada limpa" /tmp/agent.log
     echo "agente rodou como advisor-agent: heartbeat, config remota e parada limpa"
     # 5. Reinstalar sem token mantém a credencial; desinstalar remove tudo com --purge.
-    bash /release/install.sh --download-url file:///release/releases --no-start >/tmp/re.log 2>&1 || { cat /tmp/re.log; exit 1; }
-    grep -q "credencial existente mantida" /tmp/re.log
-    bash /release/install.sh --uninstall >/dev/null
-    [[ "$(stat -c "%U" /var/lib/advisor-agent/identity.json)" == root ]] || { echo "dados mantidos sem passar para root"; exit 1; }
-    [[ "$(stat -c "%U:%G" /etc/advisor-agent/agent.json)" == root:root ]]
+    bash /release/install.sh --download-url file:///release/releases --no-start >/tmp/re.log 2>&1 || fail "reinstalação sem token" /tmp/re.log
+    grep -q "credencial existente mantida" /tmp/re.log || fail "reinstalação não manteve a credencial" /tmp/re.log
+    bash /release/install.sh --uninstall >/tmp/un.log 2>&1 || fail "--uninstall" /tmp/un.log
+    want "identity.json após --uninstall" "$(stat -c "%U" /var/lib/advisor-agent/identity.json)" root
+    want "agent.json após --uninstall" "$(stat -c "%U:%G" /etc/advisor-agent/agent.json)" root:root
     echo "--uninstall sem --purge: dados mantidos passam para root antes do userdel"
-    bash /release/install.sh --uninstall --purge >/dev/null
-    if id advisor-agent >/dev/null 2>&1; then echo "usuário não removido"; exit 1; fi
-    [[ ! -e /opt/advisor-agent && ! -e /var/lib/advisor-agent && ! -e /etc/advisor-agent ]]
-    [[ ! -e /etc/systemd/system/advisor-agent.service ]] || { echo "unit ficou após --uninstall"; exit 1; }
+    bash /release/install.sh --uninstall --purge >/tmp/purge.log 2>&1 || fail "--uninstall --purge" /tmp/purge.log
+    if id advisor-agent >/dev/null 2>&1; then fail "usuário não removido" /tmp/purge.log; fi
+    for f in /opt/advisor-agent /var/lib/advisor-agent /etc/advisor-agent /etc/systemd/system/advisor-agent.service; do
+      [[ ! -e "$f" ]] || fail "$f ficou após --uninstall --purge" /tmp/purge.log
+    done
     echo "reinstalação mantém a credencial; --uninstall --purge remove usuário, binário e dados"' || rc=1
   docker run --rm -v "$rel:/r" "$GO_IMAGE" rm -rf /r/dist /r/out >/dev/null 2>&1 || true
   rm -rf "$rel"
