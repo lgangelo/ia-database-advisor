@@ -42,6 +42,22 @@ function bodyParserErrorType(err: unknown): string | undefined {
   return typeof type === 'string' ? type : undefined;
 }
 
+/**
+ * O que vai para o log de um erro inesperado. Erros do pg trazem `detail`, `where` e às vezes
+ * os parâmetros da consulta, com valores de linhas (e-mails, nomes): ficam de fora. Só entram
+ * campos que descrevem o erro sem copiar dados.
+ */
+export function loggableError(err: unknown): Record<string, unknown> {
+  if (!(err instanceof Error)) return { type: typeof err };
+  const e = err as Error & Record<string, unknown>;
+  const out: Record<string, unknown> = { type: e.name, message: e.message };
+  for (const key of ['code', 'constraint', 'table', 'schema', 'column'] as const) {
+    if (typeof e[key] === 'string') out[key] = e[key];
+  }
+  if (e.stack) out.stack = e.stack;
+  return out;
+}
+
 /** Converte qualquer erro em application/problem+json (RFC 9457), sem vazar detalhes internos. */
 @Catch()
 export class ProblemFilter implements ExceptionFilter {
@@ -82,7 +98,7 @@ export class ProblemFilter implements ExceptionFilter {
     } else if (isRetryablePgError(err)) {
       // Ex.: dois owners alterando o papel um do outro ao mesmo tempo. Nada foi gravado.
       this.logger.warn(
-        { err, requestId: req.requestId, path: req.path },
+        { err: loggableError(err), requestId: req.requestId, path: req.path },
         'conflito de concorrência',
       );
       body = problem(
@@ -95,7 +111,10 @@ export class ProblemFilter implements ExceptionFilter {
     }
 
     if (body.status >= 500) {
-      this.logger.error({ err, requestId: req.requestId, path: req.path }, 'erro não tratado');
+      this.logger.error(
+        { err: loggableError(err), requestId: req.requestId, path: req.path },
+        'erro não tratado',
+      );
     }
     body.requestId = req.requestId;
     res.status(body.status).type('application/problem+json').json(body);

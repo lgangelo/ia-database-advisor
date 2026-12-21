@@ -26,6 +26,22 @@ class ProbeController {
     throw new Error('segredo interno');
   }
 
+  @Get('pg-unique')
+  pgUnique() {
+    // Forma de um erro do pg: `detail`, `where` e parâmetros carregam valores da linha.
+    throw Object.assign(
+      new Error('duplicate key value violates unique constraint "users_email_key"'),
+      {
+        code: '23505',
+        constraint: 'users_email_key',
+        table: 'users',
+        detail: 'Key (email)=(vitima@exemplo.com) already exists.',
+        where: 'SQL statement "INSERT ... vitima@exemplo.com"',
+        parameters: ['vitima@exemplo.com', 'Vítima'],
+      },
+    );
+  }
+
   @Get('deadlock')
   deadlock() {
     throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
@@ -92,6 +108,19 @@ describe('erros em problem+json', () => {
     expect(res.body.code).toBe('INTERNAL');
     expect(JSON.stringify(res.body)).not.toContain('segredo interno');
     expect(h.logs.some((l) => l.msg === 'erro não tratado')).toBe(true);
+  });
+
+  it('500 de erro do pg: o log guarda código e constraint, nunca detail/where/parâmetros', async () => {
+    await http().get('/test/pg-unique').expect(500);
+    const entry = h.logs.filter((l) => l.msg === 'erro não tratado').at(-1)!;
+    expect(entry.err).toMatchObject({
+      code: '23505',
+      constraint: 'users_email_key',
+      table: 'users',
+      message: expect.stringContaining('users_email_key'),
+    });
+    expect(JSON.stringify(entry)).not.toContain('vitima@exemplo.com');
+    expect(JSON.stringify(entry)).not.toContain('Vítima');
   });
 
   it('deadlock do Postgres → 409 CONCURRENT_UPDATE (pode repetir), sem vazar a mensagem', async () => {
