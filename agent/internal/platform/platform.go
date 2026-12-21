@@ -103,6 +103,7 @@ type Session struct {
 	droppedBaseline int64
 	baselineSet     bool
 	collectors      []func() []payload.CollectorStatus
+	intervals       map[string]time.Duration // último intervalo de coleta efetivo por instância
 }
 
 // MaxCollectorsPerHeartbeat é o limite do contrato (AGENT_LIMITS.maxCollectorsPerHeartbeat).

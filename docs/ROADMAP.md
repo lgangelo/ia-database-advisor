@@ -321,7 +321,7 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | E09-02 Enrollment e credencial | código pronto, Aguardando VM | migration `0004` (agents, agent_enrollment_tokens, agent_credentials); token `aet_` de uso único (1 h, só hash), credencial individual cifrada (T-32), revogação imediata, reuso auditado; `packages/agents` (testes unitários) e `apps/api/src/agent-gateway.int.test.ts` |
 | E09-03 HMAC + anti-replay | código pronto, Aguardando VM | ADV1-HMAC-SHA256 (T-31) com vetores compartilhados; ±300 s; nonce `SET NX EX 600` no Redis; corpo cru e gzip com teto (T-35); testes HTTP (`apps/api/src/agents/agents.http.test.ts`) e integração (replay, corpo adulterado, agentId trocado) |
 | E09-04 Heartbeat e status | código pronto, Aguardando VM | `POST /agent/v1/heartbeat`; status derivado (aguardando instalação, online, sem sinal, revogado) e último heartbeat (buffer, coletores) na API do app |
-| E09-05 Config remota | código pronto, Aguardando VM | `GET /agent/v1/config` com bancos do agente, intervalos limitados pelo entitlement, `ETag`/`304`; cadastro mínimo de banco `POST /orgs/:orgId/agents/:agentId/instances` (sem credencial; fluxo completo na Sprint 5) |
+| E09-05 Config remota | código pronto, Aguardando VM | `GET /agent/v1/config` com bancos do agente, intervalos limitados pelo entitlement, `ETag`/`304`; cadastro mínimo de banco `POST /orgs/:orgId/agents/:agentId/instances` (sem credencial; fluxo completo na Sprint 5); o agente usa o `collectionIntervalSeconds` de cada banco, limitado pela config e pelo contrato, com o `-interval` do `db add` como padrão (T-95) |
 | E09-06 Ingestão → VictoriaMetrics | código pronto, Aguardando VM | `packages/telemetry`: catálogo E10-01, banco do próprio agente, janela de tempo, limites por lote/minuto/cardinalidade, rótulos injetados, recibo idempotente + dedup do VM (T-36); `vm-test.sh` ganhou o passo enrollment → heartbeat → config → telemetria → série no VM → revogação |
 | Entitlements "piloto" | código pronto, Aguardando VM | `packages/entitlements` com política de configuração (T-33), usada por agentes, bancos e ingestão; sem tabelas comerciais |
 | E09-18 Pré-cadastro e comandos de instalação | código pronto, Aguardando VM | tela `/orgs/[orgId]/servidores` (cadastrar, comando Linux/Windows exibido uma vez, validade, gerar novo, revogar, status atualizado a cada 15 s); aviso explícito de que o instalador ainda não existe (T-37) |
@@ -351,7 +351,7 @@ Versões: **2017–2025** (D-17). Testado contra 2017 e 2025.
 | E09-23 Scripts do usuário de monitoramento | código pronto, Aguardando VM | `agent/scripts/grants/sqlserver/sqlserver-{2017,2019,2022,2025}.sql` (T-65); teste garante que concedem exatamente o que o coletor exige |
 | Integração na VM | Aguardando VM | passo "coletor SQL Server" do `vm-test.sh`: contêineres oficiais 2017 e 2025 (Developer), login criado pelo script de GRANT, `db add` (sucesso e login sem GRANT com exit 3), `go test -tags integration` com coleta real, Query Store com carga e escrita recusada |
 
-O heartbeat leva o estado de cada coletor (`starting`/`ok`/`error`/`disabled`, último sucesso e último erro, até 200 entradas). **Pendente nesta sprint:** dashboard por instância; intervalo vindo da config remota (hoje vale o do cadastro local); autenticação integrada do Windows (sem senha) no `db add`.
+O heartbeat leva o estado de cada coletor (`starting`/`ok`/`error`/`disabled`, último sucesso e último erro, até 200 entradas). **Pendente nesta sprint:** dashboard por instância; autenticação integrada do Windows (sem senha) no `db add`.
 
 ## 11. Status do coletor PostgreSQL (E09-13, D-14)
 
@@ -365,5 +365,5 @@ Versões: **15–19** (D-17). Testado contra o PostgreSQL 17 da VM e o contêine
 | E09-23 Scripts do usuário de monitoramento (PostgreSQL) | código pronto, Aguardando VM | `agent/scripts/grants/postgresql/postgresql-{15,16,17,18}.sql` (psql); teste garante que concedem só `pg_monitor` e `CONNECT`, sem privilégio alto, com somente leitura e a trava do superusuário |
 | Integração na VM | Aguardando VM | passo "coletor PostgreSQL" do `vm-test.sh`: papel `advisor_monitor` criado pelo script de GRANT no PostgreSQL da VM (via `sudo -u postgres`; senha gerada em `ADVISOR_MONITOR_PASSWORD` no `.env`), `db add` e uma coleta de cada ciclo no `advisor_dev` (só leitura, sem carga); no contêiner `postgres:15`: GRANT por script, papel sem GRANT (exit 3), carga do "cliente" e média do `pg_stat_statements` |
 
-**Pendente:** dashboard por instância; intervalo vindo da config remota; diagnósticos específicos de PostgreSQL.
+**Pendente:** dashboard por instância; diagnósticos específicos de PostgreSQL.
 

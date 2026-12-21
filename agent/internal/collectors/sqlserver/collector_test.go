@@ -289,7 +289,7 @@ func (s *sink) Enqueue(_ context.Context, it buffer.Item) (int, error) {
 func TestTasksEnqueueTelemetryBatches(t *testing.T) {
 	c, _ := newCollector(t, "sqlserver2019_ok.json", nil)
 	var s sink
-	tasks := c.Tasks(&s, "1.2.3", 30*time.Second)
+	tasks := c.Tasks(&s, "1.2.3", 30*time.Second, nil)
 	if len(tasks) != 2 || tasks[0].Interval != 30*time.Second || tasks[1].Interval != sqlserver.MinSlowInterval {
 		t.Fatalf("tarefas: %+v", tasks)
 	}
@@ -323,5 +323,27 @@ func TestTasksEnqueueTelemetryBatches(t *testing.T) {
 			t.Fatalf("lote: %+v", b)
 		}
 		assertCatalog(t, b.Items)
+	}
+}
+
+// O intervalo vigente (config remota) substitui o do cadastro a cada agendamento; o lento segue
+// com o piso de 5 min.
+func TestTasksFollowCurrentInterval(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver2019_ok.json", nil)
+	var s sink
+	cur := 30 * time.Second
+	tasks := c.Tasks(&s, "1.2.3", 60*time.Second, func() time.Duration { return cur })
+	if tasks[0].IntervalFn == nil || tasks[0].IntervalFn() != 30*time.Second {
+		t.Fatalf("rápido: %+v", tasks[0])
+	}
+	if tasks[1].IntervalFn() != sqlserver.MinSlowInterval {
+		t.Fatalf("lento com intervalo curto: %v", tasks[1].IntervalFn())
+	}
+	cur = 10 * time.Minute
+	if tasks[0].IntervalFn() != 10*time.Minute || tasks[1].IntervalFn() != 10*time.Minute {
+		t.Fatalf("depois da mudança: %v %v", tasks[0].IntervalFn(), tasks[1].IntervalFn())
+	}
+	if nilTasks := c.Tasks(&s, "1.2.3", 60*time.Second, nil); nilTasks[0].IntervalFn != nil || nilTasks[1].IntervalFn != nil {
+		t.Fatal("sem função, o intervalo é o fixo")
 	}
 }

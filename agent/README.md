@@ -161,7 +161,7 @@ Versões: 2017–2025 (D-17). Detalhes de permissões e do `db add` em
 | `sqlserver.database_size` | `database_size.sql`                                | `db_database_size_bytes`, `db_io_read_bytes_total`, `db_io_write_bytes_total`                                                | lento  |
 | `sqlserver.query_store`   | `query_store.sql` (por banco)                      | `db_query_duration_ms`                                                                                                       | lento  |
 
-Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco; lento = `max(intervalo, 5 min)`.
+Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco (o da config remota, limitado a 15 s–1 h; sem ela, o `-interval` do `db add`, T-95); lento = `max(intervalo, 5 min)`.
 
 ## Coletor PostgreSQL
 

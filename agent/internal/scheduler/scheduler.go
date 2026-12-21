@@ -24,7 +24,7 @@ import (
 type Task struct {
 	Name     string
 	Interval time.Duration
-	// Timeout de cada execução; zero = o próprio intervalo. Pode passar do intervalo: a
+	// Timeout de cada execução; zero = o intervalo vigente (IntervalFn, se houver). Pode passar do intervalo: a
 	// próxima execução só é agendada depois que esta termina.
 	Timeout time.Duration
 	Run     func(ctx context.Context) error
@@ -139,10 +139,6 @@ func InitialDelay(interval time.Duration, jitter, r float64) time.Duration {
 
 func (s *Scheduler) loop(waitCtx, runCtx context.Context, t Task) {
 	defer s.wg.Done()
-	timeout := t.Timeout
-	if timeout <= 0 {
-		timeout = t.Interval
-	}
 	wait := InitialDelay(t.next(), s.jitter, s.rnd())
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -151,6 +147,10 @@ func (s *Scheduler) loop(waitCtx, runCtx context.Context, t Task) {
 		case <-waitCtx.Done():
 			return
 		case <-timer.C:
+		}
+		timeout := t.Timeout
+		if timeout <= 0 {
+			timeout = t.next()
 		}
 		s.runOnce(runCtx, t, timeout)
 		if waitCtx.Err() != nil {

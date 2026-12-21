@@ -104,7 +104,7 @@ Passo a passo no servidor do agente:
    `sqlcmd -S <servidor> -E -b -i sqlserver-2022.sql -v ADVISOR_LOGIN="advisor_monitor" ADVISOR_PASSWORD="<senha forte>"`
 3. Cadastrar o banco (a senha é pedida sem eco; em automação, `-password-stdin`):
    `advisor-agent db add -instance-ref <id do banco no app> -name ERP -host sql01 -user advisor_monitor`
-   Opções: `-port`, `-instance` (instância nomeada), `-encrypt true|strict|false` (padrão `true`), `-trust-server-certificate` (só para teste), `-interval` (15 s a 1 h, padrão 60 s).
+   Opções: `-port`, `-instance` (instância nomeada), `-encrypt true|strict|false` (padrão `true`), `-trust-server-certificate` (só para teste), `-interval` (15 s a 1 h, padrão 60 s; vale até a config remota mandar outro, T-95).
 4. O `db add` conecta, mostra versão, edição e bancos com Query Store, confere as permissões e roda uma coleta de teste. Se faltar permissão, mostra o comando exato (ex.: `GRANT CONNECT ANY DATABASE TO [advisor_monitor];`) e **não grava nada** (código de saída 3). Só grava quando tudo passa.
 5. Reiniciar o serviço do agente. Outros comandos: `db test`, `db list` (sem senha), `db remove`.
 
@@ -133,7 +133,7 @@ Passo a passo no servidor do agente:
 3. Liberar o endereço do agente no `pg_hba.conf` para esse papel, com `scram-sha-256`.
 4. Cadastrar o banco (senha sem eco; em automação, `-password-stdin`):
    `advisor-agent db add -engine postgresql -instance-ref <id do banco no app> -name ERP -host pg01 -database <banco> -user advisor_monitor`
-   Opções: `-port` (padrão 5432), `-database` (padrão `postgres`; todas as visões usadas cobrem a instância inteira a partir desse banco), `-sslmode disable|allow|prefer|require|verify-ca|verify-full` (padrão `prefer`, como o libpq), `-interval` (15 s a 1 h, padrão 60 s).
+   Opções: `-port` (padrão 5432), `-database` (padrão `postgres`; todas as visões usadas cobrem a instância inteira a partir desse banco), `-sslmode disable|allow|prefer|require|verify-ca|verify-full` (padrão `prefer`, como o libpq), `-interval` (15 s a 1 h, padrão 60 s; vale até a config remota mandar outro, T-95).
 5. O `db add` conecta, mostra versão, primário ou réplica e se há `pg_stat_statements`, confere `pg_monitor` e roda uma coleta de teste. Se faltar, mostra o comando exato (ex.: `GRANT pg_monitor TO "advisor_monitor";`) e **não grava nada** (código de saída 3).
 6. Reiniciar o serviço do agente.
 

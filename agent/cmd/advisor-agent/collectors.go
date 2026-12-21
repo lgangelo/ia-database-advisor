@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"time"
 
 	"advisor/agent/internal/app"
 	"advisor/agent/internal/collectors/postgresql"
@@ -15,8 +16,8 @@ import (
 // registerCollectors liga ao scheduler os coletores dos bancos cadastrados com "db add".
 // Um banco com problema não impede os outros. Devolve as funções que fecham as conexões.
 //
-// O intervalo vem do cadastro local; quando a config remota (E09-05) estiver ligada no agente,
-// ela passa a mandar (o intervalo já chega limitado pela política da organização).
+// O intervalo vem da config remota (E09-05), limitado pelo mínimo e máximo dela e pelo contrato;
+// o do cadastro local (db add -interval) é o padrão enquanto a config não chega ou não cita o banco.
 func registerCollectors(a *app.App, cfg config.Config, log *slog.Logger, version string) []func() error {
 	entries, err := credentials.Open(cfg.DataDir).List()
 	if err != nil {
@@ -71,7 +72,12 @@ func sqlServerTasks(a *app.App, e credentials.Entry, log *slog.Logger, version s
 		_ = db.Close()
 		return nil, nil, nil, err
 	}
-	return db.Close, col.Tasks(a.Store(), version, e.Interval()), col.HeartbeatStatuses, nil
+	return db.Close, col.Tasks(a.Store(), version, e.Interval(), intervalFn(a, e)), col.HeartbeatStatuses, nil
+}
+
+// intervalFn: intervalo vigente do banco, lido a cada agendamento.
+func intervalFn(a *app.App, e credentials.Entry) func() time.Duration {
+	return func() time.Duration { return a.Session().CollectionInterval(e.InstanceRef, e.Interval()) }
 }
 
 func postgreSQLTasks(a *app.App, e credentials.Entry, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
@@ -84,5 +90,5 @@ func postgreSQLTasks(a *app.App, e credentials.Entry, log *slog.Logger, version 
 		_ = db.Close()
 		return nil, nil, nil, err
 	}
-	return db.Close, col.Tasks(a.Store(), version, e.Interval()), col.HeartbeatStatuses, nil
+	return db.Close, col.Tasks(a.Store(), version, e.Interval(), intervalFn(a, e)), col.HeartbeatStatuses, nil
 }

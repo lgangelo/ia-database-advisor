@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"advisor/agent/internal/buffer"
+	"advisor/agent/internal/collectors/collect"
 	"advisor/agent/internal/payload"
 	"advisor/agent/internal/scheduler"
 )
@@ -19,14 +20,12 @@ const MinSlowInterval = 5 * time.Minute
 
 // Tasks devolve as tarefas do scheduler desta instância: o ciclo rápido no intervalo pedido e
 // o lento em max(intervalo, 5 min). Cada execução vira um lote de telemetria no buffer.
-func (c *Collector) Tasks(sink Sink, agentVersion string, interval time.Duration) []scheduler.Task {
-	slow := interval
-	if slow < MinSlowInterval {
-		slow = MinSlowInterval
-	}
-	fast := scheduler.Task{Name: "sqlserver.fast/" + c.ref, Interval: interval}
+// current (opcional) é consultada a cada agendamento e substitui interval (config remota, E09-05).
+func (c *Collector) Tasks(sink Sink, agentVersion string, interval time.Duration, current func() time.Duration) []scheduler.Task {
+	slow := max(interval, MinSlowInterval)
+	fast := scheduler.Task{Name: "sqlserver.fast/" + c.ref, Interval: interval, IntervalFn: current}
 	fast.Run = func(ctx context.Context) error { return c.emit(ctx, sink, agentVersion, c.CollectFast(ctx)) }
-	slowTask := scheduler.Task{Name: "sqlserver.slow/" + c.ref, Interval: slow}
+	slowTask := scheduler.Task{Name: "sqlserver.slow/" + c.ref, Interval: slow, IntervalFn: collect.SlowInterval(current, MinSlowInterval)}
 	slowTask.Run = func(ctx context.Context) error { return c.emit(ctx, sink, agentVersion, c.CollectSlow(ctx)) }
 	return []scheduler.Task{fast, slowTask}
 }

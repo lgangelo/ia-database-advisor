@@ -311,7 +311,7 @@ func (s *sink) Enqueue(_ context.Context, it buffer.Item) (int, error) {
 func TestTasksEnqueueTelemetryBatches(t *testing.T) {
 	c, _ := newCollector(t, "postgresql17_ok.json", nil)
 	var s sink
-	tasks := c.Tasks(&s, "1.0.0", 15*time.Second)
+	tasks := c.Tasks(&s, "1.0.0", 15*time.Second, nil)
 	if len(tasks) != 2 || tasks[0].Interval != 15*time.Second || tasks[1].Interval != postgresql.MinSlowInterval {
 		t.Fatalf("tarefas: %+v", tasks)
 	}
