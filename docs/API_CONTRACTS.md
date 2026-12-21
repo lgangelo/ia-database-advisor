@@ -117,7 +117,7 @@ Schemas em `packages/contracts/src/http/findings.ts`. Ver: `org.read` (owner, ad
 ```text
 0. Usuário (app) ── POST /api/v1/orgs/:orgId/agents { name, os: 'linux'|'windows' } ──> { agent (status: pending_install) }
 1. Usuário (app) ── POST /api/v1/orgs/:orgId/agents/:agentId/enrollments ──>
-      { enrollmentToken (uso único, TTL 1 h), expiresAt,
+      { enrollmentToken (uso único, TTL 15 min por padrão, máx. 1 h), expiresAt,
         installCommands: { linux, windows }, installer: { available, message } }
       (ver ONBOARDING.md §1.1; pacotes .deb/.rpm/.msi chegam com o instalador, Sprint 4)
    Gerar novo comando revoga o token anterior.

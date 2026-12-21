@@ -54,7 +54,17 @@ curl -fsSL <base>/install.sh | sudo bash -s -- --token aet_… --url https://app
 `install.sh` (E09-19, T-48) confere a assinatura do `SHA256SUMS` com a chave embutida e o checksum,
 cria o usuário `advisor-agent`, instala em `/opt/advisor-agent`, faz o enroll e ativa
 `advisor-agent.service`. O `install.sh` do repositório, sem passar pelo build, **recusa instalar**.
-Remover: `sudo bash install.sh --uninstall` (`--purge` apaga também configuração, credencial e buffer).
+Remover: `sudo bash install.sh --uninstall` (`--purge` apaga também configuração, credencial e buffer;
+sem ele, os dados mantidos passam para root).
+
+O token fica visível na lista de processos enquanto o instalador roda (por isso vale 15 minutos e uma
+vez só). Para automação, passe-o pela entrada padrão, com o `install.sh` baixado antes:
+`sudo bash install.sh --token-stdin --url https://… < arquivo-do-token`.
+
+Na VM de testes, a árvore sem assinatura sai com
+`ADVISOR_SIGNING_MODE=dev ADVISOR_ALLOW_DEV_SIGNING=1 scripts/signing/sign-release.sh` e
+`build-release.sh layout --dev`; o instalador desse build só roda com `ADVISOR_ALLOW_DEV_SIGNING=1` no
+ambiente e só baixa de `file://`, `localhost` ou `*.localhost`.
 
 No Windows (E09-20, T-49), num PowerShell como Administrador:
 
@@ -64,7 +74,8 @@ No Windows (E09-20, T-49), num PowerShell como Administrador:
 
 `install.ps1` verifica Authenticode e checksum (ADR-0006), instala em `%ProgramFiles%\AdvisorAgent`,
 cria o serviço `AdvisorAgent` com a conta virtual `NT SERVICE\AdvisorAgent`, restringe
-`%ProgramData%\AdvisorAgent` (configuração, credencial, buffer e logs) e faz o enroll. O log do
+`%ProgramData%\AdvisorAgent` (configuração, credencial, buffer e logs: toma a posse, zera as ACLs,
+recusa conteúdo criado por outra conta e confere o resultado) e faz o enroll. O log do
 serviço fica em `%ProgramData%\AdvisorAgent\logs\advisor-agent.log`. Remover: `-Uninstall`
 (`-Purge` apaga também os dados). Proxy: o serviço não herda o `HTTPS_PROXY` da sessão.
 

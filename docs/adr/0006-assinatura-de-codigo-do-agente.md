@@ -27,7 +27,8 @@ Signing não serve**: não aceita organizações do Brasil (§2.1).
 ## 1. Contexto
 
 - O agente (Go, `agent/`) é instalado pelo cliente em 2–3 cliques (D-03): `curl … | bash` com
-  `install.sh` (systemd, sem root) e `irm … | iex` com `install.ps1` (serviço Windows, conta virtual),
+  `install.sh` (roda como root para instalar; o serviço systemd roda com usuário de sistema, sem root)
+  e `irm … | iex` com `install.ps1` (serviço Windows, conta virtual),
   além de pacotes `.deb`/`.rpm`/`.msi` para ambientes restritos (E09-21).
 - Os clientes são empresas brasileiras de porte médio com antivírus e EDR rígidos. Um falso
   positivo ou um alerta do SmartScreen mata a adoção.
@@ -177,11 +178,16 @@ Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -D
 - **Falha fechado**: instalador não processado (chave vazia) recusa instalar; assinatura ausente,
   inválida, de outra chave, checksum divergente ou arquivo fora da lista → nada é instalado. No
   Windows, `Get-AuthenticodeSignature` precisa dar `Valid`, o *Subject* tem de ser exatamente o
-  editor fixado e a assinatura precisa de carimbo de tempo.
+  editor fixado, o certificado precisa do EKU de assinatura de código (1.3.6.1.5.5.7.3.3) e a
+  assinatura precisa de carimbo de tempo. Thumbprint e emissor podem ser fixados também
+  (`ADVISOR_AUTHENTICODE_THUMBPRINT`, `ADVISOR_AUTHENTICODE_ISSUER`; vazios até o certificado existir).
 - **Modo de desenvolvimento** explícito e visível: só existe se o **build** foi feito com
-  `ADVISOR_SIGNING_MODE=dev`. O instalador gerado mostra uma faixa "MODO DE DESENVOLVIMENTO: a
-  assinatura NÃO foi verificada", o dist recebe `DEV-UNSIGNED.txt`, e o checksum continua
-  obrigatório. Um instalador de produção não pode ser trocado para dev por variável de ambiente.
+  `ADVISOR_SIGNING_MODE=dev` **e** a trava `ADVISOR_ALLOW_DEV_SIGNING=1` (sem ela, pedir dev é erro).
+  O instalador gerado mostra uma faixa "MODO DE DESENVOLVIMENTO: a assinatura NÃO foi verificada",
+  só instala com a mesma trava no ambiente e só baixa de `file://`, `localhost` ou `*.localhost`; o
+  dist recebe `DEV-UNSIGNED.txt`, que o `build-release.sh layout` recusa sem `--dev`, e o checksum
+  continua obrigatório. Um instalador de produção não pode ser trocado para dev por variável de
+  ambiente: o ambiente só pode travar.
 - A ordem do build é: verificação embutida nos instaladores → Authenticode (`.exe`, `install.ps1`)
   → checagem estrutural e verificação completa → `SHA256SUMS` → assinatura OpenPGP →
   autoverificação com o código do instalador.
@@ -193,7 +199,7 @@ Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -D
 | **Nada de UPX, empacotador ou ofuscador** (UPX, MPRESS, ASPack, garble…) | regra; `artifact-check.mjs` recusa seções de empacotador em qualquer modo |
 | **Assinatura Authenticode com carimbo de tempo** em todo `.exe`, `.ps1` e `.msi` | pipeline pronto; falta o certificado (P-25) |
 | **Recurso de versão (VERSIONINFO)** no `.exe`: CompanyName (razão social), ProductName, FileDescription, FileVersion, OriginalFilename, LegalCopyright | **pendente de aprovação de ferramenta**: o Go não gera `.syso` de recurso sozinho; proposta: `github.com/josephspurrier/goversioninfo` ou `github.com/tc-hib/go-winres`, só no build (não entram no binário como dependência). Hoje o pipeline avisa; com `ADVISOR_REQUIRE_VERSION_INFO=1` passa a falhar |
-| **Build reprodutível**: Go fixo (1.27.5), `CGO_ENABLED=0`, `-trimpath`, `go.sum` só leitura, sem `-ldflags "-s -w"` (há relatos de mais detecções em binário Go sem símbolos) | o `vm-test.sh` compila duas vezes do zero e exige bytes idênticos (linux e windows) |
+| **Build reprodutível**: Go fixo (1.27.5), `CGO_ENABLED=0`, `-trimpath`, `go.sum` só leitura, sem `-ldflags "-s -w"` (há relatos de mais detecções em binário Go sem símbolos; `build-release.sh` segue a regra) | o `vm-test.sh` compila duas vezes do zero e exige bytes idênticos (linux e windows) |
 | **Envio prévio à Microsoft** (WDSI, "Submit a file for malware analysis", como *Software developer*) a cada versão nova, e acompanhamento até a determinação final | processo manual; exige conta Microsoft do responsável. A Microsoft não aceita lista de permissão prévia de desenvolvedores, e o prazo não é garantido |
 | **Outros fabricantes**: enviar aos portais de falso positivo dos antivírus/EDR que os pilotos usam (perguntar no onboarding) | processo manual, por cliente piloto |
 | **Clientes com Defender for Endpoint/EDR**: orientar exceção **por certificado (editor)**, não por hash, que muda a cada versão | documentar na página de instalação (E13) |
@@ -243,7 +249,7 @@ roteiro dessa validação.
 - Os testes atuais cobrem a lógica com assinador Authenticode **falso**; a criptografia real do
   Windows só é exercitada com o certificado.
 - `install.sh`/`install.ps1` reais (E09-19/E09-20) adotaram os marcadores do §4 (DECISIONS T-48); o
-  vm-test monta a árvore com `ADVISOR_SIGNING_MODE=dev` e confere que o instalador cru recusa instalar.
+  vm-test monta a árvore com `ADVISOR_SIGNING_MODE=dev ADVISOR_ALLOW_DEV_SIGNING=1` (e `layout --dev`) e confere que o instalador cru recusa instalar.
 
 ## Fontes (consultadas em 2026-12-20)
 

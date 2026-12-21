@@ -56,7 +56,7 @@ O instalador **não** pede credencial de banco nem abre porta de entrada. Toda c
 
 | Ponto | Regra |
 |---|---|
-| Token no comando | Uso único, expira em 1 h (configurável), vinculado à organização e ao agente pré-cadastrado. Depois de usado ou expirado, não serve para nada. |
+| Token no comando | Uso único, expira em 15 min (configurável até 1 h), vinculado à organização e ao agente pré-cadastrado. Depois de usado ou expirado, não serve para nada; uma segunda tentativa com o mesmo token revoga a credencial emitida no primeiro uso. Enquanto o instalador roda, o token fica visível na lista de processos da máquina e pode ir para o histórico do shell (por isso o prazo curto); para automação, `--token-stdin`. |
 | Vazamento do comando | Token visível só uma vez na tela; "Gerar novo comando" revoga o anterior. Enrollment de um token já usado gera alerta de segurança na organização. |
 | Integridade | Script e binário assinados; o script verifica a assinatura do binário antes de instalar. |
 | Proxy corporativo | Suporte a `HTTPS_PROXY` e a CA corporativa adicional (`--ca-file`). |

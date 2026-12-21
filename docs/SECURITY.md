@@ -161,11 +161,18 @@ mudar organização, papel, e-mail, hash ou validade do convite é recusado por 
 
 ## 8. Agentes (Sprint 3)
 
-- **Enrollment**: token `aet_` de 256 bits, uso único, 1 h (`AGENT_ENROLLMENT_TTL_SEC`), só o SHA-256 no
-  banco; aparece uma vez na resposta (`Cache-Control: no-store`). Gerar novo comando revoga o anterior.
-  Reuso de token já usado é recusado (`401`) e registrado como `agent.enrollment_reused` na auditoria.
+- **Enrollment**: token `aet_` de 256 bits, uso único, 15 min por padrão e no máximo 1 h
+  (`AGENT_ENROLLMENT_TTL_SEC`), só o SHA-256 no banco; aparece uma vez na resposta
+  (`Cache-Control: no-store`). Gerar novo comando revoga o anterior. Reuso de token já usado é recusado
+  (`401`), registrado como `agent.enrollment_reused` na auditoria e **revoga a credencial emitida no
+  primeiro uso** (quem usou primeiro pode ter sido o invasor; o dono gera um comando novo).
+- **Comando de instalação só por https**: `APP_URL`, `AGENT_INSTALL_BASE_URL` e `AGENT_API_URL` (e o
+  comando gerado) recusam `http://`, salvo `localhost` e `*.localhost`, que não saem da máquina: por
+  http, um intermediário na rede trocaria o script que roda como root.
 - **Credencial**: segredo individual de 256 bits, cifrado com AES-256-GCM (`AGENT_CREDENTIAL_KEY`, fora do
-  banco; T-32). O enroll de novo (reinstalação) desativa a credencial anterior. Revogar no app corta a
+  banco; T-32), com organização e agente como dado associado (formato v2): uma credencial copiada para a
+  linha de outro agente não decifra. Credenciais antigas (v1, sem dado associado) continuam lidas até a
+  reinstalação do agente. O enroll de novo (reinstalação) desativa a credencial anterior. Revogar no app corta a
   credencial na chamada seguinte.
 - **Cada chamada** é assinada (ADV1-HMAC-SHA256, T-31): método, caminho, timestamp, nonce e hash dos bytes
   do corpo. Janela de ±5 min, nonce de uso único no Redis (10 min), comparação em tempo constante. A
@@ -196,16 +203,36 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
   arquivo de configuração recusa campos desconhecidos. A credencial do agente fica só em
   `<dataDir>/identity.json` (0600, gravação atômica) e na memória como `Secret`; senhas de banco
   chegam com E09-22, em armazenamento próprio.
-- **Token de uso único**: o `enroll` lê o token `aet_` de `ADVISOR_AGENT_ENROLLMENT_TOKEN` (não fica
-  na lista de processos) ou de `-token`; o enroll é a única chamada sem assinatura.
+- **Token de uso único**: o `enroll` lê o token `aet_` de `ADVISOR_AGENT_ENROLLMENT_TOKEN` ou de
+  `-token`; o enroll é a única chamada sem assinatura. Os instaladores passam o token ao `enroll` só por
+  variável de ambiente, mas **no comando de uma linha gerado no app (D-03) o token está na linha de
+  comando do instalador**: enquanto ele roda, fica visível na lista de processos (`/proc/*/cmdline`) para
+  outros usuários da máquina, e pode ir para o log do `sudo`, o histórico do shell e o histórico do
+  PowerShell. Mitigação: uso único, validade curta (15 min), recusa e revogação no reuso. Para automação,
+  `install.sh --token-stdin` (token pela entrada padrão) ou a variável de ambiente.
 - **Toda chamada assinada**: ADV1-HMAC-SHA256 (T-31) sobre método, caminho com query, timestamp,
   nonce aleatório de 16 bytes e hash do corpo exato enviado; o agente avisa quando o relógio diverge
   do da plataforma. `401` (revogado, relógio, replay) pausa os envios sem apagar dados.
 - **Logs sem segredos**: valores do tipo `Secret` saem sempre como `[REDACTED]` (texto, JSON e
   log); atributos com nome sensível (password, token, secret, credential, authorization, dsn…) são
   mascarados mesmo como texto puro; URLs perdem usuário, senha e query.
-- **Buffer protegido**: diretório 0700 e arquivo 0600 (no Windows, a ACL do diretório de dados
-  fica com o instalador, E09-20).
+- **Buffer e credencial protegidos**: diretório 0700 e arquivos 0600, aplicados também quando já
+  existiam mais abertos; link simbólico e diretório compartilhado (sticky, como `/tmp`) são recusados.
+- **Instalador Windows (E09-20)**: `%ProgramData%\AdvisorAgent` pode ter sido criada antes por um usuário
+  comum (dono da pasta, ACEs próprias). O instalador toma a posse (Administradores), zera as ACLs, recusa
+  links e arquivos criados por outra conta, confere com `Get-Acl` que só sobram SYSTEM, Administradores e
+  `NT SERVICE\AdvisorAgent`, e só aceita um `agent.json` existente com o `dataDir` protegido.
+- **Instalador Linux (E09-19)**: unit com `ProtectProc=invisible`, `SystemCallFilter=@system-service`,
+  `RestrictNamespaces`, `ProtectClock`, `ProtectHostname` além do endurecimento anterior; download só
+  segue redirecionamento para https; host das URLs conferido por inteiro (nada de `usuário@`, `?`, `#`);
+  desinstalar sem `--purge` passa os dados mantidos para root antes de remover o usuário.
+- **Modo de desenvolvimento travado**: build sem assinatura só com `ADVISOR_SIGNING_MODE=dev` **e**
+  `ADVISOR_ALLOW_DEV_SIGNING=1`; o instalador desse build também exige a trava no ambiente e só instala
+  de `file://`, `localhost` ou `*.localhost`; `build-release.sh layout` recusa o dist de desenvolvimento
+  sem `--dev`. No Windows, a assinatura exige também o EKU de assinatura de código.
+- **Limite conhecido (P-31)**: os instaladores vêm do servidor de download; quem controla esse servidor
+  controla o script. A assinatura protege os binários, não amarra a versão (uma versão antiga ainda
+  assinada seria aceita). Os requisitos de hospedagem estão em P-31.
 - **Sem recursos pagos das engines (D-02)**: guarda de licenciamento no `go test` (T-43).
 - **Coletor SQL Server só lê** (E09-10): scripts próprios, cada um uma única consulta `SELECT`/`WITH`
   (teste que recusa INSERT/UPDATE/DELETE/DDL/EXEC/USE/SET…); login de monitoramento com o mínimo
@@ -237,7 +264,8 @@ Ainda **não há certificado nem chave de release**: nenhum artefato publicado �
 - **Fonte única**: a verificação vive em `scripts/signing/verify-release.sh` e `verify-release.ps1`,
   é embutida nos instaladores pelo `sign-release.sh` e reaproveitada por ele para conferir o
   resultado do build (T-70).
-- **Modo de desenvolvimento** só existe num build feito com `ADVISOR_SIGNING_MODE=dev`: faixa
+- **Modo de desenvolvimento** só existe num build feito com `ADVISOR_SIGNING_MODE=dev` e
+  `ADVISOR_ALLOW_DEV_SIGNING=1` (a mesma trava é exigida na instalação): faixa
   "MODO DE DESENVOLVIMENTO" no build e na instalação, `DEV-UNSIGNED.txt` no dist, checksum ainda
   obrigatório. Publicação de versão (`ADVISOR_RELEASE=1`) recusa esse modo; um instalador de
   produção não pode ser trocado para dev por variável de ambiente.

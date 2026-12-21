@@ -232,7 +232,7 @@ Desenho lógico completo da camada:
 | Tabela | Módulo dono | Pontos-chave |
 |---|---|---|
 | agents | agents | nome, versão reportada, SO, `status`, `last_heartbeat_at`, `revoked_at` |
-| agent_enrollment_tokens | agents | hash, expiração curta (≤ 1 h — **[APROVAR]**), uso único (`used_at`) |
+| agent_enrollment_tokens | agents | hash, expiração curta (15 min por padrão, ≤ 1 h), uso único (`used_at`); reuso revoga a credencial emitida no primeiro uso |
 | agent_credentials | agents | hash do segredo / fingerprint do certificado, `rotated_at`, `revoked_at` |
 | database_instances | instances | engine, versão detectada, ambiente, `agent_id`, nome amigável. **Sem credenciais do banco do cliente** — ficam apenas no agente (§28) |
 | instance_capabilities | instances | (instance_id, capability_key, status: supported/unsupported/permission_denied/unknown, detalhe) |
