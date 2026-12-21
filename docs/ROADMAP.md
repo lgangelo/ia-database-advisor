@@ -167,6 +167,17 @@ Sprint 1 acima. Sprint 2:
 - E10-03 Dashboard por instância (sessões, locks, waits, capacidade, coletores, cobertura).
 - E10-04 Dashboard global.
 - E10-05 Retenção e agregação (vmalert → VM de longa retenção) → ⛔ política por plano.
+- E10-06 Widgets padronizados (número com tendência, série temporal, top N, mapa de calor de waits, lista de achados) lendo só do `MetricsQueryService` → todo widget respeita tenant, intervalo e permissão; nenhum lê o VictoriaMetrics direto do navegador.
+- E10-07 Painéis prontos por papel (DBA, desenvolvedor, gestor) montados com os mesmos widgets → legíveis sem configuração.
+- E10-08 **Painéis personalizáveis**: arrastar, redimensionar, adicionar e remover widgets numa grade; salvar por usuário e compartilhar na organização → layout salvo como JSON versionado e validado por schema; teclado e leitor de tela conseguem mover os widgets. ⛔ bibliotecas (P-30).
+- E10-09 Filtros globais do painel (instância, intervalo, ambiente) e link compartilhável do painel.
+- E10-10 Limite de widgets e painéis por organização via Entitlements (sem nome de plano no código).
+
+**Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
+- Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.
+- O layout é um documento JSON pequeno (posição, tamanho e configuração de cada widget) numa tabela com RLS, como as demais.
+- Ordem sugerida: E10-06 e E10-07 primeiro (painéis fixos e bons, que já resolvem a leitura fácil); E10-08 só depois que os widgets estiverem estáveis, para não personalizar algo que ainda muda.
+- Precisa de decisão (P-30): biblioteca de gráficos (ex.: uPlot ou Apache ECharts) e de grade arrastável (ex.: `react-grid-layout` ou `dnd-kit`). Todas são de código aberto e servidas pelo próprio app, sem CDN; a escolha vai com comparação de tamanho, acessibilidade e licença.
 
 ### Épico 11 — Intelligence Engine
 - E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro. ✔ código pronto (T-51..T-53).

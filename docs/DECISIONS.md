@@ -115,6 +115,7 @@ Aprovados em 2026-12-20; cada ADR tem seu arquivo em `docs/adr/`.
 | P-27 | Versões mínimas suportadas de SQL Server e Oracle no piloto | Define quais scripts escrever primeiro. |
 | P-28 | Registry das imagens (GHCR, outro) e se o staging ganha hostname público no túnel | Hoje as imagens de staging ficam só no Docker da VM (T-27) e o túnel publica o dev. |
 | P-29 | Limiares, janelas e severidades das regras DB-001..DB-010 (hoje provisórios, listados em DIAGNOSTICS.md §3) | Sem eles os findings usam valores escolhidos pela equipe técnica; cada finding registra se o valor era provisório. |
+| P-30 | Bibliotecas dos painéis: gráficos (ex.: uPlot, Apache ECharts) e grade arrastável (ex.: `react-grid-layout`, `dnd-kit`) | E10-06..E10-08; comparação de tamanho, acessibilidade e licença antes da escolha |
 
 ### 4.3 Decisões técnicas tomadas durante a implementação
 
