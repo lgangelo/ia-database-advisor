@@ -39,7 +39,8 @@
 .PARAMETER Version
   Versao do agente (padrao: latest).
 .PARAMETER DownloadUrl
-  Onde estao os binarios (padrao: gravado no build do pacote).
+  Onde estao os binarios, no formato do GitHub Releases (https://github.com/<dono>/<repo>/releases;
+  padrao: gravado no build do pacote).
 .PARAMETER NoStart
   Instala e registra, mas nao inicia o servico.
 .PARAMETER Uninstall
@@ -97,6 +98,39 @@ function Test-PlatformUrl([string]$Value) {
     return ($h -eq 'localhost' -or $h.EndsWith('.localhost') -or $h -eq '127.0.0.1')
   }
   return $false
+}
+
+# Baixa por HTTP(S) seguindo redirecionamentos a mao: o GitHub Releases manda para
+# objects/release-assets.githubusercontent.com, e cada salto precisa ser https (o .NET Framework
+# do PowerShell 5.1 seguiria tambem para http). No maximo 5 saltos.
+function Save-HttpsFile([string]$Uri, [string]$Destination) {
+  $target = [Uri]$Uri
+  for ($hop = 0; $hop -le 5; $hop++) {
+    $req = [Net.HttpWebRequest]::Create($target)
+    $req.AllowAutoRedirect = $false
+    $req.UserAgent = 'advisor-agent-installer'
+    try { $resp = $req.GetResponse() } catch [Net.WebException] {
+      $resp = $_.Exception.Response
+      if (-not $resp) { throw }
+    }
+    try {
+      $code = [int]$resp.StatusCode
+      if ($code -ge 300 -and $code -lt 400) {
+        $location = $resp.Headers['Location']
+        if (-not $location) { throw "redirecionamento sem destino em $($target.Host)" }
+        $next = New-Object Uri -ArgumentList $target, $location
+        if ($next.Scheme -ne 'https') { throw "redirecionamento recusado (so https): $($next.Scheme)://$($next.Host)" }
+        $target = $next
+        continue
+      }
+      if ($code -ne 200) { throw "HTTP $code em $($target.Host)" }
+      $in = $resp.GetResponseStream()
+      $out = [IO.File]::Create($Destination)
+      try { $in.CopyTo($out) } finally { $out.Dispose(); $in.Dispose() }
+      return
+    } finally { $resp.Close() }
+  }
+  throw "redirecionamentos demais a partir de $Uri"
 }
 
 function Invoke-Sc([string[]]$Arguments) {
@@ -280,12 +314,15 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("advisor-agent-" + [Guid]::NewGuid(
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   $name = 'advisor-agent_windows_amd64.exe'
-  function Get-ReleaseFile([string]$Relative, [string]$Destination) {
-    $src = "$DownloadUrl/agent/$Version/$Relative"
+  # Formato do GitHub Releases (D-15), com -DownloadUrl = https://github.com/<dono>/<repo>/releases:
+  # <base>/download/v<versao>/<arquivo> ou <base>/latest/download/<arquivo>.
+  if ($Version -eq 'latest') { $releasePath = 'latest/download' } else { $releasePath = "download/v$Version" }
+  function Get-ReleaseFile([string]$Name, [string]$Destination) {
+    $src = "$DownloadUrl/$releasePath/$Name"
     if ($src.StartsWith('file:')) {
       Copy-Item -LiteralPath ([Uri]$src).LocalPath -Destination $Destination
     } else {
-      Invoke-WebRequest -UseBasicParsing -Uri $src -OutFile $Destination
+      Save-HttpsFile $src $Destination
     }
   }
   Write-Step "baixando o agente ($Version, windows/amd64)"

@@ -26,7 +26,8 @@
 #                              "curl | bash", em que a entrada padrão é o próprio script.
 #   --url URL                  endereço da plataforma (https; http só para localhost/*.localhost)
 #   --version V                versão do agente (padrão: latest)
-#   --download-url URL         onde estão os binários (padrão: gravado no build do pacote)
+#   --download-url URL         onde estão os binários, no formato do GitHub Releases
+#                              (https://github.com/<dono>/<repo>/releases; padrão: gravado no build)
 #   --no-start                 instala e registra, mas não inicia o serviço. Obrigatório numa
 #                              máquina sem systemd ativo (sem ele, o instalador recusa antes de tudo)
 #   --uninstall                para e remove o serviço, o binário e o usuário (mantém
@@ -88,7 +89,7 @@ while [[ $# -gt 0 ]]; do
     --uninstall) uninstall=1; shift ;;
     --purge) purge=1; shift ;;
     -h | --help)
-      sed -n '2,40p' "$0" 2>/dev/null || echo "veja o cabeçalho de install.sh"
+      sed -n '2,41p' "$0" 2>/dev/null || echo "veja o cabeçalho de install.sh"
       exit 0
       ;;
     *) die "opção desconhecida: $1" ;;
@@ -184,16 +185,20 @@ fi
 # --- download e verificação ------------------------------------------------------------------
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-fetch() { # fetch <caminho relativo> <destino>
-  curl -fsSL --proto '=https,http,file' --proto-redir =https --retry 3 -o "$2" "$download_url/$1"
+# Mesmo formato do GitHub Releases (D-15), com <base> = https://github.com/<dono>/<repo>/releases:
+# <base>/download/v<versão>/<arquivo> ou <base>/latest/download/<arquivo>. O GitHub redireciona
+# para objects/release-assets.githubusercontent.com; -L segue até 5 vezes e só para https.
+if [[ "$version" == latest ]]; then release_path="latest/download"; else release_path="download/v$version"; fi
+fetch() { # fetch <arquivo> <destino>
+  curl -fsSL --proto '=https,http,file' --proto-redir =https --max-redirs 5 --retry 3 -o "$2" "$download_url/$release_path/$1"
 }
 name="advisor-agent_linux_${arch}"
 say "baixando o agente ($version, linux/$arch)"
-fetch "agent/$version/SHA256SUMS" "$tmp/SHA256SUMS" || die "não foi possível baixar SHA256SUMS de $download_url"
-fetch "agent/$version/$name" "$tmp/$name" || die "não foi possível baixar $name"
+fetch SHA256SUMS "$tmp/SHA256SUMS" || die "não foi possível baixar SHA256SUMS de $download_url"
+fetch "$name" "$tmp/$name" || die "não foi possível baixar $name"
 
 # Em modo required a falta do .asc é detectada pela verificação, com mensagem própria.
-fetch "agent/$version/SHA256SUMS.asc" "$tmp/SHA256SUMS.asc" 2>/dev/null || rm -f "$tmp/SHA256SUMS.asc"
+fetch SHA256SUMS.asc "$tmp/SHA256SUMS.asc" 2>/dev/null || rm -f "$tmp/SHA256SUMS.asc"
 
 declare -F advisor_verify_release >/dev/null ||
   die "este install.sh não passou pelo build de distribuição (sem chave nem verificação de assinatura); nada foi instalado. Use o comando gerado no app"

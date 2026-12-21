@@ -1,6 +1,7 @@
 // Verificações do instalador Windows (E09-20). Onde houver PowerShell, o script passa pelo
 // parser; a instalação de verdade (serviço, conta virtual) precisa de um Windows Server.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -125,6 +126,66 @@ try {
       expect(out.tree).not.toContain('link\\fora.txt');
       expect(out.links).toEqual(['link']);
       expect(out.problems.some((p) => p.includes(out.me))).toBe(true);
+    },
+    30_000,
+  );
+
+  // Download dos binários (GitHub Releases redireciona para outro host): cada salto precisa ser
+  // https. Servidor local em http: o primeiro pedido é aceito (127.0.0.1), mas um redirecionamento
+  // para http é recusado, mesmo para o próprio host.
+  it.skipIf(process.platform !== 'win32')(
+    'Save-HttpsFile: baixa direto, recusa redirecionamento para http e trata 404',
+    async () => {
+      const server = createServer((req, res) => {
+        if (req.url === '/ok') return res.end('conteudo');
+        if (req.url === '/para-http') {
+          res.writeHead(302, { Location: '/ok' });
+          return res.end();
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      await new Promise((r) => server.listen(0, '127.0.0.1', r));
+      const port = server.address().port;
+      const cmd = String.raw`
+$ErrorActionPreference = 'Stop'
+$ast = [Management.Automation.Language.Parser]::ParseFile($env:PS1_FILE, [ref]$null, [ref]$null)
+$f = $ast.Find({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Save-HttpsFile' }, $false)
+. ([scriptblock]::Create($f.Extent.Text))
+$dest = Join-Path $env:TEMP ("advisor-dl-" + [Guid]::NewGuid().ToString('N'))
+$r = [ordered]@{}
+try {
+  Save-HttpsFile "$env:BASE/ok" $dest; $r.ok = [IO.File]::ReadAllText($dest)
+  foreach ($case in 'para-http', 'nao-existe') {
+    try { Save-HttpsFile "$env:BASE/$case" $dest; $r[$case] = 'aceito' } catch { $r[$case] = $_.Exception.Message }
+  }
+} finally { Remove-Item -LiteralPath $dest -ErrorAction SilentlyContinue }
+$r | ConvertTo-Json -Compress`;
+      try {
+        const out = await new Promise((resolveRun, reject) => {
+          const child = spawn(
+            shell ?? 'powershell',
+            ['-NoProfile', '-NonInteractive', '-Command', cmd],
+            {
+              env: { ...process.env, PS1_FILE: file, BASE: `http://127.0.0.1:${port}` },
+            },
+          );
+          let stdout = '';
+          let stderr = '';
+          child.stdout.on('data', (d) => (stdout += d));
+          child.stderr.on('data', (d) => (stderr += d));
+          child.on('error', reject);
+          child.on('close', (code) =>
+            code === 0 ? resolveRun(stdout) : reject(new Error(`código ${code}: ${stderr}`)),
+          );
+        });
+        const r = JSON.parse(out.trim());
+        expect(r.ok).toBe('conteudo');
+        expect(r['para-http']).toContain('redirecionamento recusado (so https): http://127.0.0.1');
+        expect(r['nao-existe']).toMatch(/404/);
+      } finally {
+        server.close();
+      }
     },
     30_000,
   );

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const root = resolve(fileURLToPath(import.meta.url), '..', '..');
@@ -111,7 +111,10 @@ describe('agent/installer/install.sh', () => {
 
 // Comportamento real (bash): validação de URL do install.sh e travas do build-release.sh. Não
 // precisa de Go nem de rede. No Windows, o bash do PATH pode ser o do WSL: o vm-test cobre.
-const hasBash = process.platform !== 'win32' && spawnSync('bash', ['-c', 'true']).status === 0;
+// No Windows só com ADVISOR_TEST_BASH=1 (Git Bash): o CI roda em Linux.
+const hasBash =
+  (process.platform !== 'win32' || process.env.ADVISOR_TEST_BASH === '1') &&
+  spawnSync('bash', ['-c', 'true']).status === 0;
 
 function runBash(script, args = [], env = {}) {
   return spawnSync('bash', ['-c', script, 'teste', ...args], {
@@ -174,6 +177,93 @@ describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
       });
       expect(r.status, u).toBe(2);
       expect(r.stderr).toMatch(/DOWNLOAD_URL inválida/);
+    }
+  });
+
+  it('download-url: GitHub Releases de ADVISOR_RELEASE_REPO; recusa nome inválido ou os dois juntos', () => {
+    const url = (env) =>
+      runBash('bash "$1" download-url', [buildScript], {
+        VERSION: '1.2.3',
+        DOWNLOAD_URL: '',
+        ADVISOR_RELEASE_REPO: '',
+        ...env,
+      });
+    const ok = url({ ADVISOR_RELEASE_REPO: 'dono-x/advisor-agent-releases' });
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(ok.stdout.trim().split('\n')).toEqual([
+      'https://github.com/dono-x/advisor-agent-releases/releases',
+      'https://github.com/dono-x/advisor-agent-releases/releases/download/v1.2.3/SHA256SUMS',
+      'https://github.com/dono-x/advisor-agent-releases/releases/latest/download/SHA256SUMS',
+    ]);
+    for (const repo of ['sem-barra', 'a/b/c', '-x/y', 'a/..', 'a/b;rm', "a/b'x", 'a b/c']) {
+      const r = url({ ADVISOR_RELEASE_REPO: repo });
+      expect(r.status, repo).toBe(2);
+      expect(r.stderr).toMatch(/ADVISOR_RELEASE_REPO inválido/);
+    }
+    const both = url({ ADVISOR_RELEASE_REPO: 'a/b', DOWNLOAD_URL: 'https://h.com' });
+    expect(both.status).toBe(2);
+    expect(both.stderr).toMatch(/não os dois/);
+  });
+
+  it('install.sh baixa no formato do GitHub Releases (versão e latest), redirecionamento só https', () => {
+    expect(sh).toContain('--proto-redir =https --max-redirs 5');
+    const fetchFns =
+      sh.match(
+        /^if \[\[ "\$version" == latest \]\]; then release_path=[\s\S]*?^fetch\(\) \{[\s\S]*?^\}$/m,
+      )?.[0] ?? '';
+    expect(fetchFns).not.toBe('');
+    const base = mkdtempSync(join(tmpdir(), 'advisor-fetch-'));
+    try {
+      for (const [dir, version] of [
+        [join(base, 'download', 'v1.2.3'), '1.2.3'],
+        [join(base, 'latest', 'download'), 'latest'],
+      ]) {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, 'SHA256SUMS'), `soma ${version}\n`);
+        const r = runBash(
+          `version="$1"; download_url="$2"\n${fetchFns}\nfetch SHA256SUMS "$3" && cat "$3"`,
+          [version, pathToFileURL(base).href, join(base, `out-${version}`)],
+        );
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).toBe(`soma ${version}\n`);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('layout: espelho plano no formato do Releases; recusa dist com subdiretório', () => {
+    const base = mkdtempSync(join(tmpdir(), 'advisor-layout-'));
+    try {
+      const dist = join(base, 'dist');
+      mkdirSync(dist);
+      for (const f of [
+        'SHA256SUMS',
+        'advisor-agent_linux_amd64',
+        'install.sh',
+        'install.ps1',
+        'install.sh.asc',
+      ])
+        writeFileSync(join(dist, f), f);
+      const layout = (out) =>
+        runBash('bash "$@"', [buildScript, 'layout', dist, out], { VERSION: '1.2.3' });
+      const out = join(base, 'out');
+      const r = layout(out);
+      expect(r.status, r.stderr).toBe(0);
+      for (const rel of ['download/v1.2.3', 'latest/download']) {
+        expect(readFileSync(join(out, 'releases', rel, 'advisor-agent_linux_amd64'), 'utf8')).toBe(
+          'advisor-agent_linux_amd64',
+        );
+      }
+      for (const f of ['install.sh', 'install.ps1', 'install.sh.asc']) {
+        expect(readFileSync(join(out, f), 'utf8')).toBe(f);
+      }
+      mkdirSync(join(dist, 'agent'));
+      const sub = layout(join(base, 'out2'));
+      expect(sub.status).toBe(1);
+      expect(sub.stderr).toMatch(/arquivos planos/);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
     }
   });
 

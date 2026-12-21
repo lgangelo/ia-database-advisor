@@ -773,6 +773,8 @@ agent_installer_linux() {
     fi
     VERSION=0.0.0-vm bash agent/installer/build-release.sh layout --dev /dist /out
     grep -q "^ADVISOR_RELEASE_SIGNING=.dev." /out/install.sh
+    # Espelho no formato do GitHub Releases (D-15): assets planos por versão e em latest.
+    test -f /out/releases/download/v0.0.0-vm/SHA256SUMS && test -f /out/releases/latest/download/advisor-agent_linux_amd64
     chmod -R a+rwX /dist /out' || { docker run --rm -v "$rel:/r" "$GO_IMAGE" rm -rf /r/dist /r/out >/dev/null 2>&1; rm -rf "$rel"; return 1; }
   local rc=0
   ADVISOR_AGENT_ENROLLMENT_TOKEN="$GA_TOKEN" docker run --rm -i --network host --add-host "app.localhost:${GA_IP}" \
@@ -781,19 +783,19 @@ agent_installer_linux() {
     command -v useradd >/dev/null && command -v runuser >/dev/null || dnf -y -q install shadow-utils util-linux >/dev/null
     grep PRETTY_NAME /etc/os-release
     # 1. install.sh do repositório (sem passar pelo build): falha fechado.
-    if bash /raw/install.sh --token "$T" --url "$URL" --download-url file:///release --no-start >/tmp/raw.log 2>&1; then
+    if bash /raw/install.sh --token "$T" --url "$URL" --download-url file:///release/releases --no-start >/tmp/raw.log 2>&1; then
       echo "install.sh sem verificação embutida instalou"; exit 1; fi
     grep -q "não passou pelo build de distribuição" /tmp/raw.log
     echo "install.sh do repositório (sem chave/verificação) recusa instalar"
     # 2. Binário adulterado: checksum não confere, nada é instalado.
-    mkdir -p /bad/agent && cp -r /release/agent/latest /bad/agent/ && printf x >>/bad/agent/latest/advisor-agent_linux_amd64
+    mkdir -p /bad/latest && cp -r /release/releases/latest/download /bad/latest/ && printf x >>/bad/latest/download/advisor-agent_linux_amd64
     if ADVISOR_ALLOW_DEV_SIGNING=1 bash /release/install.sh --token "$T" --url "$URL" --download-url file:///bad --no-start >/tmp/bad.log 2>&1; then
       echo "binário adulterado foi aceito"; exit 1; fi
     grep -q "checksum de advisor-agent_linux_amd64 não confere" /tmp/bad.log
     if id advisor-agent >/dev/null 2>&1; then echo "usuário criado mesmo com binário adulterado"; exit 1; fi
     echo "binário adulterado recusado (checksum), nada instalado"
     # 2b. Pacote de desenvolvimento: sem a trava no ambiente, ou de um servidor, não instala.
-    if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///release --no-start >/tmp/nodev.log 2>&1; then
+    if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///release/releases --no-start >/tmp/nodev.log 2>&1; then
       echo "pacote dev instalou sem ADVISOR_ALLOW_DEV_SIGNING=1"; exit 1; fi
     grep -q "ADVISOR_ALLOW_DEV_SIGNING=1" /tmp/nodev.log
     export ADVISOR_ALLOW_DEV_SIGNING=1
@@ -804,13 +806,13 @@ agent_installer_linux() {
     echo "pacote dev: exige ADVISOR_ALLOW_DEV_SIGNING=1 e só instala de file:// ou localhost"
     # 2c. Sem systemd ativo (este contêiner) e sem --no-start: recusa antes de criar o usuário ou
     # gastar o token.
-    if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///release >/tmp/nosd.log 2>&1; then
+    if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///release/releases >/tmp/nosd.log 2>&1; then
       echo "instalou sem systemd e sem --no-start"; exit 1; fi
     grep -q "systemd não está ativo nesta máquina" /tmp/nosd.log
     if id advisor-agent >/dev/null 2>&1; then echo "usuário criado sem systemd"; exit 1; fi
     echo "sem systemd: exige --no-start e recusa antes de tudo (token não gasto)"
     # 3. Instalação, com o token pela entrada padrão (--token-stdin).
-    printf "%s\n" "$T" | bash /release/install.sh --token-stdin --url "$URL" --download-url file:///release --no-start >/tmp/inst.log 2>&1 ||
+    printf "%s\n" "$T" | bash /release/install.sh --token-stdin --url "$URL" --download-url file:///release/releases --no-start >/tmp/inst.log 2>&1 ||
       { cat /tmp/inst.log; exit 1; }
     grep -q "MODO DE DESENVOLVIMENTO" /tmp/inst.log
     grep -q "systemd não está ativo: a unit será gravada" /tmp/inst.log
@@ -838,7 +840,7 @@ agent_installer_linux() {
       { cat /tmp/agent.log; exit 1; }
     echo "agente rodou como advisor-agent: heartbeat, config remota e parada limpa"
     # 5. Reinstalar sem token mantém a credencial; desinstalar remove tudo com --purge.
-    bash /release/install.sh --download-url file:///release --no-start >/tmp/re.log 2>&1 || { cat /tmp/re.log; exit 1; }
+    bash /release/install.sh --download-url file:///release/releases --no-start >/tmp/re.log 2>&1 || { cat /tmp/re.log; exit 1; }
     grep -q "credencial existente mantida" /tmp/re.log
     bash /release/install.sh --uninstall >/dev/null
     [[ "$(stat -c "%U" /var/lib/advisor-agent/identity.json)" == root ]] || { echo "dados mantidos sem passar para root"; exit 1; }
