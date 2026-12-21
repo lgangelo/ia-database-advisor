@@ -1488,3 +1488,26 @@ td.actions {
 td.actions button + button {
   margin-left: var(--space-2);
 }
+
+/* Ação secundária discreta: parece link, é botão (não navega). */
+button.text-link {
+  min-height: 0;
+  padding: 0.25rem 0.35rem;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button.text-link:hover:not(:disabled) {
+  background: none;
+  color: var(--color-text);
+}
+
+.checklist-actions {
+  align-items: center;
+}

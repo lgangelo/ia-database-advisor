@@ -111,7 +111,7 @@ export function Overview() {
             </span>
             {manage && invite === 'pending' && (
               <span className="checklist-actions">
-                <button type="button" className="secondary" onClick={inviteLater}>
+                <button type="button" className="text-link" onClick={inviteLater}>
                   Fazer depois
                 </button>
                 <a className="button-link" href={`${base}/membros#convidar`}>
