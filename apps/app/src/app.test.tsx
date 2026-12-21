@@ -339,3 +339,31 @@ describe('diagnósticos', () => {
     );
   });
 });
+
+describe('Content-Security-Policy', () => {
+  it('produção: só scripts com o nonce, sem inline nem eval, sem frames nem plugins', async () => {
+    const { buildCsp } = await import('@/lib/csp');
+    const csp = buildCsp('abc123', false);
+    expect(csp).toContain("script-src 'self' 'nonce-abc123' 'strict-dynamic'");
+    expect(csp).not.toMatch(/script-src[^;]*unsafe-inline/);
+    expect(csp).not.toContain('unsafe-eval');
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("base-uri 'none'");
+    expect(csp).toContain('upgrade-insecure-requests');
+  });
+
+  it('dev: libera eval do React e não força https em localhost', async () => {
+    const { buildCsp } = await import('@/lib/csp');
+    const csp = buildCsp('n', true);
+    expect(csp).toContain("'unsafe-eval'");
+    expect(csp).not.toContain('upgrade-insecure-requests');
+  });
+
+  it('nonce novo a cada chamada', async () => {
+    const { newNonce } = await import('@/lib/csp');
+    const a = newNonce();
+    expect(a).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+    expect(newNonce()).not.toBe(a);
+  });
+});

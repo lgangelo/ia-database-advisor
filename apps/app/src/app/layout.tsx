@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { connection } from 'next/server';
 import type { ReactNode } from 'react';
 import { PRODUCT_NAME } from '@/lib/product';
 import '@fontsource-variable/inter-tight';
@@ -13,7 +14,10 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // A CSP usa nonce por requisição (src/proxy.ts): páginas estáticas não teriam o nonce
+  // nos scripts e seriam bloqueadas. O app é autenticado, então não perde cache útil.
+  await connection();
   return (
     <html lang="pt-BR">
       <body>
