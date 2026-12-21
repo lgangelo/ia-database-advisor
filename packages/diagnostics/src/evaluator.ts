@@ -20,6 +20,7 @@ export const DEFAULT_COLLECTION_INTERVAL_SEC = 60;
 const ALL_METRICS: readonly MetricName[] = METRIC_CATALOG.map((m) => m.name);
 
 interface InstanceRow {
+  org_status: string;
   engine: Engine;
   collection_interval_seconds: number | null;
   last_heartbeat: {
@@ -59,15 +60,21 @@ export class DiagnosticsEvaluator {
     const { pool } = this.deps;
     const instance = await withTenant(pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<InstanceRow>(
-        `SELECT d.engine, d.collection_interval_seconds, a.last_heartbeat
-           FROM database_instances d JOIN agents a ON a.id = d.agent_id
-          WHERE d.id = $1 AND d.deleted_at IS NULL AND a.revoked_at IS NULL`,
-        [instanceId],
+        `SELECT o.status AS org_status, d.engine, d.collection_interval_seconds, a.last_heartbeat
+           FROM database_instances d
+           JOIN agents a ON a.id = d.agent_id AND a.organization_id = d.organization_id
+           JOIN organizations o ON o.id = d.organization_id
+          WHERE d.id = $1 AND d.organization_id = $2
+            AND d.deleted_at IS NULL AND a.revoked_at IS NULL`,
+        [instanceId, orgId],
       );
       return rows[0];
     });
     if (!instance)
       return { status: 'skipped', reason: 'banco inexistente, removido ou sem agente' };
+    // Job já na fila quando a organização foi encerrada: não grava nada nela.
+    if (instance.org_status !== 'active')
+      return this.skipInactive(orgId, instanceId, instance.org_status);
 
     const series = await this.deps.metrics.rawSeries(
       { orgId, instanceId },
@@ -88,6 +95,13 @@ export class DiagnosticsEvaluator {
     const report = evaluate(input, this.deps.ruleSet);
 
     const applied = await withTenant(pool, { orgId }, async ({ client }) => {
+      // Rechecagem na transação da gravação, com FOR SHARE: o encerramento (UPDATE da
+      // organização) espera esta gravação terminar ou acontece antes e ela não grava.
+      const { rows: org } = await client.query<{ status: string }>(
+        'SELECT status FROM organizations WHERE id = $1 FOR SHARE',
+        [orgId],
+      );
+      if (org[0]?.status !== 'active') return { inactive: org[0]?.status ?? 'removida' } as const;
       await lockInstanceForEvaluation(client, instanceId);
       const unresolved = await loadUnresolved(client, instanceId);
       return applyLifecycle(
@@ -96,6 +110,7 @@ export class DiagnosticsEvaluator {
         planLifecycle(unresolved, report),
       );
     });
+    if ('inactive' in applied) return this.skipInactive(orgId, instanceId, applied.inactive);
     this.deps.logger.info(
       {
         orgId,
@@ -109,5 +124,13 @@ export class DiagnosticsEvaluator {
       'diagnóstico avaliado',
     );
     return { status: 'evaluated', findings: report.findings.length, ...applied };
+  }
+
+  private skipInactive(orgId: string, instanceId: string, orgStatus: string): EvaluationOutcome {
+    this.deps.logger.info(
+      { orgId, instanceId, orgStatus },
+      'diagnóstico ignorado: organização não está ativa',
+    );
+    return { status: 'skipped', reason: `organização ${orgStatus}` };
   }
 }

@@ -286,6 +286,12 @@ describe('avaliação com PostgreSQL real', () => {
         [orgA, user],
       ),
     );
+    // Job que já estava na fila: org encerrada não recebe achado novo.
+    reader.lines = [upSeries(orgA, instA, T0 + 50 * MIN, T0 + 60 * MIN, 0)];
+    await expect(evaluator.evaluateInstance(orgA, instA, T0 + 60 * MIN)).resolves.toEqual({
+      status: 'skipped',
+      reason: 'organização closed',
+    });
     expect(await purgeClosedOrganizations(app)).toEqual([orgA]);
     expect(
       await countAsOwner('SELECT count(*) AS n FROM advisor.findings WHERE organization_id = $1', [
