@@ -40,7 +40,7 @@ Exemplos:
   advisor-agent db add -engine postgresql -instance-ref <uuid> -host pg01 -database app -user advisor_monitor
 
 A senha é pedida sem eco no terminal (ou lida da entrada padrão com -password-stdin) e fica
-só nesta máquina: DPAPI no Windows, arquivo 0600 no Linux. Nunca vai para a plataforma.
+só nesta máquina: DPAPI no Windows, AES-256-GCM com chave local 0600 no Linux. Nunca vai para a plataforma.
 `
 
 // stdinFile e connect são trocados nos testes.

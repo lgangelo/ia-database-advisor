@@ -8,19 +8,22 @@ import (
 	"syscall"
 )
 
-const schemeFile = "file-0600"
-
-// seal no Linux: a proteção é o próprio arquivo (0600, diretório 0700, dono = usuário do agente).
-// Não há cofre do sistema garantido em servidor Linux sem interface (DECISIONS T-63).
-func seal(plain string) (sealedSecret, error) {
-	return sealedSecret{Scheme: schemeFile, Data: plain}, nil
+// seal no Linux: AES-256-GCM com a chave local credentials.key (DECISIONS T-93). Não há cofre do
+// sistema garantido em servidor Linux sem interface; a chave em arquivo separado, com o mesmo dono
+// e 0600, tira a senha do databases.json. Não protege contra o root nem contra o próprio usuário
+// do serviço, que leem os dois arquivos.
+func seal(dir, ref, plain string) (sealedSecret, error) {
+	return keyFileSeal(dir, ref, plain)
 }
 
-func unseal(s sealedSecret) (string, error) {
-	if s.Scheme != schemeFile {
-		return "", errors.New("senha cifrada em outro sistema operacional; rode \"advisor-agent db add\" de novo")
+func unseal(dir, ref string, s sealedSecret) (string, error) {
+	switch s.Scheme {
+	case schemeKeyFile:
+		return keyFileUnseal(dir, ref, s)
+	case schemeLegacyPlain:
+		return s.Data, nil
 	}
-	return s.Data, nil
+	return "", errors.New("senha cifrada em outro sistema operacional; rode \"advisor-agent db add\" de novo")
 }
 
 // protect: 0600 e, se rodando como root, o mesmo dono do diretório de dados (o serviço do

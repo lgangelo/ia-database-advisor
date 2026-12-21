@@ -180,22 +180,26 @@ sqlserver_collector_one() {
       -e ADVISOR_MSSQL_HOST=127.0.0.1 -e "ADVISOR_MSSQL_PORT=$port" -e ADVISOR_MSSQL_USER=advisor_monitor \
       -e "ADVISOR_MSSQL_PASSWORD=$mon_pw" -e "ADVISOR_MSSQL_SA_PASSWORD=$sa_pw" -e ADVISOR_MSSQL_QS_DB=advisor_qs \
       -e "ADVISOR_MSSQL_MAJOR=$major" \
-      -e ADVISOR_AGENT_PLATFORM_URL=https://localhost -e ADVISOR_AGENT_DATA_DIR=/tmp/advisor-agent \
+      -e ADVISOR_AGENT_PLATFORM_URL=https://localhost \
       "$GO_IMAGE" bash -euo pipefail -c '
       mkdir /repo && cd /repo && tar -x && cd agent
-      go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent
+      # Diretório de dados novo e vazio, e o binário noutro lugar: nada colide com o que já estiver em /tmp.
+      export ADVISOR_AGENT_DATA_DIR="$(mktemp -d)"
+      bin="$(mktemp -d)/advisor-agent"
+      go build -trimpath -o "$bin" ./cmd/advisor-agent
       ref=0b6f2c1e-6f7a-4c8e-9a51-3d2f4b5c6d7e
       echo "--- db add (login do script de GRANT)"
-      printf "%s\n" "$ADVISOR_MSSQL_PASSWORD" | /tmp/advisor-agent db add -config /nao-existe.json -instance-ref $ref \
+      printf "%s\n" "$ADVISOR_MSSQL_PASSWORD" | "$bin" db add -config /nao-existe.json -instance-ref $ref \
         -name vm-test -host 127.0.0.1 -port "$ADVISOR_MSSQL_PORT" -user advisor_monitor -password-stdin \
         -trust-server-certificate -interval 15s | tee /tmp/add.out
       grep -q "\[ok      \] sqlserver.query_store" /tmp/add.out
-      /tmp/advisor-agent db list -config /nao-existe.json
-      if grep -rq "$ADVISOR_MSSQL_PASSWORD" /tmp/add.out; then echo "ERRO: senha na saída"; exit 1; fi
-      test "$(stat -c %a /tmp/advisor-agent/databases.json)" = 600
+      "$bin" db list -config /nao-existe.json
+      if grep -rqF "$ADVISOR_MSSQL_PASSWORD" /tmp/add.out "$ADVISOR_AGENT_DATA_DIR/databases.json"; then echo "ERRO: senha em texto"; exit 1; fi
+      test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/credentials.key")" = 600
+      test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/databases.json")" = 600
       echo "--- db add (login sem GRANT): deve sair com 3 e mostrar o GRANT"
       set +e
-      printf "%s\n" "$ADVISOR_MSSQL_PASSWORD" | /tmp/advisor-agent db add -config /nao-existe.json \
+      printf "%s\n" "$ADVISOR_MSSQL_PASSWORD" | "$bin" db add -config /nao-existe.json \
         -instance-ref 11111111-2222-4333-8444-555555555555 -host 127.0.0.1 -port "$ADVISOR_MSSQL_PORT" \
         -user advisor_semgrant -password-stdin -trust-server-certificate > /tmp/semgrant.out
       code=$?
@@ -298,25 +302,29 @@ postgresql_collector_go() { # host porta banco major expect_pgss papel_sem_grant
     -e "ADVISOR_PG_HOST=$1" -e "ADVISOR_PG_PORT=$2" -e "ADVISOR_PG_DATABASE=$3" -e ADVISOR_PG_USER=advisor_monitor \
     -e ADVISOR_PG_PASSWORD -e ADVISOR_PG_ADMIN_PASSWORD -e "ADVISOR_PG_MAJOR=$4" -e "ADVISOR_PG_EXPECT_PGSS=$5" \
     -e "ADVISOR_PG_SEMGRANT=$6" \
-    -e ADVISOR_AGENT_PLATFORM_URL=https://localhost -e ADVISOR_AGENT_DATA_DIR=/tmp/advisor-agent \
+    -e ADVISOR_AGENT_PLATFORM_URL=https://localhost \
     "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x && cd agent
-    go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent
+    # Diretório de dados novo e vazio, e o binário noutro lugar: nada colide com o que já estiver em /tmp.
+    export ADVISOR_AGENT_DATA_DIR="$(mktemp -d)"
+    bin="$(mktemp -d)/advisor-agent"
+    go build -trimpath -o "$bin" ./cmd/advisor-agent
     ref=0193f6c2-7a1b-7c3d-8e4f-00000000000a
     echo "--- db add (papel do script de GRANT)"
-    printf "%s\n" "$ADVISOR_PG_PASSWORD" | /tmp/advisor-agent db add -config /nao-existe.json -engine postgresql \
+    printf "%s\n" "$ADVISOR_PG_PASSWORD" | "$bin" db add -config /nao-existe.json -engine postgresql \
       -instance-ref $ref -name vm-test -host "$ADVISOR_PG_HOST" -port "$ADVISOR_PG_PORT" \
       -database "$ADVISOR_PG_DATABASE" -user advisor_monitor -password-stdin -interval 15s | tee /tmp/add.out
     grep -q "\[ok      \] postgresql.sessions" /tmp/add.out
     grep -q "\[ok      \] pg_monitor" /tmp/add.out
     if [ "$ADVISOR_PG_EXPECT_PGSS" = 1 ]; then grep -q "\[ok      \] postgresql.statements" /tmp/add.out; fi
-    /tmp/advisor-agent db list -config /nao-existe.json
-    if grep -rqF "$ADVISOR_PG_PASSWORD" /tmp/add.out /tmp/advisor-agent/databases.json; then echo "ERRO: senha em texto"; exit 1; fi
-    test "$(stat -c %a /tmp/advisor-agent/databases.json)" = 600
+    "$bin" db list -config /nao-existe.json
+    if grep -rqF "$ADVISOR_PG_PASSWORD" /tmp/add.out "$ADVISOR_AGENT_DATA_DIR/databases.json"; then echo "ERRO: senha em texto"; exit 1; fi
+    test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/databases.json")" = 600
+    test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/credentials.key")" = 600
     if [ -n "$ADVISOR_PG_SEMGRANT" ]; then
       echo "--- db add (papel sem GRANT): deve sair com 3 e mostrar o GRANT"
       set +e
-      printf "%s\n" "$ADVISOR_PG_PASSWORD" | /tmp/advisor-agent db add -config /nao-existe.json -engine postgresql \
+      printf "%s\n" "$ADVISOR_PG_PASSWORD" | "$bin" db add -config /nao-existe.json -engine postgresql \
         -instance-ref 11111111-2222-4333-8444-555555555555 -host "$ADVISOR_PG_HOST" -port "$ADVISOR_PG_PORT" \
         -database "$ADVISOR_PG_DATABASE" -user "$ADVISOR_PG_SEMGRANT" -password-stdin > /tmp/semgrant.out
       code=$?

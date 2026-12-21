@@ -154,7 +154,7 @@ O documento mestre exige que as credenciais de banco fiquem locais (§28). Há d
 
 Decisão (D-08): **A como padrão** e B como opção que cada organização pode habilitar. Autenticação integrada do Windows (sem senha) sempre que possível.
 
-Armazenamento local da credencial (implementado, T-63): arquivo `databases.json` no diretório de dados do agente. Windows com DPAPI (escopo de máquina) e ACL só para SYSTEM, Administradores, quem rodou o `db add` e (leitura) a conta do serviço `NT SERVICE\AdvisorAgent`; Linux em arquivo `0600` do usuário do serviço. No Linux isso protege contra outros usuários, não contra o root do servidor — limitação documentada para o cliente.
+Armazenamento local da credencial (implementado, T-63): arquivo `databases.json` no diretório de dados do agente. Windows com DPAPI (escopo de máquina) e ACL só para SYSTEM, Administradores, quem rodou o `db add` e (leitura) a conta do serviço `NT SERVICE\AdvisorAgent`; Linux com a senha cifrada (AES-256-GCM) por uma chave local em arquivo separado, `credentials.key`, os dois `0600` do usuário do serviço (T-93): o `databases.json` sozinho (backup, anexo de chamado) não revela senha. No Linux isso protege contra outros usuários e contra a cópia isolada do arquivo, não contra o root do servidor nem contra o próprio usuário do serviço — limitação documentada para o cliente. Backup do diretório de dados precisa levar os dois arquivos; sem a chave, é preciso refazer o `db add`.
 
 ---
 

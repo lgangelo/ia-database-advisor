@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -92,8 +93,12 @@ func TestPasswordProtectedOnDisk(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fi.Mode().Perm() != 0o600 || scheme != "file-0600" {
-			t.Errorf("Linux: arquivo %v, scheme %s", fi.Mode().Perm(), scheme)
+		ki, err := os.Stat(filepath.Join(filepath.Dir(s.Path()), KeyFileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o600 || ki.Mode().Perm() != 0o600 || scheme != "aes256gcm-keyfile" || strings.Contains(string(raw), secret) {
+			t.Errorf("Linux: arquivo %v, chave %v, scheme %s", fi.Mode().Perm(), ki.Mode().Perm(), scheme)
 		}
 	}
 	// A senha não aparece em fmt nem em JSON da entrada.

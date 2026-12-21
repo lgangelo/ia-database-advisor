@@ -5,8 +5,9 @@
 //   - Windows: cifrada com DPAPI no escopo da máquina (o serviço do agente roda com outra conta
 //     que não a de quem executou "db add") e arquivo com ACL só para SYSTEM, Administradores, quem rodou "db add" e (leitura)
 //     a conta virtual do serviço NT SERVICE\AdvisorAgent;
-//   - Linux: arquivo 0600 (diretório 0700) do usuário do agente; quando "db add" roda como root,
-//     o arquivo passa para o dono do diretório de dados.
+//   - Linux: cifrada com AES-256-GCM e a chave local credentials.key, em arquivo separado (T-93);
+//     os dois arquivos 0600 (diretório 0700) do usuário do agente; quando "db add" roda como
+//     root, passam para o dono do diretório de dados.
 //
 // A senha transita como logging.Secret: não sai em log, fmt nem JSON (o campo é gravado só pelo
 // formato próprio do arquivo).
@@ -76,7 +77,7 @@ func (e Entry) Validate() error {
 
 // sealedSecret é a senha como fica no arquivo.
 type sealedSecret struct {
-	Scheme string `json:"scheme"` // dpapi-machine (Windows) ou file-0600 (Linux)
+	Scheme string `json:"scheme"` // dpapi-machine (Windows) ou aes256gcm-keyfile (Linux; file-0600 legado)
 	Data   string `json:"data"`
 }
 
@@ -112,7 +113,7 @@ func (s *Store) List() ([]Entry, error) {
 	}
 	out := make([]Entry, 0, len(f.Databases))
 	for _, fe := range f.Databases {
-		pw, err := unseal(fe.Secret)
+		pw, err := unseal(s.dir, fe.InstanceRef, fe.Secret)
 		if err != nil {
 			return nil, fmt.Errorf("credencial de %s ilegível: %w", fe.InstanceRef, err)
 		}
@@ -147,7 +148,10 @@ func (s *Store) Put(e Entry) error {
 	if err != nil {
 		return err
 	}
-	sealed, err := seal(e.Password.Reveal())
+	if err := s.upgradeLegacy(&f); err != nil {
+		return err
+	}
+	sealed, err := seal(s.dir, e.InstanceRef, e.Password.Reveal())
 	if err != nil {
 		return fmt.Errorf("proteger a senha: %w", err)
 	}
@@ -184,17 +188,55 @@ func (s *Store) Remove(instanceRef string) (bool, error) {
 		return false, nil
 	}
 	f.Databases = kept
+	if err := s.upgradeLegacy(&f); err != nil {
+		return false, err
+	}
 	return true, s.write(f)
 }
 
+// upgradeLegacy recifra as senhas gravadas em claro pelas primeiras versões no Linux.
+func (s *Store) upgradeLegacy(f *fileFormat) error {
+	for i := range f.Databases {
+		fe := &f.Databases[i]
+		if fe.Secret.Scheme != schemeLegacyPlain {
+			continue
+		}
+		sealed, err := seal(s.dir, fe.InstanceRef, fe.Secret.Data)
+		if err != nil {
+			return fmt.Errorf("proteger a senha de %s: %w", fe.InstanceRef, err)
+		}
+		fe.Secret = sealed
+	}
+	return nil
+}
+
+// checkDir: o diretório de dados pode não existir ainda (write o cria), mas não pode ser outra coisa.
+func (s *Store) checkDir() error {
+	fi, err := os.Stat(s.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("diretório de dados %s: %w", s.dir, err)
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("o diretório de dados %s é um arquivo, não um diretório; aponte dataDir (ou ADVISOR_AGENT_DATA_DIR) para um diretório", s.dir)
+	}
+	return nil
+}
+
+// read lê o arquivo atual (Put e Remove também leem, para preservar as outras entradas).
 func (s *Store) read() (fileFormat, error) {
 	f := fileFormat{Version: fileVersion}
+	if err := s.checkDir(); err != nil {
+		return f, err
+	}
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return f, nil
 	}
 	if err != nil {
-		return f, fmt.Errorf("ler %s: %w", s.path, err)
+		return f, fmt.Errorf("ler o arquivo de credenciais %s: %w", s.path, err)
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
 		return f, fmt.Errorf("arquivo de credenciais %s corrompido: %w", s.path, err)

@@ -13,32 +13,32 @@ lento) que gravam lotes de telemetria no buffer.
 
 ## Estrutura
 
-| Caminho                           | O que faz                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `cmd/advisor-agent`               | binário: `enroll`, `db`, `-config`, `-check-config`, `-version`; SIGINT/SIGTERM e serviço Windows |
-| `internal/identity`               | credencial (`identity.json` 0600) e assinatura ADV1-HMAC-SHA256 (vetores do contrato)             |
-| `internal/platform`               | enrollment, heartbeat, config remota e leitura da resposta de telemetria                          |
-| `internal/service`                | integração com o gerenciador de serviços do Windows (`x/sys/windows/svc`)                         |
-| `internal/config`                 | arquivo JSON + variáveis `ADVISOR_AGENT_*`, validação com mensagens em pt-BR                      |
-| `internal/logging`                | log JSON (`log/slog`) com mascaramento de segredos                                                |
-| `internal/scheduler`              | tarefas periódicas com jitter, sem sobreposição, parada ordenada                                  |
-| `internal/buffer`                 | buffer persistente em SQLite Go puro (`modernc.org/sqlite`, sem CGO)                              |
-| `internal/transport`              | cliente HTTPS, classificação de respostas, backoff, circuit breaker, ponto de assinatura          |
-| `internal/payload`                | `Envelope`, UUIDv7 e as mensagens do contrato v1 (conferidas contra as fixtures)                  |
-| `e2e`                             | teste ponta a ponta contra a plataforma real (tag `e2e`, rodado pelo vm-test)                     |
-| `internal/licensing`              | guarda de licenciamento (D-02)                                                                    |
-| `internal/app`                    | montagem e ciclo de vida; `AddTask` é o ponto de extensão dos coletores                           |
-| `internal/collectors/sqlserver`   | coletor SQL Server: scripts, capacidades/permissões, normalização para o catálogo                 |
-| `internal/credentials`            | `databases.json`: senhas dos bancos (DPAPI + ACL no Windows, 0600 no Linux)                       |
-| `cmd/advisor-agent/db.go`         | `advisor-agent db add/test/list/remove/grants`                                                    |
-| `scripts/sqlserver/*.sql`         | scripts de coleta (somente leitura; versão mínima no cabeçalho)                                   |
-| `scripts/grants/sqlserver/*.sql`  | usuário de monitoramento por versão (2017, 2019, 2022, 2025)                                      |
-| `internal/collectors/postgresql`  | coletor PostgreSQL (driver pgx): scripts, `pg_monitor`, normalização, redaction                   |
-| `internal/collectors/collect`     | o que os coletores têm em comum: catálogo E10-01, cabeçalho dos scripts, estado                   |
-| `scripts/postgresql/*.sql`        | scripts de coleta PostgreSQL (somente leitura)                                                    |
-| `scripts/grants/postgresql/*.sql` | usuário de monitoramento por versão (15, 16, 17, 18, 19)                                          |
-| `scripts/licensing/denylist.txt`  | objetos de recursos pagos proibidos nos scripts                                                   |
-| `configs/agent.example.json`      | exemplo de configuração                                                                           |
+| Caminho                           | O que faz                                                                                                            |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `cmd/advisor-agent`               | binário: `enroll`, `db`, `-config`, `-check-config`, `-version`; SIGINT/SIGTERM e serviço Windows                    |
+| `internal/identity`               | credencial (`identity.json` 0600) e assinatura ADV1-HMAC-SHA256 (vetores do contrato)                                |
+| `internal/platform`               | enrollment, heartbeat, config remota e leitura da resposta de telemetria                                             |
+| `internal/service`                | integração com o gerenciador de serviços do Windows (`x/sys/windows/svc`)                                            |
+| `internal/config`                 | arquivo JSON + variáveis `ADVISOR_AGENT_*`, validação com mensagens em pt-BR                                         |
+| `internal/logging`                | log JSON (`log/slog`) com mascaramento de segredos                                                                   |
+| `internal/scheduler`              | tarefas periódicas com jitter, sem sobreposição, parada ordenada                                                     |
+| `internal/buffer`                 | buffer persistente em SQLite Go puro (`modernc.org/sqlite`, sem CGO)                                                 |
+| `internal/transport`              | cliente HTTPS, classificação de respostas, backoff, circuit breaker, ponto de assinatura                             |
+| `internal/payload`                | `Envelope`, UUIDv7 e as mensagens do contrato v1 (conferidas contra as fixtures)                                     |
+| `e2e`                             | teste ponta a ponta contra a plataforma real (tag `e2e`, rodado pelo vm-test)                                        |
+| `internal/licensing`              | guarda de licenciamento (D-02)                                                                                       |
+| `internal/app`                    | montagem e ciclo de vida; `AddTask` é o ponto de extensão dos coletores                                              |
+| `internal/collectors/sqlserver`   | coletor SQL Server: scripts, capacidades/permissões, normalização para o catálogo                                    |
+| `internal/credentials`            | `databases.json`: senhas dos bancos (DPAPI + ACL no Windows; no Linux AES-256-GCM com `credentials.key`, ambos 0600) |
+| `cmd/advisor-agent/db.go`         | `advisor-agent db add/test/list/remove/grants`                                                                       |
+| `scripts/sqlserver/*.sql`         | scripts de coleta (somente leitura; versão mínima no cabeçalho)                                                      |
+| `scripts/grants/sqlserver/*.sql`  | usuário de monitoramento por versão (2017, 2019, 2022, 2025)                                                         |
+| `internal/collectors/postgresql`  | coletor PostgreSQL (driver pgx): scripts, `pg_monitor`, normalização, redaction                                      |
+| `internal/collectors/collect`     | o que os coletores têm em comum: catálogo E10-01, cabeçalho dos scripts, estado                                      |
+| `scripts/postgresql/*.sql`        | scripts de coleta PostgreSQL (somente leitura)                                                                       |
+| `scripts/grants/postgresql/*.sql` | usuário de monitoramento por versão (15, 16, 17, 18, 19)                                                             |
+| `scripts/licensing/denylist.txt`  | objetos de recursos pagos proibidos nos scripts                                                                      |
+| `configs/agent.example.json`      | exemplo de configuração                                                                                              |
 
 ## Instalação
 

@@ -250,7 +250,7 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
   lido (`pg_stat_statements(false)`, sem a coluna `query` do `pg_stat_activity`), e mensagens de
   erro do servidor passam por `RedactSQL` (literais e números viram `?`) antes de log ou heartbeat.
 - **Senhas dos bancos** (E09-22, T-63): digitadas sem eco no servidor do agente, nunca por argumento
-  nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com arquivo 0600; erros do driver
+  nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com AES-256-GCM e chave local `credentials.key` em arquivo separado, ambos 0600 (T-93); erros do driver
   passam por um filtro que remove a senha; `db list` não mostra senha.
 
 

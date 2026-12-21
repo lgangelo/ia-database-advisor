@@ -31,7 +31,7 @@ func takeBlob(out *windows.DataBlob) []byte {
 
 // seal cifra com DPAPI no escopo da máquina: o serviço (conta virtual NT SERVICE\AdvisorAgent)
 // consegue abrir o que o administrador gravou. Quem pode ler o arquivo é limitado pela ACL.
-func seal(plain string) (sealedSecret, error) {
+func seal(_, _ string, plain string) (sealedSecret, error) {
 	var out windows.DataBlob
 	flags := uint32(windows.CRYPTPROTECT_LOCAL_MACHINE | windows.CRYPTPROTECT_UI_FORBIDDEN)
 	if err := windows.CryptProtectData(blob([]byte(plain)), nil, blob(entropy), 0, nil, flags, &out); err != nil {
@@ -40,7 +40,7 @@ func seal(plain string) (sealedSecret, error) {
 	return sealedSecret{Scheme: schemeDPAPI, Data: base64.StdEncoding.EncodeToString(takeBlob(&out))}, nil
 }
 
-func unseal(s sealedSecret) (string, error) {
+func unseal(_, _ string, s sealedSecret) (string, error) {
 	if s.Scheme != schemeDPAPI {
 		return "", errors.New("formato de senha de outro sistema operacional; rode \"advisor-agent db add\" de novo")
 	}
