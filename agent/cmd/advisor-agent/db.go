@@ -492,11 +492,16 @@ func checkSQLServer(e credentials.Entry, w io.Writer) int {
 		byID[it.Collector] = len(it.Metrics)
 	}
 	code := exitOK
+	var partial []sqlserver.Status
 	for _, s := range col.Statuses() {
 		switch s.State {
 		case sqlserver.StateOK:
 			fmt.Fprintf(w, "  [ok      ] %s — %d métrica(s)\n", s.Collector, byID[s.Collector])
 		case sqlserver.StateDisabled:
+			if s.ErrorCode == sqlserver.CodePermissionNotGranted {
+				partial = append(partial, s)
+				continue
+			}
 			fmt.Fprintf(w, "  [desligado] %s — %s\n", s.Collector, s.ErrorMessage)
 		default:
 			fmt.Fprintf(w, "  [FALHOU  ] %s — %s [%s]\n", s.Collector, s.ErrorMessage, s.ErrorCode)
@@ -505,6 +510,12 @@ func checkSQLServer(e credentials.Entry, w io.Writer) int {
 			} else if code == exitOK {
 				code = exitFailure
 			}
+		}
+	}
+	if len(partial) > 0 {
+		fmt.Fprintln(w, "Cobertura parcial (sem dado por falta de permissão que o GRANT do agente não dá):")
+		for _, s := range partial {
+			fmt.Fprintf(w, "  [parcial  ] %s — %s\n", s.Collector, s.ErrorMessage)
 		}
 	}
 	return code

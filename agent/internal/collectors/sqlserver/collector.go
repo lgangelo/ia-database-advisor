@@ -75,6 +75,7 @@ func New(o Options) (*Collector, error) {
 	c := &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now}
 	c.qsPrev = map[string]map[int64]qsTotals{}
 	c.status = collect.NewTracker(o.InstanceRef, append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...))
+	c.markPermissionGaps()
 	return c, nil
 }
 

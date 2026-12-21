@@ -53,7 +53,7 @@ func TestDBAddSavesAfterSuccessfulCheck(t *testing.T) {
 	if code := run(addArgs(cfg), &out, &errb); code != exitOK {
 		t.Fatalf("código %d\n%s\n%s", code, out.String(), errb.String())
 	}
-	for _, want := range []string{"SQL Server 2019 15.0.4415.2", "Query Store ligado (pelo cliente) em 1: app", "[ok      ] VIEW SERVER STATE", "sqlserver.query_store", "cadastrado"} {
+	for _, want := range []string{"SQL Server 2019 15.0.4415.2", "Query Store ligado (pelo cliente) em 1: app", "[ok      ] VIEW SERVER STATE", "sqlserver.query_store", "Cobertura parcial", "[parcial  ] sqlserver.table_stats — cobertura parcial: estatísticas desatualizadas (DB-009)", "[parcial  ] sqlserver.index_usage", "cadastrado"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("saída sem %q:\n%s", want, out.String())
 		}

@@ -420,3 +420,30 @@ func TestQueryStatsDeltas(t *testing.T) {
 		t.Error("query_stats.sql: candidatos diferentes de QueryCandidatesPerDatabase")
 	}
 }
+
+// T-102: DB-009 e uso de índices no SQL Server aparecem como cobertura parcial, nunca "ok".
+func TestPermissionGapsNeverOK(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver2019_ok.json", nil)
+	ctx := context.Background()
+	c.CollectFast(ctx)
+	c.CollectSlow(ctx)
+	got := map[string]sqlserver.Status{}
+	for _, s := range c.Statuses() {
+		got[s.Collector] = s
+	}
+	for _, g := range sqlserver.PermissionGaps {
+		s, ok := got[g.Collector]
+		if !ok || s.State != sqlserver.StateDisabled || s.ErrorCode != sqlserver.CodePermissionNotGranted || !strings.Contains(s.ErrorMessage, "cobertura parcial") {
+			t.Errorf("%s: %+v", g.Collector, s)
+		}
+	}
+	var hb []string
+	for _, s := range c.HeartbeatStatuses() {
+		if s.LastError != nil && s.LastError.Code == sqlserver.CodePermissionNotGranted {
+			hb = append(hb, s.ID)
+		}
+	}
+	if len(hb) != len(sqlserver.PermissionGaps) {
+		t.Errorf("heartbeat sem as lacunas de permissão: %v", hb)
+	}
+}
