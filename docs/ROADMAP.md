@@ -163,7 +163,7 @@ Sprint 1 acima. Sprint 2:
 
 ### Épico 10 — Métricas e Dashboard
 - E10-01 Catálogo de métricas normalizadas (nome, tipo, unidade, labels permitidos, engines). ✔ código pronto (T-50).
-- E10-02 `MetricsQueryService` com escopo de tenant → teste de isolamento no VM.
+- E10-02 `MetricsQueryService` com escopo de tenant → teste de isolamento no VM. Código pronto (T-57), Aguardando VM.
 - E10-03 Dashboard por instância (sessões, locks, waits, capacidade, coletores, cobertura).
 - E10-04 Dashboard global.
 - E10-05 Retenção e agregação (vmalert → VM de longa retenção) → ⛔ política por plano.
@@ -305,6 +305,7 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | E11-02 DB-001 Banco indisponível | ✔ código pronto | regra v1 (T-54); `DEFAULT_RULE_SET` v2; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
 | E11-03 DB-002 Sessões bloqueadas | ✔ código pronto | regra v1 (T-55); `DEFAULT_RULE_SET` v3; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
 | E11-05 DB-004 Saturação de conexões | ✔ código pronto | regra v1 (T-56); `DEFAULT_RULE_SET` v4; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
+| E10-02 `MetricsQueryService` | código pronto, Aguardando VM | `packages/telemetry/src/query.service.ts` (T-57): leitura crua pelo `/api/v1/export`, banco conferido sob RLS antes da consulta, rótulos de tenant sempre no seletor, séries de outro escopo descartadas; 5 testes (inclui isolamento entre organizações). O teste no VM real é o passo de diagnósticos do `vm-test.sh` |
 
 ## 8. Status da Sprint 3
 

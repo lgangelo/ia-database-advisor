@@ -198,7 +198,7 @@ Regras: payload contém **IDs**, nunca dados sensíveis; todo job carrega `orgId
 ## 4. Backend ↔ VictoriaMetrics
 
 - Escrita: `POST /api/v1/import` (JSON lines) apenas pelo módulo `telemetry`.
-- Leitura: apenas via `MetricsQueryService`, que recebe consulta estruturada (métrica, filtros permitidos, janela, step) e monta MetricsQL com `organization_id` e `instance_id` injetados; consulta livre vinda do frontend **não existe**.
+- Leitura: apenas via `MetricsQueryService`, que recebe consulta estruturada (métrica, filtros permitidos, janela, step) e monta MetricsQL com `organization_id` e `instance_id` injetados; consulta livre vinda do frontend **não existe**. Implementado em E10-02 (T-57): `rawSeries({ orgId, instanceId }, { metrics, startMs, endMs })` exporta amostras cruas (`/api/v1/export`) para o rule engine, depois de conferir o banco sob RLS.
 - Janela limitada pelo `retention_days` do entitlement.
 
 ## 5. Backend ↔ LLM
