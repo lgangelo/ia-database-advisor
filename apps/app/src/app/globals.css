@@ -1511,3 +1511,31 @@ button.text-link:hover:not(:disabled) {
 .checklist-actions {
   align-items: center;
 }
+
+/*
+ * Dentro do app (barra lateral + conteúdo) os controles são compactos, na mesma altura do
+ * .button-link. Telas de entrada (login, cadastro, onboarding) mantêm o tamanho maior.
+ */
+.shell-main button:not(.text-link),
+.shell-main input,
+.shell-main select {
+  min-height: 2.25rem;
+  font-size: var(--font-size-small);
+}
+
+.shell-main button:not(.text-link) {
+  padding: 0.4rem 0.9rem;
+}
+
+.shell-main input,
+.shell-main select {
+  padding: 0.4rem 0.75rem;
+}
+
+/* Evita zoom automático no iOS: campos com pelo menos 16px. */
+@media (max-width: 48rem) {
+  .shell-main input,
+  .shell-main select {
+    font-size: 1rem;
+  }
+}
