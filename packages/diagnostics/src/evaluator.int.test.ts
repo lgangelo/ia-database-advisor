@@ -3,7 +3,7 @@
  * VictoriaMetrics em memória atrás do MetricsQueryService. Roda na VM (pnpm test:integration).
  */
 import { createLogger, newId } from '@advisor/core';
-import { runMigrations, withTenant } from '@advisor/database';
+import { purgeClosedOrganizations, runMigrations, withTenant } from '@advisor/database';
 import { resetSchema, testPools } from '@advisor/database/testing';
 import { MemoryMetricsReader, MetricsQueryService, type VmExportLine } from '@advisor/telemetry';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -60,6 +60,22 @@ function upSeries(orgId: string, instanceId: string, from: number, to: number, v
     collector: 'postgresql.sessions',
   };
   return { metric: labels, timestamps, values: timestamps.map(() => v) } as VmExportLine;
+}
+
+/** Contagem como dona das tabelas, sem o FORCE do RLS, numa transação desfeita (só teste). */
+async function countAsOwner(sql: string, params: unknown[]): Promise<number> {
+  const c = await migrator.connect();
+  try {
+    await c.query('BEGIN');
+    for (const t of ['findings', 'finding_evidences', 'audit_logs']) {
+      await c.query(`ALTER TABLE advisor.${t} NO FORCE ROW LEVEL SECURITY`);
+    }
+    const { rows } = await c.query<{ n: string }>(sql, params);
+    return Number(rows[0]!.n);
+  } finally {
+    await c.query('ROLLBACK');
+    c.release();
+  }
 }
 
 const reader = new MemoryMetricsReader();
@@ -191,5 +207,72 @@ describe('avaliação com PostgreSQL real', () => {
       'SELECT organization_id, instance_id FROM advisor.instances_due_for_evaluation()',
     );
     expect(rows).toEqual([{ organization_id: orgA, instance_id: instA }]);
+  });
+
+  it('RLS: sem contexto ou em outra organização não vê nem grava achados de A', async () => {
+    const countIn = (orgId: string | null, table: string) =>
+      orgId
+        ? withTenant(app, { orgId }, ({ client }) =>
+            client.query<{ n: string }>(`SELECT count(*) AS n FROM ${table}`),
+          ).then((r) => Number(r.rows[0]!.n))
+        : app
+            .query<{ n: string }>(`SELECT count(*) AS n FROM ${table}`)
+            .then((r) => Number(r.rows[0]!.n));
+    expect(await countIn(orgA, 'findings')).toBeGreaterThan(0);
+    expect(await countIn(orgA, 'finding_evidences')).toBeGreaterThan(0);
+    for (const table of ['findings', 'finding_evidences']) {
+      expect(await countIn(orgB, table)).toBe(0);
+      expect(await countIn(null, table)).toBe(0);
+    }
+    // Gravar em nome de A estando no contexto de B: barrado pelo WITH CHECK.
+    await expect(
+      withTenant(app, { orgId: orgB }, ({ client }) =>
+        client.query(
+          `INSERT INTO findings (id, organization_id, instance_id, rule_id, rule_version,
+             rule_set_version, dedup_key, subject, severity, dimension, status, title, summary,
+             recommendation, params, first_seen_at, last_seen_at)
+           VALUES ($1, $2, $3, 'DB-001', 1, 4, 'rls-teste', 'instance', 'CRITICAL', 'disponibilidade', 'NEW',
+             't', 's', 'r', '{}', now(), now())`,
+          [newId(), orgA, instA],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    // E nem mudar o status de achado de A.
+    const upd = await withTenant(app, { orgId: orgB }, ({ client }) =>
+      client.query("UPDATE findings SET status = 'SUPPRESSED' WHERE organization_id = $1", [orgA]),
+    );
+    expect(upd.rowCount).toBe(0);
+  });
+
+  it('expurgo: organização encerrada e vencida perde achados e evidências', async () => {
+    await withTenant(app, { orgId: orgA, userId: user }, ({ client }) =>
+      client.query(
+        `UPDATE organizations SET status = 'closed', closed_at = now(), closed_by = $2,
+            purge_after = now() - interval '1 minute' WHERE id = $1`,
+        [orgA, user],
+      ),
+    );
+    expect(await purgeClosedOrganizations(app)).toEqual([orgA]);
+    expect(
+      await countAsOwner('SELECT count(*) AS n FROM advisor.findings WHERE organization_id = $1', [
+        orgA,
+      ]),
+    ).toBe(0);
+    expect(
+      await countAsOwner(
+        'SELECT count(*) AS n FROM advisor.finding_evidences WHERE organization_id = $1',
+        [orgA],
+      ),
+    ).toBe(0);
+    expect(
+      await countAsOwner(
+        `SELECT count(*) AS n FROM advisor.audit_logs WHERE action = 'organization.purged'
+            AND target_id = $1 AND (metadata->>'findings')::int > 0`,
+        [orgA],
+      ),
+    ).toBe(1);
+    // A agenda deixa de listar o banco expurgado.
+    const due = await app.query('SELECT 1 FROM advisor.instances_due_for_evaluation()');
+    expect(due.rowCount).toBe(0);
   });
 });

@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run --exclude \"**/*.int.test.ts\"",
-    "test:integration": "vitest run int.test --no-file-parallelism --passWithNoTests"
+    "test:integration": "vitest run int.test --no-file-parallelism"
   },
   "dependencies": {
     "@advisor/audit": "workspace:*",
