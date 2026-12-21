@@ -138,6 +138,11 @@ sqlserver_collector() {
   #   4. um login sem GRANT: "db add" sai com 3 e mostra o GRANT exato que falta;
   #   5. go test -tags integration: coleta real, catálogo, Query Store com carga, escrita recusada.
   local tag major port rc=0
+  # Cada SQL Server pede ~2 GB de RAM. A stack do compose da rodada anterior ainda está no ar e, numa VM
+  # pequena, o SQL Server 2025 não sobe (core dump na inicialização). Ela é parada aqui e recriada logo
+  # depois, no passo "docker compose up --build"; o site público fica fora do ar só nesse intervalo.
+  "${COMPOSE[@]}" stop >/dev/null 2>&1 || true
+  echo "memória disponível antes do SQL Server: $(free -m | awk '/^Mem:/ {print $7}') MB"
   for spec in "2017-latest 14 14331" "2025-latest 17 14332"; do
     read -r tag major port <<<"$spec"
     sqlserver_collector_one "$tag" "$major" "$port" || rc=1
@@ -162,7 +167,13 @@ sqlserver_collector_one() {
     if docker exec "$name" $sqlcmd -S localhost -U sa -P "$sa_pw" -b -Q "SELECT 1" >/dev/null 2>&1; then ok=1; break; fi
     sleep 2
   done
-  [[ $ok == 1 ]] || { echo "SQL Server $tag não subiu"; docker logs --tail 30 "$name"; docker rm -f "$name" >/dev/null; return 1; }
+  if [[ $ok != 1 ]]; then
+    echo "SQL Server $tag não subiu (memória disponível: $(free -m | awk '/^Mem:/ {print $7}') MB)"
+    # Sem o ruído do coletor de dump da Microsoft (find/dmesg/journalctl): só o que o SQL Server disse.
+    docker logs "$name" 2>&1 | grep -v -E '^(find|dmesg|timeout): ' | grep -v -E 'Capturing|Dump already|Moving logs|Not compressing' | tail -n 25
+    docker rm -f "$name" >/dev/null
+    return 1
+  fi
   local rc=0
   {
     docker exec "$name" $sqlcmd -S localhost -U sa -P "$sa_pw" -b -Q "
