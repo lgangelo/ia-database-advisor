@@ -286,8 +286,9 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       );
       await client.query(
         `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
-         VALUES ($1, $2, $3, 'Banco ERP', 'postgresql', 'production', $4)`,
-        [instanceId, orgId, agentId, userId],
+         VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
+        // Nome único por chamada: database_instances_unique_name vale por organização.
+        [instanceId, orgId, agentId, `Banco ERP ${instanceId}`, userId],
       );
       await client.query(
         `INSERT INTO findings (id, organization_id, instance_id, rule_id, rule_version,
@@ -326,7 +327,7 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       .get(`/api/v1/orgs/${orgA}/findings/${findingId}`)
       .set(headers(viewerA))
       .expect(200);
-    expect(detail.body.instanceName).toBe('Banco ERP');
+    expect(detail.body.instanceName).toMatch(/^Banco ERP /);
     expect(detail.body.evidence[0]).toMatchObject({ ref: 'E1', role: 'detected' });
     const counts = await http()
       .get(`/api/v1/orgs/${orgA}/findings/counts`)
