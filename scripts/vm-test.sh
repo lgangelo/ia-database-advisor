@@ -14,6 +14,7 @@ GO_IMAGE="${GO_IMAGE:-golang:1.27.5-bookworm}"
 PNPM_VERSION="$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' package.json)"
 
 declare -a RESULTS=()
+declare -a AF=() # contexto do agent_flow para os passos de diagnósticos e revogação
 FAILED=0
 
 step() { # step "<nome>" <comando...>
@@ -372,7 +373,62 @@ agent_flow() {
     { echo "série não encontrada no VictoriaMetrics: $series"; return 1; }
   echo "VictoriaMetrics: série com organization_id, agent_id, instance_id e engine injetados"
 
-  # 6. Revogação: a credencial para de valer na hora.
+  # Contexto para os passos seguintes (diagnósticos e revogação), que usam o mesmo agente.
+  AF=("$base" "$origin" "$port" "$host" "$jar" "$csrf" "$org" "$agent" "$inst" "$secret" "$bodyfile" "$out" "$hb")
+}
+# Restaura, como variáveis locais de quem chama, o contexto deixado pelo agent_flow
+# (agent_req e json usam essas variáveis pelo escopo dinâmico do bash).
+af_context() { [[ ${#AF[@]} -eq 13 ]] || { echo "agent_flow não deixou contexto"; return 1; }; }
+diagnostics_flow() {
+  # Sprint 6: telemetria real → worker (fila diagnostics.evaluate) → achado DB-001 com evidências
+  # → API (lista, contagem, detalhe) → mudança de situação auditada. A resolução automática fica
+  # nos testes de integração: exige uma janela inteira (15 min, provisório) sem falha.
+  af_context || return 1
+  local base="${AF[0]}" origin="${AF[1]}" port="${AF[2]}" host="${AF[3]}" jar="${AF[4]}" csrf="${AF[5]}"
+  local org="${AF[6]}" agent="${AF[7]}" inst="${AF[8]}" secret="${AF[9]}" bodyfile="${AF[10]}" out="${AF[11]}"
+  local c=(curl -fsS --resolve "app.localhost:${port}:${host}" -b "$jar" -c "$jar" -H 'Content-Type: application/json')
+  local w=("${c[@]}" -H "X-CSRF-Token: $csrf")
+  json() { grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4; }
+  # Banco fora do ar: db_up = 0 a cada 15 s nos últimos 4 minutos (amostras passadas são aceitas).
+  local now items="" i t batch r
+  now="$(date -u +%s)"; batch="$(cat /proc/sys/kernel/random/uuid)"
+  for i in $(seq 16 -1 0); do
+    t="$(date -u -d "@$((now - i * 15))" +%Y-%m-%dT%H:%M:%SZ)"
+    items+="${items:+,}"'{"instanceRef":"'"$inst"'","collector":"postgresql.sessions","collectedAt":"'"$t"'","metrics":[{"name":"db_up","type":"gauge","value":0,"unit":"bool","labels":{}}]}'
+  done
+  r="$(agent_req POST /agent/v1/telemetry '{"schemaVersion":1,"batchId":"'"$batch"'","sentAt":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","agentVersion":"0.0.0-vm","items":['"$items"']}')"
+  [[ "$r" == 202* ]] || { echo "telemetria db_up=0: $r"; return 1; }
+  echo "17 amostras de db_up = 0 enviadas para o banco $inst"
+  # O worker avalia a cada DIAGNOSTICS_INTERVAL_MS (60 s) com 30 s de atraso de ingestão: até ~2,5 min.
+  local list=""
+  for i in $(seq 1 60); do
+    list="$("${c[@]}" "$base/orgs/$org/findings")" || true
+    [[ "$list" == *'"ruleId":"DB-001"'* ]] && break
+    sleep 5
+  done
+  [[ "$list" == *'"ruleId":"DB-001"'* && "$list" == *'"severity":"CRITICAL"'* ]] ||
+    { echo "achado DB-001 não apareceu: $list"; "${COMPOSE[@]}" logs --tail 30 worker; return 1; }
+  local finding; finding="$(json id <<<"$list")"
+  echo "worker gerou o achado DB-001 $finding a partir da telemetria"
+  [[ "$("${c[@]}" "$base/orgs/$org/findings/counts")" == *'"open":'[1-9]* ]] || { echo "contagem sem achado aberto"; return 1; }
+  local detail; detail="$("${c[@]}" "$base/orgs/$org/findings/$finding")" || return 1
+  [[ "$detail" == *'"ref":"E1"'* && "$detail" == *'"role":"detected"'* && "$detail" == *'"provisional":true'* ]] ||
+    { echo "detalhe sem evidências: $detail"; return 1; }
+  echo "detalhe com evidências e parâmetros provisórios"
+  r="$("${w[@]}" -X POST "$base/orgs/$org/findings/$finding/status" -d '{"status":"ACKNOWLEDGED"}')" || return 1
+  [[ "$r" == *'"status":"ACKNOWLEDGED"'* ]] || { echo "reconhecer: $r"; return 1; }
+  local code; code="$(curl -sS -o /dev/null -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -b "$jar" \
+    -H 'Content-Type: application/json' -H "X-CSRF-Token: $csrf" -X POST "$base/orgs/$org/findings/$finding/status" -d '{"status":"RESOLVED"}')"
+  echo "reconhecido; resolver manualmente → $code (esperado 422)"
+  [[ "$code" == "422" ]]
+}
+agent_revoke() {
+  af_context || return 1
+  local base="${AF[0]}" origin="${AF[1]}" port="${AF[2]}" host="${AF[3]}" jar="${AF[4]}" csrf="${AF[5]}"
+  local org="${AF[6]}" agent="${AF[7]}" inst="${AF[8]}" secret="${AF[9]}" bodyfile="${AF[10]}" out="${AF[11]}" hb="${AF[12]}"
+  local c=(curl -fsS --resolve "app.localhost:${port}:${host}" -b "$jar" -c "$jar" -H 'Content-Type: application/json')
+  local w=("${c[@]}" -H "X-CSRF-Token: $csrf") r
+  # Revogação: a credencial para de valer na hora.
   "${w[@]}" -X POST "$base/orgs/$org/agents/$agent/revoke" >/dev/null || return 1
   r="$(agent_req POST /agent/v1/heartbeat "$hb")"
   rm -f "$jar" "$bodyfile" "$out"
@@ -597,7 +653,9 @@ step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
 step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → sessões → redefinir senha" app_flow
-step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics → revogação" agent_flow
+step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics" agent_flow
+step "diagnósticos: telemetria db_up = 0 → worker → achado DB-001 com evidências na API → reconhecer" diagnostics_flow
+step "agent gateway: revogação (credencial recusada na hora, ausente dos logs)" agent_revoke
 step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics
 step "imagens de produção do commit (api, worker, app, marketing: rótulos, usuário, staging sem build)" staging_images
 if [[ -f "$STAGING_ENV" ]]; then
