@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"advisor/agent/internal/fsperm"
 	"advisor/agent/internal/logging"
 )
 
@@ -95,7 +96,8 @@ func Save(dataDir string, id Identity) error {
 	if err := id.Validate(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+	// 0700 mesmo se o diretório já existia com permissão mais aberta.
+	if err := fsperm.PrivateDir(dataDir); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(fileFormat{AgentID: id.AgentID, Secret: id.Secret.Reveal(), EnrolledAt: id.EnrolledAt.UTC()}, "", "  ")

@@ -242,3 +242,33 @@ func TestRefusesNewerSchema(t *testing.T) {
 		t.Fatal("deveria recusar schema mais novo")
 	}
 }
+
+func TestOpenFechaPermissoesJaExistentes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Windows a permissão é a ACL do instalador")
+	}
+	dir := filepath.Join(t.TempDir(), "dados")
+	s := open(t, dir, 1<<20, 24*time.Hour, newClock())
+	path := s.Path()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Restaurado de backup, ou criado à mão: permissões abertas demais.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, dir, 1<<20, 24*time.Hour, newClock())
+	defer s.Close()
+	for p, want := range map[string]os.FileMode{dir: 0o700, path: 0o600} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != want {
+			t.Fatalf("%s: permissão %o, esperado %o", p, fi.Mode().Perm(), want)
+		}
+	}
+}

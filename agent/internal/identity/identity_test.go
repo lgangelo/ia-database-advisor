@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -145,5 +146,29 @@ func TestSaveLoadAndPermissions(t *testing.T) {
 	_ = os.WriteFile(Path(dir), []byte("{lixo"), 0o600)
 	if _, err := Load(dir); err == nil || strings.Contains(err.Error(), v.Secret) {
 		t.Fatalf("arquivo corrompido: %v", err)
+	}
+}
+
+func TestSaveFechaDiretorioJaExistente(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Windows a permissão é a ACL do instalador")
+	}
+	dir := filepath.Join(t.TempDir(), "dados")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	v := loadVectors(t)
+	if err := Save(dir, Identity{AgentID: v.AgentID, Secret: logging.NewSecret(v.Secret), EnrolledAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		t.Fatalf("diretório já existente ficou com %o, esperado 700", fi.Mode().Perm())
 	}
 }

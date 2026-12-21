@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"advisor/agent/internal/fsperm"
 	_ "modernc.org/sqlite" // registra o driver "sqlite"
 )
 
@@ -79,8 +80,9 @@ type Store struct {
 	opt  Options
 }
 
-// Open abre (ou cria) o buffer em dir/buffer.db. O diretório é criado com permissão 0700 e o
-// arquivo com 0600: lotes podem conter nomes de bancos e textos de consulta já redigidos.
+// Open abre (ou cria) o buffer em dir/buffer.db. O diretório fica com permissão 0700 e o arquivo
+// (e o WAL) com 0600, mesmo se já existiam mais abertos: lotes podem conter nomes de bancos e
+// textos de consulta já redigidos.
 func Open(dir string, opt Options) (*Store, error) {
 	if opt.MaxBytes <= 0 || opt.MaxAge <= 0 {
 		return nil, errors.New("buffer: MaxBytes e MaxAge devem ser positivos")
@@ -88,7 +90,7 @@ func Open(dir string, opt Options) (*Store, error) {
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := fsperm.PrivateDir(dir); err != nil {
 		return nil, fmt.Errorf("buffer: criar diretório: %w", err)
 	}
 	path := filepath.Join(dir, FileName)
@@ -98,6 +100,11 @@ func Open(dir string, opt Options) (*Store, error) {
 		return nil, fmt.Errorf("buffer: criar arquivo: %w", err)
 	}
 	_ = f.Close()
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := fsperm.PrivateFile(p); err != nil {
+			return nil, fmt.Errorf("buffer: permissão de %s: %w", filepath.Base(p), err)
+		}
+	}
 
 	dsn := filepath.ToSlash(path) +
 		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(ON)"
