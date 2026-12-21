@@ -48,6 +48,13 @@ Pendente: MFA, SSO.
 - **CSRF:** double submit. O cookie `__Host-adv_csrf` (`adv_csrf` em http; legível pelo JS) tem de ser repetido no header
   `X-CSRF-Token` em todo método mutável que traga cookie de sessão. Cadastro, login e verificação de
   e-mail dispensam (não há sessão a proteger).
+- **Origem e formato (todas as rotas, inclusive login e cadastro):** em POST/PUT/PATCH/DELETE, a API
+  recusa com `403` um `Origin` que não seja a própria origem nem esteja em `CORS_ORIGINS`, e um
+  `Sec-Fetch-Site: cross-site` sem origem permitida. O corpo só é aceito em JSON (`415` para
+  urlencoded, multipart, text/plain): o parser urlencoded padrão do Nest está desligado. Assim um
+  formulário de outro site não consegue logar a vítima na conta do atacante (CSRF de login), mesmo nas
+  rotas que dispensam o token CSRF. As rotas `/agent/*` ficam de fora: não vêm de navegador, leem o
+  corpo cru (gzip) e são autenticadas por HMAC (`apps/api/src/http/request-origin.ts`).
 - **Rotas protegidas por padrão:** o `AuthGuard` é global; rota pública precisa de `@Public()` explícito.
 - **Mesma origem (T-23):** app e API respondem no mesmo host (`app.<domínio>` e `app.<domínio>/api`),
   então os cookies são first-party e o navegador não precisa de CORS.

@@ -11,6 +11,7 @@ const TITLES: Record<number, string> = {
   404: 'Não encontrado',
   409: 'Conflito',
   413: 'Corpo grande demais',
+  415: 'Tipo de conteúdo não aceito',
   422: 'Conteúdo recusado',
   429: 'Muitas requisições',
   500: 'Erro interno',
@@ -92,7 +93,11 @@ export class ProblemFilter implements ExceptionFilter {
       const status = err.getStatus();
       body = problem(
         status,
-        status === 404 ? ErrorCodes.NOT_FOUND : `HTTP_${status}`,
+        status === 404
+          ? ErrorCodes.NOT_FOUND
+          : status === 413
+            ? ErrorCodes.PAYLOAD_TOO_LARGE
+            : `HTTP_${status}`,
         status < 500 ? err.message : undefined,
       );
     } else if (isRetryablePgError(err)) {

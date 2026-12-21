@@ -50,6 +50,7 @@ import { accessLog } from './http/access-log';
 import { httpMetrics } from './http/metrics';
 import { ProblemFilter } from './http/problem.filter';
 import { RateLimitGuard, type RateLimitStore } from './http/rate-limit';
+import { requestOriginGuard } from './http/request-origin';
 import { requestContext } from './http/request-context';
 import {
   AGENTS_SERVICE,
@@ -210,6 +211,9 @@ export async function createApp(deps: AppDeps): Promise<NestExpressApplication> 
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(deps), {
     logger: false,
     abortOnError: false,
+    // Sem os parsers padrão do Nest (JSON + urlencoded): só JSON é registrado, abaixo. Um
+    // formulário HTML de outro site não consegue mandar JSON sem CORS.
+    bodyParser: false,
   });
   const allowed = new Set(deps.config.CORS_ORIGINS);
 
@@ -219,9 +223,13 @@ export async function createApp(deps: AppDeps): Promise<NestExpressApplication> 
   app.use(accessLog(deps.logger));
   if (deps.httpMetrics) app.use(httpMetrics(deps.httpMetrics));
   app.use(helmet());
+  // Origin/Sec-Fetch-Site e só JSON em métodos que alteram estado (exceto /agent/*).
+  app.use(requestOriginGuard(allowed));
   // /agent/v1: corpo cru (Buffer), sem descompressão automática — a assinatura HMAC cobre os bytes
-  // exatos que trafegaram (T-31). O parser JSON padrão ignora o que já foi lido aqui.
+  // exatos que trafegaram (T-31). O parser JSON ignora o que já foi lido aqui.
   app.use(agentRawBody());
+  // Mesmo parser e mesmo limite (100 KB, padrão do Express) que o Nest registrava por padrão.
+  app.useBodyParser('json');
   app.use(cookieParser());
   app.enableCors({
     origin: (origin, cb) => cb(null, origin === undefined || allowed.has(origin)),

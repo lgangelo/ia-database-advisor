@@ -42,6 +42,8 @@ export const ErrorCodes = {
   FINDING_STATUS_INVALID: 'FINDING_STATUS_INVALID',
   /** Corpo maior que o permitido. */
   PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
+  /** Corpo em formato que a rota não aceita (a API só aceita JSON). */
+  UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
   /** Recurso desligado na política da organização (entitlements). */
   ENTITLEMENT_FEATURE_LOCKED: 'ENTITLEMENT_FEATURE_LOCKED',
   /** Limite da política da organização atingido (entitlements). */

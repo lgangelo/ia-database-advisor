@@ -11,6 +11,8 @@ export type ErrorKind =
   | 'rate_limited'
   /** Corpo grande demais (413). */
   | 'too_large'
+  /** Tipo de conteúdo não aceito (415). */
+  | 'unsupported_media_type'
   /** Corpo bem formado, mas recusado pelas regras (422; o cliente não deve reenviar igual). */
   | 'unprocessable'
   | 'unavailable'
@@ -45,6 +47,7 @@ export const httpStatusForKind: Readonly<Record<ErrorKind, number>> = Object.fre
   conflict: 409,
   rate_limited: 429,
   too_large: 413,
+  unsupported_media_type: 415,
   unprocessable: 422,
   unavailable: 503,
   internal: 500,
