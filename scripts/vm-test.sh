@@ -785,7 +785,15 @@ postgres_checks() {
   # Não usar "tee /dev/stderr": reabrir /dev/stderr trunca o arquivo de log.
   local out; out="$(cat "$LOG.pg")"; rm -f "$LOG.pg"
   echo "advisor_app: $out"
-  [[ "$out" == "ok" ]]
+  [[ "$out" == "ok" ]] || return 1
+  # Nenhum papel advisor_* pode ser superusuário nem ignorar RLS (o FORCE deixaria de valer).
+  local roles
+  roles="$(PGPASSWORD="$ADVISOR_MIGRATOR_PASSWORD" psql -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" \
+    -U advisor_migrator -d advisor_test -v ON_ERROR_STOP=1 -AtF ' ' -c \
+    "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'advisor\\_%' ORDER BY rolname")" || return 1
+  echo "papéis: $(tr '\n' ';' <<<"$roles")"
+  [[ -n "$roles" ]] || { echo "nenhum papel advisor_* encontrado"; return 1; }
+  if grep -q ' t' <<<"$roles"; then echo "ERRO: papel advisor_* com rolsuper ou rolbypassrls"; return 1; fi
 }
 
 # --- execução ---
@@ -819,7 +827,7 @@ fi
 if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
   step "publicação pela Cloudflare (hostnames públicos)" public_hosts
 fi
-step "postgresql: conexão e papel advisor_app sem BYPASSRLS" postgres_checks
+step "postgresql: conexão; nenhum papel advisor_* superusuário ou com BYPASSRLS" postgres_checks
 step "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests
 step "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests
 

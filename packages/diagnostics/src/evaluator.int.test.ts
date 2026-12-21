@@ -202,7 +202,41 @@ describe('avaliação com PostgreSQL real', () => {
     ).rejects.toThrow();
   });
 
+  it('papéis advisor_* não são superusuários nem ignoram RLS (senão o FORCE não valeria)', async () => {
+    const { rows } = await migrator.query<{
+      rolname: string;
+      rolsuper: boolean;
+      rolbypassrls: boolean;
+    }>(
+      "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('advisor_app', 'advisor_migrator') ORDER BY rolname",
+    );
+    expect(rows).toEqual([
+      { rolname: 'advisor_app', rolsuper: false, rolbypassrls: false },
+      { rolname: 'advisor_migrator', rolsuper: false, rolbypassrls: false },
+    ]);
+  });
+
   it('agenda: só bancos de agentes instalados em organizações ativas', async () => {
+    // Agente ainda não instalado e agente revogado, cada um com um banco: ficam de fora.
+    await withTenant(app, { orgId: orgA, userId: user }, async ({ client }) => {
+      for (const [name, extra] of [
+        ['Pendente', ''],
+        ['Revogado', ', enrolled_at = now(), revoked_at = now()'],
+      ] as const) {
+        const agentId = newId();
+        await client.query(
+          "INSERT INTO agents (id, organization_id, name, os, created_by) VALUES ($1, $2, $3, 'linux', $4)",
+          [agentId, orgA, name, user],
+        );
+        if (extra)
+          await client.query(`UPDATE agents SET ${extra.slice(2)} WHERE id = $1`, [agentId]);
+        await client.query(
+          `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+           VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
+          [newId(), orgA, agentId, `Banco ${name}`, user],
+        );
+      }
+    });
     const { rows } = await app.query(
       'SELECT organization_id, instance_id FROM advisor.instances_due_for_evaluation()',
     );
