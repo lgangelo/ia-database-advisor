@@ -47,6 +47,7 @@ func registerCollectors(a *app.App, cfg config.Config, log *slog.Logger, version
 		}
 		closers = append(closers, db.Close)
 		if ok {
+			a.Session().AddCollectorStatus(col.HeartbeatStatuses)
 			log.Info("coletor SQL Server registrado", "instance_ref", e.InstanceRef, "name", e.Name, "interval", e.Interval().String())
 		}
 	}

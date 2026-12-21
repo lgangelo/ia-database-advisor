@@ -113,6 +113,44 @@ func (c *Collector) Statuses() []Status {
 	return out
 }
 
+// HeartbeatStatuses converte Statuses para o formato do heartbeat (contrato v1).
+func (c *Collector) HeartbeatStatuses() []payload.CollectorStatus {
+	st := c.Statuses()
+	out := make([]payload.CollectorStatus, 0, len(st))
+	for _, s := range st {
+		ref := s.InstanceRef
+		cs := payload.CollectorStatus{ID: s.Collector, InstanceRef: &ref, State: s.State}
+		if !s.LastSuccessAt.IsZero() {
+			t := s.LastSuccessAt.UTC()
+			cs.LastSuccessAt = &t
+		}
+		if s.ErrorCode != "" {
+			cs.LastError = &payload.AgentError{Code: s.ErrorCode, Message: truncateUTF16(s.ErrorMessage, maxErrorMessage)}
+		}
+		out = append(out, cs)
+	}
+	return out
+}
+
+// maxErrorMessage é o limite da mensagem de erro no contrato (agentErrorSchema).
+const maxErrorMessage = 500
+
+// truncateUTF16 corta s em no máximo n unidades UTF-16 (a contagem do zod), sem partir runa.
+func truncateUTF16(s string, n int) string {
+	units := 0
+	for i, r := range s {
+		w := 1
+		if r > 0xFFFF {
+			w = 2
+		}
+		if units+w > n {
+			return s[:i]
+		}
+		units += w
+	}
+	return s
+}
+
 // CollectFast testa a instância (db_up) e roda os coletores rápidos. Se a instância não
 // responder, só o item de sqlserver.instance é devolvido (db_up = 0): a indisponibilidade é
 // um diagnóstico só (DB-001), não uma falha de cada coletor.

@@ -262,6 +262,20 @@ func TestUnreachableInstance(t *testing.T) {
 			t.Errorf("código: %+v", s)
 		}
 	}
+	hb := c.HeartbeatStatuses()
+	if len(hb) != len(st) {
+		t.Fatalf("heartbeat: %d estados, esperados %d", len(hb), len(st))
+	}
+	for _, h := range hb {
+		if h.InstanceRef == nil || *h.InstanceRef != ref {
+			t.Errorf("%s: instanceRef %v", h.ID, h.InstanceRef)
+		}
+		if h.ID == sqlserver.CollectorInstance {
+			if h.State != sqlserver.StateError || h.LastError == nil || h.LastError.Code != sqlserver.CodeConnection || h.LastSuccessAt != nil {
+				t.Errorf("instância no heartbeat: %+v", h)
+			}
+		}
+	}
 }
 
 type sink struct{ items []buffer.Item }

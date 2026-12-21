@@ -102,6 +102,33 @@ type Session struct {
 	config          *payload.AgentConfig
 	droppedBaseline int64
 	baselineSet     bool
+	collectors      []func() []payload.CollectorStatus
+}
+
+// MaxCollectorsPerHeartbeat é o limite do contrato (AGENT_LIMITS.maxCollectorsPerHeartbeat).
+const MaxCollectorsPerHeartbeat = 200
+
+// AddCollectorStatus registra uma fonte do estado dos coletores, lida a cada heartbeat.
+func (s *Session) AddCollectorStatus(f func() []payload.CollectorStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.collectors = append(s.collectors, f)
+}
+
+// collectorStatuses junta as fontes; a lista nunca vai null e respeita o limite do contrato.
+func (s *Session) collectorStatuses() []payload.CollectorStatus {
+	s.mu.Lock()
+	sources := append([]func() []payload.CollectorStatus(nil), s.collectors...)
+	s.mu.Unlock()
+	out := []payload.CollectorStatus{}
+	for _, f := range sources {
+		out = append(out, f()...)
+	}
+	if len(out) > MaxCollectorsPerHeartbeat {
+		s.Log.Warn("estado de coletores acima do limite do heartbeat; excedente omitido", "total", len(out))
+		out = out[:MaxCollectorsPerHeartbeat]
+	}
+	return out
 }
 
 // HeartbeatInterval é o intervalo atual (da plataforma, ou o padrão).
@@ -228,8 +255,7 @@ func (s *Session) heartbeatRequest(ctx context.Context) (payload.HeartbeatReques
 		UptimeSeconds: uptime,
 		ConfigVersion: cv,
 		Buffer:        payload.HeartbeatBuffer{Bytes: st.Bytes, OldestAt: oldest, DroppedBatches: dropped},
-		// Coletores chegam com E09-10; até lá a lista vai vazia (nunca null).
-		Collectors: []payload.CollectorStatus{},
+		Collectors:    s.collectorStatuses(),
 	}, nil
 }
 
@@ -294,8 +320,11 @@ func (s *Session) FetchConfig(ctx context.Context) error {
 		"engines", strings.Join(engines, ","),
 		"heartbeat_interval_s", cfg.HeartbeatIntervalSeconds,
 	)
-	if len(cfg.Instances) > 0 {
-		s.Log.Warn("há bancos configurados, mas esta versão do agente ainda não tem coletores (E09-10)")
+	s.mu.Lock()
+	registered := len(s.collectors)
+	s.mu.Unlock()
+	if len(cfg.Instances) > 0 && registered == 0 {
+		s.Log.Warn("há bancos configurados na plataforma, mas nenhum está cadastrado neste agente (advisor-agent db add)")
 	}
 	return nil
 }

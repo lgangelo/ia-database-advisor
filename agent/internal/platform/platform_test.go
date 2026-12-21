@@ -15,6 +15,7 @@ import (
 
 	"advisor/agent/internal/buffer"
 	"advisor/agent/internal/logging"
+	"advisor/agent/internal/payload"
 	"advisor/agent/internal/transport"
 )
 
@@ -118,8 +119,42 @@ func TestHeartbeatFetchesConfigOnce(t *testing.T) {
 	if first["hostname"] != "db01" || first["uptimeSeconds"].(float64) < 59 {
 		t.Fatalf("heartbeat: %v", first)
 	}
-	if !strings.Contains(logs.String(), "ainda não tem coletores") {
+	if !strings.Contains(logs.String(), "advisor-agent db add") {
 		t.Error("deveria avisar que não há coletores para as instâncias configuradas")
+	}
+}
+
+func TestHeartbeatCarriesCollectorStatus(t *testing.T) {
+	g := &fakeGateway{}
+	srv := httptest.NewServer(g)
+	defer srv.Close()
+	var logs bytes.Buffer
+	s := newSession(t, srv.URL, &logs)
+	ref := "0193f6c2-7a1b-7c3d-8e4f-00000000000a"
+	ok := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	s.AddCollectorStatus(func() []payload.CollectorStatus {
+		return []payload.CollectorStatus{
+			{ID: "sqlserver.sessions", InstanceRef: &ref, State: "ok", LastSuccessAt: &ok},
+			{ID: "sqlserver.query_store", InstanceRef: &ref, State: "error", LastError: &payload.AgentError{Code: "PERMISSION_DENIED", Message: "sem acesso"}},
+		}
+	})
+	if err := s.Heartbeat(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := g.heartbeats[0]["collectors"].([]any)
+	if len(cs) != 2 {
+		t.Fatalf("collectors: %v", g.heartbeats[0]["collectors"])
+	}
+	first := cs[0].(map[string]any)
+	second := cs[1].(map[string]any)
+	if first["id"] != "sqlserver.sessions" || first["lastSuccessAt"] != "2026-12-21T10:00:00Z" || first["lastError"] != nil || first["instanceRef"] != ref {
+		t.Errorf("primeiro: %v", first)
+	}
+	if e, _ := second["lastError"].(map[string]any); e["code"] != "PERMISSION_DENIED" || second["lastSuccessAt"] != nil {
+		t.Errorf("segundo: %v", second)
+	}
+	if strings.Contains(logs.String(), "advisor-agent db add") {
+		t.Error("com coletores registrados não deveria avisar")
 	}
 }
 

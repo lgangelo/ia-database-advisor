@@ -350,5 +350,5 @@ Versões: padrão **provisório** 2017–2025 (T-62, aguardando P-27). Testado c
 | E09-23 Scripts do usuário de monitoramento | código pronto, Aguardando VM | `agent/scripts/grants/sqlserver/sqlserver-{2017,2019,2022,2025}.sql` (T-65); teste garante que concedem exatamente o que o coletor exige |
 | Integração na VM | Aguardando VM | passo "coletor SQL Server" do `vm-test.sh`: contêineres oficiais 2017 e 2025 (Developer), login criado pelo script de GRANT, `db add` (sucesso e login sem GRANT com exit 3), `go test -tags integration` com coleta real, Query Store com carga e escrita recusada |
 
-**Pendente nesta sprint:** dashboard por instância; heartbeat com o estado dos coletores (`Collector.Statuses()` já existe, falta ligar no heartbeat do agente); autenticação integrada do Windows (sem senha) no `db add`.
+O heartbeat leva o estado de cada coletor (`starting`/`ok`/`error`/`disabled`, último sucesso e último erro, até 200 entradas). **Pendente nesta sprint:** dashboard por instância; intervalo vindo da config remota (hoje vale o do cadastro local); autenticação integrada do Windows (sem senha) no `db add`.
 
