@@ -192,10 +192,15 @@ Não há Go nas máquinas Windows de desenvolvimento. Os testes rodam:
 
 - no `bash scripts/vm-test.sh` (passo "agente Go", contêiner `golang:1.27.5-bookworm`), e o
   passo "agente Go real" roda `e2e/` contra a plataforma subida no compose: enroll → heartbeat →
-  config → telemetria → série no VictoriaMetrics → SIGTERM; e o passo
+  config → telemetria → série no VictoriaMetrics → SIGTERM → restart com a api do compose parada
+  (o lote gravado na queda chega uma vez quando ela volta; o já aceito não é reenviado); e o passo
   "coletor SQL Server" sobe os contêineres oficiais 2017 e 2025 e roda `go test -tags integration`;
   o passo "coletor PostgreSQL" faz o mesmo no PostgreSQL da VM (só leitura) e no contêiner `postgres:15`;
 - no CI (`actions/setup-go` + `pnpm verify`);
+- resiliência (E09-17), sem rede nem banco reais: `internal/transport/resilience_test.go` (plataforma
+  fora, buffer no limite, circuito abrindo e fechando, rede instável com resposta perdida e dedup
+  pelo `batchId`, restart sem reenviar o que já foi aceito), `internal/buffer` (ack e tentativas
+  sobrevivem ao restart) e `internal/collectors/postgresql/resilience_test.go` (banco cai e volta);
 - em qualquer máquina com Go 1.27: `pnpm agent:test` (sem Go, o passo avisa e é pulado).
 
 ```bash
