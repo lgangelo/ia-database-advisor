@@ -343,12 +343,13 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       .expect(200);
     expect(ok.body.status).toBe('ACKNOWLEDGED');
     await http().post(url).set(headers(adminA)).send({ status: 'RESOLVED' }).expect(422);
+    // Repetir a mesma situação é idempotente (200, sem nova auditoria).
     const again = await http()
       .post(url)
       .set(headers(adminA))
       .send({ status: 'ACKNOWLEDGED' })
-      .expect(409);
-    expect(again.body.code).toBe('FINDING_STATUS_INVALID');
+      .expect(200);
+    expect(again.body.status).toBe('ACKNOWLEDGED');
     await http()
       .get(`/api/v1/orgs/${orgA}/findings?severity=GRAVE`)
       .set(headers(ownerA))

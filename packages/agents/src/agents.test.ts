@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   agentStatus,
+  AgentsService,
+  type AgentsServiceDeps,
   buildInstallCommands,
   CredentialCipher,
   generateAgentSecret,
@@ -151,5 +153,27 @@ describe('nonces', () => {
     expect(await store.claim(key, 600)).toBe(false);
     t = 601_000;
     expect(await store.claim(key, 600)).toBe(true);
+  });
+});
+
+describe('listagem com filtro explícito de organização', () => {
+  it('a consulta filtra organization_id além do RLS', async () => {
+    const sql: { text: string; params: unknown[] }[] = [];
+    const client = {
+      query: async (text: string, params: unknown[] = []) => {
+        sql.push({ text, params });
+        return { rows: [] };
+      },
+      release: () => undefined,
+    };
+    const ORG = '0193f6c2-0000-7000-8000-00000000000a';
+    const service = new AgentsService({
+      pool: { connect: async () => client },
+      clock: { now: () => new Date('2026-12-21T12:00:00Z') },
+    } as unknown as AgentsServiceDeps);
+    await expect(service.list(ORG)).resolves.toEqual([]);
+    const q = sql.find((s) => s.text.includes('FROM agents a'))!;
+    expect(q.text).toMatch(/a\.organization_id = \$2/);
+    expect(q.params[1]).toBe(ORG);
   });
 });

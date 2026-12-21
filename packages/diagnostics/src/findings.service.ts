@@ -55,7 +55,10 @@ const SELECT = `SELECT f.id, f.instance_id, d.name AS instance_name, d.engine, f
        f.rule_set_version, f.title, f.summary, f.recommendation, f.subject, f.severity, f.dimension,
        f.status, f.params, f.first_seen_at, f.last_seen_at, f.occurrences, f.resolved_at,
        f.status_changed_at
-  FROM findings f JOIN database_instances d ON d.id = f.instance_id`;
+  FROM findings f
+  JOIN database_instances d ON d.id = f.instance_id AND d.organization_id = f.organization_id
+ WHERE f.organization_id = $1`;
+// Defesa em profundidade: toda consulta filtra organization_id ($1) explicitamente, além do RLS.
 
 /** Gravidade primeiro, depois o mais recente. */
 const ORDER = `ORDER BY CASE f.severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2
@@ -104,8 +107,8 @@ export class FindingsService {
     orgId: string,
     q: ListFindingsQuery,
   ): Promise<{ items: FindingSummary[]; total: number }> {
-    const where: string[] = [];
-    const params: unknown[] = [];
+    const where: string[] = ['f.organization_id = $1'];
+    const params: unknown[] = [orgId];
     if (q.state === 'open') where.push(`f.status <> 'RESOLVED'`);
     if (q.state === 'resolved') where.push(`f.status = 'RESOLVED'`);
     if (q.instanceId) {
@@ -116,14 +119,18 @@ export class FindingsService {
       params.push(q.severity);
       where.push(`f.severity = $${params.length}`);
     }
-    const filter = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const filter = `WHERE ${where.join(' AND ')}`;
+    const extra = where
+      .slice(1)
+      .map((w) => ` AND ${w}`)
+      .join('');
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows: total } = await client.query<{ n: string }>(
         `SELECT count(*) AS n FROM findings f ${filter}`,
         params,
       );
       const { rows } = await client.query<FindingRow>(
-        `${SELECT} ${filter} ${ORDER} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        `${SELECT}${extra} ${ORDER} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         [...params, q.limit, q.offset],
       );
       return { items: rows.map(toSummary), total: Number(total[0]!.n) };
@@ -133,16 +140,19 @@ export class FindingsService {
   async get(orgId: string, findingId: string): Promise<FindingDetail> {
     if (!isUuid(findingId)) throw notFound();
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
-      const { rows } = await client.query<FindingRow>(`${SELECT} WHERE f.id = $1`, [findingId]);
+      const { rows } = await client.query<FindingRow>(`${SELECT} AND f.id = $2`, [
+        orgId,
+        findingId,
+      ]);
       const row = rows[0];
       if (!row) throw notFound();
       const { rows: ev } = await client.query<EvidenceRow>(
         `SELECT ref, role, kind, description, metric, labels, points, evidence_values, truncated,
                 window_start, window_end
-           FROM finding_evidences WHERE finding_id = $1
+           FROM finding_evidences WHERE finding_id = $1 AND organization_id = $2
           ORDER BY window_end, CASE role WHEN 'detected' THEN 0 WHEN 'escalated' THEN 1 ELSE 2 END,
                    length(ref), ref`,
-        [findingId],
+        [findingId, orgId],
       );
       return {
         ...toSummary(row),
@@ -170,10 +180,13 @@ export class FindingsService {
   async counts(orgId: string): Promise<FindingsCounts> {
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<{ severity: FindingSeverity; n: string }>(
-        `SELECT severity, count(*) AS n FROM findings WHERE status <> 'RESOLVED' GROUP BY severity`,
+        `SELECT severity, count(*) AS n FROM findings
+          WHERE organization_id = $1 AND status <> 'RESOLVED' GROUP BY severity`,
+        [orgId],
       );
       const { rows: last } = await client.query<{ at: Date | null }>(
-        'SELECT max(last_seen_at) AS at FROM findings',
+        'SELECT max(last_seen_at) AS at FROM findings WHERE organization_id = $1',
+        [orgId],
       );
       const bySeverity: FindingsCounts['bySeverity'] = {
         CRITICAL: 0,
@@ -199,7 +212,8 @@ export class FindingsService {
   ): Promise<FindingSummary> {
     if (!isUuid(findingId)) throw notFound();
     return withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
-      const { rows } = await client.query<FindingRow>(`${SELECT} WHERE f.id = $1 FOR UPDATE OF f`, [
+      const { rows } = await client.query<FindingRow>(`${SELECT} AND f.id = $2 FOR UPDATE OF f`, [
+        actor.orgId,
         findingId,
       ]);
       const row = rows[0];
@@ -217,8 +231,8 @@ export class FindingsService {
       await client.query(
         `UPDATE findings SET status = $2, status_changed_at = now(), status_changed_by = $3,
                 updated_at = now()
-          WHERE id = $1`,
-        [findingId, body.status, actor.userId],
+          WHERE id = $1 AND organization_id = $4`,
+        [findingId, body.status, actor.userId, actor.orgId],
       );
       await recordAudit(client, {
         organizationId: actor.orgId,

@@ -236,8 +236,10 @@ export class AgentsService {
   async list(orgId: string): Promise<AgentSummary[]> {
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<AgentRow>(
-        `SELECT ${AGENT_COLUMNS} FROM agents a ORDER BY a.revoked_at IS NOT NULL, a.created_at DESC`,
-        [this.now()],
+        // organization_id explícito além do RLS (defesa em profundidade).
+        `SELECT ${AGENT_COLUMNS} FROM agents a WHERE a.organization_id = $2
+          ORDER BY a.revoked_at IS NOT NULL, a.created_at DESC`,
+        [this.now(), orgId],
       );
       return rows.map((r) => this.toSummary(r));
     });
