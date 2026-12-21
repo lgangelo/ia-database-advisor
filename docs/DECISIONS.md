@@ -121,6 +121,7 @@ Aprovados em 2026-12-20; cada ADR tem seu arquivo em `docs/adr/`.
 | P-29 | Limiares, janelas e severidades das regras DB-001..DB-010 (hoje provisórios, listados em DIAGNOSTICS.md §3) | Sem eles os findings usam valores escolhidos pela equipe técnica; cada finding registra se o valor era provisório. |
 | P-30 | Bibliotecas dos painéis: gráficos (ex.: uPlot, Apache ECharts) e grade arrastável (ex.: `react-grid-layout`, `dnd-kit`) | E10-06..E10-08; comparação de tamanho, acessibilidade e licença antes da escolha |
 | P-31 | Onde publicar os instaladores e binários do agente (URL de download: domínio próprio, bucket com CDN, releases do GitHub) | Sem ela o app não pode apontar o comando para instaladores reais (`AGENT_INSTALLER_AVAILABLE` fica `false`); `build-release.sh` já monta a árvore e grava a URL nos instaladores. |
+| P-32 | Endurecer o compose publicado pelo túnel (`compose.dev.yml`): (a) fixar versão das imagens de terceiros (hoje `redis:8-alpine`, `victoria-metrics:latest`, `traefik:v3`, `cloudflared:latest`, `traefik/whoami` sem tag) e (b) trocar o `docker.sock` montado no Traefik por um proxy de socket só-leitura (ex.: `tecnativa/docker-socket-proxy`, componente novo) ou pelo provider de arquivo | Revisão de segurança de 2026-12-21 (baixa). (a) precisa das versões que rodam hoje na VM (`docker image ls`); (b) adiciona um contêiner novo, por isso pede aprovação. O staging já exige versões fixas e tem `read_only`/`cap_drop`. |
 
 ### 4.3 Decisões técnicas tomadas durante a implementação
 
