@@ -67,8 +67,8 @@ describe('avaliação e organização encerrada', () => {
     await expect(ev.evaluateInstance(ORG, INST, Date.now())).resolves.toMatchObject({
       status: 'skipped',
     });
-    // Uma leitura por janela: 15 min (quase tudo) e 6 h (tamanho dos bancos, DB-005).
-    expect(metricsCalls()).toBe(2);
+    // Uma leitura por janela distinta entre as regras (15 min, 1 h, 6 h…).
+    expect(metricsCalls()).toBe(ev.metricLookbacks().size);
     expect(sql.some((q) => /pg_advisory_xact_lock|INSERT INTO findings/.test(q))).toBe(false);
   });
 
@@ -84,8 +84,10 @@ describe('avaliação e organização encerrada', () => {
   it('lê cada métrica pela maior janela entre as regras que a usam', () => {
     const { ev } = evaluator(fakePool('active', 'active').pool);
     const groups = ev.metricLookbacks();
-    expect([...groups.keys()].sort((a, b) => a - b)).toEqual([15 * 60_000, 6 * 60 * 60_000]);
     expect(groups.get(6 * 60 * 60_000)).toEqual(['db_database_size_bytes']);
+    // Cada métrica aparece em um grupo só.
+    const all = [...groups.values()].flat();
+    expect(new Set(all).size).toBe(all.length);
     expect(groups.get(15 * 60_000)).toContain('db_up');
   });
 });

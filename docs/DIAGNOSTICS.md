@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** regras DB-001 a DB-006 e DB-010 com código pronto, conjunto de regras v10. Achados persistidos, worker, API e página validados na VM em a539751. DB-007, DB-008 e DB-009 aguardam métricas que o agente ainda não coleta (§6).
+**Status:** regras DB-001 a DB-006, DB-009 (PostgreSQL) e DB-010 com código pronto, conjunto de regras v11. Achados persistidos, worker, API e página validados na VM em a539751. DB-007, DB-008 e DB-009 aguardam métricas que o agente ainda não coleta (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -161,6 +161,22 @@ O texto traz as três classes dominantes, com a participação de cada uma. Evid
 
 Bordas: exatamente 2 por exatamente 5 min dispara e 4 min não. Um pico curto, mesmo alto, não dispara. Limitação: a média não leva em conta quantos núcleos a instância tem; 8 tarefas esperando pesam mais numa máquina de 4 núcleos que numa de 64. Esse dado ainda não é coletado.
 
+### DB-009 — Estatísticas potencialmente desatualizadas (v1) · dimensão: performance
+
+Só **PostgreSQL**. No SQL Server, ler `sys.stats` depende da decisão sobre permissão de metadados. Por tabela, a regra divide as linhas modificadas desde a última atualização das estatísticas (`db_table_stats_modified_rows`, de `n_mod_since_analyze`) pelas linhas da tabela (`db_table_live_rows`). A tabela conta quando passa de `minModifiedRatio` **e** de `minModifiedRows` por pelo menos `minPersistMs` até a última coleta. Uma carga grande que o autoanalyze logo resolve não conta.
+
+Há um finding por banco (assunto = nome do banco), com até 5 tabelas no texto e todas nas evidências: razão, linhas e idade das estatísticas (`db_table_stats_age_ms`; sem idade = nunca analisada). A severidade é **LOW**, ou **MEDIUM** quando alguma tabela tem mais modificações que linhas (`highModifiedRatio`). O agente envia as 20 tabelas mais modificadas do banco da conexão (T-99). Sem `db_table_stats_modified_rows` → `insufficient_data`. Se nenhuma tabela tiver as duas métricas, também.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 1 h | **sim** | convenção nossa |
+| `minModifiedRatio` | 0,20 | **sim** | 2 × o gatilho padrão do autoanalyze (`autovacuum_analyze_scale_factor` = 0,1, documentação do PostgreSQL): o autoanalyze já deveria ter rodado |
+| `minModifiedRows` | 10.000 | **sim** | convenção nossa (tabela pequena não importa) |
+| `minPersistMs` | 30 min | **sim** | convenção nossa (o autovacuum acorda a cada 1 min por padrão) |
+| `highModifiedRatio` | 1,0 | **sim** | convenção nossa |
+
+Bordas: exatamente 30 min acima dos limiares dispara e 25 min não. Quando a tabela é analisada (modificadas voltam a 0), o finding resolve.
+
 ### DB-010 — Falha de coleta (v2) · dimensão: saúde operacional
 
 Por coletor (label reservado `collector`):
@@ -221,6 +237,6 @@ O catálogo E10-01 e os coletores atuais não trazem o sinal destas regras. Nenh
 |---|---|---|
 | DB-007 Regressão SQL | duração (e CPU, leituras) **por consulta**, com identificador estável (SQL Server: `query_hash`/`plan_hash` ou Query Store; PostgreSQL: `queryid` do `pg_stat_statements`) | `db_query_duration_ms` é média por banco: uma consulta que piora some na média das outras, e não há como apontar qual regrediu |
 | DB-008 Possível problema de índice | leituras lógicas e linhas lidas × devolvidas por consulta, varreduras × buscas por índice e índices ausentes sugeridos (SQL Server: `sys.dm_db_index_usage_stats`, `sys.dm_db_missing_index_*`; PostgreSQL: `pg_stat_user_tables.seq_scan`/`idx_scan`, `pg_stat_user_indexes`) | nada sobre índices é coletado. PRODUCT §10.5 exige seletividade, cardinalidade e workload: só full scan não basta |
-| DB-009 Estatísticas potencialmente desatualizadas | idade e linhas modificadas desde a última atualização (SQL Server: `sys.dm_db_stats_properties`: `last_updated`, `modification_counter`; PostgreSQL: `pg_stat_user_tables`: `n_mod_since_analyze`, `last_analyze`/`last_autoanalyze`) | nada sobre estatísticas é coletado |
+| DB-009 no SQL Server | idade e linhas modificadas desde a última atualização (`sys.dm_db_stats_properties`: `last_updated`, `modification_counter`) | depende da permissão de metadados (`sys.stats`); no PostgreSQL a regra já existe |
 
 As três primeiras pedem métricas por objeto (consulta, índice, tabela). A cardinalidade precisa de teto no agente e na ingestão, igual ao limite de séries por lote.
