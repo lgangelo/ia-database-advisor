@@ -94,6 +94,22 @@ Por coletor (label reservado `collector`):
 
 Borda: silêncio exatamente igual ao limite não dispara (precisa ser maior). Sem coletores esperados nem séries `db_collector_up` → `insufficient_data`.
 
-## 4. Pendências para o responsável (P-29)
+## 4. Achados persistidos e ciclo de vida (E11-11)
+
+Tabelas `findings` e `finding_evidences` (migration 0005, [DATABASE_MODEL.md](DATABASE_MODEL.md) §4). O planejamento é puro (`planLifecycle` em `src/lifecycle.ts`); a gravação fica em `src/store.ts`.
+
+| Situação na avaliação | Efeito |
+|---|---|
+| Regra dispara e não há achado não resolvido com a mesma `dedupKey` | achado novo, status **NEW**, evidências `detected` |
+| Regra dispara de novo numa janela posterior | `last_seen_at` e `occurrences` atualizados; **NEW → OPEN**; ACKNOWLEDGED e SUPPRESSED ficam; severidade só sobe (com evidências `escalated`) |
+| Regra roda com dados e devolve `ok` | achados não resolvidos daquela regra no banco → **RESOLVED**, com evidência `resolved` (motivo objetivo da regra e janela) |
+| `insufficient_data` ou `not_applicable` | nada muda: sem dados não há resolução |
+| Mesma janela avaliada de novo (retry do job) | nada muda |
+
+Status manual (API, permissão `findings.update`): ACKNOWLEDGED, SUPPRESSED e de volta a OPEN, com auditoria `finding.status_changed`. RESOLVED nunca é manual: se o problema voltar depois de resolvido, abre-se um achado novo.
+
+Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor), um coletor que volta ao normal só tem o achado resolvido quando a regra inteira devolve `ok` para o banco. É conservador: nunca resolve sem evidência, mas pode manter aberto por mais tempo.
+
+## 5. Pendências para o responsável (P-29)
 
 Valores provisórios, severidades e janelas de cada regra (tabelas da §3), e a versão mínima de engine de cada regra (`minEngineVersion: null`, depende de P-27).

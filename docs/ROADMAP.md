@@ -182,7 +182,7 @@ Sprint 1 acima. Sprint 2:
 ### Épico 11 — Intelligence Engine
 - E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro. ✔ código pronto (T-51..T-53).
 - E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55). DB-004: ✔ código pronto (T-56).
-- E11-11 Deduplicação e lifecycle (resolução automática só com evidência).
+- E11-11 Deduplicação e lifecycle (resolução automática só com evidência). Código pronto (T-58, T-59), Aguardando VM.
 - E11-12 Baseline histórica.
 - E11-13 Health Score versionado com cobertura → ⛔ regra para dimensões ausentes (I-12).
 - E11-14 Correlação; E11-15 Feedback.
@@ -306,6 +306,7 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | E11-03 DB-002 Sessões bloqueadas | ✔ código pronto | regra v1 (T-55); `DEFAULT_RULE_SET` v3; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
 | E11-05 DB-004 Saturação de conexões | ✔ código pronto | regra v1 (T-56); `DEFAULT_RULE_SET` v4; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
 | E10-02 `MetricsQueryService` | código pronto, Aguardando VM | `packages/telemetry/src/query.service.ts` (T-57): leitura crua pelo `/api/v1/export`, banco conferido sob RLS antes da consulta, rótulos de tenant sempre no seletor, séries de outro escopo descartadas; 5 testes (inclui isolamento entre organizações). O teste no VM real é o passo de diagnósticos do `vm-test.sh` |
+| E11-11 Achados persistidos, deduplicação e ciclo de vida | código pronto, Aguardando VM | migration `0005_findings.sql` (RLS `FORCE`, evidências append-only, expurgo, `instances_due_for_evaluation`); `planLifecycle` puro + gravação em `packages/diagnostics/src/store.ts`; `FindingsService` (lista, detalhe, contagem, status manual auditado); 7 testes do ciclo de vida (T-58, T-59) |
 
 ## 8. Status da Sprint 3
 

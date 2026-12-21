@@ -38,6 +38,8 @@ export const ErrorCodes = {
   AUTH_REFRESH_CONCURRENT: 'AUTH_REFRESH_CONCURRENT',
   /** Duas operações simultâneas colidiram no banco (deadlock/serialização); repetir resolve. */
   CONCURRENT_UPDATE: 'CONCURRENT_UPDATE',
+  /** Mudança de status de achado não permitida (ex.: achado já resolvido). */
+  FINDING_STATUS_INVALID: 'FINDING_STATUS_INVALID',
   /** Corpo maior que o permitido. */
   PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
   /** Recurso desligado na política da organização (entitlements). */

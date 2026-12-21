@@ -169,7 +169,7 @@ export function evaluate(
   const results: RuleResult[] = [];
 
   for (const def of ruleSet.rules) {
-    const base = { ruleId: def.id, ruleVersion: def.version };
+    const base = { ruleId: def.id, ruleVersion: def.version, windowStart: parsed.windowEnd };
     if (!def.engines.includes(parsed.instance.engine)) {
       results.push({
         ...base,
@@ -216,15 +216,16 @@ export function evaluate(
     };
 
     const outcome = def.evaluate(ctx);
+    const ran = { ...base, windowStart };
     if (outcome.status === 'triggered') {
       const overridden = new Set(Object.keys(overrides));
       results.push({
-        ...base,
+        ...ran,
         status: 'triggered',
         findings: outcome.findings.map((d) => buildFinding(def, ctx, d, overridden)),
       });
     } else {
-      results.push({ ...base, status: outcome.status, reason: outcome.reason, findings: [] });
+      results.push({ ...ran, status: outcome.status, reason: outcome.reason, findings: [] });
     }
   }
 

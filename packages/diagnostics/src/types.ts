@@ -64,7 +64,8 @@ export interface ParamSpec {
 export type ParamSpecs = Readonly<Record<string, ParamSpec>> & { readonly windowMs: ParamSpec };
 
 export interface EvidenceInput {
-  readonly kind: 'series' | 'absence' | 'threshold';
+  /** `resolution` é só do ciclo de vida (E11-11): regras usam os outros três. */
+  readonly kind: 'series' | 'absence' | 'threshold' | 'resolution';
   readonly description: string;
   readonly metric?: MetricName;
   readonly labels?: Readonly<Record<string, string>>;
@@ -150,6 +151,8 @@ export type RuleResult =
   | {
       readonly ruleId: RuleId;
       readonly ruleVersion: number;
+      /** Início da janela usada pela regra (= windowEnd quando a regra não rodou). */
+      readonly windowStart: EpochMs;
       readonly status: 'not_applicable' | 'ok' | 'insufficient_data';
       readonly reason: string;
       readonly findings: readonly [];
@@ -157,6 +160,7 @@ export type RuleResult =
   | {
       readonly ruleId: RuleId;
       readonly ruleVersion: number;
+      readonly windowStart: EpochMs;
       readonly status: 'triggered';
       readonly findings: readonly Finding[];
     };

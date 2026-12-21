@@ -218,6 +218,15 @@ Matriz de permissões em código, versionada e testada (não em banco nesta fase
 
 Todas com `organization_id`, RLS (`FORCE`), FK composta `(organization_id, agent_id) → agents(organization_id, id)` nas filhas e política DELETE para o expurgo de organizações encerradas. O `advisor_app` tem só SELECT, INSERT e UPDATE.
 
+**Implementado na Sprint 6** (migration `0005_findings.sql`; T-58, T-59):
+
+| Tabela | Colunas principais | Regras |
+|---|---|---|
+| findings | `instance_id`, `rule_id`, `rule_version`, `rule_set_version`, `dedup_key`, `subject`, `severity`, `dimension`, `status`, `title`/`summary`/`recommendation` (templates já renderizados), `params` (jsonb, com marca de provisório), `first_seen_at`, `last_seen_at`, `occurrences`, `resolved_at`, `status_changed_at`/`status_changed_by` | no máximo um não resolvido por `(organization_id, dedup_key)` (índice único parcial); `resolved_at` preenchido se e só se `RESOLVED`; FK composta `(organization_id, instance_id) → database_instances` |
+| finding_evidences | `finding_id`, `role` (`detected`/`escalated`/`resolved`), `window_start`/`window_end`, `ref` (`E1..`), `kind`, `description`, `metric`, `labels`, `points` (≤ 120), `evidence_values`, `truncated` | append-only para a aplicação (só SELECT e INSERT); gravada na detecção, no agravamento e na resolução |
+
+Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances_due_for_evaluation()` (SECURITY DEFINER) devolve só os pares `(organization_id, instance_id)` de bancos ativos de agentes instalados e não revogados em organizações ativas, para o agendador do worker; `database_instances` ganhou `UNIQUE (organization_id, id)`.
+
 Desenho lógico completo da camada:
 
 | Tabela | Módulo dono | Pontos-chave |
