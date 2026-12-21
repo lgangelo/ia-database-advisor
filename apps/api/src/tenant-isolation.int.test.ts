@@ -42,9 +42,9 @@ async function signUp(email: string, name: string): Promise<Session> {
     .expect(200);
   const raw = res.headers['set-cookie'] as unknown as string[];
   const pick = (n: string) => raw.find((c) => c.startsWith(`${n}=`))!.split(';')[0]!;
-  const csrf = pick('adv_csrf').split('=')[1]!;
+  const csrf = pick('__Host-adv_csrf').split('=')[1]!;
   return {
-    cookie: [pick('adv_access'), pick('adv_csrf')].join('; '),
+    cookie: [pick('__Host-adv_access'), pick('__Host-adv_csrf')].join('; '),
     csrf,
     userId: res.body.user.id,
   };

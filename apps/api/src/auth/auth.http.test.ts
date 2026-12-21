@@ -91,6 +91,10 @@ const fakeAuth: Pick<AuthService, keyof AuthService> = {
   },
 };
 
+// O harness usa COOKIE_SECURE=true: access e CSRF saem com o prefixo __Host-.
+const ACCESS = '__Host-adv_access';
+const CSRF = '__Host-adv_csrf';
+
 let h: Harness;
 const http = () => request(h.app.getHttpServer());
 
@@ -105,9 +109,11 @@ async function loggedIn() {
     .send({ email: 'ana@x.com', password: 'senha-correta' })
     .expect(200);
   const c = cookieMap(res);
-  const csrf = /adv_csrf=([^;]+)/.exec(c.adv_csrf!)![1]!;
+  const csrf = /__Host-adv_csrf=([^;]+)/.exec(c[CSRF]!)![1]!;
   return {
-    cookie: [`adv_access=access-1`, `adv_refresh=refresh-1`, `adv_csrf=${csrf}`].join('; '),
+    cookie: [`__Host-adv_access=access-1`, `adv_refresh=refresh-1`, `__Host-adv_csrf=${csrf}`].join(
+      '; ',
+    ),
     csrf,
     res,
   };
@@ -197,7 +203,7 @@ describe('redefinição de senha', () => {
       .post('/api/v1/auth/password/reset')
       .send({ token: 'r'.repeat(43), password: 'nova-senha-bem-longa' })
       .expect(204);
-    expect(cookieMap(res).adv_access).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect(cookieMap(res)[ACCESS]).toMatch(/Expires=Thu, 01 Jan 1970/);
     expect(cookieMap(res).adv_refresh).toMatch(/Expires=Thu, 01 Jan 1970/);
   });
 });
@@ -207,13 +213,18 @@ describe('login e cookies', () => {
     const { res } = await loggedIn();
     expect(res.body).toEqual({ user });
     const c = cookieMap(res);
-    expect(c.adv_access).toMatch(/HttpOnly/);
-    expect(c.adv_access).toMatch(/Secure/);
-    expect(c.adv_access).toMatch(/SameSite=Lax/);
+    expect(c[ACCESS]).toMatch(/HttpOnly/);
+    expect(c[ACCESS]).toMatch(/Secure/);
+    expect(c[ACCESS]).toMatch(/SameSite=Lax/);
     expect(c.adv_refresh).toMatch(/HttpOnly/);
     expect(c.adv_refresh).toMatch(/Path=\/api\/v1\/auth/);
     expect(c.adv_refresh).toMatch(/SameSite=Strict/);
-    expect(c.adv_csrf).not.toMatch(/HttpOnly/);
+    expect(c[CSRF]).not.toMatch(/HttpOnly/);
+    // __Host- exige Path=/ e nenhum Domain (o navegador recusa o cookie se faltar algum).
+    for (const name of [ACCESS, CSRF]) {
+      expect(c[name]).toMatch(/Path=\/(;|$)/);
+      expect(c[name]).not.toMatch(/Domain=/i);
+    }
     // O token nunca aparece no corpo da resposta.
     expect(JSON.stringify(res.body)).not.toContain('access-1');
   });
@@ -241,7 +252,7 @@ describe('rotas protegidas por padrão', () => {
   });
 
   it('access token inválido → 401', async () => {
-    await http().get('/api/v1/me').set('Cookie', 'adv_access=forjado').expect(401);
+    await http().get('/api/v1/me').set('Cookie', '__Host-adv_access=forjado').expect(401);
   });
 });
 
@@ -264,9 +275,21 @@ describe('CSRF', () => {
   it('CSRF com bytes não ASCII e mesmo tamanho em caracteres → 403, não 500', async () => {
     await http()
       .post('/api/v1/auth/logout')
-      .set('Cookie', 'adv_access=access-1; adv_csrf=abcd')
+      .set('Cookie', '__Host-adv_access=access-1; __Host-adv_csrf=abcd')
       .set('X-CSRF-Token', 'abc\u00e9')
       .expect(403);
+  });
+
+  it('em HTTPS, um adv_csrf sem prefixo (plantável por subdomínio) não vale como CSRF', async () => {
+    await http()
+      .post('/api/v1/auth/logout')
+      .set('Cookie', `${ACCESS}=access-1; adv_csrf=plantado`)
+      .set('X-CSRF-Token', 'plantado')
+      .expect(403);
+  });
+
+  it('sessão antiga (adv_access sem prefixo) em HTTPS: precisa de novo login', async () => {
+    await http().get('/api/v1/me').set('Cookie', 'adv_access=access-1').expect(401);
   });
 
   it('logout com CSRF correto → 204 e cookies apagados', async () => {
@@ -277,14 +300,17 @@ describe('CSRF', () => {
       .set('X-CSRF-Token', csrf)
       .expect(204);
     expect(calls).toContain('logout:s1');
+    expect(cookieMap(res)[ACCESS]).toMatch(/Expires=Thu, 01 Jan 1970/);
+    // Também apaga os nomes antigos, sem prefixo, que um navegador ainda possa ter.
     expect(cookieMap(res).adv_access).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect(cookieMap(res).adv_csrf).toMatch(/Expires=Thu, 01 Jan 1970/);
   });
 });
 
 describe('sessões ativas (E01-22)', () => {
   // Cookies de uma sessão já aberta, sem passar pelo login (que tem rate limit de 10/min).
   const asLoggedIn = () => ({
-    cookie: 'adv_access=access-1; adv_refresh=refresh-1; adv_csrf=csrf-teste',
+    cookie: '__Host-adv_access=access-1; adv_refresh=refresh-1; __Host-adv_csrf=csrf-teste',
     csrf: 'csrf-teste',
   });
 
@@ -320,7 +346,7 @@ describe('sessões ativas (E01-22)', () => {
       .set('Cookie', cookie)
       .set('X-CSRF-Token', csrf)
       .expect(204);
-    expect(cookieMap(res).adv_access).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect(cookieMap(res)[ACCESS]).toMatch(/Expires=Thu, 01 Jan 1970/);
   });
 
   it('sessão desconhecida → 404', async () => {
@@ -353,14 +379,14 @@ describe('refresh', () => {
       .set('Cookie', cookie)
       .set('X-CSRF-Token', csrf)
       .expect(204);
-    expect(cookieMap(res).adv_access).toMatch(/^adv_access=access-2/);
+    expect(cookieMap(res)[ACCESS]).toMatch(/^__Host-adv_access=access-2/);
   });
 
   it('refresh revogado → 401 e limpa os cookies', async () => {
     const { csrf } = await loggedIn();
     const res = await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', `adv_refresh=roubado; adv_csrf=${csrf}`)
+      .set('Cookie', `adv_refresh=roubado; __Host-adv_csrf=${csrf}`)
       .set('X-CSRF-Token', csrf)
       .expect(401);
     expect(res.body.code).toBe('AUTH_SESSION_REVOKED');
@@ -370,7 +396,7 @@ describe('refresh', () => {
   it('corrida entre abas → 409 sem apagar os cookies novos', async () => {
     const res = await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', 'adv_refresh=refresh-corrida; adv_csrf=x')
+      .set('Cookie', 'adv_refresh=refresh-corrida; __Host-adv_csrf=x')
       .set('X-CSRF-Token', 'x')
       .expect(409);
     expect(res.body.code).toBe('AUTH_REFRESH_CONCURRENT');
@@ -380,7 +406,7 @@ describe('refresh', () => {
   it('erro de infraestrutura → 500 sem deslogar', async () => {
     const res = await http()
       .post('/api/v1/auth/refresh')
-      .set('Cookie', 'adv_refresh=refresh-falha-infra; adv_csrf=x')
+      .set('Cookie', 'adv_refresh=refresh-falha-infra; __Host-adv_csrf=x')
       .set('X-CSRF-Token', 'x')
       .expect(500);
     expect(res.headers['set-cookie']).toBeUndefined();
@@ -401,16 +427,33 @@ describe('COOKIE_SECURE=auto (túnel HTTPS + testes locais em HTTP)', () => {
     return req.send({ email: 'ana@x.com', password: 'senha-correta' }).expect(200);
   };
 
-  it('HTTPS informado pelo proxy confiável → cookies Secure', async () => {
+  it('HTTPS informado pelo proxy confiável → cookies Secure, access e CSRF com __Host-', async () => {
     const c = cookieMap(await login('https'));
-    expect(c.adv_access).toMatch(/Secure/);
+    expect(c[ACCESS]).toMatch(/Secure/);
     expect(c.adv_refresh).toMatch(/Secure/);
-    expect(c.adv_csrf).toMatch(/Secure/);
+    expect(c[CSRF]).toMatch(/Secure/);
+    expect(c.adv_access).toBeUndefined();
   });
 
-  it('HTTP → cookies sem Secure (o navegador e o curl os aceitam em http)', async () => {
+  it('HTTP → cookies sem Secure e sem prefixo (__Host- exige Secure)', async () => {
     const c = cookieMap(await login());
     expect(c.adv_access).not.toMatch(/Secure/);
     expect(c.adv_csrf).not.toMatch(/Secure/);
+    expect(c[ACCESS]).toBeUndefined();
+  });
+
+  it('em http vale o nome sem prefixo; em HTTPS, só o __Host-', async () => {
+    const srv = () => request(auto.app.getHttpServer());
+    await srv().get('/api/v1/me').set('Cookie', 'adv_access=access-1').expect(200);
+    await srv()
+      .get('/api/v1/me')
+      .set('X-Forwarded-Proto', 'https')
+      .set('Cookie', 'adv_access=access-1')
+      .expect(401);
+    await srv()
+      .get('/api/v1/me')
+      .set('X-Forwarded-Proto', 'https')
+      .set('Cookie', `${ACCESS}=access-1`)
+      .expect(200);
   });
 });

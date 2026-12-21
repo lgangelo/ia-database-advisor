@@ -336,10 +336,10 @@ app_flow() {
     -X POST "http://${tunnel}/api/v1/auth/login" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\"}")"
   rm -f "$jar"
   [[ "$code" == "403" ]] || return 1
-  if grep -i '^set-cookie: adv_access=' <<<"$hdr" | grep -qi 'secure'; then
-    echo "entrada do túnel: cookies com Secure"
+  if grep -i '^set-cookie: __Host-adv_access=' <<<"$hdr" | grep -qi 'secure'; then
+    echo "entrada do túnel: cookies com Secure e prefixo __Host-"
   else
-    echo "entrada do túnel: cookie adv_access SEM Secure"; return 1
+    echo "entrada do túnel: cookie __Host-adv_access (Secure) não recebido"; return 1
   fi
   if grep -qi '^x-robots-tag: noindex' <<<"$hdr"; then
     echo "entrada do túnel: X-Robots-Tag noindex"

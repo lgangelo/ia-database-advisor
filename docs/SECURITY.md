@@ -29,7 +29,7 @@ Pendente: MFA, SSO.
 
 ## 2. Sessões e cookies
 
-- **Access token:** JWT HS256 (`jose`), 10 min, no cookie `adv_access` (`HttpOnly; Secure; SameSite=Lax; Path=/`).
+- **Access token:** JWT HS256 (`jose`), 10 min, no cookie `__Host-adv_access` (`HttpOnly; Secure; SameSite=Lax; Path=/`).
   Cada request autenticado confere também a linha da sessão no banco: logout e revogação valem na hora,
   sem esperar o JWT expirar.
 - **Refresh token:** opaco (256 bits), guardado só como SHA-256, 30 dias, no cookie `adv_refresh`
@@ -39,7 +39,13 @@ Pendente: MFA, SSO.
   O custo é que um token roubado e usado nesses 30 s não derruba a família, mas também não gera
   sessão nova. Falha de infraestrutura no refresh não apaga os cookies.
 - **CSRF:** a comparação é feita em bytes; um cabeçalho com caracteres não ASCII é recusado (`403`).
-- **CSRF:** double submit. O cookie `adv_csrf` (legível pelo JS) tem de ser repetido no header
+- **Prefixo `__Host-`:** em HTTPS, os cookies de acesso e de CSRF se chamam `__Host-adv_access` e
+  `__Host-adv_csrf`: o navegador só os aceita com `Secure`, `Path=/` e sem `Domain`, então um subdomínio
+  irmão ou uma página em http não consegue plantá-los (cookie tossing contra o CSRF ou fixação de
+  sessão). Em HTTPS a API só lê esses nomes. Em http (desenvolvimento, entrada local da VM) os nomes
+  ficam sem prefixo, porque `__Host-` exige `Secure`. O refresh (`adv_refresh`, path restrito) não
+  muda. Consequência da troca: sessões abertas antes dela precisam de novo login.
+- **CSRF:** double submit. O cookie `__Host-adv_csrf` (`adv_csrf` em http; legível pelo JS) tem de ser repetido no header
   `X-CSRF-Token` em todo método mutável que traga cookie de sessão. Cadastro, login e verificação de
   e-mail dispensam (não há sessão a proteger).
 - **Rotas protegidas por padrão:** o `AuthGuard` é global; rota pública precisa de `@Public()` explícito.

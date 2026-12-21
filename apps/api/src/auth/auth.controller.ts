@@ -37,7 +37,7 @@ import type { ApiConfig } from '../config';
 import { RateLimit } from '../http/rate-limit';
 import { ZodPipe } from '../http/zod.pipe';
 import { AUTH_SERVICE, CLOCK, CONFIG } from '../tokens';
-import { COOKIE_REFRESH, clearSessionCookies, setSessionCookies } from './cookies';
+import { COOKIE_REFRESH, clearSessionCookies, cookieSecure, setSessionCookies } from './cookies';
 import { type AuthContext, CurrentAuth, Public, SkipCsrf } from './guards';
 
 export function requestMeta(req: Request): RequestMeta {
@@ -46,11 +46,6 @@ export function requestMeta(req: Request): RequestMeta {
     ...(isIP(req.clientIp) ? { ip: req.clientIp } : {}),
     ...(req.header('user-agent') ? { userAgent: req.header('user-agent') } : {}),
   };
-}
-
-/** "auto": Secure só quando o proxy confiável informa HTTPS (req.secure respeita o trust proxy). */
-function cookieSecure(config: ApiConfig, req: Request): boolean {
-  return config.COOKIE_SECURE === 'auto' ? req.secure : config.COOKIE_SECURE;
 }
 
 @Controller('api/v1/auth')

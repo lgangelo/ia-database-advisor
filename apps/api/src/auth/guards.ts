@@ -12,8 +12,16 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { AUTH_SERVICE } from '../tokens';
-import { COOKIE_ACCESS, COOKIE_CSRF, COOKIE_REFRESH, CSRF_HEADER } from './cookies';
+import type { ApiConfig } from '../config';
+import { AUTH_SERVICE, CONFIG } from '../tokens';
+import {
+  COOKIE_ACCESS,
+  COOKIE_REFRESH,
+  CSRF_HEADER,
+  HOST_PREFIX,
+  cookieNames,
+  cookieSecure,
+} from './cookies';
 
 export interface AuthContext {
   userId: string;
@@ -54,18 +62,27 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
  * CSRF por double submit: em métodos que alteram estado, se o navegador mandou cookies de sessão,
- * o cabeçalho X-CSRF-Token precisa ser igual ao cookie adv_csrf (que um site de terceiros não lê).
+ * o cabeçalho X-CSRF-Token precisa ser igual ao cookie de CSRF (`__Host-adv_csrf` em HTTPS,
+ * `adv_csrf` em http), que um site de terceiros não lê.
  */
 @Injectable()
 export class CsrfGuard implements CanActivate {
-  constructor(@Inject(Reflector) private readonly reflector: Reflector) {}
+  constructor(
+    @Inject(Reflector) private readonly reflector: Reflector,
+    @Inject(CONFIG) private readonly config: Pick<ApiConfig, 'COOKIE_SECURE'>,
+  ) {}
 
   canActivate(ctx: ExecutionContext): boolean {
     const req = ctx.switchToHttp().getRequest<Request>();
     if (SAFE_METHODS.has(req.method) || flag(this.reflector, SKIP_CSRF_KEY, ctx)) return true;
     const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
-    if (!cookies[COOKIE_ACCESS] && !cookies[COOKIE_REFRESH]) return true;
-    const expected = cookies[COOKIE_CSRF] ?? '';
+    // Qualquer cookie de sessão, com ou sem prefixo, exige o CSRF (na dúvida, exige).
+    const hasSession =
+      cookies[COOKIE_ACCESS] || cookies[HOST_PREFIX + COOKIE_ACCESS] || cookies[COOKIE_REFRESH];
+    if (!hasSession) return true;
+    // O valor esperado vem só do cookie com o nome deste transporte: em HTTPS, só o `__Host-`,
+    // que um subdomínio ou uma página em http não consegue plantar.
+    const expected = cookies[cookieNames(cookieSecure(this.config, req)).csrf] ?? '';
     const got = req.header(CSRF_HEADER) ?? '';
     // Compara bytes, não caracteres: um cabeçalho com acento tem o mesmo .length e mais bytes,
     // e timingSafeEqual lançaria (500) em vez de recusar (403).
@@ -78,18 +95,23 @@ export class CsrfGuard implements CanActivate {
   }
 }
 
-/** Autenticação por cookie adv_access; rotas sem @Public exigem sessão válida e não revogada. */
+/**
+ * Autenticação pelo cookie de acesso (`__Host-adv_access` em HTTPS, `adv_access` em http); rotas
+ * sem @Public exigem sessão válida e não revogada.
+ */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(AUTH_SERVICE) private readonly auth: Pick<AuthService, 'authenticate'>,
+    @Inject(CONFIG) private readonly config: Pick<ApiConfig, 'COOKIE_SECURE'>,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     if (flag(this.reflector, PUBLIC_KEY, ctx)) return true;
     const req = ctx.switchToHttp().getRequest<Request>();
-    const token = (req.cookies as Record<string, string | undefined> | undefined)?.[COOKIE_ACCESS];
+    const name = cookieNames(cookieSecure(this.config, req)).access;
+    const token = (req.cookies as Record<string, string | undefined> | undefined)?.[name];
     if (!token)
       throw new AppError('unauthenticated', ErrorCodes.AUTH_UNAUTHENTICATED, 'Não autenticado.');
     req.auth = await this.auth.authenticate(token);

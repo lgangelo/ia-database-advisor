@@ -26,9 +26,9 @@ interface Session {
 }
 const headers = (s: Session) => ({ Cookie: s.cookie, 'X-CSRF-Token': s.csrf });
 const lastLink = () =>
-  new URL(sent.findLast((j) => j.data.verificationUrl)!.data.verificationUrl!).searchParams.get(
-    'token',
-  )!;
+  new URLSearchParams(
+    new URL(sent.findLast((j) => j.data.verificationUrl)!.data.verificationUrl!).hash.slice(1),
+  ).get('token')!;
 
 async function signUp(email: string): Promise<Session> {
   await http()
@@ -43,8 +43,8 @@ async function signUp(email: string): Promise<Session> {
   const raw = res.headers['set-cookie'] as unknown as string[];
   const pick = (n: string) => raw.find((c) => c.startsWith(`${n}=`))!.split(';')[0]!;
   return {
-    cookie: [pick('adv_access'), pick('adv_csrf')].join('; '),
-    csrf: pick('adv_csrf').split('=')[1]!,
+    cookie: [pick('__Host-adv_access'), pick('__Host-adv_csrf')].join('; '),
+    csrf: pick('__Host-adv_csrf').split('=')[1]!,
   };
 }
 

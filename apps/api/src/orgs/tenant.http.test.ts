@@ -59,7 +59,10 @@ const fakeOrgs = {
 
 let h: Harness;
 const http = () => request(h.app.getHttpServer());
-const as = (token: string) => ({ Cookie: `adv_access=${token}; adv_csrf=c`, 'X-CSRF-Token': 'c' });
+const as = (token: string) => ({
+  Cookie: `__Host-adv_access=${token}; __Host-adv_csrf=c`,
+  'X-CSRF-Token': 'c',
+});
 
 beforeAll(async () => {
   h = await startTestApp({ authService: fakeAuth, orgsService: fakeOrgs });
@@ -130,7 +133,7 @@ describe('encerramento de organização (E01-23)', () => {
   it('sem CSRF → 403', async () => {
     await http()
       .post(`/api/v1/orgs/${ORG}/close`)
-      .set('Cookie', 'adv_access=access-owner; adv_csrf=c')
+      .set('Cookie', '__Host-adv_access=access-owner; __Host-adv_csrf=c')
       .send({ confirmName: 'Acme' })
       .expect(403);
   });

@@ -1,6 +1,7 @@
 /**
  * Cliente da API (mesma origem: /api/v1). Sessão em cookies HttpOnly que o JS não lê;
- * o JS só lê o cookie adv_csrf para mandar no cabeçalho X-CSRF-Token (double submit).
+ * o JS só lê o cookie de CSRF para mandar no cabeçalho X-CSRF-Token (double submit). Em HTTPS o
+ * cookie é `__Host-adv_csrf`; em http (desenvolvimento), `adv_csrf`.
  * Em 401 por sessão expirada, tenta UMA renovação (refresh) e repete a chamada.
  */
 
@@ -32,7 +33,7 @@ export class ApiError extends Error {
 export interface ApiClientOptions {
   baseUrl?: string;
   fetch?: typeof fetch;
-  /** Lê o cookie adv_csrf (injetável nos testes). */
+  /** Lê um cookie pelo nome (injetável nos testes). */
   readCookie?: (name: string) => string | undefined;
   /** Chamado quando a sessão acabou de vez (refresh recusado). */
   onSessionExpired?: () => void;
@@ -43,6 +44,9 @@ export function readBrowserCookie(name: string): string | undefined {
   const match = document.cookie.split('; ').find((c) => c.startsWith(`${name}=`));
   return match ? decodeURIComponent(match.slice(name.length + 1)) : undefined;
 }
+
+/** Nomes do cookie de CSRF, na ordem de preferência (o `__Host-` não pode ser plantado). */
+export const CSRF_COOKIE_NAMES = ['__Host-adv_csrf', 'adv_csrf'] as const;
 
 const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 /** Rotas em que um 401 é resposta esperada (não adianta tentar refresh). */
@@ -83,7 +87,7 @@ export class ApiClient {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (MUTATING.has(method)) {
-      const csrf = this.readCookie('adv_csrf');
+      const csrf = CSRF_COOKIE_NAMES.map((n) => this.readCookie(n)).find(Boolean);
       if (csrf) headers['X-CSRF-Token'] = csrf;
     }
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {

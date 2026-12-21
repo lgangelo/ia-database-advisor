@@ -49,6 +49,24 @@ describe('ApiClient', () => {
     expect(calls[1]![1].body).toBe('{"name":"Acme"}');
   });
 
+  it('CSRF: prefere __Host-adv_csrf (HTTPS) e usa adv_csrf em http', async () => {
+    const sentToken = async (jar: Record<string, string>) => {
+      let header: string | undefined;
+      const client = new ApiClient({
+        readCookie: (n) => jar[n],
+        fetch: async (_url, init) => {
+          header = (init!.headers as Record<string, string>)['X-CSRF-Token'];
+          return jsonResponse(204);
+        },
+      });
+      await client.post('/auth/logout');
+      return header;
+    };
+    expect(await sentToken({ '__Host-adv_csrf': 'seguro', adv_csrf: 'plantado' })).toBe('seguro');
+    expect(await sentToken({ adv_csrf: 'dev' })).toBe('dev');
+    expect(await sentToken({})).toBeUndefined();
+  });
+
   it('em 401 renova a sessão uma vez e repete a chamada', async () => {
     const paths: string[] = [];
     let first = true;
