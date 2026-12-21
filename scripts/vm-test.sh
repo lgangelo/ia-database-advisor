@@ -11,6 +11,7 @@ LOG="$(mktemp -t advisor-vm-test.XXXXXX.log)"
 COMPOSE=(docker compose -f infrastructure/docker/compose.dev.yml --env-file infrastructure/docker/.env)
 NODE_IMAGE="${NODE_IMAGE:-node:26}"
 GO_IMAGE="${GO_IMAGE:-golang:1.27.5-bookworm}"
+AGENT_INSTALL_IMAGE="${AGENT_INSTALL_IMAGE:-rockylinux/rockylinux:10.3}"
 PNPM_VERSION="$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' package.json)"
 
 declare -a RESULTS=()
@@ -511,6 +512,80 @@ agent_go_e2e() {
   go_agent_online || return 1
   echo "agente Go online no app"
 }
+agent_installer_linux() {
+  # install.sh (E09-19) num contêiner Rocky Linux 10, contra a plataforma subida no compose. A árvore
+  # de distribuição sai do commit como num release (build-release.sh build → sign-release.sh →
+  # layout), mas com ADVISOR_SIGNING_MODE=dev: não há chave de release na VM (ADR-0006), então o
+  # instalador confere só o checksum e mostra a faixa de desenvolvimento. O modo required (chave
+  # descartável) é testado no pnpm verify (scripts/signing). Sem systemd no contêiner: --no-start,
+  # unit conferida como arquivo e agente rodado como o usuário do serviço.
+  go_agent_setup instalador || return 1
+  local rel; rel="$(mktemp -d)"; mkdir -p "$rel/dist" "$rel/out" "$rel/raw"
+  git show HEAD:agent/installer/install.sh >"$rel/raw/install.sh"
+  git archive --format=tar HEAD agent | docker run --rm -i -v "$rel/dist:/dist" \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x
+    VERSION=0.0.0-vm bash agent/installer/build-release.sh build /dist
+    chmod -R a+rwX /dist' || { rm -rf "$rel"; return 1; }
+  git archive --format=tar HEAD scripts/signing agent/installer | docker run --rm -i -v "$rel/dist:/dist" -v "$rel/out:/out" \
+    "$NODE_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x
+    ADVISOR_SIGNING_MODE=dev bash scripts/signing/sign-release.sh /dist
+    VERSION=0.0.0-vm bash agent/installer/build-release.sh layout /dist /out
+    grep -q "^ADVISOR_RELEASE_SIGNING=.dev." /out/install.sh
+    chmod -R a+rwX /dist /out' || { docker run --rm -v "$rel:/r" "$GO_IMAGE" rm -rf /r/dist /r/out >/dev/null 2>&1; rm -rf "$rel"; return 1; }
+  local rc=0
+  ADVISOR_AGENT_ENROLLMENT_TOKEN="$GA_TOKEN" docker run --rm -i --network host --add-host "app.localhost:${GA_IP}" \
+    -v "$rel/out:/release:ro" -v "$rel/raw:/raw:ro" -e ADVISOR_AGENT_ENROLLMENT_TOKEN -e URL="$GA_URL" "$AGENT_INSTALL_IMAGE" bash -euo pipefail -c '
+    T="$ADVISOR_AGENT_ENROLLMENT_TOKEN"; unset ADVISOR_AGENT_ENROLLMENT_TOKEN
+    command -v useradd >/dev/null && command -v runuser >/dev/null || dnf -y -q install shadow-utils util-linux >/dev/null
+    grep PRETTY_NAME /etc/os-release
+    # 1. install.sh do repositório (sem passar pelo build): falha fechado.
+    if bash /raw/install.sh --token "$T" --url "$URL" --download-url file:///release --no-start >/tmp/raw.log 2>&1; then
+      echo "install.sh sem verificação embutida instalou"; exit 1; fi
+    grep -q "não passou pelo build de distribuição" /tmp/raw.log
+    echo "install.sh do repositório (sem chave/verificação) recusa instalar"
+    # 2. Binário adulterado: checksum não confere, nada é instalado.
+    mkdir -p /bad/agent && cp -r /release/agent/latest /bad/agent/ && printf x >>/bad/agent/latest/advisor-agent_linux_amd64
+    if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///bad --no-start >/tmp/bad.log 2>&1; then
+      echo "binário adulterado foi aceito"; exit 1; fi
+    grep -q "checksum de advisor-agent_linux_amd64 não confere" /tmp/bad.log
+    if id advisor-agent >/dev/null 2>&1; then echo "usuário criado mesmo com binário adulterado"; exit 1; fi
+    echo "binário adulterado recusado (checksum), nada instalado"
+    # 3. Instalação.
+    ADVISOR_AGENT_ENROLLMENT_TOKEN="$T" bash /release/install.sh --url "$URL" --download-url file:///release --no-start >/tmp/inst.log 2>&1 ||
+      { cat /tmp/inst.log; exit 1; }
+    grep -q "MODO DE DESENVOLVIMENTO" /tmp/inst.log
+    if grep -qF "$T" /tmp/inst.log; then echo "token apareceu na saída do instalador"; exit 1; fi
+    [[ "$(getent passwd advisor-agent | cut -d: -f7)" == */nologin ]]
+    [[ "$(stat -c "%U %a" /var/lib/advisor-agent)" == "advisor-agent 700" ]]
+    [[ "$(stat -c "%U %a" /var/lib/advisor-agent/identity.json)" == "advisor-agent 600" ]]
+    [[ "$(stat -c "%U:%G %a" /etc/advisor-agent/agent.json)" == "root:advisor-agent 640" ]]
+    [[ "$(stat -c "%U %a" /opt/advisor-agent/bin/advisor-agent)" == "root 755" ]]
+    grep -q "^User=advisor-agent$" /etc/systemd/system/advisor-agent.service
+    grep -q "^ProtectSystem=strict$" /etc/systemd/system/advisor-agent.service
+    echo "instalado: usuário sem login, identity.json 0600, config 0640, unit systemd endurecida"
+    # 4. O agente como o usuário do serviço (o que a unit faria).
+    runuser -u advisor-agent -- /opt/advisor-agent/bin/advisor-agent -config /etc/advisor-agent/agent.json >/tmp/agent.log 2>&1 &
+    pid=$!
+    for _ in $(seq 1 60); do grep -q "config remota recebida" /tmp/agent.log && break; sleep 1; done
+    kill -TERM "$pid"; wait "$pid"
+    grep -q "config remota recebida" /tmp/agent.log && grep -q "agente parado" /tmp/agent.log ||
+      { cat /tmp/agent.log; exit 1; }
+    echo "agente rodou como advisor-agent: heartbeat, config remota e parada limpa"
+    # 5. Reinstalar sem token mantém a credencial; desinstalar remove tudo com --purge.
+    bash /release/install.sh --download-url file:///release --no-start >/tmp/re.log 2>&1 || { cat /tmp/re.log; exit 1; }
+    grep -q "credencial existente mantida" /tmp/re.log
+    bash /release/install.sh --uninstall --purge >/dev/null
+    if id advisor-agent >/dev/null 2>&1; then echo "usuário não removido"; exit 1; fi
+    [[ ! -e /opt/advisor-agent && ! -e /var/lib/advisor-agent && ! -e /etc/advisor-agent ]]
+    echo "reinstalação mantém a credencial; --uninstall --purge remove usuário, binário e dados"' || rc=1
+  docker run --rm -v "$rel:/r" "$GO_IMAGE" rm -rf /r/dist /r/out >/dev/null 2>&1 || true
+  rm -rf "$rel"
+  [[ $rc -eq 0 ]] || return 1
+  go_agent_online || return 1
+  echo "agente instalado aparece online no app"
+}
 platform_metrics() {
   # Observabilidade (E01-24): api e worker enviam métricas por push ao VictoriaMetrics.
   # A consulta roda DENTRO do contêiner do VM (rede interna); o VM não publica porta.
@@ -730,6 +805,7 @@ step "agent gateway: pré-cadastro → enrollment → heartbeat → config → t
 step "diagnósticos: telemetria db_up = 0 → worker → achado DB-001 com evidências na API → reconhecer" diagnostics_flow
 step "agent gateway: revogação (credencial recusada na hora, ausente dos logs)" agent_revoke
 step "agente Go real: enroll → heartbeat → config → telemetria do buffer → VictoriaMetrics → SIGTERM (contêiner ${GO_IMAGE})" agent_go_e2e
+step "install.sh (E09-19) em Rocky Linux 10: falha fechado sem verificação, checksum, usuário de sistema, enroll, agente online, desinstalação (contêiner ${AGENT_INSTALL_IMAGE})" agent_installer_linux
 step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics
 step "imagens de produção do commit (api, worker, app, marketing: rótulos, usuário, staging sem build)" staging_images
 if [[ -f "$STAGING_ENV" ]]; then

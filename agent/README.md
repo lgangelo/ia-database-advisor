@@ -29,6 +29,22 @@ online, recebe a lista de bancos e entrega o que estiver no buffer, mas nada nov
 | `scripts/licensing/denylist.txt` | objetos de recursos pagos proibidos nos scripts                                             |
 | `configs/agent.example.json`     | exemplo de configuração                                                                     |
 
+## Instalação
+
+A árvore de distribuição sai em três passos: `installer/build-release.sh build` (binários linux/amd64,
+linux/arm64 e windows/amd64 e os instaladores com a URL de download gravada) →
+`scripts/signing/sign-release.sh` (ADR-0006: embute a verificação, assina e gera `SHA256SUMS`) →
+`installer/build-release.sh layout`. O app gera o comando:
+
+```bash
+curl -fsSL <base>/install.sh | sudo bash -s -- --token aet_… --url https://app.exemplo.com.br
+```
+
+`install.sh` (E09-19, T-48) confere a assinatura do `SHA256SUMS` com a chave embutida e o checksum,
+cria o usuário `advisor-agent`, instala em `/opt/advisor-agent`, faz o enroll e ativa
+`advisor-agent.service`. O `install.sh` do repositório, sem passar pelo build, **recusa instalar**.
+Remover: `sudo bash install.sh --uninstall` (`--purge` apaga também configuração, credencial e buffer).
+
 ## Configuração
 
 Arquivo padrão: `/etc/advisor-agent/agent.json` (Linux) ou `%ProgramData%\AdvisorAgent\agent.json`
