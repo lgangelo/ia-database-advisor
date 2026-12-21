@@ -1,0 +1,71 @@
+import { ConfigError } from '@advisor/config';
+import { describe, expect, it } from 'vitest';
+import { isSecureOrigin, loadApiConfig } from './config';
+
+const base = {
+  DATABASE_URL: 'postgres://u:p@localhost:5432/advisor',
+  REDIS_URL: 'redis://localhost:6379',
+  CORS_ORIGINS: 'https://app.exemplo.com',
+  JWT_SECRET: 'segredo-de-teste-com-mais-de-32-caracteres',
+  APP_URL: 'https://app.exemplo.com',
+  AGENT_CREDENTIAL_KEY: Buffer.alloc(32, 7).toString('base64'),
+};
+
+function problems(env: Record<string, string>): { variable: string; problem: string }[] {
+  try {
+    loadApiConfig(env);
+    return [];
+  } catch (err) {
+    if (err instanceof ConfigError) return [...err.issues];
+    throw err;
+  }
+}
+
+describe('config da API em produção', () => {
+  it('aceita cookies Secure ("true" ou "auto") e origens https', () => {
+    expect(problems({ ...base, NODE_ENV: 'production' })).toEqual([]);
+    expect(problems({ ...base, NODE_ENV: 'production', COOKIE_SECURE: 'auto' })).toEqual([]);
+  });
+
+  it('recusa COOKIE_SECURE=false', () => {
+    expect(problems({ ...base, NODE_ENV: 'production', COOKIE_SECURE: 'false' })).toEqual([
+      { variable: 'COOKIE_SECURE', problem: expect.stringContaining('produção') },
+    ]);
+  });
+
+  it('recusa origem CORS em http fora do loopback, sem ecoar o valor', () => {
+    const issues = problems({
+      ...base,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://app.exemplo.com, http://app.exemplo.com',
+    });
+    expect(issues).toEqual([{ variable: 'CORS_ORIGINS', problem: expect.any(String) }]);
+    expect(issues[0]!.problem).not.toContain('app.exemplo.com');
+  });
+
+  it('http em *.localhost continua aceito (entrada local da VM)', () => {
+    expect(
+      problems({ ...base, NODE_ENV: 'production', CORS_ORIGINS: 'http://app.localhost' }),
+    ).toEqual([]);
+  });
+
+  it('fora de produção nada muda', () => {
+    expect(
+      problems({
+        ...base,
+        NODE_ENV: 'development',
+        COOKIE_SECURE: 'false',
+        CORS_ORIGINS: 'http://192.168.0.10:3000',
+      }),
+    ).toEqual([]);
+  });
+
+  it('isSecureOrigin', () => {
+    expect(isSecureOrigin('https://a.b')).toBe(true);
+    expect(isSecureOrigin('http://localhost:3000')).toBe(true);
+    expect(isSecureOrigin('http://127.0.0.1')).toBe(true);
+    expect(isSecureOrigin('http://localhost.exemplo.com')).toBe(false);
+    expect(isSecureOrigin('http://a.b')).toBe(false);
+    expect(isSecureOrigin('não é url')).toBe(false);
+  });
+});

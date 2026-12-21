@@ -45,7 +45,9 @@ Pendente: MFA, SSO.
 - **Mesma origem (T-23):** app e API respondem no mesmo host (`app.<domínio>` e `app.<domínio>/api`),
   então os cookies são first-party e o navegador não precisa de CORS.
 - `COOKIE_SECURE`: padrão `true`. No compose vale `auto` (T-25): `Secure` quando o proxy confiável
-  informa HTTPS — o Traefik só faz isso na entrada exclusiva do túnel. `false` só em desenvolvimento.
+  informa HTTPS — o Traefik só faz isso na entrada exclusiva do túnel. `false` só em desenvolvimento:
+  com `NODE_ENV=production` a API não sobe com `COOKIE_SECURE=false` nem com origem em `CORS_ORIGINS`
+  fora de https (http só em `localhost`/`*.localhost`, a entrada local da VM).
 
 ## 3. Isolamento entre organizações (multi-tenant)
 

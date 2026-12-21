@@ -8,7 +8,7 @@ import {
   z,
 } from '@advisor/config';
 
-export const apiEnvSchema = baseEnvSchema.extend({
+const apiEnvObject = baseEnvSchema.extend({
   ...metricsEnvSchema.shape,
   PORT: z.coerce.number().int().positive().default(3000),
   /** Conexão com o papel advisor_app (sem BYPASSRLS). */
@@ -64,6 +64,49 @@ export const apiEnvSchema = baseEnvSchema.extend({
   VICTORIAMETRICS_URL: z.string().url().optional(),
   /** Sobrescritas da política piloto de entitlements (JSON; ver packages/entitlements). */
   ENTITLEMENTS_PILOT_POLICY: z.string().optional(),
+});
+
+/** Hosts que só resolvem para a própria máquina: http neles não expõe nada na rede. */
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname === '127.0.0.1' ||
+    hostname === '[::1]'
+  );
+}
+
+/** Origem CORS aceitável em produção: https, ou http só em host de loopback (entrada local da VM). */
+export function isSecureOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    return u.protocol === 'https:' || (u.protocol === 'http:' && isLoopbackHost(u.hostname));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Em produção, recusa configurações que tirariam a proteção dos cookies: Secure desligado e
+ * origens CORS (com credenciais) em http fora do loopback.
+ */
+export const apiEnvSchema = apiEnvObject.superRefine((env, ctx) => {
+  if (env.NODE_ENV !== 'production') return;
+  if (env.COOKIE_SECURE === false) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['COOKIE_SECURE'],
+      message: '"false" não é permitido em produção (use "true" ou "auto")',
+    });
+  }
+  const insecure = env.CORS_ORIGINS.filter((o) => !isSecureOrigin(o));
+  if (insecure.length > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['CORS_ORIGINS'],
+      message: 'em produção, toda origem precisa ser https (http só em localhost)',
+    });
+  }
 });
 
 export type ApiConfig = z.infer<typeof apiEnvSchema>;
