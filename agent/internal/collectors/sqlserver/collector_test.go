@@ -5,14 +5,17 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"advisor/agent/internal/buffer"
+	"advisor/agent/internal/collectors/collect"
 	"advisor/agent/internal/collectors/sqlserver"
 	"advisor/agent/internal/collectors/sqlserver/sqlservertest"
 	"advisor/agent/internal/payload"
@@ -345,5 +348,49 @@ func TestTasksFollowCurrentInterval(t *testing.T) {
 	}
 	if nilTasks := c.Tasks(&s, "1.2.3", 60*time.Second, nil); nilTasks[0].IntervalFn != nil || nilTasks[1].IntervalFn != nil {
 		t.Fatal("sem função, o intervalo é o fixo")
+	}
+}
+
+func TestTableFromStatement(t *testing.T) {
+	cases := map[string]string{
+		"[app].[dbo].[Pedidos]":     "dbo.Pedidos",
+		"[app].[vendas].[Itens]]X]": "vendas.Itens]X",
+		"[a.b].[s].[t.c]":           "s.t.c",
+		"app.dbo.Pedidos":           "dbo.Pedidos",
+	}
+	for in, want := range cases {
+		if got := sqlserver.TableFromStatement(in); got != want {
+			t.Errorf("%s = %q, esperado %q", in, got, want)
+		}
+	}
+}
+
+// DB-008: índices ausentes por tabela, sem as colunas sugeridas.
+func TestMissingIndexes(t *testing.T) {
+	c, _ := newCollector(t, "sqlserver2019_ok.json", nil)
+	ctx := context.Background()
+	c.CollectFast(ctx)
+	items := c.CollectSlow(ctx)
+	assertCatalog(t, items)
+	tbl := func(name string) map[string]string { return map[string]string{"database": "app", "table": name} }
+	if got := find(t, items, "sqlserver.missing_indexes", "db_table_missing_index_uses_total", tbl("dbo.Pedidos")); got != 1500 {
+		t.Errorf("usos: %v", got)
+	}
+	if got := find(t, items, "sqlserver.missing_indexes", "db_table_missing_index_impact_ratio", tbl("dbo.Pedidos")); got != 0.875 {
+		t.Errorf("ganho: %v", got)
+	}
+	for _, it := range items {
+		if p := collect.ValidateCardinality(it.Metrics); len(p) > 0 {
+			t.Errorf("%s: %v", it.Collector, p)
+		}
+	}
+	b, _ := os.ReadFile("../../../scripts/sqlserver/missing_indexes.sql")
+	if !strings.Contains(string(b), fmt.Sprintf("r.rn <= %d", collect.ObjectSeriesPerDatabase)) {
+		t.Errorf("missing_indexes.sql: top N diferente de ObjectSeriesPerDatabase")
+	}
+	for _, col := range []string{"equality_columns", "inequality_columns", "included_columns"} {
+		if strings.Contains(string(b), col) {
+			t.Errorf("missing_indexes.sql não deve ler %s", col)
+		}
 	}
 }

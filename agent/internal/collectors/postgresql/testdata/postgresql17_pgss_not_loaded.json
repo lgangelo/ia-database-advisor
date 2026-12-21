@@ -33,6 +33,7 @@
       "sqlstate": "55000",
       "message": "pg_stat_statements must be loaded via \"shared_preload_libraries\""
     },
-    "postgresql.table_stats": []
+    "postgresql.table_stats": [],
+    "postgresql.table_scans": []
   }
 }

@@ -14,10 +14,18 @@
       }
     ],
     "sqlserver.permissions": [
-      { "permission_name": "CONNECT SQL" },
-      { "permission_name": "VIEW ANY DATABASE" },
-      { "permission_name": "VIEW SERVER STATE" },
-      { "permission_name": "CONNECT ANY DATABASE" }
+      {
+        "permission_name": "CONNECT SQL"
+      },
+      {
+        "permission_name": "VIEW ANY DATABASE"
+      },
+      {
+        "permission_name": "VIEW SERVER STATE"
+      },
+      {
+        "permission_name": "CONNECT ANY DATABASE"
+      }
     ],
     "sqlserver.databases": [
       {
@@ -280,13 +288,47 @@
       }
     ],
     "sqlserver.query_store@app": [
-      { "interval_id": 41, "executions": 1000, "total_duration_us": 50000000 },
-      { "interval_id": 42, "executions": 200, "total_duration_us": 4000000 }
+      {
+        "interval_id": 41,
+        "executions": 1000,
+        "total_duration_us": 50000000
+      },
+      {
+        "interval_id": 42,
+        "executions": 200,
+        "total_duration_us": 4000000
+      }
     ],
     "sqlserver.query_store@app#2": [
-      { "interval_id": 41, "executions": 1000, "total_duration_us": 50000000 },
-      { "interval_id": 42, "executions": 500, "total_duration_us": 10000000 },
-      { "interval_id": 43, "executions": 100, "total_duration_us": 5000000 }
+      {
+        "interval_id": 41,
+        "executions": 1000,
+        "total_duration_us": 50000000
+      },
+      {
+        "interval_id": 42,
+        "executions": 500,
+        "total_duration_us": 10000000
+      },
+      {
+        "interval_id": 43,
+        "executions": 100,
+        "total_duration_us": 5000000
+      }
+    ],
+    "sqlserver.missing_indexes": [
+      {
+        "database_name": "app",
+        "table_statement": "[app].[dbo].[Pedidos]",
+        "uses": 1500,
+        "max_impact": 87.5
+      },
+      {
+        "database_name": "app",
+        "table_statement": "[app].[vendas].[Itens]]X]",
+        "uses": 20,
+        "max_impact": 30
+      }
     ]
   }
 }

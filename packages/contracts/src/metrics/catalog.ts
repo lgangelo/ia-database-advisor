@@ -209,6 +209,60 @@ export const METRIC_CATALOG = [
       'Tempo desde a última atualização das estatísticas da tabela (PostgreSQL: o mais recente entre last_analyze e last_autoanalyze). ' +
       'Ausente quando a tabela nunca foi analisada desde o último reset das estatísticas.',
   }),
+  metric('db_table_seq_scans_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: ['database', 'table'],
+    engines: ['postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Varreduras sequenciais na tabela desde o reset das estatísticas (DB-008). PostgreSQL: pg_stat_user_tables.seq_scan, banco da conexão, top N por linhas lidas em varredura.',
+  }),
+  metric('db_table_seq_rows_read_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: ['database', 'table'],
+    engines: ['postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Linhas lidas por varreduras sequenciais na tabela (PostgreSQL: seq_tup_read). Linhas por varredura altas e frequentes sugerem índice faltando (DB-008).',
+  }),
+  metric('db_table_index_scans_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: ['database', 'table'],
+    engines: ['postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Buscas por índice na tabela desde o reset das estatísticas (PostgreSQL: idx_scan).',
+  }),
+  metric('db_table_unused_indexes', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database', 'table'],
+    engines: ['postgresql'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Índices comuns (nem únicos nem chave primária) da tabela que nunca foram usados desde o reset das estatísticas (PostgreSQL: pg_stat_user_indexes.idx_scan = 0).',
+  }),
+  metric('db_table_missing_index_uses_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: ['database', 'table'],
+    engines: ['sqlserver'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Buscas e varreduras que teriam usado os índices ausentes sugeridos para a tabela, desde o início da instância (SQL Server: sys.dm_db_missing_index_group_stats, top N por ganho estimado; DB-008).',
+  }),
+  metric('db_table_missing_index_impact_ratio', {
+    type: 'gauge',
+    unit: 'ratio',
+    labels: ['database', 'table'],
+    engines: ['sqlserver'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Maior ganho estimado pelo otimizador entre os índices ausentes sugeridos para a tabela (avg_user_impact ÷ 100).',
+  }),
   metric('db_io_write_bytes_total', {
     type: 'counter',
     unit: 'bytes',

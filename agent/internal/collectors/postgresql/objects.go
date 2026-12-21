@@ -44,3 +44,28 @@ func normTableStats(rows []Row) ([]payload.TelemetrySample, error) {
 func errCardinality(p []string) error {
 	return fmt.Errorf("acima do teto de séries por banco: %s", strings.Join(p, "; "))
 }
+
+// normTableScans: table_scans.sql → varreduras sequenciais, linhas lidas por elas, buscas por
+// índice e índices comuns sem uso, por tabela (DB-008).
+func normTableScans(rows []Row) ([]payload.TelemetrySample, error) {
+	var out []payload.TelemetrySample
+	for _, r := range rows {
+		l := tableLabels(r)
+		for _, m := range []struct{ col, metric string }{
+			{"seq_scans", "db_table_seq_scans_total"},
+			{"seq_rows_read", "db_table_seq_rows_read_total"},
+			{"index_scans", "db_table_index_scans_total"},
+			{"unused_indexes", "db_table_unused_indexes"},
+		} {
+			v, err := needNum(r, m.col)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sample(m.metric, v, copyLabels(l)))
+		}
+	}
+	if p := collect.ValidateCardinality(out); len(p) > 0 {
+		return nil, errCardinality(p)
+	}
+	return out, nil
+}

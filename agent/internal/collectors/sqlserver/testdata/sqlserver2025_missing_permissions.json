@@ -14,8 +14,12 @@
       }
     ],
     "sqlserver.permissions": [
-      { "permission_name": "CONNECT SQL" },
-      { "permission_name": "VIEW ANY DATABASE" }
+      {
+        "permission_name": "CONNECT SQL"
+      },
+      {
+        "permission_name": "VIEW ANY DATABASE"
+      }
     ],
     "sqlserver.databases": [
       {
@@ -50,6 +54,10 @@
       "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
     },
     "sqlserver.database_size": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.missing_indexes": {
       "error": 300,
       "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
     }

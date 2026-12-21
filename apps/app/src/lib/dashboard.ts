@@ -119,6 +119,12 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_table_stats_modified_rows: 'Linhas modificadas desde as estatísticas',
   db_table_live_rows: 'Linhas por tabela',
   db_table_stats_age_ms: 'Idade das estatísticas',
+  db_table_seq_scans_total: 'Varreduras sequenciais',
+  db_table_seq_rows_read_total: 'Linhas lidas em varredura',
+  db_table_index_scans_total: 'Buscas por índice',
+  db_table_unused_indexes: 'Índices sem uso',
+  db_table_missing_index_uses_total: 'Usos de índices ausentes',
+  db_table_missing_index_impact_ratio: 'Ganho estimado de índice ausente',
 };
 
 /** Texto da cobertura: quantas métricas do catálogo chegaram, para a engine deste banco. */

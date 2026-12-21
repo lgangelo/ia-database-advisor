@@ -55,6 +55,7 @@
       }
     ],
     "postgresql.waits": [],
-    "postgresql.table_stats": []
+    "postgresql.table_stats": [],
+    "postgresql.table_scans": []
   }
 }

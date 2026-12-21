@@ -208,6 +208,24 @@
         "live_rows": 10,
         "stats_age_ms": null
       }
+    ],
+    "postgresql.table_scans": [
+      {
+        "database": "postgres",
+        "table_name": "public.pedidos",
+        "seq_scans": 900,
+        "seq_rows_read": 360000000,
+        "index_scans": 12,
+        "unused_indexes": 2
+      },
+      {
+        "database": "postgres",
+        "table_name": "public.clientes",
+        "seq_scans": 3,
+        "seq_rows_read": 30000,
+        "index_scans": 50000,
+        "unused_indexes": 0
+      }
     ]
   }
 }

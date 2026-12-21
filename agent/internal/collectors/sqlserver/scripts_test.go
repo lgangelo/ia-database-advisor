@@ -12,7 +12,7 @@ import (
 
 var wantCollectors = []string{
 	"sqlserver.database_size", "sqlserver.databases", "sqlserver.deadlocks", "sqlserver.instance",
-	"sqlserver.locks", "sqlserver.permissions", "sqlserver.query_store", "sqlserver.sessions", "sqlserver.waits",
+	"sqlserver.locks", "sqlserver.missing_indexes", "sqlserver.permissions", "sqlserver.query_store", "sqlserver.sessions", "sqlserver.waits",
 }
 
 func TestScriptsHaveHeaders(t *testing.T) {

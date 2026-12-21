@@ -396,13 +396,29 @@ func TestTableStats(t *testing.T) {
 
 // O LIMIT dos scripts por objeto é o teto do catálogo.
 func TestObjectScriptsLimit(t *testing.T) {
-	for _, name := range []string{"table_stats.sql"} {
+	for _, name := range []string{"table_stats.sql", "table_scans.sql"} {
 		b, err := os.ReadFile("../../../scripts/postgresql/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(string(b), fmt.Sprintf("LIMIT %d;", collect.ObjectSeriesPerDatabase)) {
 			t.Errorf("%s: LIMIT diferente de ObjectSeriesPerDatabase (%d)", name, collect.ObjectSeriesPerDatabase)
+		}
+	}
+}
+
+// DB-008: varreduras e índices sem uso por tabela.
+func TestTableScans(t *testing.T) {
+	c, _ := newCollector(t, "postgresql17_ok.json", nil)
+	ctx := context.Background()
+	c.CollectFast(ctx)
+	items := c.CollectSlow(ctx)
+	assertCatalog(t, items)
+	tbl := map[string]string{"database": "postgres", "table": "public.pedidos"}
+	for metric, want := range map[string]float64{"db_table_seq_scans_total": 900, "db_table_seq_rows_read_total": 360000000,
+		"db_table_index_scans_total": 12, "db_table_unused_indexes": 2} {
+		if got := find(t, items, "postgresql.table_scans", metric, tbl); got != want {
+			t.Errorf("%s = %v, esperado %v", metric, got, want)
 		}
 	}
 }
