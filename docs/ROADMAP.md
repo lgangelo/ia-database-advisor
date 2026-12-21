@@ -148,7 +148,7 @@ Sprint 1 acima. Sprint 2:
 - E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**.
 - E09-11 Spike Oracle: `go-ora` × `godror` → relatório e decisão.
 - E09-12 Adapter Oracle com scripts próprios: `V$SESSION`, `V$SQL`, `V$SYSTEM_EVENT`, `V$SYSSTAT`, `V$LOCK`, tablespaces, CDB/PDB; **amostragem própria de sessões** no lugar de ASH (D-02) → ⛔ política RAC.
-- E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → terceiro adapter.
+- E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle).
 - E09-14 Detecção de capabilities e diagnóstico de permissões por engine.
 - E09-15 mTLS (CA interna, CSR, rotação) → ⛔ ADR específica.
 - E09-16 Binário assinado, versionamento semântico, canal stable/beta.
@@ -212,9 +212,9 @@ Incorpora a pesquisa de mercado ([reports/Pesquisa de mercado AI Database Adviso
 | 4 | Agente Go (E09-07..09) + **instaladores Linux e Windows** (E09-19, E09-20) | um comando instala e conecta em VM limpa Linux e Windows |
 | 5 | **Coletor SQL Server** com scripts próprios (E09-10, E09-22..24) + dashboard por instância | **primeira coleta ponta a ponta em SQL Server** |
 | 6 | Intelligence: DB-010, DB-001, DB-002, DB-004 + **laudo exportável v1** + onboarding (E08) | primeiro finding com evidência e laudo em PDF → **piloto SQL Server pode começar** |
-| 7 | Spike e **coletor Oracle** sem packs (E09-11, E09-12) | primeira coleta Oracle; CI prova que nenhum objeto pago é usado |
+| 7 | **Coletor PostgreSQL** (E09-13) — antecipado em 2026-12-20 (D-14) | coleta e diagnóstico ponta a ponta testados no PostgreSQL da própria VM |
 | 8 | AI Advisor (E12) — ⛔ provedor LLM | explicação validada contra evidências |
-| 9 | Coletor PostgreSQL (E09-13) + DB-011 homologação ERP | três engines coletando |
+| 9 | Spike e **coletor Oracle** sem packs (E09-11, E09-12) + DB-011 homologação ERP | três engines coletando; CI prova que nenhum objeto pago do Oracle é usado |
 | 10+ | Demais regras, notificações, pacotes `.deb/.rpm/.msi`, E13, lançamento | — |
 | Depois | E03 Catálogo/Trial, E04 Billing, E05 Gateway, E07 Checkout | quando houver decisão comercial |
 
