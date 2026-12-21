@@ -352,7 +352,7 @@ app_flow() {
   local reset=""
   for _ in $(seq 1 30); do
     reset="$("${COMPOSE[@]}" exec -T worker sh -c "grep -l 'redefinir-senha' \$(grep -l '\"$email\"' /var/lib/advisor/email-outbox/*.json) /dev/null 2>/dev/null | head -n1 | xargs -r cat" \
-      | grep -o 'redefinir-senha?token=[A-Za-z0-9_-]*' | head -n1 | cut -d= -f2)"
+      | grep -o 'redefinir-senha[?#]token=[A-Za-z0-9_-]*' | head -n1 | cut -d= -f2)"
     [[ -n "$reset" ]] && break
     sleep 1
   done

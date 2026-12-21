@@ -563,7 +563,7 @@ export class OrganizationsService {
           inviterName: created.inviterName,
           organizationName: created.orgName,
           role: input.role,
-          invitationUrl: `${this.deps.appUrl}/convites/aceitar?token=${encodeURIComponent(token)}`,
+          invitationUrl: `${this.deps.appUrl}/convites/aceitar#token=${encodeURIComponent(token)}`,
         },
       });
     } catch (err) {

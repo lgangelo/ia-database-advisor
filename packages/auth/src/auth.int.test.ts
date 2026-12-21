@@ -23,7 +23,7 @@ const auth = new AuthService({
 });
 
 const tokenFromLastEmail = () =>
-  new URL(sent.at(-1)!.data.verificationUrl!).searchParams.get('token')!;
+  new URLSearchParams(new URL(sent.at(-1)!.data.verificationUrl!).hash.slice(1)).get('token')!;
 
 /**
  * Lê a auditoria inteira, inclusive eventos globais (organization_id NULL), que nenhum
@@ -67,7 +67,7 @@ describe('cadastro e verificação de e-mail', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.template).toBe('email_verification');
     expect(sent[0]!.data.verificationUrl).toMatch(
-      /^http:\/\/app\.localhost\/verificar-email\?token=/,
+      /^http:\/\/app\.localhost\/verificar-email#token=/,
     );
   });
 
@@ -258,7 +258,7 @@ describe('me', () => {
 
 describe('redefinição de senha (E01-21)', () => {
   const resetTokenFromLastEmail = () =>
-    new URL(sent.at(-1)!.data.resetUrl!).searchParams.get('token')!;
+    new URLSearchParams(new URL(sent.at(-1)!.data.resetUrl!).hash.slice(1)).get('token')!;
 
   async function newUser(email: string) {
     await auth.register({ email, password: 'senha-muito-segura', name: 'Duda' });
@@ -278,7 +278,7 @@ describe('redefinição de senha (E01-21)', () => {
     await auth.requestPasswordReset({ email: 'duda@exemplo.test' });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.template).toBe('password_reset');
-    expect(sent[0]!.data.resetUrl).toMatch(/^http:\/\/app\.localhost\/redefinir-senha\?token=/);
+    expect(sent[0]!.data.resetUrl).toMatch(/^http:\/\/app\.localhost\/redefinir-senha#token=/);
 
     await auth.resetPassword({ token: resetTokenFromLastEmail(), password: 'nova-senha-da-duda' });
 

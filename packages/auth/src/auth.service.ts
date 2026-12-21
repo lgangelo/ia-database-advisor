@@ -149,7 +149,7 @@ export class AuthService {
         locale: 'pt-BR',
         data: {
           name: input.name,
-          verificationUrl: `${this.deps.appUrl}/verificar-email?token=${encodeURIComponent(created.token)}`,
+          verificationUrl: `${this.deps.appUrl}/verificar-email#token=${encodeURIComponent(created.token)}`,
         },
       });
     } catch (err) {
@@ -220,7 +220,7 @@ export class AuthService {
         locale: 'pt-BR',
         data: {
           name: issued.user.name,
-          verificationUrl: `${this.deps.appUrl}/verificar-email?token=${encodeURIComponent(issued.token)}`,
+          verificationUrl: `${this.deps.appUrl}/verificar-email#token=${encodeURIComponent(issued.token)}`,
         },
       });
     } catch (err) {
@@ -326,7 +326,7 @@ export class AuthService {
         locale: 'pt-BR',
         data: {
           name: issued.user.name,
-          resetUrl: `${this.deps.appUrl}/redefinir-senha?token=${encodeURIComponent(issued.token)}`,
+          resetUrl: `${this.deps.appUrl}/redefinir-senha#token=${encodeURIComponent(issued.token)}`,
         },
       });
     } catch (err) {

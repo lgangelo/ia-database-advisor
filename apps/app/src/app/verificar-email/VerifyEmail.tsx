@@ -1,13 +1,13 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Notice } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
+import { useLinkToken } from '@/lib/link-token';
 import { ResendVerificationForm } from './ResendVerificationForm';
 
 export function VerifyEmail() {
-  const token = useSearchParams().get('token');
+  const token = useLinkToken();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -21,6 +21,7 @@ export function VerifyEmail() {
       .catch((err: unknown) => setError(errorMessage(err)));
   }, [token]);
 
+  if (token === undefined) return <p className="loading">Confirmando seu e-mail…</p>;
   // Sem token: a pessoa veio pedir um novo link (ex.: pelo aviso do painel).
   if (!token) return <ResendVerificationForm />;
   return error ? (

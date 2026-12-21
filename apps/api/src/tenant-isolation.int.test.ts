@@ -23,7 +23,9 @@ interface Session {
 }
 const headers = (s: Session) => ({ Cookie: s.cookie, 'X-CSRF-Token': s.csrf });
 const lastLink = (key: 'verificationUrl' | 'invitationUrl') =>
-  new URL(sent.findLast((j) => j.data[key])!.data[key]!).searchParams.get('token')!;
+  new URLSearchParams(new URL(sent.findLast((j) => j.data[key])!.data[key]!).hash.slice(1)).get(
+    'token',
+  )!;
 
 async function signUp(email: string, name: string): Promise<Session> {
   await http()

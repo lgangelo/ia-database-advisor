@@ -1,16 +1,17 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { useLinkToken } from '@/lib/link-token';
 
 export function ResetPasswordForm() {
-  const token = useSearchParams().get('token');
+  const token = useLinkToken();
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [mismatch, setMismatch] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  if (token === undefined) return <p className="loading">Carregando…</p>;
   if (!token) {
     return (
       <Notice kind="error">
