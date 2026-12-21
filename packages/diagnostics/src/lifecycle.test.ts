@@ -57,7 +57,7 @@ describe('ciclo de vida (E11-11)', () => {
         type: 'resolve',
         id: 'f-1',
         ruleId: 'DB-001',
-        ruleVersion: 1,
+        ruleVersion: 2,
         reason: 'db_up = 1 em todas as amostras',
         window: { start: END - 15 * MIN, end: END },
       },

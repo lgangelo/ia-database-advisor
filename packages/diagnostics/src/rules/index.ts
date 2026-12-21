@@ -11,6 +11,6 @@ export { db001, db002, db004, db010 };
  * para o worker saber com que regras um finding foi produzido.
  */
 export const DEFAULT_RULE_SET: RuleSet = {
-  version: 4,
+  version: 5,
   rules: [db001, db002, db004, db010],
 };

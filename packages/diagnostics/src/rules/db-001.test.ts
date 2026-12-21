@@ -4,6 +4,7 @@ import { evaluate } from '../engine';
 import { db001 } from './db-001';
 
 const SET = { version: 1, rules: [db001] };
+const step = { stepMs: MIN };
 
 function run(...args: Parameters<typeof input>) {
   return evaluate(input(...args), SET).results[0]!;
@@ -42,8 +43,57 @@ describe('DB-001 — banco indisponível', () => {
   });
 
   it('negativo: quedas curtas não abrem finding', () => {
-    const r = run({ series: [series('db_up', [1, 0, 0, 1, 0, 1, 0, 0, 0, 1])] });
-    expect(r).toMatchObject({ status: 'ok', reason: expect.stringContaining('3 queda(s)') });
+    const r = run({ series: [series('db_up', [1, 0, 0, 1, 1, 1, 1, 0, 0, 0])] });
+    expect(r).toMatchObject({
+      status: 'ok',
+      reason: '2 queda(s) mais curta(s) que 1 min e 3 transição(ões) em 10 min',
+    });
+  });
+
+  it('borda: 4 transições em 10 min abrem oscilação HIGH; 3 não', () => {
+    const flap = run({ series: [series('db_up', [1, 0, 1, 0, 1, 1], step)] });
+    expect(flap.status).toBe('triggered');
+    expect(flap.findings).toHaveLength(1);
+    const f = flap.findings[0]!;
+    expect(f).toMatchObject({ severity: 'HIGH', dedupKey: 'DB-001:inst-1:flapping' });
+    expect(f.summary).toBe(
+      `A disponibilidade da instância oscilou 4 vezes entre disponível e inacessível em 10 min, a partir de ${new Date(END - 5 * MIN).toISOString()}.`,
+    );
+    expect(f.evidence[0]?.values).toMatchObject({ transitions: 4 });
+    expect(run({ series: [series('db_up', [1, 0, 1, 1, 1, 0], step)] }).status).toBe('ok');
+  });
+
+  it('borda: transições antes dos últimos 10 min não contam', () => {
+    // 4 transições entre 14 e 11 min antes do fim; depois, estável.
+    const r = run({ series: [series('db_up', [1, 0, 1, 0, 1, ...repeat(1, 10)], step)] });
+    expect(r.status).toBe('ok');
+  });
+
+  it('queda longa e oscilação geram dois achados distintos', () => {
+    const r = run({ series: [series('db_up', [1, 0, 1, 0, 1, 0, 0, 0], step)] });
+    expect(r.findings.map((f) => [f.subject, f.severity])).toEqual([
+      ['instance', 'CRITICAL'],
+      ['flapping', 'HIGH'],
+    ]);
+  });
+
+  it('borda: minDownSamples exige 2 amostras mesmo com minDownMs zerado', () => {
+    const i = input({ series: [series('db_up', [1, 1, 0, 1, 1], step)] });
+    expect(evaluate(i, SET, { params: { 'DB-001': { minDownMs: 0 } } }).findings).toHaveLength(0);
+    const two = input({ series: [series('db_up', [1, 0, 0, 1], step)] });
+    expect(evaluate(two, SET, { params: { 'DB-001': { minDownMs: 0 } } }).findings).toHaveLength(1);
+  });
+
+  it('dados ausentes: coleta de 5 min tolera buraco de 2 intervalos', () => {
+    const r = evaluate(
+      input({
+        expectedCollectors: [{ collector: 'c', intervalMs: 5 * MIN }],
+        series: [series('db_up', [1, 0, 0], { stepMs: 5 * MIN })],
+      }),
+      SET,
+    ).results[0]!;
+    expect(r.status).toBe('triggered');
+    expect(r.findings[0]?.evidence[1]?.values).toMatchObject({ maxGapMs: 10 * MIN });
   });
 
   it('borda: exatamente minDownMs dispara; 1 amostra a menos não', () => {

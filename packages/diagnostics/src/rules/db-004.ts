@@ -1,60 +1,90 @@
 import { ENGINES } from '@advisor/contracts';
 import { defineRule } from '../engine';
 import {
+  collectionIntervalMs,
   combineByTime,
+  effectiveMaxGapMs,
   formatDuration,
   formatPercent,
   isoUtc,
   longestRun,
   peak,
+  type Run,
   runs,
   valueAt,
 } from '../series';
 import type { Point, RuleEvaluation } from '../types';
 
+// Fontes dos valores: docs/DIAGNOSTICS.md §3 e docs/pesquisas/limiares-e-ciclo-de-vida.md A.3.
+// criticalRatio (95%) é convenção nossa (provisório).
 const params = {
   windowMs: {
     value: 15 * 60_000,
     unit: 'ms',
-    provisional: true,
+    provisional: false,
     description: 'Janela olhada para trás a partir do fim da avaliação.',
   },
   saturationRatio: {
-    value: 0.9,
+    value: 0.85,
     unit: 'ratio',
-    provisional: true,
+    provisional: false,
     description: 'Uso (conexões abertas ÷ limite) a partir do qual a amostra conta como saturada.',
-  },
-  criticalRatio: {
-    value: 0.98,
-    unit: 'ratio',
-    provisional: true,
-    description: 'Pico de uso no trecho que eleva a severidade para CRITICAL.',
   },
   minDurationMs: {
     value: 5 * 60_000,
     unit: 'ms',
+    provisional: false,
+    description: 'Tempo mínimo com uso acima de saturationRatio para abrir o finding (HIGH).',
+  },
+  criticalRatio: {
+    value: 0.95,
+    unit: 'ratio',
     provisional: true,
-    description: 'Tempo mínimo com uso acima de saturationRatio para abrir o finding.',
+    description: 'Uso que, sustentado por criticalMinDurationMs, abre o finding como CRITICAL.',
+  },
+  criticalMinDurationMs: {
+    value: 60_000,
+    unit: 'ms',
+    provisional: false,
+    description:
+      'Tempo mínimo com uso acima de criticalRatio (pico isolado de uma coleta não conta).',
+  },
+  resolveBelowRatio: {
+    value: 0.8,
+    unit: 'ratio',
+    provisional: false,
+    description:
+      'Histerese: achado aberto só é resolvido quando o uso da última coleta fica abaixo deste valor.',
   },
   maxGapMs: {
     value: 3 * 60_000,
     unit: 'ms',
-    provisional: true,
-    description: 'Buraco máximo entre amostras dentro do trecho; acima disso o trecho é quebrado.',
+    provisional: false,
+    description:
+      'Buraco máximo entre amostras dentro do trecho (vale o maior entre este valor e 2 intervalos de coleta).',
   },
 } as const;
+
+/**
+ * Valor de `db_connections_max` do SQL Server com `user connections = 0` (sem limite
+ * configurado): o agente envia `@@MAX_CONNECTIONS`. Nesse caso a regra não informa nada.
+ */
+export const SQLSERVER_UNLIMITED_CONNECTIONS = 32_767;
 
 const maxOf = (vs: number[]): number => Math.max(...vs);
 
 /**
  * DB-004 — Saturação de conexões (PRODUCT §10.2). Uso = `db_connections_total`
  * ÷ `db_connections_max` (limite mais recente informado até o instante da amostra).
- * Finding quando o uso fica ≥ `saturationRatio` por pelo menos `minDurationMs`.
+ * - HIGH: uso ≥ `saturationRatio` por pelo menos `minDurationMs`;
+ * - CRITICAL: uso ≥ `criticalRatio` por pelo menos `criticalMinDurationMs`;
+ * - histerese: com achado aberto, continua disparado enquanto a última coleta estiver
+ *   em `resolveBelowRatio` ou mais.
+ * SQL Server sem limite configurado → `not_applicable`.
  */
 export const db004 = defineRule({
   id: 'DB-004',
-  version: 1,
+  version: 2,
   title: 'Saturação de conexões',
   dimension: 'capacidade',
   engines: ENGINES,
@@ -63,7 +93,7 @@ export const db004 = defineRule({
   metrics: ['db_connections_total', 'db_connections_max'],
   params,
   defaultSeverity: 'HIGH',
-  severityProvisional: true,
+  severityProvisional: false,
   findingTemplate:
     'As conexões ficaram em {usage} ou mais do limite por {duration}, a partir de {from} (pico de {peak}: {peakConnections} de {limit}).',
   recommendationTemplate:
@@ -77,6 +107,15 @@ export const db004 = defineRule({
     }
     if (limits.length === 0) {
       return { status: 'insufficient_data', reason: 'nenhuma amostra de db_connections_max' };
+    }
+    if (
+      ctx.instance.engine === 'sqlserver' &&
+      limits[limits.length - 1]!.v >= SQLSERVER_UNLIMITED_CONNECTIONS
+    ) {
+      return {
+        status: 'not_applicable',
+        reason: 'SQL Server sem limite de conexões configurado (user connections = 0)',
+      };
     }
 
     const usage: Point[] = [];
@@ -96,30 +135,58 @@ export const db004 = defineRule({
       };
     }
 
-    const saturated = runs(usage, (p) => p.v >= ctx.params.saturationRatio, ctx.params.maxGapMs);
-    const worst = longestRun(saturated.filter((r) => r.durationMs >= ctx.params.minDurationMs));
+    const intervalMs = collectionIntervalMs(ctx.expectedCollectors, usage);
+    const maxGapMs = effectiveMaxGapMs(ctx.params.maxGapMs, intervalMs);
+    const last = usage[usage.length - 1]!;
+    const above = (ratio: number) => runs(usage, (p) => p.v >= ratio, maxGapMs);
+
+    const critical = longestRun(
+      above(ctx.params.criticalRatio).filter(
+        (r) => r.durationMs >= ctx.params.criticalMinDurationMs,
+      ),
+    );
+    const saturatedRuns = above(ctx.params.saturationRatio);
+    let worst: Run | undefined;
+    let usageFloor = ctx.params.saturationRatio;
+    let reason: 'critical' | 'saturation' | 'hysteresis';
+    if (critical) {
+      // O trecho acima de saturationRatio que contém o trecho crítico.
+      worst = saturatedRuns.find((r) => r.start <= critical.start && r.end >= critical.end);
+      reason = 'critical';
+    } else {
+      worst = longestRun(saturatedRuns.filter((r) => r.durationMs >= ctx.params.minDurationMs));
+      reason = 'saturation';
+    }
+    if (!worst && ctx.isOpen('instance') && last.v >= ctx.params.resolveBelowRatio) {
+      // Histerese: o trecho em curso acima do limiar de resolução mantém o achado.
+      worst = above(ctx.params.resolveBelowRatio).find((r) => r.end === last.t);
+      usageFloor = ctx.params.resolveBelowRatio;
+      reason = 'hysteresis';
+    }
     if (!worst) {
       return {
         status: 'ok',
-        reason: `uso máximo de ${formatPercent(peak(usage))} do limite sem saturação sustentada`,
+        reason: ctx.isOpen('instance')
+          ? `uso de ${formatPercent(last.v)} na última coleta, abaixo de ${formatPercent(ctx.params.resolveBelowRatio)}`
+          : `uso máximo de ${formatPercent(peak(usage))} do limite sem saturação sustentada`,
       };
     }
 
-    const top = peak(worst.points);
-    const peakAt = worst.points.find((p) => p.v === top)!.t;
-    const last = usage[usage.length - 1]!;
-    const inRun = (p: Point) => p.t >= worst.start && p.t <= worst.end;
+    const run = worst;
+    const top = peak(run.points);
+    const peakAt = run.points.find((p) => p.v === top)!.t;
+    const inRun = (p: Point) => p.t >= run.start && p.t <= run.end;
 
     return {
       status: 'triggered',
       findings: [
         {
           subject: 'instance',
-          severity: top >= ctx.params.criticalRatio ? 'CRITICAL' : 'HIGH',
+          severity: reason === 'critical' ? 'CRITICAL' : 'HIGH',
           vars: {
-            usage: formatPercent(ctx.params.saturationRatio),
-            duration: formatDuration(worst.durationMs),
-            from: isoUtc(worst.start),
+            usage: formatPercent(usageFloor),
+            duration: formatDuration(run.durationMs),
+            from: isoUtc(run.start),
             peak: formatPercent(top),
             peakConnections: totalAt.get(peakAt)!,
             limit: limitAt.get(peakAt)!,
@@ -128,14 +195,16 @@ export const db004 = defineRule({
             {
               kind: 'series',
               description: 'Uso de conexões (abertas ÷ limite) em cada coleta do trecho.',
-              points: worst.points,
+              points: run.points,
               values: {
-                from: isoUtc(worst.start),
-                to: isoUtc(worst.end),
-                durationMs: worst.durationMs,
+                from: isoUtc(run.start),
+                to: isoUtc(run.end),
+                durationMs: run.durationMs,
                 peakRatio: top,
                 peakAt: isoUtc(peakAt),
-                ongoing: last.t === worst.end,
+                ongoing: last.t === run.end,
+                reason,
+                criticalMs: critical ? critical.durationMs : null,
               },
             },
             {
@@ -155,8 +224,12 @@ export const db004 = defineRule({
               description: 'Limiares aplicados.',
               values: {
                 saturationRatio: ctx.params.saturationRatio,
-                criticalRatio: ctx.params.criticalRatio,
                 minDurationMs: ctx.params.minDurationMs,
+                criticalRatio: ctx.params.criticalRatio,
+                criticalMinDurationMs: ctx.params.criticalMinDurationMs,
+                resolveBelowRatio: ctx.params.resolveBelowRatio,
+                maxGapMs,
+                intervalMs,
               },
             },
           ],

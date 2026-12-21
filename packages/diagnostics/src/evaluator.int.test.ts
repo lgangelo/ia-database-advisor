@@ -128,7 +128,7 @@ describe('avaliação com PostgreSQL real', () => {
       ['detected', 'E1', 'series'],
       ['detected', 'E2', 'threshold'],
     ]);
-    expect(detail.params.minDownMs).toEqual({ value: 60_000, provisional: true });
+    expect(detail.params.minDownMs).toEqual({ value: 60_000, provisional: false });
   });
 
   it('detectado de novo na janela seguinte → OPEN; outra organização não enxerga', async () => {

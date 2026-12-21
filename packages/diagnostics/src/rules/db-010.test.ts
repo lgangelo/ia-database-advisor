@@ -1,48 +1,72 @@
 import { describe, expect, it } from 'vitest';
 import { END, MIN, SEC, input, repeat, series } from '../__fixtures__/builder';
 import { evaluate } from '../engine';
+import { db001 } from './db-001';
 import { db010 } from './db-010';
 
 const SET = { version: 1, rules: [db010] };
 const C = 'sqlserver.activity';
 const lbl = { collector: C };
 const expected = [{ collector: C, intervalMs: 15 * SEC }];
+const perMinute = [{ collector: C, intervalMs: MIN }];
+const step = { stepMs: MIN };
 
 function run(...args: Parameters<typeof input>) {
   return evaluate(input(...args), SET).results[0]!;
 }
 
 describe('DB-010 — falha de coleta', () => {
-  it('positivo (silêncio): coletor esperado sem dados há mais de 3 intervalos', () => {
-    // Último dado 2 min antes do fim da janela; limite = 45 s.
+  it('positivo (silêncio): coletor esperado sem dados há mais de 5 min', () => {
+    // Último dado 6 min antes do fim da janela; limite = max(3 × 15 s, 5 min) = 5 min.
     const r = run({
       expectedCollectors: expected,
-      series: [series('db_active_sessions', [3, 3, 3], { labels: lbl, end: END - 2 * MIN })],
+      series: [series('db_active_sessions', [3, 3, 3], { labels: lbl, end: END - 6 * MIN })],
     });
     expect(r.status).toBe('triggered');
     const f = r.findings[0]!;
     expect(f.severity).toBe('HIGH');
     expect(f.subject).toBe(C);
-    expect(f.summary).toContain('não envia dados há 2 min');
+    expect(f.summary).toContain('não envia dados há 6 min');
     expect(f.evidence[0]).toMatchObject({
       ref: 'E1',
       kind: 'absence',
-      values: { silenceMs: 2 * MIN, silenceCoversWholeWindow: false },
+      values: { silenceMs: 6 * MIN, silenceCoversWholeWindow: false },
     });
-    expect(f.evidence[1]?.values).toMatchObject({ limitMs: 45 * SEC });
+    expect(f.evidence[1]?.values).toMatchObject({ limitMs: 5 * MIN });
   });
 
-  it('positivo (falha explícita): 3 coletas seguidas com db_collector_up = 0', () => {
+  it('borda: com intervalo longo vale 3 intervalos (acima do piso)', () => {
+    const at = (end: number) =>
+      run({
+        expectedCollectors: [{ collector: C, intervalMs: 3 * MIN }],
+        series: [series('db_collector_up', [1], { labels: lbl, end })],
+      }).status;
+    expect(at(END - 9 * MIN)).toBe('ok');
+    expect(at(END - 9 * MIN - 1)).toBe('triggered');
+  });
+
+  it('positivo (falha explícita): 3 coletas seguidas (3 min) com db_collector_up = 0', () => {
     const r = run({
-      expectedCollectors: expected,
-      series: [series('db_collector_up', [1, 1, 0, 0, 0], { labels: lbl })],
+      expectedCollectors: perMinute,
+      series: [series('db_collector_up', [1, 1, 0, 0, 0], { labels: lbl, ...step })],
     });
     expect(r.status).toBe('triggered');
     const f = r.findings[0]!;
     expect(f.severity).toBe('MEDIUM');
     expect(f.summary).toBe(`O coletor ${C} falhou em 3 coletas seguidas e continua falhando.`);
     expect(f.evidence[0]?.points).toHaveLength(3);
-    expect(f.evidence[0]?.values).toMatchObject({ failures: 3, ongoing: true });
+    expect(f.evidence[0]?.values).toMatchObject({ failures: 3, failingMs: 3 * MIN, ongoing: true });
+  });
+
+  it('borda: com coleta de 15 s, 3 falhas não bastam; vale o piso de 3 min', () => {
+    const fails = (n: number) =>
+      run({
+        expectedCollectors: expected,
+        series: [series('db_collector_up', [1, ...repeat(0, n)], { labels: lbl })],
+      }).status;
+    expect(fails(3)).toBe('ok');
+    expect(fails(11)).toBe('ok');
+    expect(fails(12)).toBe('triggered');
   });
 
   it('negativo: coletor enviando e sem falhas', () => {
@@ -64,14 +88,20 @@ describe('DB-010 — falha de coleta', () => {
         expectedCollectors: expected,
         series: [series('db_collector_up', [1], { labels: lbl, end })],
       }).status;
-    expect(at(END - 45 * SEC)).toBe('ok');
-    expect(at(END - 45 * SEC - 1)).toBe('triggered');
+    expect(at(END - 5 * MIN)).toBe('ok');
+    expect(at(END - 5 * MIN - 1)).toBe('triggered');
   });
 
   it('borda: 2 falhas seguidas não disparam, 3 disparam; parâmetro ajustável', () => {
-    const two = { series: [series('db_collector_up', [1, 0, 0, 1], { labels: lbl })] };
+    const two = { series: [series('db_collector_up', [1, 0, 0, 1], { labels: lbl, ...step })] };
     expect(run(two).status).toBe('ok');
-    const r = evaluate(input(two), SET, { params: { 'DB-010': { minConsecutiveFailures: 2 } } });
+    const three = {
+      series: [series('db_collector_up', [1, 0, 0, 0, 1], { labels: lbl, ...step })],
+    };
+    expect(run(three).status).toBe('triggered');
+    const r = evaluate(input(two), SET, {
+      params: { 'DB-010': { minConsecutiveFailures: 2, minFailureMs: 2 * MIN } },
+    });
     expect(r.findings[0]?.summary).toBe(`O coletor ${C} falhou em 2 coletas seguidas.`);
     expect(r.findings[0]?.params.minConsecutiveFailures).toEqual({ value: 2, provisional: false });
   });
@@ -103,12 +133,44 @@ describe('DB-010 — falha de coleta', () => {
   it('um finding por coletor, com dedupKey estável', () => {
     const other = { collector: 'sqlserver.waits' };
     const r = run({
-      expectedCollectors: [...expected, { collector: 'sqlserver.waits', intervalMs: 5 * MIN }],
+      expectedCollectors: [...perMinute, { collector: 'sqlserver.waits', intervalMs: 5 * MIN }],
       series: [
-        series('db_collector_up', [0, 0, 0], { labels: lbl }),
+        series('db_collector_up', [0, 0, 0], { labels: lbl, ...step }),
         series('db_collector_up', [1], { labels: other }),
       ],
     });
     expect(r.findings.map((f) => f.dedupKey)).toEqual([`DB-010:inst-1:${C}`]);
+  });
+
+  describe('com a DB-001 ativa no banco', () => {
+    const failing = series('db_collector_up', [1, 0, 0, 0, 0], { labels: lbl, ...step });
+
+    it('não abre falha explícita quando a DB-001 disparou na mesma avaliação', () => {
+      const report = evaluate(
+        input({
+          expectedCollectors: perMinute,
+          series: [failing, series('db_up', [1, 0, 0, 0, 0], step)],
+        }),
+        { version: 1, rules: [db001, db010] },
+      );
+      expect(report.results.map((r) => r.status)).toEqual(['triggered', 'not_applicable']);
+      expect(report.results[1]).toMatchObject({
+        reason: 'falha de coleta em 1 coletor(es) atribuída à DB-001 (banco indisponível)',
+      });
+    });
+
+    it('não abre falha explícita quando há achado DB-001 aberto', () => {
+      const r = evaluate(input({ expectedCollectors: perMinute, series: [failing] }), SET, {
+        openFindings: [{ ruleId: 'DB-001', subject: 'instance' }],
+      }).results[0]!;
+      expect(r.status).toBe('not_applicable');
+    });
+
+    it('o silêncio continua abrindo achado', () => {
+      const r = evaluate(input({ expectedCollectors: perMinute, series: [] }), SET, {
+        openFindings: [{ ruleId: 'DB-001', subject: 'instance' }],
+      }).results[0]!;
+      expect(r.findings[0]?.severity).toBe('HIGH');
+    });
   });
 });

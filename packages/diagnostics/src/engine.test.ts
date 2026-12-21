@@ -132,10 +132,10 @@ describe('parâmetros e templates', () => {
 
 describe('registro de regras versionadas', () => {
   it('guarda várias versões e devolve a mais recente', () => {
-    const v2 = { ...db010, version: 2 };
+    const v2 = { ...db010, version: db010.version + 1 };
     const reg = new RuleRegistry([db010, v2]);
-    expect(reg.get('DB-010')?.version).toBe(2);
-    expect(reg.get('DB-010', 1)).toBe(db010);
+    expect(reg.get('DB-010')?.version).toBe(db010.version + 1);
+    expect(reg.get('DB-010', db010.version)).toBe(db010);
     expect(reg.latest()).toEqual([v2]);
     expect(() => reg.register(v2)).toThrow(RuleConfigError);
     expect(() => reg.register({ ...db010, version: 0 })).toThrow(RuleConfigError);

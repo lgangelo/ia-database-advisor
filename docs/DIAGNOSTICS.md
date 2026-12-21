@@ -25,7 +25,7 @@ EvaluationInput (instância, windowEnd, séries, coletores esperados)
        engine fora de `engines` ou capability ausente → not_applicable
        parâmetros = padrão da regra + sobreposição da chamada
        séries cortadas em [windowEnd − windowMs, windowEnd]
-       regra.evaluate → ok | insufficient_data | triggered (FindingDraft[])
+       regra.evaluate → ok | insufficient_data | not_applicable | triggered (FindingDraft[])
   → Finding: dedupKey, templates renderizados, evidências com ref E1..En, parâmetros usados
 ```
 
@@ -38,61 +38,94 @@ EvaluationInput (instância, windowEnd, séries, coletores esperados)
 
 ## 3. Regras implementadas
 
-Parâmetros marcados **provisório** não estão definidos no documento mestre: valem até o responsável decidir (pendência P-29) e podem ser trocados por chamada (`evaluate(…, { params: { 'DB-010': { … } } })`). O finding registra o valor usado e se ele era o padrão provisório.
+Limiares aprovados pelo responsável em D-18 ([DECISIONS.md](DECISIONS.md)), ajustados às boas práticas publicadas. A pesquisa completa, com links, está em [pesquisas/limiares-e-ciclo-de-vida.md](pesquisas/limiares-e-ciclo-de-vida.md) (§A). A coluna **Fonte** resume de onde veio cada valor. **Provisório** fica marcado só onde a pesquisa diz "convenção nossa", ou seja, valor sem fonte direta. O finding registra o valor usado e se ele era o padrão provisório. Qualquer parâmetro pode ser trocado por chamada (`evaluate(…, { params: { 'DB-010': { … } } })`).
 
-### DB-001 — Banco indisponível (v1) · dimensão: disponibilidade
+**Intervalo de coleta:** os buracos e pisos escalam com o intervalo. Ele é o maior intervalo configurado entre os coletores esperados do banco. Sem coletor esperado, vale a mediana dos espaços entre as amostras (`collectionIntervalMs`). O buraco máximo efetivo é `max(maxGapMs, 2 × intervalo)`.
 
-`db_up = 0` contínuo por pelo menos `minDownMs` (da primeira à última amostra em falha). Várias séries de `db_up` no mesmo instante: vale a pior. Um buraco maior que `maxGapMs` quebra o trecho. Vale o trecho mais longo da janela; o finding diz se a instância continuava caída na última coleta ou quando voltou. Severidade **CRITICAL** (provisório). Sem `db_up` na janela → `insufficient_data` (o silêncio é da DB-010).
+**Estado entre avaliações:** o worker passa ao engine os achados ainda não resolvidos do banco (`EvaluateOptions.openFindings`). As regras os consultam por `ctx.isOpen(assunto)` (histerese da DB-004) e `ctx.isActive(regra)` (supressão da DB-010). `isActive` também é verdadeiro quando a regra disparou na mesma avaliação, desde que venha antes no conjunto. Uma regra pode devolver `not_applicable` quando o sinal não informa nada naquele banco. Como `insufficient_data`, isso nunca resolve achado.
 
-| Parâmetro | Padrão | Provisório |
-|---|---|---|
-| `windowMs` | 15 min | sim |
-| `minDownMs` | 60 s | sim |
-| `maxGapMs` | 2 min | sim |
+### DB-001 — Banco indisponível (v2) · dimensão: disponibilidade
 
-Borda: exatamente `minDownMs` dispara.
+Dois sinais, cada um com o seu achado:
+1. **Queda** (assunto `instance`, **CRITICAL**): `db_up = 0` contínuo por pelo menos `minDownMs`, da primeira à última amostra em falha, e em pelo menos `minDownSamples` amostras. Várias séries de `db_up` no mesmo instante: vale a pior. Vale o trecho mais longo da janela. O finding diz se a instância continuava caída na última coleta ou quando voltou.
+2. **Oscilação** (assunto `flapping`, **HIGH**): `flapMinTransitions` ou mais transições disponível ↔ inacessível nos últimos `flapWindowMs`. Cada coleta boa zera o trecho de queda, então um banco que cai e volta a cada minuto nunca abriria o sinal 1. Ficou como segundo sinal da DB-001, e não como regra nova: é o mesmo problema (disponibilidade), com o mesmo `db_up`, e o catálogo de regras do documento mestre (DB-001..DB-010) não muda. Queda longa e oscilação podem aparecer juntas.
 
-### DB-002 — Sessões bloqueadas (v1) · dimensão: concorrência
+Sem `db_up` na janela → `insufficient_data` (o silêncio é da DB-010).
 
-Soma `db_blocked_sessions` de todos os bancos em cada instante e procura bloqueio contínuo (soma ≥ `minBlockedSessions`) por pelo menos `minDurationMs`. Vale o trecho mais longo. Severidade **MEDIUM**, ou **HIGH** se o pico do trecho chegar a `highBlockedSessions` (ambas provisórias). Evidências: a soma em cada coleta do trecho, a distribuição por banco no instante do pico e os limiares.
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 15 min | não | pesquisa A.1 (mantido) |
+| `minDownMs` | 60 s | não | `for: 1m` de awesome-prometheus-alerts, Percona PMM e postgres_exporter mixin |
+| `minDownSamples` | 2 | não | pesquisa A.1: piso de 2 amostras, para não depender só do intervalo |
+| `maxGapMs` | 2 min (efetivo: max(2 min, 2 × intervalo)) | não | pesquisa A.1 |
+| `flapWindowMs` | 10 min | não | `changes(up[10m]) >= 4` de awesome-prometheus-alerts |
+| `flapMinTransitions` | 4 | não | idem |
 
-| Parâmetro | Padrão | Provisório |
-|---|---|---|
-| `windowMs` | 15 min | sim |
-| `minBlockedSessions` | 1 | sim |
-| `minDurationMs` | 2 min | sim |
-| `highBlockedSessions` | 10 | sim |
-| `maxGapMs` | 3 min | sim |
+Severidades aprovadas em D-18: queda **CRITICAL** (consenso das fontes) e oscilação **HIGH**. As fontes usam critical para a oscilação; HIGH foi a escolha aprovada.
 
-Borda: exatamente `minDurationMs` dispara. A soma por instante pressupõe que os bancos da instância são coletados juntos (mesmo `collectedAt`).
+Bordas: exatamente `minDownMs` dispara. Uma amostra em falha não dispara nem com `minDownMs = 0`. 3 transições em 10 min não disparam e 4 disparam; transições anteriores aos últimos 10 min não contam.
 
-### DB-004 — Saturação de conexões (v1) · dimensão: capacidade
+### DB-002 — Sessões bloqueadas (v2) · dimensão: concorrência
 
-Uso = `db_connections_total` ÷ `db_connections_max`, com o limite mais recente informado até o instante de cada amostra (limite informado só depois não vale). Finding quando o uso fica ≥ `saturationRatio` por pelo menos `minDurationMs`. Severidade **HIGH**, ou **CRITICAL** se o pico chegar a `criticalRatio` (ambas provisórias). Evidências: uso em cada coleta do trecho, conexões abertas, limite usado e limiares. Sem uma das duas métricas, ou sem limite conhecido antes das amostras → `insufficient_data`.
+Soma `db_blocked_sessions` de todos os bancos em cada instante e procura bloqueio contínuo (soma ≥ `minBlockedSessions`) por pelo menos `minDurationMs`. Vale o trecho mais longo. A severidade é **MEDIUM**, ou **HIGH** quando ocorre um dos casos:
+- o trecho tem `highBlockedSessions` ou mais em `highMinSamples` coletas seguidas (um pico isolado não eleva);
+- o trecho dura `highDurationMs` ou mais.
 
-| Parâmetro | Padrão | Provisório |
-|---|---|---|
-| `windowMs` | 15 min | sim |
-| `saturationRatio` | 0,90 | sim |
-| `criticalRatio` | 0,98 | sim |
-| `minDurationMs` | 5 min | sim |
-| `maxGapMs` | 3 min | sim |
+Evidências: a soma em cada coleta do trecho (com o motivo do HIGH), a distribuição por banco no instante do pico e os limiares.
 
-Borda: exatamente 90% por exatamente 5 min dispara.
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 15 min | não | pesquisa A.2 (comporta o trecho de 10 min) |
+| `minBlockedSessions` | 1 | não | Zabbix MSSQL ("qualquer espera" por 5 min) |
+| `minDurationMs` | 5 min | não | Zabbix MSSQL e Oracle (5 min) |
+| `highBlockedSessions` | 10 | **sim** | convenção nossa: fica entre os 3 do Zabbix Oracle e os 50 do Datadog |
+| `highMinSamples` | 2 | **sim** | convenção nossa (sustentado, não pico) |
+| `highDurationMs` | 10 min | **sim** | convenção nossa, inspirada nos 600 s do Zabbix Oracle |
+| `maxGapMs` | 3 min (efetivo: max(3 min, 2 × intervalo)) | não | pesquisa A.2 |
 
-### DB-010 — Falha de coleta (v1) · dimensão: saúde operacional
+Bordas: exatamente 5 min dispara e 4 min não. Exatamente 10 min eleva e 9 min não. 10 sessões em uma coleta só não elevam; em 2 seguidas, elevam. A soma por instante pressupõe que os bancos da instância são coletados juntos (mesmo `collectedAt`). Limitação: `db_blocked_sessions` é uma foto por coleta, então 5 fotos seguidas podem ser bloqueios curtos e diferentes. A evolução prevista (v2 da pesquisa) é a métrica de maior espera.
+
+### DB-004 — Saturação de conexões (v2) · dimensão: capacidade
+
+Uso = `db_connections_total` ÷ `db_connections_max`, com o limite mais recente informado até o instante de cada amostra (limite informado só depois não vale).
+- **HIGH:** uso ≥ `saturationRatio` por pelo menos `minDurationMs`.
+- **CRITICAL:** uso ≥ `criticalRatio` por pelo menos `criticalMinDurationMs`, mesmo que o trecho acima de 85% seja mais curto que 5 min. Um pico de uma coleta só não conta.
+- **Histerese:** com achado aberto, a regra continua disparada enquanto a última coleta estiver em `resolveBelowRatio` ou mais. Só resolve abaixo de 80%.
+- **SQL Server sem limite** (`user connections = 0`): o agente envia `@@MAX_CONNECTIONS` (32.767) e a regra devolve `not_applicable`.
+
+Sem uma das duas métricas, ou sem limite conhecido antes das amostras → `insufficient_data`.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 15 min | não | pesquisa A.3 (mantido) |
+| `saturationRatio` | 0,85 | não | awesome-prometheus-alerts e Grafana oracledb-mixin (85%); consenso de 80–85% |
+| `minDurationMs` | 5 min | não | PMM, Zabbix e awesome Oracle (5 min) |
+| `criticalRatio` | 0,95 | **sim** | convenção nossa: margem de amostragem sobre o "100% do utilizável" do mercado |
+| `criticalMinDurationMs` | 1 min | não | `for: 1m` do crítico em awesome-prometheus-alerts |
+| `resolveBelowRatio` | 0,80 | não | recovery threshold do Datadog e histerese do Zabbix |
+| `maxGapMs` | 3 min (efetivo: max(3 min, 2 × intervalo)) | não | pesquisa A.3 |
+
+Bordas: exatamente 85% por exatamente 5 min dispara. 99% em uma coleta só não vira CRITICAL. Com achado aberto, 80% mantém e 79% resolve.
+
+**Denominador (limite utilizável):** hoje é `db_connections_max`. No PostgreSQL ele é o `max_connections` puro, e a aplicação já recebe erro antes, porque os slots reservados ficam de fora. A pesquisa recomenda `max_connections − superuser_reserved_connections − reserved_connections`. Quando o agente enviar o limite efetivo, a regra passa a usá-lo; a métrica entra no catálogo `packages/contracts` e no espelho `agent/.../collect/catalog.go`. Pendente: ver P-29.
+
+### DB-010 — Falha de coleta (v2) · dimensão: saúde operacional
 
 Por coletor (label reservado `collector`):
-1. **Silêncio:** coletor esperado (`expectedCollectors`) sem nenhuma amostra, de qualquer métrica, há mais de `intervalo × missedIntervals`. Severidade **HIGH** (provisório).
-2. **Falha explícita:** `db_collector_up = 0` em `minConsecutiveFailures` coletas seguidas. Severidade **MEDIUM** (provisório).
+1. **Silêncio** (**HIGH**): coletor esperado (`expectedCollectors`) sem nenhuma amostra, de qualquer métrica, há mais de `max(intervalo × missedIntervals, minSilenceMs)`.
+2. **Falha explícita** (**MEDIUM**): `db_collector_up = 0` em `minConsecutiveFailures` coletas seguidas e por pelo menos `minFailureMs`. O tempo conta da primeira à última coleta em falha, mais um intervalo, porque cada coleta cobre o seu intervalo: a 60 s, 3 falhas = 3 min. Esse sinal **não abre achado enquanto a DB-001 estiver ativa** no mesmo banco (disparada na avaliação ou com achado aberto): com o banco fora, a falha de coleta é consequência. Se a única falha encontrada for essa, a regra devolve `not_applicable`, que não resolve achado aberto.
 
-| Parâmetro | Padrão | Provisório |
-|---|---|---|
-| `windowMs` | 15 min | sim |
-| `missedIntervals` | 3 | sim |
-| `minConsecutiveFailures` | 3 | sim |
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 15 min | não | pesquisa A.4 (comporta o piso de 5 min) |
+| `missedIntervals` | 3 | não | padrão recorrente "vários intervalos sem dado" (Zabbix agente passivo: 3 min) |
+| `minSilenceMs` | 5 min | **sim** | convenção nossa, próxima do `nodata(…,5m)` do Zabbix Oracle |
+| `minConsecutiveFailures` | 3 | não | Zabbix Oracle (`#3`, 3 coletas) |
+| `minFailureMs` | 3 min | não | pesquisa A.4 (piso em tempo para coleta curta) |
 
-Borda: silêncio exatamente igual ao limite não dispara (precisa ser maior). Sem coletores esperados nem séries `db_collector_up` → `insufficient_data`.
+Severidades: silêncio **HIGH** (meio-termo entre o critical do Prometheus/PMM e o Average do Zabbix) e falha explícita **MEDIUM** (igual ao Redgate).
+
+Bordas: silêncio exatamente igual ao limite não dispara (precisa ser maior). Com coleta de 15 s, 3 falhas não bastam: são precisas 12 (3 min). Sem coletores esperados nem séries `db_collector_up` → `insufficient_data`.
 
 ## 4. Achados persistidos e ciclo de vida (E11-11)
 
@@ -108,7 +141,7 @@ Tabelas `findings` e `finding_evidences` (migration 0005, [DATABASE_MODEL.md](DA
 
 Status manual (API, permissão `findings.update`): ACKNOWLEDGED, SUPPRESSED e de volta a OPEN, com auditoria `finding.status_changed`. RESOLVED nunca é manual: se o problema voltar depois de resolvido, abre-se um achado novo.
 
-Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor), um coletor que volta ao normal só tem o achado resolvido quando a regra inteira devolve `ok` para o banco. É conservador: nunca resolve sem evidência, mas pode manter aberto por mais tempo.
+Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor; DB-001, queda e oscilação), um assunto que volta ao normal só tem o achado resolvido quando a regra inteira devolve `ok` para o banco. É conservador: nunca resolve sem evidência, mas pode manter aberto por mais tempo.
 
 ## 5. Avaliação no worker (T-80)
 
@@ -116,11 +149,14 @@ Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor
 agendador (a cada DIAGNOSTICS_INTERVAL_MS) → instances_due_for_evaluation() → job por banco (id = banco + janela)
   → DiagnosticsEvaluator: banco e coletores esperados (último heartbeat) sob RLS
   → MetricsQueryService.rawSeries (todas as métricas do catálogo, maior janela entre as regras)
-  → evaluate(DEFAULT_RULE_SET) → advisory lock do banco → planLifecycle → findings/finding_evidences
+  → advisory lock do banco → achados não resolvidos → evaluate(DEFAULT_RULE_SET, openFindings) → planLifecycle → findings/finding_evidences
 ```
 
 Variáveis do worker: `VICTORIAMETRICS_URL` (obrigatória para ligar), `DIAGNOSTICS_INTERVAL_MS` (60 s, provisório), `DIAGNOSTICS_INGEST_LAG_MS` (30 s, provisório), `DIAGNOSTICS_CONCURRENCY` (4). Teste de ponta a ponta com PostgreSQL real em `packages/diagnostics/src/evaluator.int.test.ts`; no ambiente completo, o passo de diagnósticos do `vm-test.sh`.
 
-## 6. Pendências para o responsável (P-29)
+## 6. Pendências (P-29 / D-18)
 
-Valores provisórios, severidades e janelas de cada regra (tabelas da §3), e a versão mínima de engine de cada regra (`minEngineVersion: null`, depende de P-27).
+Os limiares foram decididos em D-18. Ficam em aberto:
+- revisar os valores **provisórios** da §3 (convenção nossa) com os dados reais do piloto;
+- o denominador correto da DB-004 por engine, que depende do agente enviar o limite efetivo (§3, DB-004);
+- a versão mínima de engine de cada regra (`minEngineVersion: null`), que depende de P-27.
