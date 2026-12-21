@@ -72,7 +72,7 @@ Sprint 1 acima. Sprint 2:
 - E01-26 — MFA (TOTP) → **[APROVAR escopo — não está no documento mestre]**.
 
 ### Ajustes de interface do app (anotados para revisar)
-- UI-01 — Página Organizações: criar organização só aparece no fim da página, abaixo das encerradas → ação "Nova organização" no topo (botão no cabeçalho que abre o formulário) e lista de encerradas por último. Anotado pelo responsável em 2026-12-20.
+- UI-01 — Página Organizações: criar organização só aparece no fim da página, abaixo das encerradas → ação "Nova organização" no topo (botão no cabeçalho que abre o formulário) e lista de encerradas por último. Anotado pelo responsável em 2026-12-20. **Feito** (2026-12-21): botão no cabeçalho, formulário no topo (aberto direto sem organizações ou por `#nova`), encerradas por último.
 
 ### Épico 02 — Site comercial
 - E02-01 Design system base em `packages/ui` (tokens provisórios) → ⛔ identidade visual definitiva; usar tema neutro configurável.

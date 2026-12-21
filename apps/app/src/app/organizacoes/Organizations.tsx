@@ -20,6 +20,17 @@ export function Organizations() {
   const [busy, setBusy] = useState(false);
   const [closed, setClosed] = useState<ClosedOrganization[]>([]);
   const [reopenError, setReopenError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+
+  // "+ Nova organização" no seletor do menu aponta para /organizacoes#nova.
+  useEffect(() => {
+    const sync = () => {
+      if (window.location.hash === '#nova') setCreateOpen(true);
+    };
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -63,6 +74,9 @@ export function Organizations() {
   if (loadError) return <Notice kind="error">{loadError}</Notice>;
   if (!me) return <p className="loading">Carregando…</p>;
   const apiErr = createError instanceof ApiError ? createError : undefined;
+  // Sem nenhuma organização, criar é o próximo passo: o formulário fica sempre aberto.
+  const noOrgs = me.memberships.length === 0;
+  const showCreate = createOpen || noOrgs;
 
   return (
     <>
@@ -74,6 +88,17 @@ export function Organizations() {
             Empresas em que você participa. Cada uma tem seus membros e dados.
           </p>
         </div>
+        {!noOrgs && (
+          <button
+            type="button"
+            className={showCreate ? 'secondary' : undefined}
+            aria-expanded={showCreate}
+            aria-controls="nova"
+            onClick={() => setCreateOpen((v) => !v)}
+          >
+            {showCreate ? 'Fechar' : 'Nova organização'}
+          </button>
+        )}
       </div>
       {!me.user.emailVerified && (
         <Notice>
@@ -82,7 +107,31 @@ export function Organizations() {
         </Notice>
       )}
 
-      {me.memberships.length === 0 ? (
+      {showCreate && (
+        <section className="panel panel-accent" id="nova" aria-labelledby="nova-org">
+          <h2 id="nova-org">Nova organização</h2>
+          <form onSubmit={create} className="row" noValidate>
+            <Field
+              label="Nome da empresa"
+              name="name"
+              required
+              minLength={2}
+              autoFocus={!noOrgs}
+              error={apiErr?.fieldError('name')}
+            />
+            <div className="field">
+              <button type="submit" disabled={busy || !me.user.emailVerified}>
+                {busy ? 'Criando…' : 'Criar organização'}
+              </button>
+            </div>
+          </form>
+          {createError && !apiErr?.fieldError('name') && (
+            <Notice kind="error">{errorMessage(createError)}</Notice>
+          )}
+        </section>
+      )}
+
+      {noOrgs ? (
         <p className="muted empty">
           Você ainda não participa de nenhuma organização. Crie uma ou peça um convite.
         </p>
@@ -149,27 +198,6 @@ export function Organizations() {
           </div>
         </section>
       )}
-
-      <section className="panel" id="nova" aria-labelledby="nova-org">
-        <h2 id="nova-org">Nova organização</h2>
-        <form onSubmit={create} className="row" noValidate>
-          <Field
-            label="Nome da empresa"
-            name="name"
-            required
-            minLength={2}
-            error={apiErr?.fieldError('name')}
-          />
-          <div className="field">
-            <button type="submit" disabled={busy || !me.user.emailVerified}>
-              {busy ? 'Criando…' : 'Criar organização'}
-            </button>
-          </div>
-        </form>
-        {createError && !apiErr?.fieldError('name') && (
-          <Notice kind="error">{errorMessage(createError)}</Notice>
-        )}
-      </section>
     </>
   );
 }
