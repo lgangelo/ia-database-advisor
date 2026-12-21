@@ -22,6 +22,13 @@ describe('/api/v1/orgs/:orgId/instances — sem sessão (E10-03)', () => {
     }
   });
 
+  it('onboarding e painel global exigem autenticação (401 problem+json)', async () => {
+    for (const path of ['/onboarding', '/dashboard', '/dashboard?range=1h']) {
+      const res = await http().get(`/api/v1/orgs/${ORG}${path}`).expect(401);
+      expect(res.headers['content-type']).toContain('application/problem+json');
+    }
+  });
+
   it('nenhuma rota de métricas do VictoriaMetrics é exposta pela API', async () => {
     for (const path of ['/api/v1/export', '/api/v1/query', '/api/v1/query_range']) {
       await http().get(path).expect(404);

@@ -25,6 +25,7 @@
     "@advisor/instances": "workspace:*",
     "@advisor/monitoring": "workspace:*",
     "@advisor/notifications": "workspace:*",
+    "@advisor/onboarding": "workspace:*",
     "@advisor/organizations": "workspace:*",
     "@advisor/telemetry": "workspace:*",
     "@nestjs/common": "^12.7.3",

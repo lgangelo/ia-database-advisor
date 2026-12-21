@@ -130,11 +130,11 @@ Sprint 1 acima. Sprint 2:
 - **Checkout de produção desligado por flag até E04–E06 validados.**
 
 ### Épico 08 — Onboarding
-- E08-01 Checklist derivado de estado real (não marcado à mão) → "agente registrado" ≠ concluído; conclusão = primeira coleta válida.
-- E08-02 Seleção de engine + instruções por engine (permissões mínimas por engine/versão) → ⛔ versões mínimas.
+- E08-01 Checklist derivado de estado real (não marcado à mão) → "agente registrado" ≠ concluído; conclusão = primeira coleta válida. Código pronto (T-106), Aguardando VM.
+- E08-02 Seleção de engine + instruções por engine (permissões mínimas por engine/versão) → versões da D-17. Código pronto (T-106), Aguardando VM.
 - E08-03 Geração de enrollment token pela UI → reutiliza endpoint de agentes.
-- E08-04 Status ao vivo (agente, conexão, erros de permissão, última coleta).
-- E08-05 Retomada de fluxo interrompido.
+- E08-04 Status ao vivo (agente, conexão, erros de permissão, última coleta). Código pronto (T-106), Aguardando VM.
+- E08-05 Retomada de fluxo interrompido. Código pronto (T-106), Aguardando VM.
 
 ### Épico 09 — Agent Gateway e agente Go
 - E09-01 Schemas JSON do agente + geração TS/Go + fixtures compartilhadas.
@@ -166,7 +166,7 @@ Sprint 1 acima. Sprint 2:
 - E10-01 Catálogo de métricas normalizadas (nome, tipo, unidade, labels permitidos, engines). ✔ código pronto (T-50).
 - E10-02 `MetricsQueryService` com escopo de tenant → teste de isolamento no VM. Código pronto (T-57), ✔ validado na VM (a539751).
 - E10-03 Dashboard por instância (sessões, locks, waits, capacidade, coletores, cobertura). Código pronto (T-97), Aguardando VM.
-- E10-04 Dashboard global.
+- E10-04 Dashboard global. Código pronto (T-106), Aguardando VM.
 - E10-05 Retenção e agregação (vmalert → VM de longa retenção) → ⛔ política por plano.
 - E10-06 Widgets padronizados (número com tendência, série temporal, top N, mapa de calor de waits, lista de achados) lendo só do `MetricsQueryService` → todo widget respeita tenant, intervalo e permissão; nenhum lê o VictoriaMetrics direto do navegador. Código pronto (T-97), Aguardando VM; a grade personalizável fica no E10-08.
 - E10-07 Painéis prontos por papel (DBA, desenvolvedor, gestor) montados com os mesmos widgets → legíveis sem configuração.
@@ -321,6 +321,9 @@ Regras, achados persistidos, worker, API e página validados na VM em a539751 (`
 | E10-03 Dashboard por banco (API) | código pronto, Aguardando VM | `GET /orgs/:orgId/instances`, `/instances/:id` e `/instances/:id/dashboard?range=15m\|1h\|6h\|24h` (`apps/api/src/instances/`), dados só pelo `MetricsQueryService` (T-97); agregação em `packages/telemetry/src/dashboard.ts` com 11 testes (intervalos, gauge, contador com reinício, sem dado → nulo, SQL Server com limite 0, isolamento, 503); 3 rotas novas na suíte de isolamento e um bloco do dashboard (4 papéis com 200, banco de outra organização 404, nenhum seletor enviado, intervalo inválido 400) |
 | E10-06 Widgets padronizados e página do banco | código pronto, Aguardando VM | `apps/app/src/components/widgets/` (número com tendência, série temporal, top N, mapa de calor de waits, lista de achados) com Apache ECharts 6 (D-19) e `apps/app/src/app/orgs/[orgId]/servidores/bancos/[instanceId]/`; lista "Bancos monitorados" em Servidores; estado vazio honesto sem telemetria; 12 testes em `apps/app/src/dashboard.test.tsx` |
 | Passo do vm-test.sh: dashboard com telemetria real | Aguardando VM | `dashboard_flow`: sessões, conexões e `db_connections_usable_max`, waits (contador) e `db_collector_up` pelo gateway assinado → API do dashboard (7 sessões, uso 40%, Lock 6000 ms, coletor com falha); banco de outra organização → 404, sem sessão → 401, intervalo inválido → 400 |
+| E08-01/02/04/05 Onboarding | código pronto, Aguardando VM | `packages/onboarding` (estado derivado, status ao vivo; 12 testes), migration `0009` (primeira e última coleta válida gravadas pela ingestão; 2 testes novos), `GET /orgs/:orgId/onboarding`, tela `/orgs/[orgId]/primeiros-passos` (checklist, cadastro do banco, GRANT e comandos por versão da D-17, status ao vivo) e passo 3 da Visão geral; versões e GRANTs conferidos contra `agent/scripts/grants` (4 testes em `contracts`) |
+| E10-04 Painel global | código pronto, Aguardando VM | `GlobalDashboardService` em `packages/telemetry` (3 testes), `FindingsService.countsByInstance`, `GET /orgs/:orgId/dashboard?range=15m\|1h\|6h\|24h`, tela `/orgs/[orgId]/painel`; 2 rotas novas na suíte de isolamento e 2 casos (painel e onboarding só da própria organização) |
+| Passo do vm-test.sh: onboarding e painel global | Aguardando VM | `onboarding_global_flow`: onboarding concluído pela coleta do `dashboard_flow`, `PERMISSION_DENIED` e `PERMISSION_NOT_GRANTED` vindos do heartbeat, organização nova retomando em "cadastrar o servidor" e depois "instalar o agente" (pré-cadastro não conclui), painel global com banco no ar, 7 sessões, 40% de conexões e achado aberto; outra organização vazia; sem sessão → 401 |
 
 ## 8. Status da Sprint 3
 

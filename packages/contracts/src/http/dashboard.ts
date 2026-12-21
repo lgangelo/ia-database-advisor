@@ -119,6 +119,62 @@ export const instanceDashboardSchema = z.object({
 });
 export type InstanceDashboard = z.infer<typeof instanceDashboardSchema>;
 
+// ---------------------------------------------------------------------------------------------
+// Painel global (E10-04): todos os bancos da organização, pelos mesmos números do painel do banco.
+// ---------------------------------------------------------------------------------------------
+
+export const globalDashboardQuerySchema = z.object({
+  range: dashboardRangeSchema.default('15m'),
+});
+export type GlobalDashboardQuery = z.infer<typeof globalDashboardQuerySchema>;
+
+export const severityCountsSchema = z.object({
+  CRITICAL: z.number().int(),
+  HIGH: z.number().int(),
+  MEDIUM: z.number().int(),
+  LOW: z.number().int(),
+  INFO: z.number().int(),
+});
+export type SeverityCounts = z.infer<typeof severityCountsSchema>;
+
+/** up/down = último db_up na janela; no_data = sem amostra; unknown = métricas indisponíveis. */
+export const instanceHealthSchema = z.enum(['up', 'down', 'no_data', 'unknown']);
+export type InstanceHealth = z.infer<typeof instanceHealthSchema>;
+
+export const globalDashboardInstanceSchema = z.object({
+  instance: databaseInstanceSchema,
+  health: instanceHealthSchema,
+  hasData: z.boolean(),
+  lastSampleAt: z.string().nullable(),
+  stats: z.object({
+    activeSessions: dashboardStatSchema,
+    blockedSessions: dashboardStatSchema,
+    connections: dashboardStatSchema,
+    connectionsUsableMax: dashboardStatSchema,
+    connectionUsage: dashboardStatSchema,
+    cpuUsage: dashboardStatSchema,
+  }),
+  /** Coletores cuja última coleta falhou (db_collector_up = 0). */
+  collectorsFailing: z.number().int(),
+  findings: z.object({ open: z.number().int(), bySeverity: severityCountsSchema }),
+});
+export type GlobalDashboardInstance = z.infer<typeof globalDashboardInstanceSchema>;
+
+export const globalDashboardSchema = z.object({
+  range: dashboardRangeSchema,
+  generatedAt: z.string(),
+  /** false = o VictoriaMetrics não respondeu para algum banco (os achados continuam valendo). */
+  metricsAvailable: z.boolean(),
+  totals: z.object({
+    instances: z.number().int(),
+    byHealth: z.record(instanceHealthSchema, z.number().int()),
+    findingsOpen: z.number().int(),
+    findingsBySeverity: severityCountsSchema,
+  }),
+  instances: z.array(globalDashboardInstanceSchema),
+});
+export type GlobalDashboard = z.infer<typeof globalDashboardSchema>;
+
 export const listInstancesResponseSchema = z.object({
   items: z.array(databaseInstanceSchema),
 });

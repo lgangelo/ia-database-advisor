@@ -338,3 +338,10 @@ navegador ──/api/v1/orgs/:org/instances/:id/dashboard──▶ api (TenantGu
 - O app (`/orgs/[orgId]/servidores/bancos/[instanceId]`) busca o dashboard e os achados abertos do banco a cada 30 s. Os widgets ficam em `apps/app/src/components/widgets/` e a montagem das opções dos gráficos em `apps/app/src/lib/dashboard.ts`, sem navegador nos testes.
 - Gráficos: Apache ECharts (D-19), importado por módulos dentro de `useEffect`, cores lidas das variáveis CSS do tema (D-13). Top N e listas são HTML, legíveis por leitor de tela; cada gráfico tem um resumo em texto.
 - Sem telemetria na janela, a página mostra um estado vazio que explica o que falta, sem números inventados.
+
+## 12. Onboarding e painel global (E08, E10-04)
+
+- `packages/onboarding` (só leitura): `deriveOnboarding` calcula o checklist a partir de agentes, bancos e da primeira coleta válida; `liveStatus` lê o último heartbeat do agente de cada banco. Nada é gravado pelo usuário.
+- A ingestão (`packages/telemetry`) grava `first_collection_at`/`last_collection_at` do banco quando um `db_up = 1` é gravado no VictoriaMetrics (T-106).
+- O painel global (`GlobalDashboardService`) usa `InstanceDashboardService.build` para cada banco listado sob RLS, com até 4 consultas simultâneas, e junta `FindingsService.countsByInstance` (injetado pela API, sem dependência entre pacotes).
+- Telas: `/orgs/[orgId]/primeiros-passos` (checklist, ação do passo atual, GRANT por versão e status ao vivo, atualização a cada 10 s) e `/orgs/[orgId]/painel` (a cada 30 s). A Visão geral mostra o mesmo progresso.

@@ -1,0 +1,25 @@
+{
+  "name": "@advisor/onboarding",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Onboarding derivado do estado real: agentes, bancos, heartbeat e primeira coleta válida.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\""
+  },
+  "dependencies": {
+    "@advisor/contracts": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "@advisor/database": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

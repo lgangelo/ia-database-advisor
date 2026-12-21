@@ -730,6 +730,61 @@ dashboard_flow() {
   [[ "$code" == 400 ]] || { echo "intervalo inválido → $code (esperado 400)"; return 1; }
   echo "banco de outra organização → 404; sem sessão → 401; intervalo inválido → 400"
 }
+onboarding_global_flow() {
+  # E08 e E10-04, depois do dashboard_flow (que gravou db_up = 1 no banco do agent_flow):
+  # onboarding derivado do estado real (pré-cadastro não conclui; primeira coleta válida conclui),
+  # status ao vivo com erro de permissão e cobertura parcial vindos do heartbeat, e painel global
+  # com estado, capacidade e achados. Isolamento: outra organização não vê nada disso.
+  af_context || return 1
+  local base="${AF[0]}" origin="${AF[1]}" port="${AF[2]}" host="${AF[3]}" jar="${AF[4]}" csrf="${AF[5]}"
+  local org="${AF[6]}" agent="${AF[7]}" inst="${AF[8]}" secret="${AF[9]}" bodyfile="${AF[10]}" out="${AF[11]}"
+  local c=(curl -fsS --resolve "app.localhost:${port}:${host}" -b "$jar" -c "$jar" -H 'Content-Type: application/json')
+  local w=("${c[@]}" -H "X-CSRF-Token: $csrf")
+  json() { grep -o "\"$1\":\"[^\"]*\"" | head -n1 | cut -d'"' -f4; }
+  local now r o
+  now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  # Heartbeat com o estado real dos coletores: conexão ok, falta de GRANT e cobertura parcial.
+  local cols='{"id":"postgresql.sessions","instanceRef":"'"$inst"'","state":"ok","lastSuccessAt":"'"$now"'","lastError":null},{"id":"postgresql.statements","instanceRef":"'"$inst"'","state":"error","lastSuccessAt":null,"lastError":{"code":"PERMISSION_DENIED","message":"sem pg_monitor"}},{"id":"postgresql.table_stats","instanceRef":"'"$inst"'","state":"disabled","lastSuccessAt":null,"lastError":{"code":"PERMISSION_NOT_GRANTED","message":"cobertura parcial"}}'
+  r="$(agent_req POST /agent/v1/heartbeat '{"schemaVersion":1,"agentVersion":"0.0.0-vm","hostname":"vm-test","uptimeSeconds":60,"configVersion":null,"buffer":{"bytes":0,"oldestAt":null,"droppedBatches":0},"collectors":['"$cols"']}')"
+  [[ "$r" == 200* ]] || { echo "heartbeat com coletores: $r"; return 1; }
+
+  o="$("${c[@]}" "$base/orgs/$org/onboarding")" || return 1
+  local expect
+  for expect in '"completed":true' '"current":null' '"key":"first_collection","done":true' \
+    "\"id\":\"$inst\"" '"connection":{"state":"ok"' '"code":"PERMISSION_DENIED"' '"code":"PERMISSION_NOT_GRANTED"'; do
+    [[ "$o" == *"$expect"* ]] || { echo "onboarding sem $expect: ${o:0:800}"; return 1; }
+  done
+  [[ "$o" == *'"firstCollectionAt":"'* ]] || { echo "primeira coleta válida não registrada: ${o:0:800}"; return 1; }
+  echo "onboarding concluído pela primeira coleta válida; status ao vivo com PERMISSION_DENIED e cobertura parcial"
+
+  # Organização nova: começa no cadastro do servidor; o pré-cadastro não conclui.
+  local org2 a2
+  org2="$("${w[@]}" -X POST "$base/orgs" -d '{"name":"Empresa Onboarding VM"}' | json id)"
+  [[ -n "$org2" ]] || { echo "falha ao criar organização"; return 1; }
+  o="$("${c[@]}" "$base/orgs/$org2/onboarding")" || return 1
+  [[ "$o" == *'"current":"server_registered"'* && "$o" == *'"completed":false'* ]] || { echo "org nova: ${o:0:400}"; return 1; }
+  a2="$("${w[@]}" -X POST "$base/orgs/$org2/agents" -d '{"name":"Servidor Onboarding","os":"linux"}' | json id)"
+  [[ -n "$a2" ]] || { echo "falha no pré-cadastro"; return 1; }
+  o="$("${c[@]}" "$base/orgs/$org2/onboarding")" || return 1
+  [[ "$o" == *'"current":"agent_installed"'* && "$o" == *'"completed":false'* ]] ||
+    { echo "pré-cadastro não deveria concluir: ${o:0:400}"; return 1; }
+  [[ "$o" != *"$inst"* ]] || { echo "onboarding de outra organização mostrou o banco $inst"; return 1; }
+  echo "organização nova retoma em 'cadastrar o servidor' e, após o pré-cadastro, em 'instalar o agente' (não concluído)"
+
+  # Painel global da organização do agente: estado, capacidade e achados.
+  local g; g="$("${c[@]}" "$base/orgs/$org/dashboard?range=15m")" || return 1
+  for expect in "\"id\":\"$inst\"" '"health":"up"' '"activeSessions":{"current":7,' \
+    '"connectionUsage":{"current":0.4,' '"metricsAvailable":true'; do
+    [[ "$g" == *"$expect"* ]] || { echo "painel global sem $expect: ${g:0:800}"; return 1; }
+  done
+  [[ "$g" =~ \"findingsOpen\":[1-9] ]] || { echo "painel global sem o achado aberto (DB-001): ${g:0:400}"; return 1; }
+  g="$("${c[@]}" "$base/orgs/$org2/dashboard")" || return 1
+  [[ "$g" == *'"instances":[]'* ]] || { echo "painel global de outra organização vazou: ${g:0:400}"; return 1; }
+  local code; code="$(curl -sS -o "$out" -w '%{http_code}' --resolve "app.localhost:${port}:${host}" \
+    "$base/orgs/$org/dashboard")"
+  [[ "$code" == 401 ]] || { echo "painel global sem sessão → $code (esperado 401)"; return 1; }
+  echo "painel global: banco no ar, 7 sessões, uso de conexões 40%, achado aberto; outra organização vazia; sem sessão → 401"
+}
 agent_revoke() {
   af_context || return 1
   local base="${AF[0]}" origin="${AF[1]}" port="${AF[2]}" host="${AF[3]}" jar="${AF[4]}" csrf="${AF[5]}"
@@ -1191,6 +1246,7 @@ step "fluxo ponta a ponta: cadastro → e-mail → login → organização → m
 step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics" agent_flow
 step "diagnósticos: telemetria db_up = 0 → worker → achado DB-001 com evidências na API → reconhecer" diagnostics_flow
 step "dashboard por banco (E10-03): telemetria real → VictoriaMetrics → API do dashboard; isolamento entre organizações" dashboard_flow
+step "onboarding (E08) e painel global (E10-04): estado derivado, status ao vivo, primeira coleta válida, isolamento" onboarding_global_flow
 step "agent gateway: revogação (credencial recusada na hora, ausente dos logs)" agent_revoke
 step "expurgo D-12: séries de uma organização apagadas do VictoriaMetrics (delete_series)" vm_delete_series
 step "agente Go real: enroll → heartbeat → config → telemetria do buffer → VictoriaMetrics → SIGTERM (contêiner ${GO_IMAGE})" agent_go_e2e

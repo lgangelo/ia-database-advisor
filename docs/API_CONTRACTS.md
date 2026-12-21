@@ -102,6 +102,15 @@ Schemas em `packages/contracts/src/http/dashboard.ts`. Ver: `org.read` (owner, a
 | `GET /orgs/:orgId/instances/:instanceId` | org.read | `DatabaseInstance` |
 | `GET /orgs/:orgId/instances/:instanceId/dashboard` | org.read; 60 req/min por IP | query `range` = `15m`, `1h` (padrão), `6h` ou `24h` (outro valor → `400 VALIDATION_FAILED`) → `InstanceDashboard`: 60 intervalos (`range.stepMs`), `hasData`, disponibilidade, números com tendência (`current`, `first`, `null` sem amostra), séries de sessões e conexões (`[ms, valor\|null][]`), waits (mapa de calor em ms/s e top 5), maiores bancos, coletores e cobertura do catálogo. VictoriaMetrics fora → `503 METRICS_UNAVAILABLE` |
 
+### 1.2.3 Onboarding e painel global (E08, E10-04)
+
+Schemas em `packages/contracts/src/http/onboarding.ts` e `dashboard.ts`. Ver: `org.read`. Outra organização → `404`.
+
+| Rota | Quem | Contrato |
+|---|---|---|
+| `GET /orgs/:orgId/onboarding` | org.read | `OnboardingResponse`: `steps[]` (`organization`, `server_registered`, `agent_installed`, `agent_online`, `instance_added`, `first_collection`; cada um `{ key, done, at }`), `current` (primeiro não cumprido; `null` quando concluído), `completed` só com a primeira coleta válida, `agents[]` e `instances[]` com status ao vivo (`connection`, `permissionErrors`, `partialCoverage`, `firstCollectionAt`, `lastCollectionAt`) |
+| `GET /orgs/:orgId/dashboard` | org.read; 60 req/min por IP | query `range` (`15m` padrão, `1h`, `6h`, `24h`) → `GlobalDashboard`: um item por banco (`health` = `up`/`down`/`no_data`/`unknown`, números com tendência, coletores com falha, achados não resolvidos por severidade) e `totals`; `metricsAvailable: false` quando o VictoriaMetrics não respondeu (não é 503) |
+
 ### 1.3 Mapeamento das rotas do documento mestre (§19) para o padrão proposto
 
 | Documento mestre | Proposto |

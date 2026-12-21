@@ -7,6 +7,7 @@ import {
   counterIncreaseBuckets,
   DASHBOARD_QUERY_MAX_RANGE_MS,
   gaugeBuckets,
+  GlobalDashboardService,
   InstanceDashboardService,
   makeBuckets,
   MemoryMetricsReader,
@@ -273,5 +274,98 @@ describe('InstanceDashboardService', () => {
       kind: 'unavailable',
       code: 'METRICS_UNAVAILABLE',
     });
+  });
+});
+
+describe('GlobalDashboardService (E10-04)', () => {
+  const INST_A2 = '0193f6a0-1111-7222-8333-0000000000a2';
+  const owner: Record<string, string> = { [INST_A]: ORG_A, [INST_A2]: ORG_A, [INST_B]: ORG_B };
+  const byOrg: Record<string, DatabaseInstance[]> = {
+    [ORG_A]: [instance(INST_A), instance(INST_A2)],
+    [ORG_B]: [instance(INST_B)],
+  };
+
+  function setup(reader: MemoryMetricsReader) {
+    const clock = new FixedClock(new Date(NOW).toISOString());
+    const dashboard = new InstanceDashboardService({
+      instances: { get: async () => instance(INST_A) },
+      metrics: new MetricsQueryService({
+        pool: fakePool(owner),
+        reader,
+        maxRangeMs: DASHBOARD_QUERY_MAX_RANGE_MS,
+      }),
+      clock,
+    });
+    const findingsCalls: string[] = [];
+    const service = new GlobalDashboardService({
+      instances: { listForOrg: async (orgId) => byOrg[orgId] ?? [] },
+      dashboard,
+      clock,
+      findingsByInstance: async (orgId) => {
+        findingsCalls.push(orgId);
+        return new Map(
+          orgId === ORG_A
+            ? [
+                [
+                  INST_A,
+                  { open: 2, bySeverity: { CRITICAL: 1, HIGH: 1, MEDIUM: 0, LOW: 0, INFO: 0 } },
+                ],
+              ]
+            : [],
+        );
+      },
+    });
+    return { service, findingsCalls };
+  }
+
+  it('todos os bancos da organização, com estado, capacidade e achados; nada da outra', async () => {
+    const reader = new MemoryMetricsReader([
+      line(ORG_A, INST_A, 'db_up', NOW - 60_000, 1),
+      line(ORG_A, INST_A, 'db_connections_total', NOW - 60_000, 30),
+      line(ORG_A, INST_A, 'db_connections_usable_max', NOW - 60_000, 120),
+      line(ORG_B, INST_B, 'db_up', NOW - 60_000, 0),
+    ]);
+    const { service, findingsCalls } = setup(reader);
+    const g = await service.get(ORG_A, '15m');
+    expect(findingsCalls).toEqual([ORG_A]);
+    expect(g.instances.map((r) => r.instance.id)).toEqual([INST_A, INST_A2]);
+    const a = g.instances[0]!;
+    expect(a.health).toBe('up');
+    expect(a.stats.connectionUsage.current).toBe(0.25);
+    expect(a.findings.open).toBe(2);
+    expect(g.instances[1]!.health).toBe('no_data');
+    expect(g.instances[1]!.findings.open).toBe(0);
+    expect(g.totals).toEqual({
+      instances: 2,
+      byHealth: { up: 1, down: 0, no_data: 1, unknown: 0 },
+      findingsOpen: 2,
+      findingsBySeverity: { CRITICAL: 1, HIGH: 1, MEDIUM: 0, LOW: 0, INFO: 0 },
+    });
+    expect(g.metricsAvailable).toBe(true);
+    expect(g.generatedAt).toBe(new Date(NOW).toISOString());
+    // Cada consulta ao VictoriaMetrics levou o escopo da organização A.
+    expect(reader.selectors.length).toBeGreaterThan(0);
+    for (const s of reader.selectors) expect(s).toContain(`organization_id="${ORG_A}"`);
+  });
+
+  it('VictoriaMetrics fora: bancos como "unknown", achados mantidos, sem 503', async () => {
+    const { service } = setup({
+      exportRaw: async () => {
+        throw new Error('ECONNREFUSED');
+      },
+      selectors: [],
+    } as unknown as MemoryMetricsReader);
+    const g = await service.get(ORG_A, '1h');
+    expect(g.metricsAvailable).toBe(false);
+    expect(g.instances.every((r) => r.health === 'unknown')).toBe(true);
+    expect(g.instances[0]!.stats.activeSessions.current).toBeNull();
+    expect(g.totals.findingsOpen).toBe(2);
+  });
+
+  it('organização sem bancos: lista vazia', async () => {
+    const { service } = setup(new MemoryMetricsReader([]));
+    const g = await service.get('0193f6c2-0000-7000-8000-0000000000cc', '15m');
+    expect(g.instances).toEqual([]);
+    expect(g.totals.instances).toBe(0);
   });
 });

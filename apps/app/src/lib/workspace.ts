@@ -17,7 +17,14 @@ export function pickCurrentOrg(me: MeResponse, preferredId?: string | null): Mem
 }
 
 export type NavKey =
-  'visao-geral' | 'servidores' | 'diagnosticos' | 'membros' | 'atividade' | 'configuracoes';
+  | 'visao-geral'
+  | 'primeiros-passos'
+  | 'painel'
+  | 'servidores'
+  | 'diagnosticos'
+  | 'membros'
+  | 'atividade'
+  | 'configuracoes';
 
 export interface NavItem {
   key: NavKey;
@@ -31,6 +38,8 @@ export function orgNav(orgId: string, role: Role): NavItem[] {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   const items: NavItem[] = [
     { key: 'visao-geral', label: 'Visão geral', href: base },
+    { key: 'primeiros-passos', label: 'Primeiros passos', href: `${base}/primeiros-passos` },
+    { key: 'painel', label: 'Painel', href: `${base}/painel` },
     { key: 'servidores', label: 'Servidores e agentes', href: `${base}/servidores` },
     { key: 'diagnosticos', label: 'Diagnósticos', href: `${base}/diagnosticos` },
     { key: 'membros', label: 'Membros', href: `${base}/membros` },
@@ -47,7 +56,15 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   if (pathname === base || pathname === `${base}/`) return 'visao-geral';
   const rest = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1).split('/')[0] : '';
-  const keys: NavKey[] = ['servidores', 'diagnosticos', 'membros', 'atividade', 'configuracoes'];
+  const keys: NavKey[] = [
+    'primeiros-passos',
+    'painel',
+    'servidores',
+    'diagnosticos',
+    'membros',
+    'atividade',
+    'configuracoes',
+  ];
   return (keys as string[]).includes(rest ?? '') ? (rest as NavKey) : null;
 }
 

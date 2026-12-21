@@ -152,6 +152,8 @@ describe('isolamento entre organizações', () => {
     ],
     // E10-03 — bancos e dashboard.
     ['get', `/api/v1/orgs/${orgId}/instances`],
+    ['get', `/api/v1/orgs/${orgId}/onboarding`],
+    ['get', `/api/v1/orgs/${orgId}/dashboard`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/dashboard`],
   ];
@@ -455,6 +457,52 @@ describe('dashboard por banco (E10-03)', () => {
       .get(`/api/v1/orgs/${orgA}/instances/${instA}/dashboard?range=30d`)
       .set(headers(ownerA))
       .expect(400);
+  });
+
+  it('painel global (E10-04): só os bancos e achados da própria organização', async () => {
+    const instA = await seedInstance(orgA, ownerA.userId);
+    const instB = await seedInstance(orgB, ownerB.userId);
+    metricsReader.lines.push(
+      sample(orgA, instA, 'db_up', 1),
+      sample(orgA, instA, 'db_active_sessions', 5),
+      sample(orgB, instB, 'db_up', 0),
+    );
+    const before = metricsReader.selectors.length;
+    for (const s of [ownerA, adminA, memberA, viewerA]) {
+      const g = await http().get(`/api/v1/orgs/${orgA}/dashboard`).set(headers(s)).expect(200);
+      const ids = g.body.instances.map((r: { instance: { id: string } }) => r.instance.id);
+      expect(ids).toContain(instA);
+      expect(ids).not.toContain(instB);
+      const a = g.body.instances.find((r: { instance: { id: string } }) => r.instance.id === instA);
+      expect(a.health).toBe('up');
+      expect(a.stats.activeSessions.current).toBe(5);
+    }
+    // Toda consulta do painel global de A levou o escopo de A.
+    for (const x of metricsReader.selectors.slice(before)) {
+      expect(x).toContain(`organization_id="${orgA}"`);
+    }
+    await http().get(`/api/v1/orgs/${orgA}/dashboard?range=30d`).set(headers(ownerA)).expect(400);
+  });
+
+  it('onboarding (E08): derivado do estado real e isolado por organização', async () => {
+    const instA = await seedInstance(orgA, ownerA.userId);
+    const instB = await seedInstance(orgB, ownerB.userId);
+    // Coleta válida de B marcada direto (como a ingestão faria): não pode aparecer para A.
+    await withTenant(appPool, { orgId: orgB, userId: ownerB.userId }, ({ client }) =>
+      client.query(
+        'UPDATE database_instances SET first_collection_at = now(), last_collection_at = now() WHERE id = $1',
+        [instB],
+      ),
+    );
+    const o = await http().get(`/api/v1/orgs/${orgA}/onboarding`).set(headers(viewerA)).expect(200);
+    const ids = o.body.instances.map((r: { instance: { id: string } }) => r.instance.id);
+    expect(ids).toContain(instA);
+    expect(ids).not.toContain(instB);
+    const a = o.body.instances.find((r: { instance: { id: string } }) => r.instance.id === instA);
+    expect(a.firstCollectionAt).toBeNull();
+    const ob = await http().get(`/api/v1/orgs/${orgB}/onboarding`).set(headers(ownerB)).expect(200);
+    expect(ob.body.completed).toBe(true);
+    expect(ob.body.current).toBeNull();
   });
 });
 

@@ -1764,3 +1764,41 @@ button.text-link:hover:not(:disabled) {
 .dot-fail {
   background: var(--color-danger);
 }
+
+/* Primeiros passos (E08) e painel global (E10-04) */
+.checklist .is-current .check {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+.checklist .is-current strong {
+  color: var(--color-accent);
+}
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.text-danger {
+  color: var(--color-danger);
+}
+.panel-pad {
+  padding: 1rem 1.25rem 0;
+}
+.grant-steps {
+  border-top: 1px solid var(--color-border);
+  padding-top: 1rem;
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.grant-steps h3 {
+  margin: 0;
+}
+.command-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.5rem;
+}

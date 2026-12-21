@@ -16,6 +16,7 @@ import {
   type CounterStore,
   DASHBOARD_QUERY_MAX_RANGE_MS,
   IngestionService,
+  GlobalDashboardService,
   InstanceDashboardService,
   MemoryCounterStore,
   MemorySeriesLimiter,
@@ -29,6 +30,7 @@ import {
 import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
 import { FindingsService } from '@advisor/diagnostics';
+import { OnboardingService } from '@advisor/onboarding';
 import type { HttpMetrics } from '@advisor/monitoring';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
@@ -45,6 +47,7 @@ import {
 import { AgentsController } from './agents/agents.controller';
 import { FindingsController } from './findings/findings.controller';
 import { InstancesController } from './instances/instances.controller';
+import { OrgOverviewController } from './instances/overview.controller';
 import { agentRawBody } from './agents/raw-body';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
@@ -65,6 +68,8 @@ import { requestContext } from './http/request-context';
 import {
   AGENTS_SERVICE,
   DASHBOARD_SERVICE,
+  GLOBAL_DASHBOARD_SERVICE,
+  ONBOARDING_SERVICE,
   FINDINGS_SERVICE,
   AUTH_SERVICE,
   INGESTION_SERVICE,
@@ -172,7 +177,17 @@ function agentGatewayServices(deps: AppDeps) {
     }),
     clock: deps.clock,
   });
-  return { agents, instances, ingestion, dashboard };
+  const findings = new FindingsService({ pool: deps.pool });
+  // Painel global (E10-04): os mesmos números do painel do banco, banco a banco, mais os achados.
+  const globalDashboard = new GlobalDashboardService({
+    instances,
+    dashboard,
+    clock: deps.clock,
+    findingsByInstance: (orgId) => findings.countsByInstance(orgId),
+  });
+  // Onboarding (E08): derivado de agentes, bancos, heartbeat e primeira coleta válida.
+  const onboarding = new OnboardingService({ pool: deps.pool, agents });
+  return { agents, instances, ingestion, dashboard, findings, globalDashboard, onboarding };
 }
 
 @Module({})
@@ -197,6 +212,7 @@ export class AppModule {
         AgentInstallerController,
         FindingsController,
         InstancesController,
+        OrgOverviewController,
       ],
       providers: [
         { provide: CONFIG, useValue: deps.config },
@@ -234,7 +250,9 @@ export class AppModule {
         { provide: INSTANCES_SERVICE, useValue: gateway.instances },
         { provide: INGESTION_SERVICE, useValue: gateway.ingestion },
         { provide: DASHBOARD_SERVICE, useValue: gateway.dashboard },
-        { provide: FINDINGS_SERVICE, useValue: new FindingsService({ pool: deps.pool }) },
+        { provide: FINDINGS_SERVICE, useValue: gateway.findings },
+        { provide: GLOBAL_DASHBOARD_SERVICE, useValue: gateway.globalDashboard },
+        { provide: ONBOARDING_SERVICE, useValue: gateway.onboarding },
         TenantGuard,
         // Ordem importa: limite de taxa → CSRF → autenticação.
         { provide: APP_GUARD, useClass: RateLimitGuard },

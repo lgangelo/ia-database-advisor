@@ -100,6 +100,15 @@ export interface FindingActor {
 }
 
 /** Leitura e status manual dos achados para a API (`/api/v1/orgs/:orgId/findings`). */
+export interface InstanceFindingsCounts {
+  open: number;
+  bySeverity: FindingsCounts['bySeverity'];
+}
+
+export function emptySeverityCounts(): FindingsCounts['bySeverity'] {
+  return { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 };
+}
+
 export class FindingsService {
   constructor(private readonly deps: { pool: pg.Pool }) {}
 
@@ -174,6 +183,29 @@ export class FindingsService {
           windowEnd: e.window_end.toISOString(),
         })),
       };
+    });
+  }
+
+  /** Achados não resolvidos por banco e severidade (painel global, E10-04). */
+  async countsByInstance(orgId: string): Promise<Map<string, InstanceFindingsCounts>> {
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<{
+        instance_id: string;
+        severity: FindingSeverity;
+        n: string;
+      }>(
+        `SELECT instance_id, severity, count(*) AS n FROM findings
+          WHERE organization_id = $1 AND status <> 'RESOLVED' GROUP BY instance_id, severity`,
+        [orgId],
+      );
+      const out = new Map<string, InstanceFindingsCounts>();
+      for (const r of rows) {
+        const c = out.get(r.instance_id) ?? { open: 0, bySeverity: emptySeverityCounts() };
+        c.bySeverity[r.severity] = Number(r.n);
+        c.open += Number(r.n);
+        out.set(r.instance_id, c);
+      }
+      return out;
     });
   }
 

@@ -26,9 +26,11 @@ const OTHER_INSTANCE = '0193f6a0-1111-7222-8333-999999999999';
 function fakePool() {
   const receipts = new Map<string, string>();
   const sql: string[] = [];
+  const calls: { text: string; params: unknown[] }[] = [];
   const client = {
     query: async (text: string, params: unknown[] = []) => {
       sql.push(text);
+      calls.push({ text, params });
       if (/FROM database_instances/.test(text)) {
         return {
           rows: [
@@ -60,11 +62,11 @@ function fakePool() {
     },
     release: () => undefined,
   };
-  return { pool: { connect: async () => client } as unknown as pg.Pool, sql, receipts };
+  return { pool: { connect: async () => client } as unknown as pg.Pool, sql, calls, receipts };
 }
 
 function setup(policy?: string) {
-  const { pool, receipts } = fakePool();
+  const { pool, receipts, calls } = fakePool();
   const writer = new MemoryMetricsWriter();
   const clock = new FixedClock('2026-12-20T14:01:00Z');
   const service = new IngestionService({
@@ -76,7 +78,7 @@ function setup(policy?: string) {
     counters: new MemoryCounterStore(() => clock.now().getTime()),
     series: new MemorySeriesLimiter(),
   });
-  return { service, writer, receipts };
+  return { service, writer, receipts, calls };
 }
 
 function batch(
@@ -130,6 +132,56 @@ describe('ingestão de telemetria (E09-06)', () => {
       values: [12],
       timestamps: [Date.parse('2026-12-20T14:00:00Z')],
     });
+  });
+
+  it('coleta válida (E08-01): db_up = 1 gravado marca a primeira e a última coleta do banco', async () => {
+    const up = (collectedAt: string, value: number) => ({
+      instanceRef: INSTANCE,
+      collector: 'sqlserver.instance',
+      collectedAt,
+      metrics: [{ name: 'db_up', type: 'gauge', value, unit: 'bool', labels: {} }],
+    });
+    const { service, calls } = setup();
+    await service.ingest(
+      agent,
+      batch({ items: [up('2026-12-20T14:00:30Z', 1), up('2026-12-20T13:59:30Z', 1)] }),
+    );
+    const marks = calls.filter((c) => /UPDATE database_instances/.test(c.text));
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.text).toMatch(/first_collection_at = LEAST/);
+    expect(marks[0]!.params).toEqual([
+      INSTANCE,
+      AGENT,
+      new Date('2026-12-20T13:59:30Z'),
+      new Date('2026-12-20T14:00:30Z'),
+    ]);
+
+    // db_up = 0 (banco fora) ou só outras métricas: não é coleta válida.
+    const other = setup();
+    await other.service.ingest(agent, batch({ items: [up('2026-12-20T14:00:30Z', 0)] }));
+    await other.service.ingest(agent, batch({ batchId: '0193f6c3-aaaa-7bbb-8ccc-eeeeeeeeeeee' }));
+    expect(other.calls.some((c) => /UPDATE database_instances/.test(c.text))).toBe(false);
+  });
+
+  it('coleta válida só conta depois de gravada: falha no VM não marca o banco', async () => {
+    const { service, writer, calls } = setup();
+    writer.failNext = 1;
+    await expect(
+      service.ingest(
+        agent,
+        batch({
+          items: [
+            {
+              instanceRef: INSTANCE,
+              collector: 'sqlserver.instance',
+              collectedAt: '2026-12-20T14:00:00Z',
+              metrics: [{ name: 'db_up', type: 'gauge', value: 1, unit: 'bool', labels: {} }],
+            },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'TELEMETRY_STORAGE_UNAVAILABLE' });
+    expect(calls.some((c) => /UPDATE database_instances/.test(c.text))).toBe(false);
   });
 
   it('idempotência: o mesmo batchId não é gravado duas vezes', async () => {

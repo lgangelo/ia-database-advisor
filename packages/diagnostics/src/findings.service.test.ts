@@ -35,6 +35,40 @@ describe('FindingsService filtra organization_id explicitamente, além do RLS', 
     }
   });
 
+  it('contagem por banco (painel global): filtro explícito e soma por severidade', async () => {
+    const I1 = '0193f6a0-1111-7222-8333-000000000001';
+    const I2 = '0193f6a0-1111-7222-8333-000000000002';
+    const sql: { text: string; params: unknown[] }[] = [];
+    const client = {
+      query: async (text: string, params: unknown[] = []) => {
+        sql.push({ text, params });
+        return text.includes('GROUP BY instance_id, severity')
+          ? {
+              rows: [
+                { instance_id: I1, severity: 'CRITICAL', n: '1' },
+                { instance_id: I1, severity: 'LOW', n: '2' },
+                { instance_id: I2, severity: 'HIGH', n: '4' },
+              ],
+            }
+          : { rows: [] };
+      },
+      release: () => undefined,
+    };
+    const svc = new FindingsService({
+      pool: { connect: async () => client } as unknown as pg.Pool,
+    });
+    const by = await svc.countsByInstance(ORG);
+    expect(by.get(I1)).toEqual({
+      open: 3,
+      bySeverity: { CRITICAL: 1, HIGH: 0, MEDIUM: 0, LOW: 2, INFO: 0 },
+    });
+    expect(by.get(I2)?.open).toBe(4);
+    const q = dataQueries(sql) as { text: string; params: unknown[] }[];
+    expect(q).toHaveLength(1);
+    expect(q[0]!.text).toMatch(/organization_id = \$1 AND status <> 'RESOLVED'/);
+    expect(q[0]!.params).toEqual([ORG]);
+  });
+
   it('detalhe e mudança de status (achado inexistente → 404, sem vazar)', async () => {
     const { pool, sql } = recordingPool();
     const svc = new FindingsService({ pool });

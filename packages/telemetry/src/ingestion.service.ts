@@ -230,6 +230,8 @@ export class IngestionService {
 
     const series: VmSeries[] = [];
     let dropped = 0;
+    // Coleta válida (E08-01): db_up = 1 gravado. Menor e maior instante por banco neste lote.
+    const valid = new Map<string, { first: number; last: number }>();
     for (const item of batch.items) {
       const instance = prepared.instances.get(item.instanceRef)!;
       const allowed = admitted.get(item.instanceRef);
@@ -255,6 +257,13 @@ export class IngestionService {
           values: [m.value],
           timestamps: [ts],
         });
+        if (m.name === 'db_up' && m.value === 1) {
+          const v = valid.get(instance.id);
+          valid.set(instance.id, {
+            first: Math.min(v?.first ?? ts, ts),
+            last: Math.max(v?.last ?? ts, ts),
+          });
+        }
       }
     }
     if (dropped) {
@@ -282,13 +291,22 @@ export class IngestionService {
       );
     }
 
-    await withTenant(this.deps.pool, { orgId: agent.orgId }, ({ client }) =>
-      client.query(
+    await withTenant(this.deps.pool, { orgId: agent.orgId }, async ({ client }) => {
+      await client.query(
         `UPDATE ingestion_batches SET status = 'stored', stored_at = $3
           WHERE agent_id = $1 AND batch_id = $2`,
         [agent.agentId, batch.batchId, this.deps.clock.now()],
-      ),
-    );
+      );
+      for (const [instanceId, v] of valid) {
+        await client.query(
+          `UPDATE database_instances
+              SET first_collection_at = LEAST(COALESCE(first_collection_at, $3), $3),
+                  last_collection_at = GREATEST(COALESCE(last_collection_at, $4), $4)
+            WHERE id = $1 AND agent_id = $2 AND deleted_at IS NULL`,
+          [instanceId, agent.agentId, new Date(v.first), new Date(v.last)],
+        );
+      }
+    });
     return {
       schemaVersion: 1,
       batchId: batch.batchId,

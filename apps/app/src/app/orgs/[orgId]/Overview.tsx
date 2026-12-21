@@ -1,11 +1,18 @@
 'use client';
 
-import type { AgentSummary, FindingsCounts, Member, Page } from '@advisor/contracts';
+import type {
+  AgentSummary,
+  FindingsCounts,
+  Member,
+  OnboardingResponse,
+  Page,
+} from '@advisor/contracts';
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { api } from '@/lib/api';
 import { ROLE_LABELS, canManageMembers } from '@/lib/roles';
 import { findingsNote } from '@/lib/findings';
+import { progressOf, STEP_TEXT } from '@/lib/onboarding';
 import { inviteSkippedKey, inviteStepState } from '@/lib/workspace';
 
 /**
@@ -17,6 +24,7 @@ export function Overview() {
   const [skipped, setSkipped] = useState(false);
   const [agents, setAgents] = useState<AgentSummary[] | null>(null);
   const [findings, setFindings] = useState<FindingsCounts | null>(null);
+  const [onboarding, setOnboarding] = useState<OnboardingResponse | null>(null);
 
   useEffect(() => {
     if (!org) return;
@@ -29,6 +37,10 @@ export function Overview() {
       .get<{ items: AgentSummary[] }>(`/orgs/${encodeURIComponent(org.id)}/agents`)
       .then((res) => setAgents(res.items.filter((a) => a.status !== 'revoked')))
       .catch(() => setAgents(null));
+    api
+      .get<OnboardingResponse>(`/orgs/${encodeURIComponent(org.id)}/onboarding`)
+      .then(setOnboarding)
+      .catch(() => setOnboarding(null));
     api
       .get<FindingsCounts>(`/orgs/${encodeURIComponent(org.id)}/findings/counts`)
       .then(setFindings)
@@ -136,19 +148,22 @@ export function Overview() {
               </a>
             )}
           </li>
-          <li className="is-soon">
+          <li className={onboarding?.completed ? 'is-done' : undefined}>
             <span className="check" aria-hidden="true">
-              3
+              {onboarding?.completed ? '✓' : '3'}
             </span>
             <span>
-              <strong>Instalar o agente</strong>
+              <strong>Instalar o agente e receber a primeira coleta</strong>
               <span className="muted">
-                O cadastro do servidor e o comando para Linux ou Windows já existem; o instalador
-                ainda está em desenvolvimento.
+                {onboarding === null
+                  ? 'Servidor, agente, banco e permissões, conferidos no que já existe.'
+                  : onboarding.completed
+                    ? 'Primeira coleta válida recebida.'
+                    : `${progressOf(onboarding).done} de ${progressOf(onboarding).total} passos. Próximo: ${onboarding.current ? STEP_TEXT[onboarding.current].title.toLowerCase() : ''}.`}
               </span>
             </span>
-            <a className="button-link" href={`${base}/servidores`}>
-              Cadastrar servidor
+            <a className="button-link" href={`${base}/primeiros-passos`}>
+              {onboarding?.completed ? 'Ver status' : 'Continuar'}
             </a>
           </li>
           <li className={findings?.lastSeenAt ? 'is-done' : undefined}>

@@ -7,6 +7,9 @@ import {
   type DashboardTopItem,
   type DatabaseInstance,
   ErrorCodes,
+  type GlobalDashboard,
+  type GlobalDashboardInstance,
+  type InstanceHealth,
   type InstanceDashboard,
   METRIC_CATALOG,
   type MetricName,
@@ -283,6 +286,16 @@ export class InstanceDashboardService {
   async get(orgId: string, instanceId: string, range: DashboardRange): Promise<InstanceDashboard> {
     // RLS: banco de outra organização ou inexistente → 404 antes de qualquer leitura de métricas.
     const instance = await this.deps.instances.get(orgId, instanceId);
+    return this.build(orgId, instance, range);
+  }
+
+  /** Dashboard de um banco já lido sob RLS na organização (o painel global lista e chama aqui). */
+  async build(
+    orgId: string,
+    instance: DatabaseInstance,
+    range: DashboardRange,
+  ): Promise<InstanceDashboard> {
+    const instanceId = instance.id;
     const now = this.deps.clock.now();
     const b = makeBuckets(now.getTime(), DASHBOARD_RANGES[range]);
     let raw: RawSeries[];
@@ -303,5 +316,129 @@ export class InstanceDashboardService {
       );
     }
     return buildInstanceDashboard(instance, range, b, raw, now);
+  }
+}
+
+export type InstanceFindingsCounts = GlobalDashboardInstance['findings'];
+
+export interface GlobalDashboardServiceDeps {
+  /** Bancos da organização, lidos sob RLS (InstancesService.listForOrg). */
+  instances: { listForOrg(orgId: string): Promise<DatabaseInstance[]> };
+  dashboard: Pick<InstanceDashboardService, 'build'>;
+  clock: Clock;
+  /** Achados não resolvidos por banco (FindingsService.countsByInstance), injetado pela API. */
+  findingsByInstance(orgId: string): Promise<Map<string, InstanceFindingsCounts>>;
+  /** Bancos consultados ao mesmo tempo no VictoriaMetrics. */
+  concurrency?: number;
+}
+
+const emptyStat = (unit: MetricUnit): DashboardStat => ({
+  current: null,
+  first: null,
+  unit,
+  lastSampleAt: null,
+});
+const noFindings = (): InstanceFindingsCounts => ({
+  open: 0,
+  bySeverity: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 },
+});
+
+/** Linha do painel global a partir do dashboard do banco (mesmas contas, sem duplicar). */
+export function globalRow(
+  instance: DatabaseInstance,
+  d: InstanceDashboard | null,
+  findings: InstanceFindingsCounts,
+): GlobalDashboardInstance {
+  if (!d) {
+    return {
+      instance,
+      health: 'unknown',
+      hasData: false,
+      lastSampleAt: null,
+      stats: {
+        activeSessions: emptyStat('sessions'),
+        blockedSessions: emptyStat('sessions'),
+        connections: emptyStat('connections'),
+        connectionsUsableMax: emptyStat('connections'),
+        connectionUsage: emptyStat('ratio'),
+        cpuUsage: emptyStat('ratio'),
+      },
+      collectorsFailing: 0,
+      findings,
+    };
+  }
+  const s = d.stats;
+  const samples = [
+    d.availability.lastSampleAt,
+    ...Object.values(s).map((x) => ('lastSampleAt' in x ? x.lastSampleAt : null)),
+  ].filter((x): x is string => !!x);
+  return {
+    instance,
+    health: d.availability.up === null ? 'no_data' : d.availability.up ? 'up' : 'down',
+    hasData: d.hasData,
+    lastSampleAt: samples.sort().at(-1) ?? null,
+    stats: {
+      activeSessions: s.activeSessions,
+      blockedSessions: s.blockedSessions,
+      connections: s.connections,
+      connectionsUsableMax: s.connectionsUsableMax,
+      connectionUsage: s.connectionUsage,
+      cpuUsage: s.cpuUsage,
+    },
+    collectorsFailing: d.collectors.filter((c) => c.up === false).length,
+    findings,
+  };
+}
+
+/**
+ * Painel global (E10-04): todos os bancos da organização. Métricas só pelo MetricsQueryService
+ * (via InstanceDashboardService, banco a banco, com o escopo da organização); achados pelo
+ * FindingsService. VictoriaMetrics fora não derruba a página: o banco aparece como "unknown".
+ */
+export class GlobalDashboardService {
+  constructor(private readonly deps: GlobalDashboardServiceDeps) {}
+
+  async get(orgId: string, range: DashboardRange): Promise<GlobalDashboard> {
+    const [instances, findings] = await Promise.all([
+      this.deps.instances.listForOrg(orgId),
+      this.deps.findingsByInstance(orgId),
+    ]);
+    let metricsAvailable = true;
+    const rows: GlobalDashboardInstance[] = new Array(instances.length);
+    const limit = Math.max(1, this.deps.concurrency ?? 4);
+    let next = 0;
+    const worker = async () => {
+      while (next < instances.length) {
+        const i = next++;
+        const instance = instances[i]!;
+        let d: InstanceDashboard | null = null;
+        try {
+          d = await this.deps.dashboard.build(orgId, instance, range);
+        } catch (err) {
+          if (!(isAppError(err) && err.code === ErrorCodes.METRICS_UNAVAILABLE)) throw err;
+          metricsAvailable = false;
+        }
+        rows[i] = globalRow(instance, d, findings.get(instance.id) ?? noFindings());
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, instances.length) }, worker));
+
+    const byHealth: Record<InstanceHealth, number> = { up: 0, down: 0, no_data: 0, unknown: 0 };
+    const bySeverity = noFindings().bySeverity;
+    let findingsOpen = 0;
+    for (const r of rows) {
+      byHealth[r.health] += 1;
+      findingsOpen += r.findings.open;
+      for (const k of Object.keys(bySeverity) as (keyof typeof bySeverity)[]) {
+        bySeverity[k] += r.findings.bySeverity[k];
+      }
+    }
+    return {
+      range,
+      generatedAt: this.deps.clock.now().toISOString(),
+      metricsAvailable,
+      totals: { instances: rows.length, byHealth, findingsOpen, findingsBySeverity: bySeverity },
+      instances: rows,
+    };
   }
 }

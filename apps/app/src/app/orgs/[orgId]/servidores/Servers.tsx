@@ -54,6 +54,11 @@ export function Servers() {
     }
   }, [base]);
 
+  // Vindo dos primeiros passos (#novo-servidor): abre o formulário de cadastro já aberto.
+  useEffect(() => {
+    if (window.location.hash === '#novo-servidor') setFormOpen(true);
+  }, []);
+
   useEffect(() => {
     void load();
     const t = window.setInterval(() => void load(), POLL_MS);
