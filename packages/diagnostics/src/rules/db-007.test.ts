@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { END, MIN, input, repeat, series } from '../__fixtures__/builder';
+import { END, MIN, baselineOf, input, repeat, series } from '../__fixtures__/builder';
 import { evaluate } from '../engine';
 import { db007 } from './db-007';
 
@@ -79,5 +79,56 @@ describe('DB-007 — regressão SQL', () => {
     // Sem a métrica de execuções: não abre finding.
     expect(run([dur([...repeat(120, 6), 400, 400])]).status).toBe('ok');
     expect(run([]).status).toBe('insufficient_data');
+  });
+
+  describe('linha de base histórica (v2)', () => {
+    const SUBJECT = `erp:${Q}`;
+    const withHistory = (
+      list: Parameters<typeof input>[0]['series'],
+      usual?: ReturnType<typeof baselineOf>,
+    ) =>
+      evaluate(input({ series: list }), SET, { baselines: usual ? { 'DB-007': usual } : {} })
+        .results[0]!;
+
+    it('consulta que sempre fica lenta nesse horário (habitual 380 ms) não vira regressão', () => {
+      const r = withHistory(
+        [dur([...repeat(120, 6), 400, 410]), execs(repeat(300, 8))],
+        baselineOf({ [SUBJECT]: 380 }),
+      );
+      expect(r).toMatchObject({ status: 'ok', reason: '1 consulta(s) sem regressão na janela' });
+    });
+
+    it('histórico menor que a janela: vale a mediana da janela (o maior dos dois)', () => {
+      const r = withHistory(
+        [dur([...repeat(120, 6), 400, 410]), execs(repeat(300, 8))],
+        baselineOf({ [SUBJECT]: 100 }),
+      );
+      expect(r.findings[0]?.summary).toContain('contra 120 ms antes');
+      expect(r.findings[0]?.evidence.at(-1)?.values).toMatchObject({
+        usualLevel: 100,
+        fixedThreshold: 120,
+        effectiveThreshold: 120,
+        usedHistory: false,
+      });
+    });
+
+    it('consulta que acabou de entrar no top 20: avaliada pelo histórico', () => {
+      const r = withHistory(
+        [dur([100, 400, 400]), execs(repeat(300, 3))],
+        baselineOf({ [SUBJECT]: 100 }, { kind: 'daily', windows: 5 }),
+      );
+      expect(r.findings[0]?.severity).toBe('MEDIUM');
+      expect(r.findings[0]?.summary).toContain(
+        'contra 100 ms no mesmo horário dos dias anteriores',
+      );
+    });
+
+    it('sem histórico: usa só a janela e registra o motivo', () => {
+      const r = withHistory([dur([...repeat(120, 6), 400, 410]), execs(repeat(300, 8))]);
+      expect(r.findings[0]?.evidence.at(-1)).toMatchObject({
+        values: { baselineAvailable: false, fixedThreshold: 120, effectiveThreshold: 120 },
+      });
+      expect(r.findings[0]?.evidence.at(-1)?.description).toMatch(/^Sem linha de base histórica/);
+    });
   });
 });

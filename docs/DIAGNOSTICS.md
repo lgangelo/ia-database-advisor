@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as dez regras DB-001 a DB-010 com código pronto (DB-009 só PostgreSQL), conjunto de regras v13. Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as dez regras DB-001 a DB-010 com código pronto (DB-009 só PostgreSQL), conjunto de regras v14, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -127,7 +127,7 @@ Bordas: exatamente 85% por exatamente 5 min dispara. 83 de 100 brutos não satur
 
 **Oracle:** sem coletor ainda. O denominador será o maior entre sessions% e processes% de `V$RESOURCE_LIMIT`, com métricas próprias (nota no catálogo).
 
-### DB-005 — Crescimento acelerado (v1) · dimensão: capacidade
+### DB-005 — Crescimento acelerado (v2) · dimensão: capacidade
 
 Por banco (label `database`), compara a última e a primeira amostra de `db_database_size_bytes` (dados + log) na janela de 6 h. Há um finding por banco (assunto = nome do banco) quando o crescimento é de pelo menos `minGrowthBytes` **e** de pelo menos `minGrowthRatio` do tamanho inicial. A severidade é **MEDIUM**, ou **HIGH** a partir de `highGrowthRatio`. O texto traz a projeção por dia no ritmo medido. Banco com menos de `minCoverageMs` entre a primeira e a última amostra não é medido. Se nenhum banco tiver essa cobertura → `insufficient_data`. Banco encolhendo não dispara.
 
@@ -141,9 +141,11 @@ A janela é maior que a das outras regras. O worker lê cada métrica pela maior
 | `minGrowthRatio` | 0,10 | **sim** | convenção nossa |
 | `highGrowthRatio` | 0,50 | **sim** | convenção nossa |
 
-A pesquisa de limiares não cobre DB-005: todos os valores e as severidades são provisórios. Bordas: 10% e 1 GiB exatos disparam; 512 MiB (mesmo com 50%) não; exatamente 3 h de amostras mede. Limitação: a comparação é entre as pontas da janela. Um encolhimento no meio (por exemplo, truncar o log) subestima o crescimento, o que é conservador. Baseline histórica fica para a E11-12.
+A pesquisa de limiares não cobre DB-005: todos os valores e as severidades são provisórios. Bordas: 10% e 1 GiB exatos disparam; 512 MiB (mesmo com 50%) não; exatamente 3 h de amostras mede. Limitação: a comparação é entre as pontas da janela. Um encolhimento no meio (por exemplo, truncar o log) subestima o crescimento, o que é conservador.
 
-### DB-006 — Waits elevados (v2) · dimensão: performance
+**Linha de base (v2, §5a):** quando o banco costuma crescer nessas mesmas 6 h (carga semanal, por exemplo), o mínimo em bytes sobe para `baselineFactor` (1,5, provisório) × o crescimento habitual, até `maxBaselineRaise` (4, provisório) × 1 GiB. A razão mínima de 10% continua fixa.
+
+### DB-006 — Waits elevados (v3) · dimensão: performance
 
 SQL Server e PostgreSQL. `db_wait_duration_ms` é contador por classe de wait (`wait_class`), sem as esperas ociosas. No SQL Server vem de `sys.dm_os_wait_stats` (`waitclass.go`). No PostgreSQL, o agente estima o contador por amostragem de `pg_stat_activity` (sessões ativas esperando × tempo, T-98), com as mesmas classes, e ele zera quando o agente reinicia. Esperas mais curtas que o intervalo podem não aparecer. Em cada intervalo de coleta, o aumento somado das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média. Queda do contador é reset e conta o valor novo.
 - **MEDIUM:** média ≥ `minWaitingTasks` por pelo menos `minDurationMs`.
@@ -161,7 +163,9 @@ O texto traz as três classes dominantes, com a participação de cada uma. Evid
 
 Bordas: exatamente 2 por exatamente 5 min dispara e 4 min não. Um pico curto, mesmo alto, não dispara. Limitação: a média não leva em conta quantos núcleos a instância tem; 8 tarefas esperando pesam mais numa máquina de 4 núcleos que numa de 64. Esse dado ainda não é coletado.
 
-### DB-007 — Regressão SQL (v1) · dimensão: performance
+**Linha de base (v3, §5a):** o nível habitual é o quantil `baselineQuantile` (0,95) das tarefas em espera na mesma hora das semanas (ou dias) anteriores; a janela comparável só conta com `minBaselineSamples` (10) intervalos. Os dois limiares sobem para `baselineFactor` (1,5) × o habitual, nunca abaixo do fixo e no máximo `maxBaselineRaise` (4) × o fixo. Todos provisórios. Exemplo: habitual 3 → MEDIUM a partir de 4,5; habitual 20 → MEDIUM a partir de 8 e HIGH a partir de 30.
+
+### DB-007 — Regressão SQL (v2) · dimensão: performance
 
 Por consulta (`query_id`: `query_hash` no SQL Server, `queryid` no PostgreSQL; nunca o texto), a regra compara a duração média por execução (`db_statement_duration_ms`) das últimas `recentSamples` coletas com a **linha de base da própria consulta**: a mediana das coletas anteriores na janela de 6 h.
 
@@ -185,7 +189,7 @@ Há um finding por consulta (assunto `banco:query_id`). O agente envia, por banc
 | `minExecutions` | 10 | **sim** | convenção nossa |
 | `maxRecentAgeMs` | 15 min | **sim** | convenção nossa (2 a 3 intervalos lentos) |
 
-Bordas: exatamente 2× com 50 ms a mais dispara; 99 ms contra 50 ms não. 10 execuções disparam e 9 não. Limitação: a linha de base é a própria janela de 6 h. Uma consulta que piorou há mais tempo vira a nova linha de base; a baseline histórica fica para a E11-12.
+Bordas: exatamente 2× com 50 ms a mais dispara; 99 ms contra 50 ms não. 10 execuções disparam e 9 não. **Linha de base histórica (v2, §5a):** a duração habitual da consulta é a mediana na mesma hora das semanas (ou dias) anteriores, contando a janela com pelo menos `minHistorySamples` (2, provisório) coletas. A comparação usa a **maior** entre a mediana da janela e a habitual: consulta que sempre fica lenta nesse horário não vira regressão. Com histórico, a consulta é avaliada mesmo sem `minBaselineSamples` coletas anteriores na janela (acabou de entrar no top 20). Sem histórico, vale só a janela, como na v1. Limitação: uma regressão que já dura mais de 4 semanas vira o habitual.
 
 ### DB-008 — Possível problema de índice (v1) · dimensão: performance
 
@@ -264,10 +268,51 @@ Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor
 agendador (a cada DIAGNOSTICS_INTERVAL_MS) → instances_due_for_evaluation() → job por banco (id = banco + janela)
   → DiagnosticsEvaluator: banco e coletores esperados (último heartbeat) sob RLS
   → MetricsQueryService.rawSeries (cada métrica pela maior janela entre as regras que a usam)
-  → advisory lock do banco → achados não resolvidos → evaluate(DEFAULT_RULE_SET, openFindings) → planLifecycle → findings/finding_evidences
+  → linha de base das regras que a declaram (janelas comparáveis, cache por hora; §5a)
+  → advisory lock do banco → achados não resolvidos → evaluate(DEFAULT_RULE_SET, openFindings, baselines) → planLifecycle → findings/finding_evidences
 ```
 
 Variáveis do worker: `VICTORIAMETRICS_URL` (obrigatória para ligar), `DIAGNOSTICS_INTERVAL_MS` (60 s, provisório), `DIAGNOSTICS_INGEST_LAG_MS` (30 s, provisório), `DIAGNOSTICS_CONCURRENCY` (4). Teste de ponta a ponta com PostgreSQL real em `packages/diagnostics/src/evaluator.int.test.ts`; no ambiente completo, o passo de diagnósticos do `vm-test.sh`.
+
+## 5a. Linha de base histórica (E11-12, T-105)
+
+Para separar "está alto" de "está alto **para este banco, neste horário**", as regras de performance e capacidade com limiar provisório comparam o valor de agora com o **nível habitual da instância**. O limiar fixo continua valendo como **piso de segurança**.
+
+**Janelas comparáveis.** A hora comparável é a hora cheia do relógio que contém o fim da avaliação; uma avaliação às 14:37 usa a hora 14:00–15:00. Cada janela comparável termina no fim dessa hora, deslocada para trás:
+- **semanal:** mesmo dia da semana, de 1 a 4 semanas atrás. As 4 semanas cabem na retenção padrão de 30 dias (`VM_RETENTION`); janela fora da retenção só volta vazia;
+- **diária:** mesma hora, de 1 a 6 dias atrás. O dia 7 já é a semana 1.
+
+A regra roda o próprio cálculo (`baseline.summarize`) em cada janela comparável e obtém um nível por assunto (a instância, um banco, uma consulta). O nível habitual é a **mediana** entre as janelas, que resiste a uma semana atípica:
+- com pelo menos 2 janelas semanais com dado, vale a mediana delas (`weekly`, mesma hora e dia da semana);
+- senão, com pelo menos 3 janelas diárias, vale a mediana delas (`daily`);
+- senão, **não há linha de base**. A regra usa só o limiar fixo, e a evidência diz quantas janelas havia. Nada é estimado ou preenchido.
+
+| Configuração (`BASELINE_SETTINGS`) | Padrão | Provisório |
+|---|---|---|
+| hora comparável (`slotMs`) | 1 h | **sim** |
+| semanas para trás (`weeks`) | 4 | **sim** (limitado pela retenção de 30 dias) |
+| dias para trás (`days`) | 6 | **sim** |
+| mínimo de janelas semanais (`minWeeklyWindows`) | 2 | **sim** |
+| mínimo de janelas diárias (`minDailyWindows`) | 3 | **sim** |
+
+**Como cada regra usa a linha de base.** Toda regra que usa baseline mostra na última evidência (`kind: threshold`) se havia linha de base, de onde veio (semanal ou diária, quantas janelas), o nível habitual, o limiar fixo e o limiar efetivo.
+
+| Regra | Nível habitual por janela | Uso |
+|---|---|---|
+| DB-005 (v2) | crescimento em bytes de cada banco nas mesmas 6 h | mínimo em bytes = `baselineFactor` × habitual, com o fixo como piso e `maxBaselineRaise` × o fixo como teto; a razão mínima continua fixa |
+| DB-006 (v3) | quantil 95 das tarefas em espera na hora | os dois limiares (MEDIUM e HIGH) = `baselineFactor` × habitual, com piso e teto como na DB-005 |
+| DB-007 (v2) | mediana da duração por execução de cada consulta na hora | compara com a maior entre a mediana da janela e a habitual; com histórico, avalia também consulta recém-chegada ao top 20 |
+
+O teto existe para que um problema crônico não desapareça só porque sempre acontece. Na DB-006, uma instância que costuma ter 20 tarefas esperando ainda abre MEDIUM a partir de 8 (4 × 2).
+
+**Regras que continuam só com limiar fixo**, de propósito:
+- DB-001 (indisponível) e DB-010 (falha de coleta) não dependem de nível;
+- DB-002 (sessões bloqueadas), DB-003 (deadlocks) e DB-004 (saturação de conexões) usam limiares da pesquisa de mercado (D-18). Bloqueio, deadlock e falta de conexão são problema mesmo quando são habituais, e a baseline esconderia isso;
+- DB-008 e DB-009 medem estado (varreduras, estatísticas), não carga do horário.
+
+**Onde é calculada (T-105).** No worker, pelo mesmo export cru da avaliação (`MetricsQueryService.rawSeries`). Para cada duração de janela (1 h: DB-006 e DB-007; 6 h: DB-005), o worker faz uma leitura por janela comparável (10) e roda o `summarize` de cada regra. O resultado (números por assunto) fica num **cache em memória por hora** (`MemoryBaselineCache`), então na mesma hora o histórico não é relido: são cerca de 20 leituras por banco por hora, contra 180 da avaliação de cada minuto.
+
+Se a leitura do histórico falhar, a avaliação segue com o limiar fixo, o motivo vai para a evidência e a hora não é cacheada (a próxima avaliação tenta de novo). Limitação: a baseline absorve um problema que se repete toda semana no mesmo horário. É a redução de falso positivo pedida, e o teto evita que ela esconda o caso grave.
 
 ## 6. Pendências (P-29 / D-18)
 

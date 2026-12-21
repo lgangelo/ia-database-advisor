@@ -15,9 +15,11 @@ import type {
   RuleContext,
   RuleDefinition,
   RuleId,
+  RuleBaseline,
   RuleResult,
   Series,
 } from './types';
+import { missingBaselineReason } from './baseline';
 
 /** Limite de pontos por evidência; o excesso é cortado mantendo início e fim do trecho. */
 export const MAX_EVIDENCE_POINTS = 120;
@@ -150,6 +152,8 @@ export interface EvaluateOptions {
   readonly params?: Readonly<Partial<Record<RuleId, Readonly<Record<string, number>>>>>;
   /** Achados não resolvidos desta instância (histerese da DB-004, supressão da DB-010). */
   readonly openFindings?: readonly OpenFindingRef[];
+  /** Linhas de base históricas por regra (E11-12), calculadas pelo avaliador. */
+  readonly baselines?: Readonly<Partial<Record<RuleId, RuleBaseline>>>;
 }
 
 /** Conjunto versionado de regras; a versão sobe quando entra, sai ou muda de versão uma regra. */
@@ -215,6 +219,15 @@ export function evaluate(
       isActive: (ruleId) =>
         open.some((f) => f.ruleId === ruleId) ||
         results.some((r) => r.ruleId === ruleId && r.status === 'triggered'),
+      baseline(subject) {
+        const b = def.baseline ? options.baselines?.[def.id] : undefined;
+        const v = b?.subjects[subject];
+        if (v) return { available: true, ...v };
+        return {
+          available: false,
+          reason: def.baseline ? missingBaselineReason(b) : 'regra sem linha de base histórica',
+        };
+      },
       series(metric) {
         let found = cache.get(metric);
         if (!found) {

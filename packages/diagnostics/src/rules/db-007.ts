@@ -1,3 +1,4 @@
+import { baselineEvidence, median } from '../baseline';
 import { defineRule } from '../engine';
 import { combineByTime, formatDuration, isoUtc } from '../series';
 import type { FindingDraft, Point, RuleEvaluation, Series } from '../types';
@@ -49,6 +50,12 @@ const params = {
     provisional: true,
     description: 'Execuções mínimas em cada coleta recente (consulta rara não conta).',
   },
+  minHistorySamples: {
+    value: 2,
+    unit: 'count',
+    provisional: true,
+    description: 'Coletas mínimas da consulta numa janela comparável do histórico para ela contar.',
+  },
   maxRecentAgeMs: {
     value: 15 * 60_000,
     unit: 'ms',
@@ -58,11 +65,6 @@ const params = {
   },
 } as const;
 
-const median = (vs: readonly number[]): number => {
-  const s = [...vs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
-};
 const ms = (v: number): string =>
   v >= 1000 ? formatDuration(v) : `${(Math.round(v * 10) / 10).toString().replace('.', ',')} ms`;
 const times = (r: number): string => `${(Math.round(r * 10) / 10).toString().replace('.', ',')}×`;
@@ -97,10 +99,14 @@ function compare(points: readonly Point[], recentN: number, recentTimes: readonl
  * `minExecutions` execuções; HIGH a partir de `highSlowdownRatio`. Leituras lógicas e CPU por
  * execução entram na evidência: se subiram junto, a causa provável é mudança de plano.
  * O agente envia, por banco, só as 20 consultas de maior tempo em cada intervalo (T-101).
+ * Linha de base histórica (v2, E11-12): a duração habitual da consulta na mesma hora das
+ * semanas (ou dias) anteriores. A comparação usa a maior entre ela e a mediana da janela:
+ * consulta que sempre fica lenta nesse horário não vira regressão. Com histórico, a consulta
+ * é avaliada mesmo sem `minBaselineSamples` coletas anteriores na janela.
  */
 export const db007 = defineRule({
   id: 'DB-007',
-  version: 1,
+  version: 2,
   title: 'Regressão SQL',
   dimension: 'performance',
   engines: ['sqlserver', 'postgresql'],
@@ -116,9 +122,22 @@ export const db007 = defineRule({
   defaultSeverity: 'MEDIUM',
   severityProvisional: true,
   findingTemplate:
-    'A consulta {query} do banco {database} ficou {ratio} mais lenta: {now} por execução nas últimas {recent} coletas, contra {baseline} antes ({executions} execuções na última coleta){cause}.',
+    'A consulta {query} do banco {database} ficou {ratio} mais lenta: {now} por execução nas últimas {recent} coletas, contra {baseline} {basis} ({executions} execuções na última coleta){cause}.',
   recommendationTemplate:
     'Compare o plano de execução atual da consulta {query} com o anterior (SQL Server: Query Store ou sys.dm_exec_query_stats; PostgreSQL: EXPLAIN com os parâmetros usuais). Causas comuns: mudança de plano por estatísticas desatualizadas (DB-009) ou parâmetro atípico, índice removido e crescimento de dados.',
+  baseline: {
+    spanMs: 60 * 60_000,
+    metrics: ['db_statement_duration_ms'],
+    summarize(view): Record<string, number> {
+      const out: Record<string, number> = {};
+      for (const [key, list] of group(view.series('db_statement_duration_ms'))) {
+        const points = combineByTime(list, maxOf);
+        if (points.length < view.params.minHistorySamples!) continue;
+        out[key.replace('\u0000', ':')] = median(points.map((p) => p.v));
+      }
+      return out;
+    },
+  },
   evaluate(ctx): RuleEvaluation {
     const durations = group(ctx.series('db_statement_duration_ms'));
     if (durations.size === 0) {
@@ -138,11 +157,26 @@ export const db007 = defineRule({
       const points = combineByTime(list, maxOf);
       const last = points[points.length - 1];
       if (!last || last.t < ctx.windowEnd - ctx.params.maxRecentAgeMs) continue;
-      if (points.length < n + ctx.params.minBaselineSamples) continue;
+      const history = ctx.baseline(`${database}:${query}`);
+      const before = points.slice(0, -n);
+      const inWindow =
+        points.length >= n && before.length >= ctx.params.minBaselineSamples
+          ? median(before.map((p) => p.v))
+          : null;
+      if (points.length < n || (inWindow === null && !history.available)) continue;
       measured++;
       const recentTimes = points.slice(-n).map((p) => p.t);
-      const d = compare(points, n, recentTimes);
-      if (!d || d.ratio === null) continue;
+      const usual = history.available ? history.value : null;
+      const fromHistory = usual !== null && (inWindow === null || usual > inWindow);
+      const baseline = fromHistory ? usual : inWindow!;
+      const now = Math.min(...points.slice(-n).map((p) => p.v));
+      if (!(baseline > 0)) continue;
+      const d = { baseline, now, ratio: now / baseline };
+      const basis = !fromHistory
+        ? 'antes'
+        : history.available && history.kind === 'weekly'
+          ? 'no mesmo horário das semanas anteriores'
+          : 'no mesmo horário dos dias anteriores';
       const execs = combineByTime(executions.get(key) ?? [], maxOf).filter((p) =>
         recentTimes.includes(p.t),
       );
@@ -171,6 +205,7 @@ export const db007 = defineRule({
           ratio: times(d.ratio),
           now: ms(d.now),
           baseline: ms(d.baseline),
+          basis,
           recent: n,
           executions: execs[execs.length - 1]!.v,
           cause,
@@ -184,10 +219,11 @@ export const db007 = defineRule({
             points,
             values: {
               baselineMs: d.baseline,
+              windowMedianMs: inWindow,
               recentMs: d.now,
               ratio: d.ratio,
               recentFrom: isoUtc(recentTimes[0]!),
-              baselineSamples: points.length - n,
+              baselineSamples: before.length,
             },
           },
           {
@@ -214,6 +250,10 @@ export const db007 = defineRule({
               minExecutions: ctx.params.minExecutions,
             },
           },
+          baselineEvidence(history, d.baseline, inWindow, {
+            unit: 'ms por execução',
+            usedHistory: fromHistory,
+          }),
         ],
       });
     }

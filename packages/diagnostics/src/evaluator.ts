@@ -3,6 +3,13 @@ import type { Logger } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type { MetricsQueryService } from '@advisor/telemetry';
 import type pg from 'pg';
+import {
+  aggregateBaseline,
+  BASELINE_SETTINGS,
+  baselineSlotEnd,
+  comparableWindows,
+  summarizeWindow,
+} from './baseline';
 import { evaluate, type OpenFindingRef, resolveParams, type RuleSet } from './engine';
 import { planLifecycle } from './lifecycle';
 import type { EvaluationInput } from './series';
@@ -12,7 +19,13 @@ import {
   loadUnresolved,
   lockInstanceForEvaluation,
 } from './store';
-import type { EvaluationReport, ExpectedCollector } from './types';
+import type {
+  EvaluationReport,
+  ExpectedCollector,
+  RuleBaseline,
+  RuleDefinition,
+  RuleId,
+} from './types';
 
 /** Intervalo quando o banco não define um (o mesmo padrão da config remota do agente). */
 export const DEFAULT_COLLECTION_INTERVAL_SEC = 60;
@@ -28,11 +41,48 @@ interface InstanceRow {
   } | null;
 }
 
+/** Cache das linhas de base por hora (E11-12): a mesma hora não relê o histórico. */
+export interface BaselineCache {
+  get(key: string): RuleBaseline | undefined;
+  set(key: string, value: RuleBaseline): void;
+}
+
+/**
+ * Cache em memória do processo (T-105): guarda só os números derivados (um por assunto), da
+ * hora atual e da anterior; nada vai para o Redis. Réplicas do worker calculam cada uma a sua.
+ */
+export class MemoryBaselineCache implements BaselineCache {
+  private readonly entries = new Map<string, RuleBaseline>();
+  constructor(private readonly maxEntries = 20_000) {}
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  get(key: string): RuleBaseline | undefined {
+    return this.entries.get(key);
+  }
+
+  set(key: string, value: RuleBaseline): void {
+    for (const [k, v] of this.entries) {
+      if (v.slotEnd < value.slotEnd - BASELINE_SETTINGS.slotMs) this.entries.delete(k);
+    }
+    while (this.entries.size >= this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+    this.entries.set(key, value);
+  }
+}
+
 export interface DiagnosticsEvaluatorDeps {
   pool: pg.Pool;
   metrics: Pick<MetricsQueryService, 'rawSeries'>;
   ruleSet: RuleSet;
   logger: Logger;
+  /** Padrão: MemoryBaselineCache do próprio avaliador. */
+  baselineCache?: BaselineCache;
 }
 
 export type EvaluationOutcome =
@@ -45,7 +95,85 @@ export type EvaluationOutcome =
  * (exceto os desligados).
  */
 export class DiagnosticsEvaluator {
-  constructor(private readonly deps: DiagnosticsEvaluatorDeps) {}
+  private readonly baselineCache: BaselineCache;
+
+  constructor(private readonly deps: DiagnosticsEvaluatorDeps) {
+    this.baselineCache = deps.baselineCache ?? new MemoryBaselineCache();
+  }
+
+  /**
+   * Linhas de base das regras que as declaram (E11-12, T-105). Para cada duração de janela,
+   * lê as janelas comparáveis (semanas e dias anteriores, mesma hora) pelo mesmo export cru
+   * da avaliação e roda o `summarize` de cada regra nelas. Resultado cacheado pela hora:
+   * dentro da mesma hora o histórico não é relido. Falha de leitura não derruba a
+   * avaliação: a regra recebe o erro e volta ao limiar fixo (e a falha não é cacheada).
+   */
+  async baselines(
+    orgId: string,
+    instanceId: string,
+    engine: Engine,
+    windowEnd: number,
+    expectedCollectors: readonly ExpectedCollector[],
+  ): Promise<Partial<Record<RuleId, RuleBaseline>>> {
+    const slotEnd = baselineSlotEnd(windowEnd);
+    const out: Partial<Record<RuleId, RuleBaseline>> = {};
+    const bySpan = new Map<number, RuleDefinition[]>();
+    for (const rule of this.deps.ruleSet.rules) {
+      if (!rule.baseline || !rule.engines.includes(engine)) continue;
+      const cached = this.baselineCache.get(this.baselineKey(orgId, instanceId, rule, slotEnd));
+      if (cached) {
+        out[rule.id] = cached;
+        continue;
+      }
+      bySpan.set(rule.baseline.spanMs, [...(bySpan.get(rule.baseline.spanMs) ?? []), rule]);
+    }
+    await Promise.all(
+      [...bySpan].map(async ([spanMs, rules]) => {
+        const windows = comparableWindows(windowEnd, spanMs);
+        const metrics = [...new Set(rules.flatMap((r) => r.baseline!.metrics))];
+        let perWindow;
+        try {
+          perWindow = await Promise.all(
+            windows.map((w) =>
+              this.deps.metrics.rawSeries(
+                { orgId, instanceId },
+                { metrics, startMs: w.start, endMs: w.end },
+              ),
+            ),
+          );
+        } catch (err) {
+          this.deps.logger.warn(
+            { orgId, instanceId, spanMs, err: { message: (err as Error).message } },
+            'linha de base: falha ao ler o histórico; regras voltam ao limiar fixo',
+          );
+          for (const r of rules) {
+            out[r.id] = {
+              slotEnd,
+              subjects: {},
+              weeklyWindows: 0,
+              dailyWindows: 0,
+              error: 'falha ao ler o histórico de métricas',
+            };
+          }
+          return;
+        }
+        for (const rule of rules) {
+          const params = resolveParams(rule);
+          const summaries = windows.map((w, i) =>
+            summarizeWindow(rule.baseline!, w, perWindow[i]!, params, expectedCollectors),
+          );
+          const b = aggregateBaseline(slotEnd, summaries);
+          this.baselineCache.set(this.baselineKey(orgId, instanceId, rule, slotEnd), b);
+          out[rule.id] = b;
+        }
+      }),
+    );
+    return out;
+  }
+
+  private baselineKey(orgId: string, instanceId: string, rule: RuleDefinition, slotEnd: number) {
+    return `${orgId}:${instanceId}:${rule.id}@${rule.version}:${slotEnd}`;
+  }
 
   /** Maior janela entre as regras do conjunto. */
   lookbackMs(): number {
@@ -111,6 +239,14 @@ export class DiagnosticsEvaluator {
       .filter((c) => c.instanceRef === instanceId && c.state !== 'disabled')
       .map((c) => ({ collector: c.id, intervalMs }));
 
+    const baselines = await this.baselines(
+      orgId,
+      instanceId,
+      instance.engine,
+      windowEnd,
+      expectedCollectors,
+    );
+
     const input: EvaluationInput = {
       instance: { instanceId, engine: instance.engine, capabilities: [] },
       windowEnd,
@@ -135,7 +271,7 @@ export class DiagnosticsEvaluator {
         ruleId: f.ruleId,
         subject: f.dedupKey.slice(`${f.ruleId}:${instanceId}:`.length),
       }));
-      const report = evaluate(input, this.deps.ruleSet, { openFindings });
+      const report = evaluate(input, this.deps.ruleSet, { openFindings, baselines });
       const result = await applyLifecycle(
         client,
         { orgId, instanceId, ruleSetVersion: report.ruleSetVersion, windowEnd },

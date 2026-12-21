@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { END, MIN, input, series } from '../__fixtures__/builder';
+import { END, MIN, baselineOf, input, series } from '../__fixtures__/builder';
 import { evaluate } from '../engine';
 import { db006 } from './db-006';
 
@@ -110,5 +110,72 @@ describe('DB-006 — waits elevados', () => {
     // 3 min de espera alta, 4 min sem coleta, mais 3 min: nenhum trecho chega a 5 min.
     const r = run({ series: [waits('lock', [3, 3, 3, null, null, null, null, 3, 3, 3])] });
     expect(r.status).toBe('ok');
+  });
+
+  describe('linha de base histórica (v3)', () => {
+    const withBaseline = (
+      seriesList: Parameters<typeof input>[0]['series'],
+      baseline?: ReturnType<typeof baselineOf>,
+    ) =>
+      evaluate(input({ series: seriesList }), SET, {
+        baselines: baseline ? { 'DB-006': baseline } : {},
+      }).results[0]!;
+
+    it('instância que costuma ter 3 tarefas nessa hora: 3 não dispara, 5 dispara (limiar 4,5)', () => {
+      const usual = baselineOf({ instance: 3 });
+      expect(withBaseline([waits('lock', flat(3, 10))], usual)).toMatchObject({
+        status: 'ok',
+        reason:
+          'no máximo 3,0 tarefa(s) esperando em média, sem espera alta sustentada (limiar 4,5 pela linha de base)',
+      });
+      const r = withBaseline([waits('lock', flat(5, 10))], usual);
+      expect(r.findings[0]?.severity).toBe('MEDIUM');
+      expect(r.findings[0]?.evidence.at(-1)).toMatchObject({
+        kind: 'threshold',
+        description:
+          'Linha de base histórica: mediana de 4 janela(s) comparável(is) (mesma hora e dia da semana nas semanas anteriores).',
+        values: {
+          usualLevel: 3,
+          fixedThreshold: 2,
+          effectiveThreshold: 4.5,
+          baselineKind: 'weekly',
+        },
+      });
+    });
+
+    it('borda: exatamente 1,5 × o nível habitual dispara', () => {
+      expect(withBaseline([waits('lock', flat(4.5, 10))], baselineOf({ instance: 3 })).status).toBe(
+        'triggered',
+      );
+    });
+
+    it('piso: nível habitual baixo não derruba o limiar abaixo do fixo', () => {
+      expect(
+        withBaseline([waits('lock', flat(1.5, 10))], baselineOf({ instance: 0.2 })).status,
+      ).toBe('ok');
+    });
+
+    it('teto: espera crônica alta (habitual 20) ainda abre MEDIUM a partir de 8 = 4 × o fixo', () => {
+      const usual = baselineOf({ instance: 20 }, { kind: 'daily', windows: 3 });
+      const r = withBaseline([waits('lock', flat(9, 10))], usual);
+      expect(r.findings[0]?.severity).toBe('MEDIUM');
+      expect(r.findings[0]?.evidence[2]?.values).toMatchObject({
+        effectiveMinWaitingTasks: 8,
+        effectiveHighWaitingTasks: 30,
+      });
+    });
+
+    it('sem histórico suficiente: usa o limiar fixo e diz por quê na evidência', () => {
+      const short = { ...baselineOf({}), weeklyWindows: 1, dailyWindows: 2 };
+      const r = withBaseline([waits('lock', flat(3, 10))], short);
+      expect(r.status).toBe('triggered');
+      expect(r.findings[0]?.evidence.at(-1)).toMatchObject({
+        description:
+          'Sem linha de base histórica (histórico insuficiente: 1 janela(s) semanal(is) e 2 diária(s) com dados na mesma hora (mínimo 2 semanais ou 3 diárias)): vale o limiar fixo.',
+        values: { baselineAvailable: false, effectiveThreshold: 2 },
+      });
+      // Sem baseline calculada (falha ou avaliação sem avaliador) também volta ao fixo.
+      expect(withBaseline([waits('lock', flat(3, 10))]).status).toBe('triggered');
+    });
   });
 });

@@ -184,7 +184,7 @@ Sprint 1 acima. Sprint 2:
 - E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro. ✔ código pronto (T-51..T-53).
 - E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55). DB-003: ✔ código pronto (T-84). DB-004: ✔ código pronto (T-56). DB-005: ✔ código pronto (T-85). DB-006: ✔ código pronto (T-86; PostgreSQL desde a v2, com a métrica de T-98). DB-007: ✔ código pronto (T-89). DB-008: ✔ código pronto (T-88). DB-009: ✔ código pronto, só PostgreSQL (T-87). No SQL Server, DB-009 e o uso de índices existentes aguardam a permissão de metadados ([DIAGNOSTICS.md](DIAGNOSTICS.md) §6).
 - E11-11 Deduplicação e lifecycle (resolução automática só com evidência). Código pronto (T-58, T-59), ✔ validado na VM (a539751).
-- E11-12 Baseline histórica.
+- E11-12 Baseline histórica. ✔ código pronto (T-105): janelas comparáveis (mesma hora e dia da semana; dias anteriores como reserva), mediana, cálculo no worker com cache por hora; DB-005 v2, DB-006 v3 e DB-007 v2 usam, com o limiar fixo como piso; conjunto de regras v14. Ainda não rodou na VM.
 - E11-13 Health Score versionado com cobertura → ⛔ regra para dimensões ausentes (I-12).
 - E11-14 Correlação; E11-15 Feedback.
 

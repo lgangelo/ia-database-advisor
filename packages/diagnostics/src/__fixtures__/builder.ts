@@ -36,3 +36,20 @@ export function input(
 export function repeat(v: number | null, n: number): (number | null)[] {
   return Array.from({ length: n }, () => v);
 }
+
+/** Linha de base pronta (o que o avaliador calcularia das janelas comparáveis). */
+export function baselineOf(
+  subjects: Record<string, number>,
+  opts: { kind?: 'weekly' | 'daily'; windows?: number } = {},
+): import('../types').RuleBaseline {
+  const kind = opts.kind ?? 'weekly';
+  const windows = opts.windows ?? 4;
+  return {
+    slotEnd: END,
+    subjects: Object.fromEntries(
+      Object.entries(subjects).map(([s, value]) => [s, { value, kind, windows }]),
+    ),
+    weeklyWindows: kind === 'weekly' ? windows : 0,
+    dailyWindows: kind === 'daily' ? windows : 0,
+  };
+}

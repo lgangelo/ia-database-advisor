@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { END, MIN, input, repeat, series } from '../__fixtures__/builder';
+import { END, MIN, input, repeat, series, baselineOf } from '../__fixtures__/builder';
 import { evaluate } from '../engine';
 import { db005 } from './db-005';
 
@@ -77,5 +77,39 @@ describe('DB-005 — crescimento acelerado', () => {
       end: END - 7 * HOUR,
     });
     expect(run({ series: [old] }).status).toBe('insufficient_data');
+  });
+
+  describe('linha de base histórica (v2)', () => {
+    const withHistory = (
+      list: Parameters<typeof input>[0]['series'],
+      usual?: ReturnType<typeof baselineOf>,
+    ) =>
+      evaluate(input({ series: list }), SET, { baselines: usual ? { 'DB-005': usual } : {} })
+        .results[0]!;
+
+    it('carga que acontece toda semana nessas horas (habitual 2 GiB) não dispara com 2 GiB', () => {
+      const list = [size('erp', ramp(10 * GIB, 12 * GIB))];
+      expect(withHistory(list, baselineOf({ erp: 2 * GIB })).status).toBe('ok');
+      // 3 GiB = 1,5 × o habitual: dispara, e a evidência mostra o limiar efetivo.
+      const r = withHistory([size('erp', ramp(10 * GIB, 13 * GIB))], baselineOf({ erp: 2 * GIB }));
+      expect(r.findings[0]?.evidence.at(-1)?.values).toMatchObject({
+        usualLevel: 2 * GIB,
+        fixedThreshold: GIB,
+        effectiveThreshold: 3 * GIB,
+      });
+    });
+
+    it('teto: habitual enorme sobe o mínimo só até 4 GiB (4 × o fixo)', () => {
+      const r = withHistory([size('erp', ramp(20 * GIB, 24 * GIB))], baselineOf({ erp: 10 * GIB }));
+      expect(r.status).toBe('triggered');
+    });
+
+    it('sem histórico: limiar fixo, com o motivo na evidência', () => {
+      const r = withHistory([size('erp', ramp(10 * GIB, 12 * GIB))]);
+      expect(r.findings[0]?.evidence.at(-1)?.values).toMatchObject({
+        baselineAvailable: false,
+        effectiveThreshold: GIB,
+      });
+    });
   });
 });

@@ -1,7 +1,9 @@
 import { createLogger } from '@advisor/core';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
-import { DiagnosticsEvaluator } from './evaluator';
+import type { RawSeries } from '@advisor/telemetry';
+import { BASELINE_SETTINGS } from './baseline';
+import { DiagnosticsEvaluator, MemoryBaselineCache } from './evaluator';
 import { DEFAULT_RULE_SET } from './rules';
 
 const ORG = '0193f6c2-0000-7000-8000-00000000000a';
@@ -33,20 +35,24 @@ function fakePool(readStatus: string, writeStatus: string) {
   return { pool: { connect: async () => client } as unknown as pg.Pool, sql };
 }
 
-function evaluator(pool: pg.Pool) {
+type Reader = (q: { metrics: readonly string[]; startMs: number; endMs: number }) => RawSeries[];
+
+function evaluator(pool: pg.Pool, read: Reader = () => []) {
   let metricsCalls = 0;
+  const ranges: { startMs: number; endMs: number }[] = [];
   const ev = new DiagnosticsEvaluator({
     pool,
     metrics: {
-      rawSeries: async () => {
+      rawSeries: async (_scope, q) => {
         metricsCalls++;
-        return [];
+        ranges.push({ startMs: q.startMs, endMs: q.endMs });
+        return read(q);
       },
     },
     ruleSet: DEFAULT_RULE_SET,
     logger: createLogger({ name: 'teste', level: 'silent' }),
   });
-  return { ev, metricsCalls: () => metricsCalls };
+  return { ev, metricsCalls: () => metricsCalls, ranges };
 }
 
 describe('avaliação e organização encerrada', () => {
@@ -67,8 +73,10 @@ describe('avaliação e organização encerrada', () => {
     await expect(ev.evaluateInstance(ORG, INST, Date.now())).resolves.toMatchObject({
       status: 'skipped',
     });
-    // Uma leitura por janela distinta entre as regras (15 min, 1 h, 6 h…).
-    expect(metricsCalls()).toBe(ev.metricLookbacks().size);
+    // Uma leitura por janela distinta entre as regras (15 min, 1 h, 6 h…) e, para a linha de
+    // base, uma por janela comparável em cada duração usada (1 h: DB-006/007; 6 h: DB-005).
+    const comparable = BASELINE_SETTINGS.weeks + BASELINE_SETTINGS.days;
+    expect(metricsCalls()).toBe(ev.metricLookbacks().size + 2 * comparable);
     expect(sql.some((q) => /pg_advisory_xact_lock|INSERT INTO findings/.test(q))).toBe(false);
   });
 
@@ -93,5 +101,82 @@ describe('avaliação e organização encerrada', () => {
     const all = [...groups.values()].flat();
     expect(new Set(all).size).toBe(all.length);
     expect(groups.get(15 * 60_000)).toContain('db_up');
+  });
+});
+
+describe('linha de base histórica no avaliador', () => {
+  const HOUR = 60 * 60_000;
+  const T = Date.UTC(2026, 11, 21, 14, 10);
+  const historic = (q: { endMs: number }) => q.endMs < T - 12 * HOUR;
+  /** Histórico de waits: 3 tarefas esperando o tempo todo, em qualquer janela pedida. */
+  const waits: Reader = (q) => {
+    if (!historic(q) || !q.metrics.includes('db_wait_duration_ms')) return [];
+    const samples = [];
+    for (let t = q.startMs, acc = 0; t <= q.endMs; t += 60_000, acc += 3 * 60_000) {
+      samples.push({ t, v: acc });
+    }
+    return [{ metric: 'db_wait_duration_ms', labels: { wait_class: 'lock' }, samples }];
+  };
+
+  it('calcula pela mediana das semanas e lê o histórico uma vez por hora', async () => {
+    const { ev, ranges } = evaluator(fakePool('active', 'active').pool, waits);
+    const b = await ev.baselines(ORG, INST, 'postgresql', T, []);
+    expect(b['DB-006']?.subjects.instance).toEqual({ value: 3, kind: 'weekly', windows: 4 });
+    expect(b['DB-006']).toMatchObject({
+      weeklyWindows: 4,
+      dailyWindows: 6,
+      slotEnd: T - 10 * 60_000 + HOUR,
+    });
+    const reads = ranges.length;
+    // Mesma hora: tudo do cache.
+    await ev.baselines(ORG, INST, 'postgresql', T + 40 * 60_000, []);
+    expect(ranges.length).toBe(reads);
+    // Hora seguinte: relê.
+    await ev.baselines(ORG, INST, 'postgresql', T + HOUR, []);
+    expect(ranges.length).toBe(2 * reads);
+    // Oracle (outra hora): só a DB-005 se aplica, então só a janela de 6 h é lida.
+    const before = ranges.length;
+    expect(await ev.baselines(ORG, INST, 'oracle', T + 2 * HOUR, [])).toEqual({
+      'DB-005': expect.anything(),
+    });
+    expect(ranges.length).toBe(before + BASELINE_SETTINGS.weeks + BASELINE_SETTINGS.days);
+  });
+
+  it('falha ao ler o histórico: regra recebe o erro, avaliação segue e a hora não fica cacheada', async () => {
+    const { pool } = fakePool('active', 'active');
+    let fail = true;
+    const ev = new DiagnosticsEvaluator({
+      pool,
+      metrics: {
+        rawSeries: async (_s, q) => {
+          if (fail && q.endMs < T - 12 * HOUR) throw new Error('VictoriaMetrics fora');
+          return [];
+        },
+      },
+      ruleSet: DEFAULT_RULE_SET,
+      logger: createLogger({ name: 'teste', level: 'silent' }),
+    });
+    const b = await ev.baselines(ORG, INST, 'postgresql', T, []);
+    expect(b['DB-006']).toMatchObject({
+      error: 'falha ao ler o histórico de métricas',
+      subjects: {},
+    });
+    await expect(ev.evaluateInstance(ORG, INST, T)).resolves.toMatchObject({ status: 'evaluated' });
+    fail = false;
+    const again = await ev.baselines(ORG, INST, 'postgresql', T, []);
+    expect(again['DB-006']?.error).toBeUndefined();
+  });
+
+  it('cache em memória guarda só a hora atual e a anterior', () => {
+    const cache = new MemoryBaselineCache(3);
+    const b = (slotEnd: number) => ({ slotEnd, subjects: {}, weeklyWindows: 0, dailyWindows: 0 });
+    cache.set('a', b(HOUR));
+    cache.set('b', b(2 * HOUR));
+    cache.set('c', b(3 * HOUR));
+    expect(cache.get('a')).toBeUndefined();
+    expect(cache.get('b')).toBeDefined();
+    cache.set('d', b(3 * HOUR));
+    cache.set('e', b(3 * HOUR));
+    expect(cache.size).toBe(3);
   });
 });

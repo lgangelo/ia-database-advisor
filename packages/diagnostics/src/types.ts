@@ -97,6 +97,49 @@ export type RuleEvaluation =
   | { readonly status: 'not_applicable'; readonly reason: string }
   | { readonly status: 'triggered'; readonly findings: readonly FindingDraft[] };
 
+/** Nível habitual de um assunto nas janelas comparáveis (E11-12). */
+export interface BaselineValue {
+  readonly value: number;
+  /** 'weekly': mesma hora e dia da semana; 'daily': mesma hora dos dias anteriores. */
+  readonly kind: 'weekly' | 'daily';
+  /** Janelas com dado para o assunto (a mediana é entre elas). */
+  readonly windows: number;
+}
+
+/** Linha de base de uma regra numa hora (calculada pelo avaliador, cacheada por hora). */
+export interface RuleBaseline {
+  /** Fim da hora cheia a que a baseline se refere. */
+  readonly slotEnd: EpochMs;
+  readonly subjects: Readonly<Record<string, BaselineValue>>;
+  /** Janelas comparáveis com algum dado. */
+  readonly weeklyWindows: number;
+  readonly dailyWindows: number;
+  /** Falha ao ler o histórico (a regra volta ao limiar fixo). */
+  readonly error?: string;
+}
+
+export type BaselineLookup =
+  | ({ readonly available: true } & BaselineValue)
+  | { readonly available: false; readonly reason: string };
+
+/** O que a regra vê numa janela comparável: as séries cortadas e os mesmos parâmetros. */
+export interface BaselineView {
+  readonly windowStart: EpochMs;
+  readonly windowEnd: EpochMs;
+  readonly params: Readonly<Record<string, number>>;
+  readonly expectedCollectors: readonly ExpectedCollector[];
+  series(metric: MetricName): readonly Series[];
+}
+
+export interface BaselineSpec {
+  /** Duração de cada janela comparável. */
+  readonly spanMs: number;
+  /** Métricas lidas nas janelas comparáveis (subconjunto de `metrics` da regra). */
+  readonly metrics: readonly MetricName[];
+  /** Nível de cada assunto na janela; assunto sem dado suficiente fica de fora. */
+  summarize(view: BaselineView): Readonly<Record<string, number>>;
+}
+
 export interface RuleContext<K extends string = string> {
   readonly instance: InstanceInfo;
   readonly windowStart: EpochMs;
@@ -115,6 +158,11 @@ export interface RuleContext<K extends string = string> {
   isActive(ruleId: RuleId): boolean;
   /** Séries da métrica já cortadas para a janela da regra ([start, end]). */
   series(metric: MetricName): readonly Series[];
+  /**
+   * Linha de base histórica do assunto (E11-12). Sem histórico suficiente, `available` é
+   * false e `reason` diz por quê: a regra usa só o limiar fixo e registra isso na evidência.
+   */
+  baseline(subject: string): BaselineLookup;
 }
 
 export interface RuleDefinition<P extends ParamSpecs = ParamSpecs> {
@@ -135,6 +183,8 @@ export interface RuleDefinition<P extends ParamSpecs = ParamSpecs> {
   /** Placeholders `{nome}` preenchidos com `FindingDraft.vars`. */
   readonly findingTemplate: string;
   readonly recommendationTemplate: string;
+  /** Linha de base histórica que a regra usa (E11-12); sem ela, só limiares fixos. */
+  readonly baseline?: BaselineSpec;
   evaluate(ctx: RuleContext<Extract<keyof P, string>>): RuleEvaluation;
 }
 
