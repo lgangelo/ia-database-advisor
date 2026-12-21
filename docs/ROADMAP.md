@@ -71,6 +71,9 @@ Sprint 1 acima. Sprint 2:
 - E01-25 — Imagens Docker de produção (api, worker, app, marketing) + compose de staging → build reprodutível.
 - E01-26 — MFA (TOTP) → **[APROVAR escopo — não está no documento mestre]**.
 
+### Ajustes de interface do app (anotados para revisar)
+- UI-01 — Página Organizações: criar organização só aparece no fim da página, abaixo das encerradas → ação "Nova organização" no topo (botão no cabeçalho que abre o formulário) e lista de encerradas por último. Anotado pelo responsável em 2026-12-20.
+
 ### Épico 02 — Site comercial
 - E02-01 Design system base em `packages/ui` (tokens provisórios) → ⛔ identidade visual definitiva; usar tema neutro configurável.
 - E02-02..08 Páginas Home, Plataforma, Recursos, Bancos (SQL Server/PostgreSQL/Oracle), Segurança, FAQ, Sobre → conteúdo original, responsivo, Lighthouse ≥ 90.
