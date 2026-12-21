@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** regras DB-001 a DB-006, DB-008, DB-009 (PostgreSQL) e DB-010 com código pronto, conjunto de regras v12. Achados persistidos, worker, API e página validados na VM em a539751. DB-007, DB-008 e DB-009 aguardam métricas que o agente ainda não coleta (§6).
+**Status:** as dez regras DB-001 a DB-010 com código pronto (DB-009 só PostgreSQL), conjunto de regras v13. Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -161,6 +161,32 @@ O texto traz as três classes dominantes, com a participação de cada uma. Evid
 
 Bordas: exatamente 2 por exatamente 5 min dispara e 4 min não. Um pico curto, mesmo alto, não dispara. Limitação: a média não leva em conta quantos núcleos a instância tem; 8 tarefas esperando pesam mais numa máquina de 4 núcleos que numa de 64. Esse dado ainda não é coletado.
 
+### DB-007 — Regressão SQL (v1) · dimensão: performance
+
+Por consulta (`query_id`: `query_hash` no SQL Server, `queryid` no PostgreSQL; nunca o texto), a regra compara a duração média por execução (`db_statement_duration_ms`) das últimas `recentSamples` coletas com a **linha de base da própria consulta**: a mediana das coletas anteriores na janela de 6 h.
+
+Há finding quando **todas** as coletas recentes atendem às três condições:
+- duração ≥ `minSlowdownRatio` × a linha de base;
+- piora de pelo menos `minDeltaMs` por execução;
+- pelo menos `minExecutions` execuções.
+
+A severidade é **MEDIUM**, ou **HIGH** a partir de `highSlowdownRatio`. Um pico de uma coleta só não dispara. As leituras lógicas e a CPU por execução (CPU só no SQL Server) entram na evidência. Se subiram na mesma proporção, o texto aponta mudança de plano como causa provável.
+
+Há um finding por consulta (assunto `banco:query_id`). O agente envia, por banco, só as 20 consultas de maior tempo no intervalo lento (T-101). Consulta cuja última coleta é mais velha que `maxRecentAgeMs` saiu do top 20 e não é avaliada, assim como a que não tem `recentSamples` + `minBaselineSamples` coletas. Se nenhuma consulta der para avaliar → `insufficient_data`.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 6 h | **sim** | convenção nossa |
+| `recentSamples` | 2 | **sim** | convenção nossa (sustentado, não pico) |
+| `minBaselineSamples` | 3 | **sim** | convenção nossa |
+| `minSlowdownRatio` | 2 | **sim** | convenção nossa |
+| `highSlowdownRatio` | 5 | **sim** | convenção nossa |
+| `minDeltaMs` | 50 ms | **sim** | convenção nossa |
+| `minExecutions` | 10 | **sim** | convenção nossa |
+| `maxRecentAgeMs` | 15 min | **sim** | convenção nossa (2 a 3 intervalos lentos) |
+
+Bordas: exatamente 2× com 50 ms a mais dispara; 99 ms contra 50 ms não. 10 execuções disparam e 9 não. Limitação: a linha de base é a própria janela de 6 h. Uma consulta que piorou há mais tempo vira a nova linha de base; a baseline histórica fica para a E11-12.
+
 ### DB-008 — Possível problema de índice (v1) · dimensão: performance
 
 Por tabela, com base no **uso real na janela** (aumento dos contadores), nunca só porque há varredura (PRODUCT §10.5). Na mesma coleta, o reset das estatísticas conta o valor novo.
@@ -250,14 +276,12 @@ Os limiares foram decididos em D-18. Ficam em aberto:
 - o denominador da DB-004 no Oracle, quando houver coletor (§3, DB-004);
 - a versão mínima de engine de cada regra (`minEngineVersion: null`), que depende de P-27.
 
-### Regras que aguardam métricas (não implementadas)
+### Sinais que ainda faltam
 
-O catálogo E10-01 e os coletores atuais não trazem o sinal destas regras. Nenhuma métrica foi inventada; os pedidos foram encaminhados ao Coletor.
+As métricas de DB-006 (PostgreSQL), DB-007, DB-008 e DB-009 chegaram com T-98 a T-101. Falta no SQL Server o que depende da decisão sobre permissão de metadados:
 
 | Regra | Falta | Por que as métricas atuais não servem |
 |---|---|---|
-| DB-007 Regressão SQL | duração (e CPU, leituras) **por consulta**, com identificador estável (SQL Server: `query_hash`/`plan_hash` ou Query Store; PostgreSQL: `queryid` do `pg_stat_statements`) | `db_query_duration_ms` é média por banco: uma consulta que piora some na média das outras, e não há como apontar qual regrediu |
 | DB-008 no SQL Server, índices existentes | uso de cada índice (`sys.dm_db_index_usage_stats`) | depende da permissão de metadados; os índices ausentes sugeridos já entram na regra |
 | DB-009 no SQL Server | idade e linhas modificadas desde a última atualização (`sys.dm_db_stats_properties`: `last_updated`, `modification_counter`) | depende da permissão de metadados (`sys.stats`); no PostgreSQL a regra já existe |
 
-As três primeiras pedem métricas por objeto (consulta, índice, tabela). A cardinalidade precisa de teto no agente e na ingestão, igual ao limite de séries por lote.

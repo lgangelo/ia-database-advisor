@@ -84,7 +84,11 @@ describe('avaliação e organização encerrada', () => {
   it('lê cada métrica pela maior janela entre as regras que a usam', () => {
     const { ev } = evaluator(fakePool('active', 'active').pool);
     const groups = ev.metricLookbacks();
-    expect(groups.get(6 * 60 * 60_000)).toEqual(['db_database_size_bytes']);
+    // 6 h só para o que as regras longas usam (tamanho na DB-005, consultas na DB-007).
+    expect(groups.get(6 * 60 * 60_000)).toEqual(
+      expect.arrayContaining(['db_database_size_bytes', 'db_statement_duration_ms']),
+    );
+    expect(groups.get(6 * 60 * 60_000)).not.toContain('db_up');
     // Cada métrica aparece em um grupo só.
     const all = [...groups.values()].flat();
     expect(new Set(all).size).toBe(all.length);

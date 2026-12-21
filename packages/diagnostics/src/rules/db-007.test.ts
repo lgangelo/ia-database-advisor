@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { END, MIN, input, repeat, series } from '../__fixtures__/builder';
+import { evaluate } from '../engine';
+import { db007 } from './db-007';
+
+const SET = { version: 1, rules: [db007] };
+const Q = '0x8F3A2B1C4D5E6F70';
+const step = (end = END) => ({ labels: { database: 'erp', query_id: Q }, stepMs: 10 * MIN, end });
+const dur = (v: (number | null)[], end?: number) =>
+  series('db_statement_duration_ms', v, step(end));
+const execs = (v: (number | null)[], end?: number) =>
+  series('db_statement_executions', v, step(end));
+const readsS = (v: (number | null)[]) => series('db_statement_logical_reads', v, step());
+
+function run(
+  list: Parameters<typeof input>[0]['series'],
+  engine: 'sqlserver' | 'postgresql' = 'sqlserver',
+) {
+  return evaluate(
+    input({ instance: { instanceId: 'inst-1', engine, capabilities: [] }, series: list }),
+    SET,
+  ).results[0]!;
+}
+
+describe('DB-007 — regressão SQL', () => {
+  it('positivo: 120 ms → 400 ms nas 2 últimas coletas, com leituras subindo → MEDIUM com causa', () => {
+    const r = run([
+      dur([...repeat(120, 6), 400, 410]),
+      execs(repeat(300, 8)),
+      readsS([...repeat(2_000, 6), 90_000, 90_000]),
+    ]);
+    expect(r.status).toBe('triggered');
+    const f = r.findings[0]!;
+    expect(f).toMatchObject({
+      severity: 'MEDIUM',
+      dimension: 'performance',
+      dedupKey: `DB-007:inst-1:erp:${Q}`,
+    });
+    expect(f.summary).toBe(
+      `A consulta ${Q} do banco erp ficou 3,3× mais lenta: 400 ms por execução nas últimas 2 coletas, contra 120 ms antes (300 execuções na última coleta); as leituras lógicas por execução subiram 45×, sinal de mudança de plano.`,
+    );
+  });
+
+  it('positivo: 5× ou mais → HIGH (PostgreSQL também)', () => {
+    const r = run([dur([...repeat(100, 5), 600, 700]), execs(repeat(50, 7))], 'postgresql');
+    expect(r.findings[0]?.severity).toBe('HIGH');
+  });
+
+  it('negativo: estável, pico de uma coleta só, ou piora pequena em ms', () => {
+    expect(run([dur(repeat(120, 8)), execs(repeat(300, 8))])).toMatchObject({
+      status: 'ok',
+      reason: '1 consulta(s) sem regressão na janela',
+    });
+    expect(run([dur([...repeat(120, 6), 900, 120]), execs(repeat(300, 8))]).status).toBe('ok');
+    // 10 ms → 40 ms: 4×, mas só 30 ms a mais por execução.
+    expect(run([dur([...repeat(10, 6), 40, 40]), execs(repeat(300, 8))]).status).toBe('ok');
+  });
+
+  it('borda: exatamente 2× e 50 ms disparam; 10 execuções sim, 9 não', () => {
+    expect(run([dur([...repeat(50, 6), 100, 100]), execs(repeat(10, 8))]).status).toBe('triggered');
+    expect(run([dur([...repeat(50, 6), 99, 100]), execs(repeat(10, 8))]).status).toBe('ok');
+    expect(run([dur([...repeat(50, 6), 100, 100]), execs([...repeat(10, 7), 9])]).status).toBe(
+      'ok',
+    );
+  });
+
+  it('dados ausentes: linha de base curta, consulta fora do top 20 ou sem execuções → não avalia', () => {
+    expect(run([dur([120, 120, 400, 400]), execs(repeat(300, 4))])).toMatchObject({
+      status: 'insufficient_data',
+      reason: 'nenhuma consulta atual com coletas suficientes para formar a linha de base',
+    });
+    // Última coleta há 30 min: saiu do top 20.
+    expect(
+      run([
+        dur([...repeat(120, 6), 400, 400], END - 30 * MIN),
+        execs(repeat(300, 8), END - 30 * MIN),
+      ]).status,
+    ).toBe('insufficient_data');
+    // Sem a métrica de execuções: não abre finding.
+    expect(run([dur([...repeat(120, 6), 400, 400])]).status).toBe('ok');
+    expect(run([]).status).toBe('insufficient_data');
+  });
+});
