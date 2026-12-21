@@ -1,4 +1,4 @@
-package sqlserver
+package collect
 
 import (
 	"os"
@@ -21,14 +21,14 @@ func TestCatalogMatchesContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(b)
-	if !strings.Contains(src, "METRIC_CATALOG_VERSION = 1;") || catalogVersion != 1 {
-		t.Fatalf("versão do catálogo mudou; atualize catalog.go (catalogVersion = %d)", catalogVersion)
+	if !strings.Contains(src, "METRIC_CATALOG_VERSION = 1;") || CatalogVersion != 1 {
+		t.Fatalf("versão do catálogo mudou; atualize collect/catalog.go (CatalogVersion = %d)", CatalogVersion)
 	}
 	re := regexp.MustCompile(`metric\('([a-z0-9_]+)',\s*\{\s*type:\s*'(\w+)',\s*unit:\s*'(\w+)',\s*labels:\s*\[([^\]]*)\]`)
 	found := 0
 	for _, m := range re.FindAllStringSubmatch(src, -1) {
 		found++
-		def, ok := catalog[m[1]]
+		def, ok := Catalog[m[1]]
 		if !ok {
 			t.Errorf("métrica %s do catálogo TypeScript ausente em catalog.go", m[1])
 			continue
@@ -43,35 +43,48 @@ func TestCatalogMatchesContracts(t *testing.T) {
 			t.Errorf("%s: Go %v/%v/%v, TypeScript %v/%v/%v", m[1], def.Type, def.Unit, def.Labels, m[2], m[3], labels)
 		}
 	}
-	if found != len(catalog) {
-		t.Errorf("catálogo TypeScript tem %d métricas, catalog.go tem %d", found, len(catalog))
+	if found != len(Catalog) {
+		t.Errorf("catálogo TypeScript tem %d métricas, catalog.go tem %d", found, len(Catalog))
 	}
 }
 
 func TestLabelValue(t *testing.T) {
-	if got := labelValue("vendas\n2026"); got != "vendas?2026" {
+	if got := LabelValue("vendas\n2026"); got != "vendas?2026" {
 		t.Errorf("controle: %q", got)
 	}
-	if got := labelValue(""); got != "(sem nome)" {
+	if got := LabelValue(""); got != "(sem nome)" {
 		t.Errorf("vazio: %q", got)
 	}
 	long := strings.Repeat("ç", 200)
-	if got := labelValue(long); len([]rune(got)) != 128 {
+	if got := LabelValue(long); len([]rune(got)) != 128 {
 		t.Errorf("truncar em 128: %d", len([]rune(got)))
 	}
 	emoji := strings.Repeat("😀", 70) // 2 unidades UTF-16 cada
-	if got := labelValue(emoji); len([]rune(got)) != 64 {
+	if got := LabelValue(emoji); len([]rune(got)) != 64 {
 		t.Errorf("UTF-16: %d runas", len([]rune(got)))
 	}
-	s := sample("db_active_sessions", 1, map[string]string{"database": labelValue(emoji)})
+	s := Sample("db_active_sessions", 1, map[string]string{"database": LabelValue(emoji)})
 	if p := ValidateSample(s); len(p) != 0 {
 		t.Errorf("amostra deveria ser válida: %v", p)
 	}
-	if p := ValidateSample(sample("db_up", 2, nil)); len(p) == 0 {
+	if p := ValidateSample(Sample("db_up", 2, nil)); len(p) == 0 {
 		t.Error("bool 2 deveria ser inválido")
 	}
-	bad := sample("db_up", 1, map[string]string{"instance_id": "x"})
+	bad := Sample("db_up", 1, map[string]string{"instance_id": "x"})
 	if p := ValidateSample(bad); len(p) == 0 {
 		t.Error("rótulo reservado deveria ser recusado")
+	}
+}
+
+func TestTruncateUTF16(t *testing.T) {
+	if got := TruncateUTF16("abc", 5); got != "abc" {
+		t.Errorf("curto: %q", got)
+	}
+	if got := TruncateUTF16(strings.Repeat("é", 600), MaxErrorMessage); len([]rune(got)) != MaxErrorMessage {
+		t.Errorf("longo: %d runas", len([]rune(got)))
+	}
+	// Emoji ocupa duas unidades: não pode ser partido ao meio.
+	if got := TruncateUTF16("a\U0001F600", 2); got != "a" {
+		t.Errorf("emoji: %q", got)
 	}
 }

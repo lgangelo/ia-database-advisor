@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"sync"
 	"time"
 
+	"advisor/agent/internal/collectors/collect"
 	"advisor/agent/internal/payload"
 )
 
@@ -24,21 +24,14 @@ const CollectorInstance = "sqlserver.instance"
 
 // Estados de um coletor (collectorStateSchema do heartbeat).
 const (
-	StateStarting = "starting"
-	StateOK       = "ok"
-	StateError    = "error"
-	StateDisabled = "disabled"
+	StateStarting = collect.StateStarting
+	StateOK       = collect.StateOK
+	StateError    = collect.StateError
+	StateDisabled = collect.StateDisabled
 )
 
 // Status é o estado de um coletor para o heartbeat (collectors[] de /agent/v1/heartbeat).
-type Status struct {
-	Collector     string
-	InstanceRef   string
-	State         string
-	LastSuccessAt time.Time // zero = nunca
-	ErrorCode     string
-	ErrorMessage  string
-}
+type Status = collect.Status
 
 // Options configura um Collector.
 type Options struct {
@@ -62,7 +55,7 @@ type Collector struct {
 	qsPrev       map[string]map[int64]qsTotals
 	lastDeadlock time.Time
 	healthWarned bool
-	status       map[string]*Status
+	status       *collect.Tracker
 }
 
 // New cria o coletor de uma instância.
@@ -80,10 +73,7 @@ func New(o Options) (*Collector, error) {
 	}
 	c := &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now}
 	c.qsPrev = map[string]map[int64]qsTotals{}
-	c.status = map[string]*Status{}
-	for _, id := range append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...) {
-		c.status[id] = &Status{Collector: id, InstanceRef: o.InstanceRef, State: StateStarting}
-	}
+	c.status = collect.NewTracker(o.InstanceRef, append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...))
 	return c, nil
 }
 
@@ -102,53 +92,11 @@ func (c *Collector) Capabilities() *Capabilities {
 }
 
 // Statuses devolve o estado de cada coletor, em ordem de nome.
-func (c *Collector) Statuses() []Status {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]Status, 0, len(c.status))
-	for _, s := range c.status {
-		out = append(out, *s)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Collector < out[j].Collector })
-	return out
-}
+func (c *Collector) Statuses() []Status { return c.status.All() }
 
 // HeartbeatStatuses converte Statuses para o formato do heartbeat (contrato v1).
 func (c *Collector) HeartbeatStatuses() []payload.CollectorStatus {
-	st := c.Statuses()
-	out := make([]payload.CollectorStatus, 0, len(st))
-	for _, s := range st {
-		ref := s.InstanceRef
-		cs := payload.CollectorStatus{ID: s.Collector, InstanceRef: &ref, State: s.State}
-		if !s.LastSuccessAt.IsZero() {
-			t := s.LastSuccessAt.UTC()
-			cs.LastSuccessAt = &t
-		}
-		if s.ErrorCode != "" {
-			cs.LastError = &payload.AgentError{Code: s.ErrorCode, Message: truncateUTF16(s.ErrorMessage, maxErrorMessage)}
-		}
-		out = append(out, cs)
-	}
-	return out
-}
-
-// maxErrorMessage é o limite da mensagem de erro no contrato (agentErrorSchema).
-const maxErrorMessage = 500
-
-// truncateUTF16 corta s em no máximo n unidades UTF-16 (a contagem do zod), sem partir runa.
-func truncateUTF16(s string, n int) string {
-	units := 0
-	for i, r := range s {
-		w := 1
-		if r > 0xFFFF {
-			w = 2
-		}
-		if units+w > n {
-			return s[:i]
-		}
-		units += w
-	}
-	return s
+	return collect.ToHeartbeat(c.status.All())
 }
 
 // CollectFast testa a instância (db_up) e roda os coletores rápidos. Se a instância não
@@ -252,7 +200,7 @@ type normalizer func([]Row) ([]payload.TelemetrySample, error)
 // runInstanceScript roda um script de escopo instância. nil = coletor desativado nesta versão.
 func (c *Collector) runInstanceScript(ctx context.Context, id string, caps Capabilities, norm normalizer) *payload.TelemetryItem {
 	sc := c.scripts[id]
-	if !sc.Supports(caps.Version) {
+	if !sc.Supports(caps.Version.Major, caps.Version.Minor) {
 		c.setState(id, StateDisabled, CodeUnsupported, fmt.Sprintf("exige versão %d.%d ou mais nova", sc.MinMajor, sc.MinMinor))
 		return nil
 	}
@@ -302,7 +250,7 @@ func (c *Collector) deadlocks(rows []Row) ([]payload.TelemetrySample, error) {
 func (c *Collector) queryStore(ctx context.Context, caps Capabilities) *payload.TelemetryItem {
 	const id = "sqlserver.query_store"
 	sc := c.scripts[id]
-	if !sc.Supports(caps.Version) {
+	if !sc.Supports(caps.Version.Major, caps.Version.Minor) {
 		c.setState(id, StateDisabled, CodeUnsupported, "versão sem Query Store")
 		return nil
 	}
@@ -364,12 +312,7 @@ func (c *Collector) item(id string, at time.Time, samples ...payload.TelemetrySa
 	return payload.TelemetryItem{InstanceRef: c.ref, Collector: id, CollectedAt: at.UTC().Truncate(time.Millisecond), Metrics: samples}
 }
 
-func (c *Collector) ok(id string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	s := c.status[id]
-	s.State, s.LastSuccessAt, s.ErrorCode, s.ErrorMessage = StateOK, c.now().UTC(), "", ""
-}
+func (c *Collector) ok(id string) { c.status.OK(id, c.now().UTC()) }
 
 func (c *Collector) fail(id string, err error) {
 	code, msg := Classify(err)
@@ -378,8 +321,5 @@ func (c *Collector) fail(id string, err error) {
 }
 
 func (c *Collector) setState(id, state, code, msg string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	s := c.status[id]
-	s.State, s.ErrorCode, s.ErrorMessage = state, code, msg
+	c.status.Set(id, state, code, msg, time.Time{})
 }

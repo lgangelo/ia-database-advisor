@@ -26,7 +26,7 @@ func TestScriptsHaveHeaders(t *testing.T) {
 		if sc.MinMajor != MinSupportedMajor || sc.MinMinor != 0 {
 			t.Errorf("%s: versão mínima %d.%d, esperada %d.0 (P-27 provisório)", sc.File, sc.MinMajor, sc.MinMinor, MinSupportedMajor)
 		}
-		if !sc.Supports(Version{Major: 17}) || sc.Supports(Version{Major: 13}) {
+		if !sc.Supports(17, 0) || sc.Supports(13, 0) {
 			t.Errorf("%s: Supports errado", sc.File)
 		}
 	}
