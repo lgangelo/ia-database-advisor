@@ -11,7 +11,9 @@ import (
 // Os normalizadores são funções puras: linhas do script → amostras do catálogo. Testados com
 // resultados gravados (testdata/*.json).
 
-// normSessions: sessions.sql → db_connections_total, db_connections_max e db_active_sessions.
+// normSessions: sessions.sql → db_connections_total, db_connections_max, db_connections_usable_max
+// e db_active_sessions. usable_max = "user connections"; 0 (sem limite configurado) vai explícito,
+// para a DB-004 responder not_applicable em vez de usar um limite antigo.
 func normSessions(rows []Row) ([]payload.TelemetrySample, error) {
 	if len(rows) == 0 {
 		return nil, fmt.Errorf("sqlserver.sessions: nenhuma linha (esperado ao menos o master)")
@@ -24,9 +26,14 @@ func normSessions(rows []Row) ([]payload.TelemetrySample, error) {
 	if err != nil {
 		return nil, err
 	}
+	usable, err := need(rows[0], "connections_usable_max")
+	if err != nil {
+		return nil, err
+	}
 	out := []payload.TelemetrySample{
 		sample("db_connections_total", total, nil),
 		sample("db_connections_max", limit, nil),
+		sample("db_connections_usable_max", usable, nil),
 	}
 	for _, r := range rows {
 		v, err := need(r, "active_sessions")

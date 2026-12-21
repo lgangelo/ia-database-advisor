@@ -118,6 +118,7 @@ func TestCollectFastPostgreSQL17(t *testing.T) {
 		{"postgresql.sessions", "db_active_sessions", db("vendas"), 1},
 		{"postgresql.sessions", "db_connections_total", nil, 12},
 		{"postgresql.sessions", "db_connections_max", nil, 100},
+		{"postgresql.sessions", "db_connections_usable_max", nil, 97},
 		{"postgresql.locks", "db_blocked_sessions", db("advisor_dev"), 2},
 		{"postgresql.stat_database", "db_transactions_total", db("advisor_dev"), 1000},
 		{"postgresql.stat_database", "db_io_read_bytes_total", db("advisor_dev"), 819200},

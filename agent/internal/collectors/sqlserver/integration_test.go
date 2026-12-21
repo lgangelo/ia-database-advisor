@@ -113,8 +113,13 @@ func TestIntegrationRealCollection(t *testing.T) {
 	if v := find(t, fast, "sqlserver.sessions", "db_connections_total", nil); v < 1 {
 		t.Errorf("conexões: %v", v)
 	}
-	if v := find(t, fast, "sqlserver.sessions", "db_connections_max", nil); v < 1 {
-		t.Errorf("limite de conexões: %v", v)
+	limit := find(t, fast, "sqlserver.sessions", "db_connections_max", nil)
+	if limit < 1 {
+		t.Errorf("limite de conexões: %v", limit)
+	}
+	// user connections = 0 (padrão dos contêineres) → utilizável 0 explícito; senão, igual ao limite.
+	if v := find(t, fast, "sqlserver.sessions", "db_connections_usable_max", nil); v != 0 && v != limit {
+		t.Errorf("limite utilizável: %v (limite %v)", v, limit)
 	}
 
 	slow1 := c.CollectSlow(ctx)

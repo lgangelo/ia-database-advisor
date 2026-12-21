@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-// Versões suportadas — padrão PROVISÓRIO até P-27 (DECISIONS T-67): as versões com suporte da
-// comunidade PostgreSQL em dezembro de 2026 (15 a 18; o 14 saiu do suporte em novembro de 2026).
+// Versões suportadas (DECISIONS D-17): as que têm suporte da comunidade PostgreSQL, 15 a 19 em
+// dezembro de 2026 (o 19 saiu em 19/11/2026; o 14 saiu do suporte em novembro de 2026).
 const (
 	MinSupportedMajor = 15
-	MaxTestedMajor    = 18
+	MaxTestedMajor    = 19
 )
 
 // Version é a versão do servidor (server_version_num 170002 → 17.2).

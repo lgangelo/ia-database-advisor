@@ -341,7 +341,7 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 
 ## 10. Status da Sprint 5 (coletor SQL Server)
 
-Versões: padrão **provisório** 2017–2025 (T-62, aguardando P-27). Testado contra 2017 e 2025.
+Versões: **2017–2025** (D-17). Testado contra 2017 e 2025.
 
 | Tarefa | Status | Validação |
 |---|---|---|
@@ -355,7 +355,7 @@ O heartbeat leva o estado de cada coletor (`starting`/`ok`/`error`/`disabled`, �
 
 ## 11. Status do coletor PostgreSQL (E09-13, D-14)
 
-Versões: padrão **provisório** 15–18 (T-67, aguardando P-27). Testado contra o PostgreSQL 17 da VM e o contêiner `postgres:15`.
+Versões: **15–19** (D-17). Testado contra o PostgreSQL 17 da VM e o contêiner `postgres:15`.
 
 | Tarefa | Status | Validação |
 |---|---|---|

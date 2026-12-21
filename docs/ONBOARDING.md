@@ -82,7 +82,7 @@ Para SQL Server, quando o agente roda no Windows em domínio, será possível us
 
 ### 2.1 SQL Server — usuário de monitoramento e `db add` (E09-22, E09-23)
 
-Versões suportadas: **2017, 2019, 2022 e 2025** — padrão provisório até a decisão P-27 (DECISIONS T-62). Edições: Express, Standard, Enterprise e Developer. SQL Server 2016 e anteriores são recusados com mensagem clara.
+Versões suportadas: **2017, 2019, 2022 e 2025** (DECISIONS D-17). Edições: Express, Standard, Enterprise e Developer. SQL Server 2016 e anteriores são recusados com mensagem clara.
 
 Permissões por versão (todas no nível do servidor; nenhuma dá acesso a dados de tabela, nenhuma é sysadmin):
 
@@ -108,7 +108,7 @@ Passo a passo no servidor do agente:
 
 ### 2.2 PostgreSQL — usuário de monitoramento e `db add` (E09-13, E09-22, E09-23)
 
-Versões suportadas: **15, 16, 17 e 18** — padrão provisório até a decisão P-27 (DECISIONS T-67). PostgreSQL 14 e anteriores são recusados com mensagem clara.
+Versões suportadas: **15, 16, 17, 18 e 19** (DECISIONS D-17). PostgreSQL 14 e anteriores são recusados com mensagem clara.
 
 Permissões por versão (as mesmas em todas; nenhuma dá acesso a dados de tabela, nenhuma é superusuário):
 
@@ -118,6 +118,7 @@ Permissões por versão (as mesmas em todas; nenhuma dá acesso a dados de tabel
 | 16 | `pg_monitor`, `CONNECT` no banco da conexão | superusuário (ou `CREATEROLE` com `ADMIN OPTION` em `pg_monitor`) | `agent/scripts/grants/postgresql/postgresql-16.sql` |
 | 17 | `pg_monitor`, `CONNECT` no banco da conexão | idem 16 | `agent/scripts/grants/postgresql/postgresql-17.sql` |
 | 18 | `pg_monitor`, `CONNECT` no banco da conexão | idem 16 | `agent/scripts/grants/postgresql/postgresql-18.sql` |
+| 19 | `pg_monitor`, `CONNECT` no banco da conexão | idem 16 | `agent/scripts/grants/postgresql/postgresql-19.sql` |
 
 Por quê: `pg_monitor` reúne `pg_read_all_stats` (ver o estado das sessões de todos os usuários em `pg_stat_activity`, o tamanho de bancos sem `CONNECT` e as estatísticas do `pg_stat_statements`), `pg_read_all_settings` e `pg_stat_scan_tables`. O script também deixa o papel com `default_transaction_read_only`, `statement_timeout = 15s`, `lock_timeout = 1s` e `CONNECTION LIMIT 5`, e recusa mexer num papel existente que seja superusuário. O `pg_stat_statements` só é lido se o cliente já o instalou (e carregou em `shared_preload_libraries`): o agente nunca instala extensão. O texto das queries nunca é lido.
 

@@ -36,7 +36,7 @@ lento) que gravam lotes de telemetria no buffer.
 | `internal/collectors/postgresql`  | coletor PostgreSQL (driver pgx): scripts, `pg_monitor`, normalização, redaction                   |
 | `internal/collectors/collect`     | o que os coletores têm em comum: catálogo E10-01, cabeçalho dos scripts, estado                   |
 | `scripts/postgresql/*.sql`        | scripts de coleta PostgreSQL (somente leitura)                                                    |
-| `scripts/grants/postgresql/*.sql` | usuário de monitoramento por versão (15, 16, 17, 18)                                              |
+| `scripts/grants/postgresql/*.sql` | usuário de monitoramento por versão (15, 16, 17, 18, 19)                                          |
 | `scripts/licensing/denylist.txt`  | objetos de recursos pagos proibidos nos scripts                                                   |
 | `configs/agent.example.json`      | exemplo de configuração                                                                           |
 
@@ -145,36 +145,36 @@ código 3 e indica o `enroll`. Os instaladores (E09-19, E09-20) fazem isso sozin
 
 ## Coletor SQL Server
 
-Versões: 2017–2025 (provisório, T-62). Detalhes de permissões e do `db add` em
+Versões: 2017–2025 (D-17). Detalhes de permissões e do `db add` em
 [docs/ONBOARDING.md §2.1](../docs/ONBOARDING.md); normalização em DECISIONS T-64.
 
-| Coletor                   | Script                                             | Métricas                                                                      | Ciclo  |
-| ------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------- | ------ |
-| `sqlserver.instance`      | `instance.sql`, `permissions.sql`, `databases.sql` | `db_up`                                                                       | rápido |
-| `sqlserver.sessions`      | `sessions.sql`                                     | `db_connections_total`, `db_connections_max`, `db_active_sessions`            | rápido |
-| `sqlserver.waits`         | `waits.sql`                                        | `db_wait_duration_ms{wait_class}`                                             | rápido |
-| `sqlserver.locks`         | `locks.sql`                                        | `db_blocked_sessions`                                                         | rápido |
-| `sqlserver.deadlocks`     | `deadlocks.sql`                                    | `db_deadlocks_total` (+ log dos relatórios do `system_health`)                | rápido |
-| `sqlserver.database_size` | `database_size.sql`                                | `db_database_size_bytes`, `db_io_read_bytes_total`, `db_io_write_bytes_total` | lento  |
-| `sqlserver.query_store`   | `query_store.sql` (por banco)                      | `db_query_duration_ms`                                                        | lento  |
+| Coletor                   | Script                                             | Métricas                                                                                                                     | Ciclo  |
+| ------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `sqlserver.instance`      | `instance.sql`, `permissions.sql`, `databases.sql` | `db_up`                                                                                                                      | rápido |
+| `sqlserver.sessions`      | `sessions.sql`                                     | `db_connections_total`, `db_connections_max`, `db_connections_usable_max` (0 = sem limite configurado), `db_active_sessions` | rápido |
+| `sqlserver.waits`         | `waits.sql`                                        | `db_wait_duration_ms{wait_class}`                                                                                            | rápido |
+| `sqlserver.locks`         | `locks.sql`                                        | `db_blocked_sessions`                                                                                                        | rápido |
+| `sqlserver.deadlocks`     | `deadlocks.sql`                                    | `db_deadlocks_total` (+ log dos relatórios do `system_health`)                                                               | rápido |
+| `sqlserver.database_size` | `database_size.sql`                                | `db_database_size_bytes`, `db_io_read_bytes_total`, `db_io_write_bytes_total`                                                | lento  |
+| `sqlserver.query_store`   | `query_store.sql` (por banco)                      | `db_query_duration_ms`                                                                                                       | lento  |
 
 Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco; lento = `max(intervalo, 5 min)`.
 
 ## Coletor PostgreSQL
 
-Versões: 15–18 (provisório, T-67). Detalhes de permissões e do `db add -engine postgresql` em
+Versões: 15–19 (D-17). Detalhes de permissões e do `db add -engine postgresql` em
 [docs/ONBOARDING.md §2.2](../docs/ONBOARDING.md); normalização em DECISIONS T-69. Uma conexão só,
 no banco informado: todas as visões usadas cobrem a instância inteira. O texto das queries nunca
 é lido.
 
-| Coletor                    | Script                          | Métricas                                                                                      | Ciclo  |
-| -------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------- | ------ |
-| `postgresql.instance`      | `instance.sql`, `databases.sql` | `db_up`                                                                                       | rápido |
-| `postgresql.sessions`      | `sessions.sql`                  | `db_connections_total`, `db_connections_max`, `db_active_sessions`                            | rápido |
-| `postgresql.locks`         | `locks.sql`                     | `db_blocked_sessions`                                                                         | rápido |
-| `postgresql.stat_database` | `stat_database.sql`             | `db_transactions_total`, `db_io_read_bytes_total`, `db_deadlocks_total`, `db_cache_hit_ratio` | rápido |
-| `postgresql.database_size` | `database_size.sql`             | `db_database_size_bytes`                                                                      | lento  |
-| `postgresql.statements`    | `statements.sql` (se instalado) | `db_query_duration_ms`                                                                        | lento  |
+| Coletor                    | Script                          | Métricas                                                                                                                  | Ciclo  |
+| -------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `postgresql.instance`      | `instance.sql`, `databases.sql` | `db_up`                                                                                                                   | rápido |
+| `postgresql.sessions`      | `sessions.sql`                  | `db_connections_total`, `db_connections_max`, `db_connections_usable_max` (sem os slots reservados), `db_active_sessions` | rápido |
+| `postgresql.locks`         | `locks.sql`                     | `db_blocked_sessions`                                                                                                     | rápido |
+| `postgresql.stat_database` | `stat_database.sql`             | `db_transactions_total`, `db_io_read_bytes_total`, `db_deadlocks_total`, `db_cache_hit_ratio`                             | rápido |
+| `postgresql.database_size` | `database_size.sql`             | `db_database_size_bytes`                                                                                                  | lento  |
+| `postgresql.statements`    | `statements.sql` (se instalado) | `db_query_duration_ms`                                                                                                    | lento  |
 
 ## Testes
 

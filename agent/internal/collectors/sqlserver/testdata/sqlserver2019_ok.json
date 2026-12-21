@@ -68,37 +68,43 @@
         "database_name": "master",
         "active_sessions": 1,
         "connections_total": 23,
-        "connections_max": 32767
+        "connections_max": 32767,
+        "connections_usable_max": 0
       },
       {
         "database_name": "tempdb",
         "active_sessions": 0,
         "connections_total": 23,
-        "connections_max": 32767
+        "connections_max": 32767,
+        "connections_usable_max": 0
       },
       {
         "database_name": "model",
         "active_sessions": 0,
         "connections_total": 23,
-        "connections_max": 32767
+        "connections_max": 32767,
+        "connections_usable_max": 0
       },
       {
         "database_name": "msdb",
         "active_sessions": 0,
         "connections_total": 23,
-        "connections_max": 32767
+        "connections_max": 32767,
+        "connections_usable_max": 0
       },
       {
         "database_name": "app",
         "active_sessions": 4,
         "connections_total": 23,
-        "connections_max": 32767
+        "connections_max": 32767,
+        "connections_usable_max": 0
       },
       {
         "database_name": "legado",
         "active_sessions": 0,
         "connections_total": 23,
-        "connections_max": 32767
+        "connections_max": 32767,
+        "connections_usable_max": 0
       }
     ],
     "sqlserver.waits": [

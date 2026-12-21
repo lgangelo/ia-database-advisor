@@ -111,6 +111,7 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 		{"sqlserver.instance", "db_up", nil, 1},
 		{"sqlserver.sessions", "db_connections_total", nil, 23},
 		{"sqlserver.sessions", "db_connections_max", nil, 32767},
+		{"sqlserver.sessions", "db_connections_usable_max", nil, 0},
 		{"sqlserver.sessions", "db_active_sessions", db("app"), 4},
 		{"sqlserver.sessions", "db_active_sessions", db("tempdb"), 0},
 		{"sqlserver.locks", "db_blocked_sessions", db("app"), 2},

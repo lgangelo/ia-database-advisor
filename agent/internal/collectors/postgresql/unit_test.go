@@ -181,10 +181,10 @@ func TestGrantScriptsMatchRequired(t *testing.T) {
 			t.Errorf("%s: falta somente leitura ou a trava do superusuário", g.File)
 		}
 	}
-	if len(majors) != 4 || majors[0] != 15 || majors[3] != 18 {
+	if len(majors) != 5 || majors[0] != 15 || majors[4] != 19 {
 		t.Errorf("versões dos scripts: %v", majors)
 	}
-	if g, err := GrantScriptFor(19); err != nil || g.Major != 18 {
+	if g, err := GrantScriptFor(20); err != nil || g.Major != 19 {
 		t.Errorf("versão nova: %+v %v", g, err)
 	}
 	if _, err := GrantScriptFor(14); err == nil {

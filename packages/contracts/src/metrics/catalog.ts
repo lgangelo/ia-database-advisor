@@ -96,6 +96,17 @@ export const METRIC_CATALOG = [
     description:
       'Limite de conexões configurado na instância (SQL Server: user connections efetivo; PostgreSQL: max_connections; Oracle: sessions).',
   }),
+  metric('db_connections_usable_max', {
+    type: 'gauge',
+    unit: 'connections',
+    labels: [],
+    engines: ['sqlserver', 'postgresql'],
+    description:
+      'Limite de conexões que um login comum (a aplicação) consegue usar: o denominador da DB-004. ' +
+      'PostgreSQL: max_connections − superuser_reserved_connections − reserved_connections (reserved_connections só existe a partir do 16; no 15 conta 0). ' +
+      'SQL Server: user connections; 0 = sem limite configurado (vale o máximo de 32.767), enviado explicitamente para a regra responder not_applicable. ' +
+      'Oracle (sem coletor ainda): o denominador da regra será o maior entre sessions% e processes% de V$RESOURCE_LIMIT, com métricas próprias.',
+  }),
   metric('db_active_sessions', {
     type: 'gauge',
     unit: 'sessions',

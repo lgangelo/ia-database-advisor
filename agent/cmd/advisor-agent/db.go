@@ -264,7 +264,7 @@ func dbGrants(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("advisor-agent db grants", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	engine := fs.String("engine", "sqlserver", "sqlserver ou postgresql")
-	version := fs.Int("version", 0, "SQL Server: 2017, 2019, 2022 ou 2025 (padrão 2022); PostgreSQL: 15 a 18 (padrão 17)")
+	version := fs.Int("version", 0, "SQL Server: 2017, 2019, 2022 ou 2025 (padrão 2022); PostgreSQL: 15 a 19 (padrão 17)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}

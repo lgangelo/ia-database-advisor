@@ -27,19 +27,22 @@
         "database": "advisor_dev",
         "active_sessions": 3,
         "connections_total": 12,
-        "connections_max": 100
+        "connections_max": 100,
+        "connections_usable_max": 97
       },
       {
         "database": "postgres",
         "active_sessions": 0,
         "connections_total": 12,
-        "connections_max": 100
+        "connections_max": 100,
+        "connections_usable_max": 97
       },
       {
         "database": "vendas",
         "active_sessions": 1,
         "connections_total": 12,
-        "connections_max": 100
+        "connections_max": 100,
+        "connections_usable_max": 97
       }
     ],
     "postgresql.locks": [

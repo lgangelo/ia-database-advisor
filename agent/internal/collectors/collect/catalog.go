@@ -35,6 +35,7 @@ var catalogEntries = []struct {
 	{"db_collector_up", "gauge", "bool", nil},
 	{"db_connections_total", "gauge", "connections", nil},
 	{"db_connections_max", "gauge", "connections", nil},
+	{"db_connections_usable_max", "gauge", "connections", nil},
 	{"db_active_sessions", "gauge", "sessions", []string{"database"}},
 	{"db_blocked_sessions", "gauge", "sessions", []string{"database"}},
 	{"db_deadlocks_total", "counter", "count", nil},

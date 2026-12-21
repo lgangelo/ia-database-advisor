@@ -107,8 +107,13 @@ func TestIntegrationRealCollection(t *testing.T) {
 	if v := find(t, fast, "postgresql.sessions", "db_connections_total", nil); v < 1 {
 		t.Errorf("conexões: %v", v)
 	}
-	if v := find(t, fast, "postgresql.sessions", "db_connections_max", nil); v < 1 {
-		t.Errorf("max_connections: %v", v)
+	maxConn := find(t, fast, "postgresql.sessions", "db_connections_max", nil)
+	if maxConn < 1 {
+		t.Errorf("max_connections: %v", maxConn)
+	}
+	// Utilizável = max − superuser_reserved − reserved: com os padrões (3 e 0), max − 3.
+	if v := find(t, fast, "postgresql.sessions", "db_connections_usable_max", nil); v < 1 || v > maxConn {
+		t.Errorf("limite utilizável: %v (max_connections %v)", v, maxConn)
 	}
 	if v := find(t, fast, "postgresql.stat_database", "db_transactions_total", db(dbName)); v < 1 {
 		t.Errorf("transações em %s: %v", dbName, v)

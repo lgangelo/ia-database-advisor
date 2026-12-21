@@ -9,7 +9,8 @@ import (
 
 func dbLabel(name string) map[string]string { return map[string]string{"database": labelValue(name)} }
 
-// normSessions: sessions.sql → db_active_sessions por banco, db_connections_total e _max.
+// normSessions: sessions.sql → db_active_sessions por banco, db_connections_total, _max e
+// _usable_max (limite de um login comum, sem os slots reservados: denominador da DB-004).
 func normSessions(rows []Row) ([]payload.TelemetrySample, error) {
 	var out []payload.TelemetrySample
 	for i, r := range rows {
@@ -27,7 +28,12 @@ func normSessions(rows []Row) ([]payload.TelemetrySample, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, sample("db_connections_total", total, nil), sample("db_connections_max", max, nil))
+			usable, err := needNum(r, "connections_usable_max")
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sample("db_connections_total", total, nil), sample("db_connections_max", max, nil),
+				sample("db_connections_usable_max", usable, nil))
 		}
 	}
 	return out, nil
