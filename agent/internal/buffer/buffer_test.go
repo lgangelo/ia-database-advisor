@@ -231,6 +231,49 @@ func TestSurvives24hOfflineAndRestart(t *testing.T) {
 	}
 }
 
+// Restart do agente (E09-17): o que foi confirmado não volta, e o lote em espera mantém a
+// contagem de tentativas e o horário da próxima (o backoff continua de onde parou).
+func TestAckAndRetrySurviveRestart(t *testing.T) {
+	clk := newClock()
+	dir := t.TempDir()
+	s := open(t, dir, 1<<20, 24*time.Hour, clk)
+	for _, id := range []string{"a", "b", "c"} {
+		if _, err := s.Enqueue(ctx, item(id, 10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Ack(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.Retry(ctx, "b", clk.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s = open(t, dir, 1<<20, 24*time.Hour, clk)
+	defer s.Close()
+	got, err := s.Ready(ctx, 10)
+	if err != nil || len(got) != 1 || got[0].ID != "c" {
+		t.Fatalf("após o restart, só c está pronto (a confirmado, b em espera): %+v %v", got, err)
+	}
+	clk.Advance(time.Minute)
+	got, _ = s.Ready(ctx, 10)
+	if len(got) != 2 || got[0].ID != "b" || got[0].Attempts != 2 || got[1].ID != "c" {
+		t.Fatalf("b deveria voltar na ordem, com 2 tentativas: %+v", got)
+	}
+	// O mesmo lote gravado de novo (coletor repetindo o batchId) não duplica.
+	if _, err := s.Enqueue(ctx, item("c", 10)); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.Stats(ctx); st.Items != 2 {
+		t.Fatalf("stats: %+v", st)
+	}
+}
+
 func TestRefusesNewerSchema(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, dir, 1<<20, 24*time.Hour, newClock())
