@@ -11,7 +11,10 @@
 #   ADVISOR_SIGNING_MODE              required (padrão) | dev
 #       required: sem configuração de assinatura, FALHA. Nada sai sem assinatura.
 #       dev:      MODO DE DESENVOLVIMENTO explícito, para a VM de testes. Não assina nada, grava
-#                 DEV-UNSIGNED.txt no dist e gera instaladores que avisam em letras grandes.
+#                 DEV-UNSIGNED.txt no dist e gera instaladores que avisam em letras grandes, só
+#                 instalam de file://, localhost ou *.localhost e exigem a mesma trava abaixo.
+#   ADVISOR_ALLOW_DEV_SIGNING         1 = permite o modo dev (sem ela, dev é erro). Os instaladores
+#                                     de um build dev também só rodam com ela no ambiente.
 #   ADVISOR_RELEASE                   1 = publicação de versão; recusa o modo dev.
 #
 #   Windows (Authenticode, P-25) — o provedor é plugável (certificado OV em HSM de nuvem da CA,
@@ -21,6 +24,9 @@
 #   ADVISOR_AUTHENTICODE_VERIFY_CMD   verificação completa (cadeia, carimbo, identidade)
 #   ADVISOR_AUTHENTICODE_PUBLISHER    Subject exato do certificado (ex.: "CN=Empresa Ltda, O=Empresa Ltda, L=…, S=…, C=BR");
 #                                     fixado no install.ps1, que recusa qualquer outro editor
+#                                     (e certificado sem EKU de assinatura de código)
+#   ADVISOR_AUTHENTICODE_THUMBPRINT   opcional: thumbprint SHA-1 (40 hex) do certificado, fixado
+#   ADVISOR_AUTHENTICODE_ISSUER       opcional: Issuer exato da AC emissora, fixado
 #
 #   Linux (OpenPGP, P-26)
 #   ADVISOR_GPG_KEY_FPR               fingerprint (40 hex) da chave primária de release. A chave
@@ -47,6 +53,8 @@ MODE="${ADVISOR_SIGNING_MODE:-required}"
 case "$MODE" in
   required) ;;
   dev)
+    # Trava explícita: sem ela, pedir dev é erro (nunca cai em dev por engano de ambiente).
+    [[ "${ADVISOR_ALLOW_DEV_SIGNING:-}" == 1 ]] || die 'ADVISOR_SIGNING_MODE=dev exige ADVISOR_ALLOW_DEV_SIGNING=1 (só na VM de testes)'
     [[ "${ADVISOR_RELEASE:-0}" != 1 ]] || die 'ADVISOR_RELEASE=1 com ADVISOR_SIGNING_MODE=dev: versão publicada nunca sai sem assinatura'
     advisor_dev_banner
     ;;
@@ -83,6 +91,9 @@ if [[ "$MODE" == required ]]; then
     [[ -n "${ADVISOR_AUTHENTICODE_VERIFY_CMD:-}" ]] || die 'ADVISOR_AUTHENTICODE_VERIFY_CMD ausente: assinatura Windows sem verificação completa não é aceita'
     [[ -n "${ADVISOR_AUTHENTICODE_PUBLISHER:-}" ]] || die 'ADVISOR_AUTHENTICODE_PUBLISHER ausente: o install.ps1 precisa do editor fixado'
     [[ "$ADVISOR_AUTHENTICODE_PUBLISHER" != *"'"* ]] || die 'ADVISOR_AUTHENTICODE_PUBLISHER não pode conter aspas simples'
+    THUMBPRINT="$(printf '%s' "${ADVISOR_AUTHENTICODE_THUMBPRINT:-}" | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
+    [[ -z "$THUMBPRINT" || "$THUMBPRINT" =~ ^[0-9A-F]{40}$ ]] || die 'ADVISOR_AUTHENTICODE_THUMBPRINT inválido (40 dígitos hex)'
+    [[ "${ADVISOR_AUTHENTICODE_ISSUER:-}" != *"'"* ]] || die 'ADVISOR_AUTHENTICODE_ISSUER não pode conter aspas simples'
   fi
   KEY_B64="$(gpg --batch --export "$FPR" | base64 | tr -d '\n')"
   [[ -n "$KEY_B64" ]] || die "chave pública $FPR não encontrada no GNUPGHOME"
@@ -130,7 +141,9 @@ fi
 if [[ -f install.ps1 ]]; then
   embed install.ps1 "$HERE/verify-release.ps1" \
     "@advisor-signing-mode@${TAB}\$AdvisorReleaseSigning = '$MODE'" \
-    "@advisor-authenticode-publisher@${TAB}\$AdvisorPublisher = '${ADVISOR_AUTHENTICODE_PUBLISHER:-}'"
+    "@advisor-authenticode-publisher@${TAB}\$AdvisorPublisher = '${ADVISOR_AUTHENTICODE_PUBLISHER:-}'" \
+    "@advisor-authenticode-thumbprint@${TAB}\$AdvisorPublisherThumbprint = '${THUMBPRINT:-}'" \
+    "@advisor-authenticode-issuer@${TAB}\$AdvisorPublisherIssuer = '${ADVISOR_AUTHENTICODE_ISSUER:-}'"
 fi
 
 # --- 3. Authenticode (Windows) -------------------------------------------------------------

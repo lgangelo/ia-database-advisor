@@ -6,8 +6,11 @@
 #
 #   required  cada .exe/.ps1/.msi/.dll precisa de assinatura Authenticode VÁLIDA (cadeia até uma
 #             raiz confiável do Windows), com carimbo de tempo, emitida exatamente para o editor
-#             fixado em -Publisher. Qualquer falha lança exceção: FALHA FECHADO.
+#             fixado em -Publisher, por certificado com EKU de assinatura de código
+#             (1.3.6.1.5.5.7.3.3) e, se fixados, com o -Thumbprint e o -Issuer dados.
+#             Qualquer falha lança exceção: FALHA FECHADO.
 #   dev       MODO DE DESENVOLVIMENTO: assinatura NÃO verificada, aviso visível. Checksum continua.
+#             Só vale com ADVISOR_ALLOW_DEV_SIGNING=1 no ambiente; sem ela, falha.
 #
 # Todo arquivo precisa constar do SHA256SUMS do mesmo diretório. Compatível com Windows
 # PowerShell 5.1 e PowerShell 7. Não usa rede. As mensagens ficam sem acento de propósito: o
@@ -27,13 +30,28 @@ function Test-AdvisorRelease {
         [Parameter(Mandatory = $true)][string]$Mode,
         [AllowEmptyString()][string]$Publisher = '',
         [Parameter(Mandatory = $true)][string]$Directory,
-        [Parameter(Mandatory = $true)][string[]]$Files
+        [Parameter(Mandatory = $true)][string[]]$Files,
+        # Opcionais, vazios hoje: fixam o certificado (thumbprint SHA-1) ou a AC emissora (Issuer
+        # exato) quando o certificado de assinatura existir (P-25).
+        [AllowEmptyString()][string]$Thumbprint = '',
+        [AllowEmptyString()][string]$Issuer = ''
     )
     $ErrorActionPreference = 'Stop'
+    $CodeSigningEku = '1.3.6.1.5.5.7.3.3'
+    $Thumbprint = ($Thumbprint -replace '\s', '').ToUpperInvariant()
+    if ($Thumbprint -and $Thumbprint -notmatch '^[0-9A-F]{40}$') {
+        throw "Thumbprint fixado invalido: '$Thumbprint' (40 digitos hex)."
+    }
     if ($Mode -ne 'required' -and $Mode -ne 'dev') {
         throw "Modo de assinatura desconhecido: '$Mode' (use required ou dev)."
     }
-    if ($Mode -eq 'dev') { Write-AdvisorDevBanner }
+    if ($Mode -eq 'dev') {
+        # Trava explicita tambem na instalacao: pacote de desenvolvimento nao instala em cliente.
+        if ($env:ADVISOR_ALLOW_DEV_SIGNING -ne '1') {
+            throw 'Pacote de desenvolvimento (sem assinatura): so instala com ADVISOR_ALLOW_DEV_SIGNING=1, na VM de testes. Nada foi instalado.'
+        }
+        Write-AdvisorDevBanner
+    }
 
     $sumsPath = Join-Path $Directory 'SHA256SUMS'
     if (-not (Test-Path -LiteralPath $sumsPath -PathType Leaf)) {
@@ -61,8 +79,24 @@ function Test-AdvisorRelease {
             if ($sig.Status -ne 'Valid') {
                 throw "Assinatura Authenticode de $name invalida ou ausente ($($sig.Status)). Nada foi instalado."
             }
-            if ($sig.SignerCertificate.Subject -ne $Publisher) {
-                throw "$name foi assinado por '$($sig.SignerCertificate.Subject)', e nao pelo editor esperado '$Publisher'. Nada foi instalado."
+            $cert = $sig.SignerCertificate
+            if ($cert.Subject -ne $Publisher) {
+                throw "$name foi assinado por '$($cert.Subject)', e nao pelo editor esperado '$Publisher'. Nada foi instalado."
+            }
+            # O Subject sozinho nao basta: o certificado precisa ser de assinatura de codigo.
+            $ekus = @(foreach ($ext in $cert.Extensions) {
+                    if ($ext -is [System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]) {
+                        foreach ($oid in $ext.EnhancedKeyUsages) { $oid.Value }
+                    }
+                })
+            if ($ekus -notcontains $CodeSigningEku) {
+                throw "O certificado que assinou $name nao e de assinatura de codigo (EKU $CodeSigningEku ausente). Nada foi instalado."
+            }
+            if ($Thumbprint -and $cert.Thumbprint -ne $Thumbprint) {
+                throw "$name foi assinado pelo certificado $($cert.Thumbprint), e nao pelo fixado ($Thumbprint). Nada foi instalado."
+            }
+            if ($Issuer -and $cert.Issuer -ne $Issuer) {
+                throw "O certificado que assinou $name foi emitido por '$($cert.Issuer)', e nao pela AC esperada '$Issuer'. Nada foi instalado."
             }
             if ($null -eq $sig.TimeStamperCertificate) {
                 throw "$name nao tem carimbo de tempo na assinatura. Nada foi instalado."

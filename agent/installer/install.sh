@@ -9,8 +9,9 @@
 #   2. confere a assinatura OpenPGP com a chave de release EMBUTIDA neste script e o SHA-256 do
 #      binário (P-26, ADR-0006). Falha fechado: o install.sh do repositório não tem a chave nem o
 #      código de verificação (o build os embute com scripts/signing/sign-release.sh) e recusa
-#      instalar. Build de desenvolvimento (ADVISOR_SIGNING_MODE=dev) confere só o checksum e
-#      mostra a faixa "MODO DE DESENVOLVIMENTO";
+#      instalar. Build de desenvolvimento (ADVISOR_SIGNING_MODE=dev) confere só o checksum,
+#      mostra a faixa "MODO DE DESENVOLVIMENTO", só instala de file://, localhost ou
+#      *.localhost e exige ADVISOR_ALLOW_DEV_SIGNING=1 no ambiente (no build e aqui);
 #   3. cria o usuário de sistema advisor-agent (sem login, sem shell);
 #   4. instala /opt/advisor-agent/bin/advisor-agent, /etc/advisor-agent/agent.json e
 #      /var/lib/advisor-agent (0700, do usuário do agente);
@@ -20,6 +21,9 @@
 #
 # Opções:
 #   --token aet_…              token de uso único gerado no app (obrigatório na 1ª instalação)
+#   --token-stdin              lê o token da entrada padrão (automação: sudo bash install.sh
+#                              --token-stdin --url … < arquivo-do-token). Não serve com
+#                              "curl | bash", em que a entrada padrão é o próprio script.
 #   --url URL                  endereço da plataforma (https; http só para localhost/*.localhost)
 #   --version V                versão do agente (padrão: latest)
 #   --download-url URL         onde estão os binários (padrão: gravado no build do pacote)
@@ -28,8 +32,11 @@
 #                              /etc/advisor-agent e /var/lib/advisor-agent, salvo com --purge)
 #   --purge                    com --uninstall: remove também configuração, credencial e buffer
 #
-# O token também pode vir de ADVISOR_AGENT_ENROLLMENT_TOKEN. Ele nunca é gravado em disco nem
-# aparece no log; vai para o enroll por variável de ambiente (fora da lista de processos).
+# O token também pode vir de ADVISOR_AGENT_ENROLLMENT_TOKEN ou de --token-stdin. Ele nunca é
+# gravado em disco nem aparece no log; vai para o enroll por variável de ambiente. Atenção: no
+# comando de uma linha gerado no app (--token …), ele fica visível na lista de processos
+# enquanto o instalador roda e pode ir para o log do sudo e o histórico do shell. Por isso é de
+# uso único e vale 15 minutos; quem automatiza deve preferir --token-stdin.
 set -euo pipefail
 umask 077
 
@@ -38,7 +45,8 @@ DEFAULT_DOWNLOAD_URL="__ADVISOR_DOWNLOAD_URL__"
 
 # Verificação de assinatura (ADR-0006 §4): o scripts/signing/sign-release.sh troca as três linhas
 # de constantes e põe o código de verificação no lugar do marcador. Não há opção para desligar:
-# o modo vem do build, nunca do ambiente nem da linha de comando.
+# o modo vem do build, nunca da linha de comando; o ambiente só pode TRAVAR (build de
+# desenvolvimento exige ADVISOR_ALLOW_DEV_SIGNING=1).
 ADVISOR_RELEASE_SIGNING='required'  # @advisor-signing-mode@
 ADVISOR_RELEASE_KEY_B64=''          # @advisor-release-key@
 ADVISOR_RELEASE_FPR=''              # @advisor-release-fpr@
@@ -71,6 +79,7 @@ purge=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --token) token="${2:-}"; shift 2 ;;
+    --token-stdin) IFS= read -r token || true; token="${token%$'\r'}"; shift ;;
     --url) url="${2:-}"; shift 2 ;;
     --version) version="${2:-}"; shift 2 ;;
     --download-url) download_url="${2:-}"; shift 2 ;;
@@ -78,7 +87,7 @@ while [[ $# -gt 0 ]]; do
     --uninstall) uninstall=1; shift ;;
     --purge) purge=1; shift ;;
     -h | --help)
-      sed -n '2,32p' "$0" 2>/dev/null || echo "veja o cabeçalho de install.sh"
+      sed -n '2,39p' "$0" 2>/dev/null || echo "veja o cabeçalho de install.sh"
       exit 0
       ;;
     *) die "opção desconhecida: $1" ;;
@@ -101,7 +110,10 @@ if [[ $uninstall -eq 1 ]]; then
     rm -rf "$ETC" "$DATA"
     say "configuração, credencial e buffer removidos"
   else
-    say "mantidos: $ETC e $DATA (use --purge para remover)"
+    # O usuário vai embora; um usuário criado depois pode receber o mesmo UID e herdaria a
+    # credencial. Os dados mantidos ficam com root até a próxima instalação.
+    for d in "$ETC" "$DATA"; do [[ -e "$d" ]] && chown -R -h root:root "$d"; done
+    say "mantidos: $ETC e $DATA, agora de root (use --purge para remover)"
   fi
   if id "$SVC_USER" >/dev/null 2>&1; then userdel "$SVC_USER" || warn "não foi possível remover o usuário $SVC_USER"; fi
   say "agente removido"
@@ -126,18 +138,24 @@ fi
 download_url="${download_url%/}"
 
 # https sempre; http só para a própria máquina; file:// para instalação sem rede (pacote local).
+# O host só aceita letras, dígitos, ponto e hífen: nada de usuário@, ?query ou #fragmento que
+# fariam "evil.com#.localhost" parecer local.
+url_host() { # url_host <url>: imprime o host; falha se a URL não for http(s) bem formada
+  [[ "$1" =~ ^https?://([A-Za-z0-9.-]+)(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?$ ]] || return 1
+  printf '%s' "${BASH_REMATCH[1]}"
+}
 url_ok() {
-  local u="$1" host
-  case "$u" in
-    https://*) return 0 ;;
-    http://*)
-      host="${u#http://}"; host="${host%%[/:]*}"
-      [[ "$host" == localhost || "$host" == *.localhost || "$host" == 127.0.0.1 ]]
-      ;;
-    *) return 1 ;;
-  esac
+  local host
+  host="$(url_host "$1")" || return 1
+  [[ "$1" == https://* || "$host" == localhost || "$host" == *.localhost || "$host" == 127.0.0.1 ]]
 }
 [[ "$download_url" == file://* ]] || url_ok "$download_url" || die "--download-url precisa ser https (ou file://)"
+# Build de desenvolvimento (sem assinatura) só instala da própria máquina, nunca de um servidor.
+if [[ "$ADVISOR_RELEASE_SIGNING" == dev && "$download_url" != file://* ]]; then
+  dev_host="$(url_host "$download_url")" || dev_host=""
+  [[ "$dev_host" == localhost || "$dev_host" == *.localhost ]] ||
+    die "pacote de desenvolvimento (sem assinatura) só instala de file://, localhost ou *.localhost"
+fi
 
 identity_exists=0
 [[ -f "$DATA/identity.json" ]] && identity_exists=1
@@ -158,7 +176,7 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fetch() { # fetch <caminho relativo> <destino>
-  curl -fsSL --proto '=https,http,file' --retry 3 -o "$2" "$download_url/$1"
+  curl -fsSL --proto '=https,http,file' --proto-redir =https --retry 3 -o "$2" "$download_url/$1"
 }
 name="advisor-agent_linux_${arch}"
 say "baixando o agente ($version, linux/$arch)"
@@ -186,6 +204,9 @@ install -m 0755 -o root -g root "$tmp/$name" "$BIN.new"
 mv -f "$BIN.new" "$BIN"
 install -d -m 0750 -o root -g "$SVC_USER" "$ETC"
 install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$DATA"
+# Reinstalação depois de --uninstall sem --purge: os dados voltam para o usuário do agente
+# (-h: um link simbólico em $DATA não leva o chown para fora dela).
+chown -R -h "$SVC_USER:$SVC_USER" "$DATA"
 
 json_escape() { local s="$1"; s="${s//\\/\\\\}"; printf '%s' "${s//\"/\\\"}"; }
 if [[ ! -f "$CONFIG" ]]; then
@@ -195,6 +216,7 @@ if [[ ! -f "$CONFIG" ]]; then
 elif [[ -n "$url" ]] && ! grep -qF "\"$(json_escape "$url")\"" "$CONFIG"; then
   die "$CONFIG já existe com outro platformUrl; ajuste o arquivo ou rode --uninstall --purge antes"
 fi
+chown -h root:"$SVC_USER" "$CONFIG" && chmod 0640 "$CONFIG"
 "$BIN" -check-config -config "$CONFIG" >/dev/null
 
 # --- enroll ----------------------------------------------------------------------------------
@@ -236,6 +258,12 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=
 ReadWritePaths=$DATA

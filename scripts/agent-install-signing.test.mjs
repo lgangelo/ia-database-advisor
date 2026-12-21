@@ -20,7 +20,7 @@ describe.skipIf(!hasBash)('instaladores + sign-release.sh (modo dev)', () => {
     writeFileSync(join(dist, 'advisor-agent_linux_amd64'), 'binario de teste\n');
     const r = spawnSync('bash', [join(root, 'scripts', 'signing', 'sign-release.sh'), dist], {
       encoding: 'utf8',
-      env: { ...process.env, ADVISOR_SIGNING_MODE: 'dev' },
+      env: { ...process.env, ADVISOR_SIGNING_MODE: 'dev', ADVISOR_ALLOW_DEV_SIGNING: '1' },
     });
     expect(r.status, r.stderr).toBe(0);
     const sh = readFileSync(join(dist, 'install.sh'), 'utf8');
@@ -31,6 +31,10 @@ describe.skipIf(!hasBash)('instaladores + sign-release.sh (modo dev)', () => {
     const ps1 = readFileSync(join(dist, 'install.ps1'), 'utf8');
     expect(ps1).toMatch(/^\$AdvisorReleaseSigning = 'dev' +# @advisor-signing-mode@$/m);
     expect(ps1).toContain('function Test-AdvisorRelease');
+    expect(ps1).toMatch(
+      /^\$AdvisorPublisherThumbprint = '' +# @advisor-authenticode-thumbprint@$/m,
+    );
+    expect(ps1).toMatch(/^\$AdvisorPublisherIssuer = '' +# @advisor-authenticode-issuer@$/m);
     expect(readFileSync(join(dist, 'SHA256SUMS'), 'utf8')).toMatch(/ {2}install\.ps1\n/);
   });
 });

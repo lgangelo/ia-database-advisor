@@ -1,13 +1,16 @@
-// Verificações estáticas do instalador Linux (E09-19). O teste de verdade (instalar num
+// Verificações do instalador Linux (E09-19) e do build-release.sh. O teste de verdade (instalar num
 // contêiner Rocky Linux, enroll e agente online) roda no scripts/vm-test.sh.
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const root = resolve(fileURLToPath(import.meta.url), '..', '..');
 const sh = readFileSync(join(root, 'agent', 'installer', 'install.sh'), 'utf8');
-const build = readFileSync(join(root, 'agent', 'installer', 'build-release.sh'), 'utf8');
+const buildScript = join(root, 'agent', 'installer', 'build-release.sh');
+const build = readFileSync(buildScript, 'utf8');
 
 describe('agent/installer/install.sh', () => {
   it('aceita os parâmetros do comando gerado no app (--token, --url)', () => {
@@ -37,6 +40,15 @@ describe('agent/installer/install.sh', () => {
     expect(sh).toContain('ProtectSystem=strict');
     expect(sh).toContain('ReadWritePaths=$DATA');
     expect(sh).toContain('RestartPreventExitStatus=2 3');
+    for (const directive of [
+      'ProtectProc=invisible',
+      'SystemCallFilter=@system-service',
+      'RestrictNamespaces=yes',
+      'ProtectClock=yes',
+      'ProtectHostname=yes',
+    ]) {
+      expect(sh.split('\n')).toContain(directive);
+    }
   });
 
   it('passa o token ao enroll só por variável de ambiente', () => {
@@ -47,10 +59,121 @@ describe('agent/installer/install.sh', () => {
     expect(sh).not.toMatch(/echo[^\n]*\$token/);
   });
 
+  it('aceita o token pela entrada padrão (--token-stdin) e documenta o risco da linha de comando', () => {
+    expect(sh).toContain('--token-stdin) IFS= read -r token');
+    expect(sh).toMatch(/lista de processos/);
+    expect(sh).toMatch(/vale 15 minutos/);
+  });
+
+  it('download só segue redirecionamento para https', () => {
+    expect(sh).toContain('--proto-redir =https');
+  });
+
+  it('desinstalar sem --purge passa os dados para root antes do userdel', () => {
+    const chown = sh.indexOf('chown -R -h root:root');
+    expect(chown).toBeGreaterThan(0);
+    expect(chown).toBeLessThan(sh.indexOf('userdel "$SVC_USER"'));
+    expect(sh).toContain('chown -R -h "$SVC_USER:$SVC_USER" "$DATA"');
+  });
+
   it('o endereço de download é gravado pelo build do pacote', () => {
     expect(sh).toContain('DEFAULT_DOWNLOAD_URL="__ADVISOR_DOWNLOAD_URL__"');
     expect(build).toContain('__ADVISOR_DOWNLOAD_URL__');
     expect(build).toContain('sign-release.sh');
     expect(build).toMatch(/sem SHA256SUMS/);
+  });
+
+  it('build sem -ldflags "-s -w" (ADR-0006 §5)', () => {
+    expect(build).not.toContain('-s -w -X');
+  });
+});
+
+// Comportamento real (bash): validação de URL do install.sh e travas do build-release.sh. Não
+// precisa de Go nem de rede. No Windows, o bash do PATH pode ser o do WSL: o vm-test cobre.
+const hasBash = process.platform !== 'win32' && spawnSync('bash', ['-c', 'true']).status === 0;
+
+function runBash(script, args = [], env = {}) {
+  return spawnSync('bash', ['-c', script, 'teste', ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+}
+
+describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
+  const urlFns = sh.match(/^url_host\(\) \{[\s\S]*?^\}\nurl_ok\(\) \{[\s\S]*?^\}$/m)?.[0] ?? '';
+  const urlOk = (u) => runBash(urlFns + '\nurl_ok "$1"', [u]).status === 0;
+
+  it('url_ok: https sempre; http só local; nada de usuário, query ou fragmento no host', () => {
+    expect(urlFns).not.toBe('');
+    for (const u of [
+      'https://get.exemplo.com.br',
+      'https://h.exemplo.com:8443/a/b',
+      'http://localhost:3000',
+      'http://app.localhost',
+    ]) {
+      expect(urlOk(u), u).toBe(true);
+    }
+    for (const u of [
+      'http://evil.com',
+      'http://evil.com#.localhost',
+      'http://evil.com?.localhost',
+      'http://x.localhost@evil.com',
+      'https://user@h.com',
+      'https://h.com?x=1',
+      'ftp://h.com',
+    ]) {
+      expect(urlOk(u), u).toBe(false);
+    }
+  });
+
+  it('pacote dev só instala de file://, localhost ou *.localhost', () => {
+    const block = sh.match(/^if \[\[ "\$ADVISOR_RELEASE_SIGNING" == dev[\s\S]*?^fi$/m)?.[0] ?? '';
+    expect(block).not.toBe('');
+    const prelude =
+      urlFns + '\ndie() { exit 1; }\nADVISOR_RELEASE_SIGNING=dev\ndownload_url="$1"\n';
+    const dev = (u) => runBash(prelude + block, [u]).status === 0;
+    expect(dev('file:///release')).toBe(true);
+    expect(dev('http://localhost:8080')).toBe(true);
+    expect(dev('https://get.localhost')).toBe(true);
+    expect(dev('https://downloads.exemplo.com.br')).toBe(false);
+    expect(dev('http://evil.com#.localhost')).toBe(false);
+  });
+
+  it('build: DOWNLOAD_URL fora do formato estrito é recusada antes de compilar', () => {
+    for (const u of [
+      'http://h.com',
+      'https://h.com/a|b',
+      "https://h.com/'x",
+      'https://u@h.com',
+      'https://h.com?x',
+    ]) {
+      const r = runBash('bash "$1" build "$2"', [buildScript, join(tmpdir(), 'nao-usado')], {
+        VERSION: '0.0.1',
+        DOWNLOAD_URL: u,
+      });
+      expect(r.status, u).toBe(2);
+      expect(r.stderr).toMatch(/DOWNLOAD_URL inválida/);
+    }
+  });
+
+  it('layout recusa dist de desenvolvimento sem --dev', () => {
+    const base = mkdtempSync(join(tmpdir(), 'advisor-layout-'));
+    try {
+      const dist = join(base, 'dist');
+      mkdirSync(dist);
+      writeFileSync(join(dist, 'SHA256SUMS'), '');
+      writeFileSync(join(dist, 'install.sh'), '#!/bin/sh\n');
+      writeFileSync(join(dist, 'DEV-UNSIGNED.txt'), 'dev\n');
+      const layout = (...args) =>
+        runBash('bash "$@"', [buildScript, 'layout', ...args], { VERSION: '0.0.1' });
+      const r = layout(dist, join(base, 'out'));
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/build de desenvolvimento/);
+      const ok = layout('--dev', dist, join(base, 'out'));
+      expect(ok.status, ok.stderr).toBe(0);
+      expect(readFileSync(join(base, 'out', 'install.sh'), 'utf8')).toBe('#!/bin/sh\n');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

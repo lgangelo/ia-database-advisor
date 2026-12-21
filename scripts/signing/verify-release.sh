@@ -8,7 +8,8 @@
 #
 #   modo          required  → assinatura OpenPGP do SHA256SUMS obrigatória (FALHA FECHADO);
 #                 dev       → MODO DE DESENVOLVIMENTO: assinatura NÃO verificada, aviso visível;
-#                             o checksum continua obrigatório.
+#                             o checksum continua obrigatório. Só vale com
+#                             ADVISOR_ALLOW_DEV_SIGNING=1 no ambiente; sem ela, FALHA.
 #   chave-base64  keyring OpenPGP binário (gpg --export) em base64, embutido no instalador.
 #   fingerprint   fingerprint (40 hex) da chave primária de release, fixado no instalador.
 #   diretório     onde estão SHA256SUMS, SHA256SUMS.asc e os arquivos baixados.
@@ -49,7 +50,15 @@ advisor_verify_release() {
 
   case "$mode" in
     required) ;;
-    dev) advisor_dev_banner ;;
+    dev)
+      # O modo dev exige a trava explícita também na instalação: um pacote de desenvolvimento
+      # que escape da VM de testes não instala em cliente.
+      [[ "${ADVISOR_ALLOW_DEV_SIGNING:-}" == 1 ]] || {
+        advisor_verify_die 'pacote de desenvolvimento (sem assinatura): só instala com ADVISOR_ALLOW_DEV_SIGNING=1, na VM de testes; nada foi instalado'
+        return 1
+      }
+      advisor_dev_banner
+      ;;
     *) advisor_verify_die "modo de assinatura desconhecido: '$mode' (use required ou dev)"; return 1 ;;
   esac
 

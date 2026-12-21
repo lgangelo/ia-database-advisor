@@ -113,7 +113,11 @@ signing_pipeline() {
     "$NODE_IMAGE" bash -euo pipefail -c '
     mkdir /repo /dist && cd /repo && tar -x && tar -C /dist -xf /dist.tar
     node scripts/signing/artifact-check.mjs /dist/advisor-agent_windows_amd64.exe
-    ADVISOR_SIGNING_MODE=dev bash scripts/signing/sign-release.sh /dist
+    if ADVISOR_SIGNING_MODE=dev bash scripts/signing/sign-release.sh /dist 2>/dev/null; then
+      echo "ERRO: modo dev passou sem ADVISOR_ALLOW_DEV_SIGNING=1"; exit 1
+    fi
+    echo "modo dev sem a trava ADVISOR_ALLOW_DEV_SIGNING=1: recusado"
+    ADVISOR_SIGNING_MODE=dev ADVISOR_ALLOW_DEV_SIGNING=1 bash scripts/signing/sign-release.sh /dist
     cat /dist/SHA256SUMS
     test -f /dist/DEV-UNSIGNED.txt
     if ADVISOR_SIGNING_MODE=required bash scripts/signing/sign-release.sh /dist 2>/dev/null; then
@@ -718,7 +722,8 @@ agent_go_e2e() {
 agent_installer_linux() {
   # install.sh (E09-19) num contêiner Rocky Linux 10, contra a plataforma subida no compose. A árvore
   # de distribuição sai do commit como num release (build-release.sh build → sign-release.sh →
-  # layout), mas com ADVISOR_SIGNING_MODE=dev: não há chave de release na VM (ADR-0006), então o
+  # layout --dev), mas com ADVISOR_SIGNING_MODE=dev e ADVISOR_ALLOW_DEV_SIGNING=1: não há chave de
+  # release na VM (ADR-0006), então o
   # instalador confere só o checksum e mostra a faixa de desenvolvimento. O modo required (chave
   # descartável) é testado no pnpm verify (scripts/signing). Sem systemd no contêiner: --no-start,
   # unit conferida como arquivo e agente rodado como o usuário do serviço.
@@ -733,8 +738,11 @@ agent_installer_linux() {
   git archive --format=tar HEAD scripts/signing agent/installer | docker run --rm -i -v "$rel/dist:/dist" -v "$rel/out:/out" \
     "$NODE_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x
-    ADVISOR_SIGNING_MODE=dev bash scripts/signing/sign-release.sh /dist
-    VERSION=0.0.0-vm bash agent/installer/build-release.sh layout /dist /out
+    ADVISOR_SIGNING_MODE=dev ADVISOR_ALLOW_DEV_SIGNING=1 bash scripts/signing/sign-release.sh /dist
+    if VERSION=0.0.0-vm bash agent/installer/build-release.sh layout /dist /recusado 2>/dev/null; then
+      echo "ERRO: layout aceitou dist de desenvolvimento sem --dev"; exit 1
+    fi
+    VERSION=0.0.0-vm bash agent/installer/build-release.sh layout --dev /dist /out
     grep -q "^ADVISOR_RELEASE_SIGNING=.dev." /out/install.sh
     chmod -R a+rwX /dist /out' || { docker run --rm -v "$rel:/r" "$GO_IMAGE" rm -rf /r/dist /r/out >/dev/null 2>&1; rm -rf "$rel"; return 1; }
   local rc=0
@@ -750,13 +758,23 @@ agent_installer_linux() {
     echo "install.sh do repositório (sem chave/verificação) recusa instalar"
     # 2. Binário adulterado: checksum não confere, nada é instalado.
     mkdir -p /bad/agent && cp -r /release/agent/latest /bad/agent/ && printf x >>/bad/agent/latest/advisor-agent_linux_amd64
-    if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///bad --no-start >/tmp/bad.log 2>&1; then
+    if ADVISOR_ALLOW_DEV_SIGNING=1 bash /release/install.sh --token "$T" --url "$URL" --download-url file:///bad --no-start >/tmp/bad.log 2>&1; then
       echo "binário adulterado foi aceito"; exit 1; fi
     grep -q "checksum de advisor-agent_linux_amd64 não confere" /tmp/bad.log
     if id advisor-agent >/dev/null 2>&1; then echo "usuário criado mesmo com binário adulterado"; exit 1; fi
     echo "binário adulterado recusado (checksum), nada instalado"
-    # 3. Instalação.
-    ADVISOR_AGENT_ENROLLMENT_TOKEN="$T" bash /release/install.sh --url "$URL" --download-url file:///release --no-start >/tmp/inst.log 2>&1 ||
+    # 2b. Pacote de desenvolvimento: sem a trava no ambiente, ou de um servidor, não instala.
+    if bash /release/install.sh --token "$T" --url "$URL" --download-url file:///release --no-start >/tmp/nodev.log 2>&1; then
+      echo "pacote dev instalou sem ADVISOR_ALLOW_DEV_SIGNING=1"; exit 1; fi
+    grep -q "ADVISOR_ALLOW_DEV_SIGNING=1" /tmp/nodev.log
+    export ADVISOR_ALLOW_DEV_SIGNING=1
+    if bash /release/install.sh --token "$T" --url "$URL" --download-url https://downloads.exemplo.test --no-start >/tmp/remote.log 2>&1; then
+      echo "pacote dev aceitou download de servidor"; exit 1; fi
+    grep -q "só instala de file://, localhost ou \*.localhost" /tmp/remote.log
+    if id advisor-agent >/dev/null 2>&1; then echo "usuário criado por pacote dev recusado"; exit 1; fi
+    echo "pacote dev: exige ADVISOR_ALLOW_DEV_SIGNING=1 e só instala de file:// ou localhost"
+    # 3. Instalação, com o token pela entrada padrão (--token-stdin).
+    printf "%s\n" "$T" | bash /release/install.sh --token-stdin --url "$URL" --download-url file:///release --no-start >/tmp/inst.log 2>&1 ||
       { cat /tmp/inst.log; exit 1; }
     grep -q "MODO DE DESENVOLVIMENTO" /tmp/inst.log
     if grep -qF "$T" /tmp/inst.log; then echo "token apareceu na saída do instalador"; exit 1; fi
@@ -767,6 +785,9 @@ agent_installer_linux() {
     [[ "$(stat -c "%U %a" /opt/advisor-agent/bin/advisor-agent)" == "root 755" ]]
     grep -q "^User=advisor-agent$" /etc/systemd/system/advisor-agent.service
     grep -q "^ProtectSystem=strict$" /etc/systemd/system/advisor-agent.service
+    for d in ProtectProc=invisible SystemCallFilter=@system-service RestrictNamespaces=yes ProtectClock=yes ProtectHostname=yes; do
+      grep -qx "$d" /etc/systemd/system/advisor-agent.service || { echo "unit sem $d"; exit 1; }
+    done
     echo "instalado: usuário sem login, identity.json 0600, config 0640, unit systemd endurecida"
     # 4. O agente como o usuário do serviço (o que a unit faria).
     runuser -u advisor-agent -- /opt/advisor-agent/bin/advisor-agent -config /etc/advisor-agent/agent.json >/tmp/agent.log 2>&1 &
@@ -779,6 +800,10 @@ agent_installer_linux() {
     # 5. Reinstalar sem token mantém a credencial; desinstalar remove tudo com --purge.
     bash /release/install.sh --download-url file:///release --no-start >/tmp/re.log 2>&1 || { cat /tmp/re.log; exit 1; }
     grep -q "credencial existente mantida" /tmp/re.log
+    bash /release/install.sh --uninstall >/dev/null
+    [[ "$(stat -c "%U" /var/lib/advisor-agent/identity.json)" == root ]] || { echo "dados mantidos sem passar para root"; exit 1; }
+    [[ "$(stat -c "%U:%G" /etc/advisor-agent/agent.json)" == root:root ]]
+    echo "--uninstall sem --purge: dados mantidos passam para root antes do userdel"
     bash /release/install.sh --uninstall --purge >/dev/null
     if id advisor-agent >/dev/null 2>&1; then echo "usuário não removido"; exit 1; fi
     [[ ! -e /opt/advisor-agent && ! -e /var/lib/advisor-agent && ! -e /etc/advisor-agent ]]

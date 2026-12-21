@@ -156,8 +156,10 @@ echo INSTALADO
 const FAKE_INSTALL_PS1 = `param([string]$Dir)
 $AdvisorReleaseSigning = 'required'  # @advisor-signing-mode@
 $AdvisorPublisher = ''  # @advisor-authenticode-publisher@
+$AdvisorPublisherThumbprint = ''  # @advisor-authenticode-thumbprint@
+$AdvisorPublisherIssuer = ''  # @advisor-authenticode-issuer@
 # @advisor-verify-release@
-Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Directory $Dir -Files @('advisor-agent_windows_amd64.exe')
+Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Thumbprint $AdvisorPublisherThumbprint -Issuer $AdvisorPublisherIssuer -Directory $Dir -Files @('advisor-agent_windows_amd64.exe')
 Write-Host INSTALADO
 `;
 
@@ -391,9 +393,32 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', () => {
   });
 
   describe('modo de desenvolvimento (explícito e visível)', () => {
+    const devEnv = { ADVISOR_SIGNING_MODE: 'dev', ADVISOR_ALLOW_DEV_SIGNING: '1' };
+    const install = (d, env = { ADVISOR_ALLOW_DEV_SIGNING: '1' }) =>
+      bash('bash "$1/install.sh" "$1"', [fwd(d)], env);
+
+    it('sem ADVISOR_ALLOW_DEV_SIGNING=1, pedir dev é erro (nunca cai em dev por engano)', () => {
+      const d = dist();
+      const before = readFileSync(join(d, 'install.sh'), 'utf8');
+      const r = run(d, { ADVISOR_SIGNING_MODE: 'dev' });
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/ADVISOR_ALLOW_DEV_SIGNING=1/);
+      expect(readFileSync(join(d, 'install.sh'), 'utf8')).toBe(before);
+      expect(existsSync(join(d, 'DEV-UNSIGNED.txt'))).toBe(false);
+    });
+
+    it('instalador de build dev não instala sem a trava no ambiente', () => {
+      const d = dist({ withWindows: false });
+      expect(run(d, devEnv).status).toBe(0);
+      const i = install(d, {});
+      expect(i.status).not.toBe(0);
+      expect(i.err).toMatch(/só instala com ADVISOR_ALLOW_DEV_SIGNING=1/);
+      expect(i.out).not.toContain('INSTALADO');
+    });
+
     it('não assina, marca o dist e avisa em letras grandes; o instalador também avisa', () => {
       const d = dist();
-      const r = run(d, { ADVISOR_SIGNING_MODE: 'dev' });
+      const r = run(d, devEnv);
       expect(r.status, r.err).toBe(0);
       expect(r.err).toContain('MODO DE DESENVOLVIMENTO');
       expect(existsSync(join(d, 'DEV-UNSIGNED.txt'))).toBe(true);
@@ -401,28 +426,28 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', () => {
       expect(readFileSync(join(d, 'install.sh'), 'utf8')).toContain(
         "ADVISOR_RELEASE_SIGNING='dev'",
       );
-      const i = bash('bash "$1/install.sh" "$1"', [fwd(d)]);
+      const i = install(d);
       expect(i.status, i.err).toBe(0);
       expect(i.err).toContain('MODO DE DESENVOLVIMENTO');
     });
 
     it('mesmo em dev, checksum adulterado é recusado', () => {
       const d = dist({ withWindows: false });
-      expect(run(d, { ADVISOR_SIGNING_MODE: 'dev' }).status).toBe(0);
+      expect(run(d, devEnv).status).toBe(0);
       writeFileSync(join(d, 'advisor-agent_linux_amd64'), 'trocado');
-      const i = bash('bash "$1/install.sh" "$1"', [fwd(d)]);
+      const i = install(d);
       expect(i.status).not.toBe(0);
       expect(i.err).toMatch(/não confere/);
     });
 
     it('é recusado numa publicação de versão (ADVISOR_RELEASE=1)', () => {
-      const r = run(dist(), { ADVISOR_SIGNING_MODE: 'dev', ADVISOR_RELEASE: '1' });
+      const r = run(dist(), { ...devEnv, ADVISOR_RELEASE: '1' });
       expect(r.status).not.toBe(0);
       expect(r.err).toMatch(/nunca sai sem assinatura/);
     });
 
     it('empacotador continua proibido em dev', () => {
-      const r = run(dist({ packed: true }), { ADVISOR_SIGNING_MODE: 'dev' });
+      const r = run(dist({ packed: true }), devEnv);
       expect(r.status).not.toBe(0);
       expect(r.err).toMatch(/empacotado/);
     });
@@ -439,12 +464,18 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', () => {
 const isWindows = process.platform === 'win32';
 describe.skipIf(!isWindows)('verify-release.ps1 (Windows PowerShell)', () => {
   let d;
-  const ps = (mode, publisher, files = ['advisor-agent_windows_amd64.exe']) => {
-    const script = `. '${VERIFY_PS1}'; try { Test-AdvisorRelease -Mode '${mode}' -Publisher '${publisher}' -Directory '${d}' -Files @(${files.map((f) => `'${f}'`).join(',')}); exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`;
+  // A trava do modo dev vale por padrão nestes testes; o último argumento troca parâmetros e ambiente.
+  const ps = (
+    mode,
+    publisher,
+    files = ['advisor-agent_windows_amd64.exe'],
+    { args = '', env = { ADVISOR_ALLOW_DEV_SIGNING: '1' } } = {},
+  ) => {
+    const script = `. '${VERIFY_PS1}'; try { Test-AdvisorRelease -Mode '${mode}' -Publisher '${publisher}' ${args} -Directory '${d}' -Files @(${files.map((f) => `'${f}'`).join(',')}); exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`;
     const r = spawnSync(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', env: { ...process.env, ADVISOR_ALLOW_DEV_SIGNING: '', ...env } },
     );
     return { status: r.status, out: r.stdout, err: r.stderr };
   };
@@ -487,6 +518,18 @@ describe.skipIf(!isWindows)('verify-release.ps1 (Windows PowerShell)', () => {
     const r = ps('dev', '', ['outro.exe']);
     expect(r.status).toBe(1);
     expect(r.err).toMatch(/Checksum de outro.exe nao confere/);
+  }, 30_000);
+
+  it('dev sem ADVISOR_ALLOW_DEV_SIGNING=1: recusa (pacote dev não instala em cliente)', () => {
+    const r = ps('dev', '', undefined, { env: {} });
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/so instala com ADVISOR_ALLOW_DEV_SIGNING=1/);
+  }, 30_000);
+
+  it('thumbprint fixado em formato inválido: falha antes de qualquer verificação', () => {
+    const r = ps('required', 'CN=Empresa Teste Ltda', undefined, { args: "-Thumbprint 'xyz'" });
+    expect(r.status).toBe(1);
+    expect(r.err).toMatch(/Thumbprint fixado invalido/);
   }, 30_000);
 
   it('arquivo fora do SHA256SUMS é recusado', () => {
