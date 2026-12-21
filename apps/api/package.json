@@ -20,6 +20,7 @@
     "@advisor/contracts": "workspace:*",
     "@advisor/core": "workspace:*",
     "@advisor/database": "workspace:*",
+    "@advisor/diagnostics": "workspace:*",
     "@advisor/entitlements": "workspace:*",
     "@advisor/instances": "workspace:*",
     "@advisor/monitoring": "workspace:*",

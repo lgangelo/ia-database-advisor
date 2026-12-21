@@ -233,6 +233,9 @@ importers:
       '@advisor/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@advisor/diagnostics':
+        specifier: workspace:*
+        version: link:../../packages/diagnostics
       '@advisor/entitlements':
         specifier: workspace:*
         version: link:../../packages/entitlements

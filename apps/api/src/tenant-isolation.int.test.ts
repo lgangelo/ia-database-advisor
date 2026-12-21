@@ -4,8 +4,8 @@
  * todos os papéis. Nenhum acesso cruzado pode passar.
  */
 import type { EmailJob } from '@advisor/contracts';
-import { FixedClock } from '@advisor/core';
-import { purgeClosedOrganizations, runMigrations } from '@advisor/database';
+import { FixedClock, newId } from '@advisor/core';
+import { purgeClosedOrganizations, runMigrations, withTenant } from '@advisor/database';
 import { resetSchema, testPools } from '@advisor/database/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -135,6 +135,15 @@ describe('isolamento entre organizações', () => {
       `/api/v1/orgs/${orgId}/agents/0193f6c2-0000-7000-8000-000000000001/instances`,
       { name: 'Banco', engine: 'sqlserver', environment: 'production' },
     ],
+    // Sprint 6 — achados de diagnóstico.
+    ['get', `/api/v1/orgs/${orgId}/findings`],
+    ['get', `/api/v1/orgs/${orgId}/findings/counts`],
+    ['get', `/api/v1/orgs/${orgId}/findings/0193f6c2-0000-7000-8000-000000000001`],
+    [
+      'post',
+      `/api/v1/orgs/${orgId}/findings/0193f6c2-0000-7000-8000-000000000001/status`,
+      { status: 'ACKNOWLEDGED' },
+    ],
   ];
 
   it('nenhum papel da org A acessa nada da org B (sempre 404)', async () => {
@@ -257,6 +266,98 @@ describe('papéis dentro da organização (RBAC)', () => {
       .set(headers(adminA))
       .expect(204);
     await http().get(`/api/v1/orgs/${orgA}/members`).set(headers(billingA)).expect(404);
+  });
+});
+
+describe('achados de diagnóstico (Sprint 6)', () => {
+  /** Agente, banco e um achado DB-001 gravados direto (o worker é quem grava em produção). */
+  async function seedFinding(orgId: string, userId: string): Promise<string> {
+    const agentId = newId();
+    const instanceId = newId();
+    const findingId = newId();
+    await withTenant(appPool, { orgId, userId }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
+         VALUES ($1, $2, 'Servidor', 'linux', $3, now())`,
+        [agentId, orgId, userId],
+      );
+      await client.query(
+        `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+         VALUES ($1, $2, $3, 'Banco ERP', 'postgresql', 'production', $4)`,
+        [instanceId, orgId, agentId, userId],
+      );
+      await client.query(
+        `INSERT INTO findings (id, organization_id, instance_id, rule_id, rule_version,
+           rule_set_version, dedup_key, subject, severity, dimension, status, title, summary,
+           recommendation, params, first_seen_at, last_seen_at)
+         VALUES ($1, $2, $3, 'DB-001', 1, 4, $4, 'instance', 'CRITICAL', 'disponibilidade', 'NEW',
+           'Banco fora do ar', 'db_up = 0', 'Verifique o serviço', '{}', now(), now())`,
+        [findingId, orgId, instanceId, `DB-001:${instanceId}:instance`],
+      );
+      await client.query(
+        `INSERT INTO finding_evidences (id, organization_id, finding_id, role, window_start,
+           window_end, ref, kind, description)
+         VALUES ($1, $2, $3, 'detected', now() - interval '15 minutes', now(), 'E1', 'series',
+           'db_up = 0 nas últimas amostras')`,
+        [newId(), orgId, findingId],
+      );
+    });
+    return findingId;
+  }
+
+  it('qualquer papel com leitura lista e detalha; billing não; contagem real', async () => {
+    const findingId = await seedFinding(orgA, ownerA.userId);
+    for (const s of [ownerA, adminA, memberA, viewerA]) {
+      const list = await http().get(`/api/v1/orgs/${orgA}/findings`).set(headers(s)).expect(200);
+      expect(list.body.items.map((f: { id: string }) => f.id)).toContain(findingId);
+    }
+    await http().get(`/api/v1/orgs/${orgA}/findings`).set(headers(billingA)).expect(403);
+    const detail = await http()
+      .get(`/api/v1/orgs/${orgA}/findings/${findingId}`)
+      .set(headers(viewerA))
+      .expect(200);
+    expect(detail.body.instanceName).toBe('Banco ERP');
+    expect(detail.body.evidence[0]).toMatchObject({ ref: 'E1', role: 'detected' });
+    const counts = await http()
+      .get(`/api/v1/orgs/${orgA}/findings/counts`)
+      .set(headers(memberA))
+      .expect(200);
+    expect(counts.body.open).toBeGreaterThanOrEqual(1);
+    // B não vê o achado de A nem pela contagem.
+    const countsB = await http()
+      .get(`/api/v1/orgs/${orgB}/findings/counts`)
+      .set(headers(ownerB))
+      .expect(200);
+    expect(countsB.body.open).toBe(0);
+    await http().get(`/api/v1/orgs/${orgB}/findings/${findingId}`).set(headers(ownerB)).expect(404);
+  });
+
+  it('viewer não muda status; member reconhece; RESOLVED manual é recusado; filtro inválido 422', async () => {
+    const findingId = await seedFinding(orgA, ownerA.userId);
+    const url = `/api/v1/orgs/${orgA}/findings/${findingId}/status`;
+    await http().post(url).set(headers(viewerA)).send({ status: 'ACKNOWLEDGED' }).expect(403);
+    const ok = await http()
+      .post(url)
+      .set(headers(memberA))
+      .send({ status: 'ACKNOWLEDGED' })
+      .expect(200);
+    expect(ok.body.status).toBe('ACKNOWLEDGED');
+    await http().post(url).set(headers(adminA)).send({ status: 'RESOLVED' }).expect(422);
+    const again = await http()
+      .post(url)
+      .set(headers(adminA))
+      .send({ status: 'ACKNOWLEDGED' })
+      .expect(409);
+    expect(again.body.code).toBe('FINDING_STATUS_INVALID');
+    await http()
+      .get(`/api/v1/orgs/${orgA}/findings?severity=GRAVE`)
+      .set(headers(ownerA))
+      .expect(422);
+    const audit = await http()
+      .get(`/api/v1/orgs/${orgA}/audit-logs`)
+      .set(headers(ownerA))
+      .expect(200);
+    expect(JSON.stringify(audit.body)).toContain('finding.status_changed');
   });
 });
 

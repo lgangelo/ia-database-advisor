@@ -23,6 +23,7 @@ import {
 } from '@advisor/telemetry';
 import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
+import { FindingsService } from '@advisor/diagnostics';
 import type { HttpMetrics } from '@advisor/monitoring';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
@@ -33,6 +34,7 @@ import type pg from 'pg';
 import { agentCredentialKeys, type ApiConfig } from './config';
 import { AgentEnrollController, AgentGatewayController } from './agents/agent-gateway.controller';
 import { AgentsController } from './agents/agents.controller';
+import { FindingsController } from './findings/findings.controller';
 import { agentRawBody } from './agents/raw-body';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
@@ -51,6 +53,7 @@ import { RateLimitGuard, type RateLimitStore } from './http/rate-limit';
 import { requestContext } from './http/request-context';
 import {
   AGENTS_SERVICE,
+  FINDINGS_SERVICE,
   AUTH_SERVICE,
   INGESTION_SERVICE,
   INSTANCES_SERVICE,
@@ -154,6 +157,7 @@ export class AppModule {
         AgentsController,
         AgentEnrollController,
         AgentGatewayController,
+        FindingsController,
       ],
       providers: [
         { provide: CONFIG, useValue: deps.config },
@@ -190,6 +194,7 @@ export class AppModule {
         { provide: AGENTS_SERVICE, useValue: gateway.agents },
         { provide: INSTANCES_SERVICE, useValue: gateway.instances },
         { provide: INGESTION_SERVICE, useValue: gateway.ingestion },
+        { provide: FINDINGS_SERVICE, useValue: new FindingsService({ pool: deps.pool }) },
         TenantGuard,
         // Ordem importa: limite de taxa → CSRF → autenticação.
         { provide: APP_GUARD, useClass: RateLimitGuard },

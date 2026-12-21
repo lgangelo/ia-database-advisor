@@ -81,6 +81,17 @@ Schemas em `packages/contracts/src/http/agents.ts`. Ver: `org.read`; alterar: `i
 | `GET /orgs/:orgId/agents/:agentId/instances` | membro | `{ items: DatabaseInstance[] }` |
 | `POST /orgs/:orgId/agents/:agentId/instances` | instances.manage + CSRF | `{ name, engine, environment, collectionIntervalSeconds? }` → `201 DatabaseInstance`. Sem credencial do banco (D-08). Nome repetido → `409 INSTANCE_NAME_TAKEN` |
 
+### 1.2.1 Achados de diagnóstico (Sprint 6)
+
+Schemas em `packages/contracts/src/http/findings.ts`. Ver: `org.read` (owner, admin, member, viewer); mudar status: `findings.update` (owner, admin, member). Achado de outra organização → `404`. Resolver é sempre automático, com evidência (T-59): não existe `RESOLVED` manual.
+
+| Rota | Quem | Contrato |
+|---|---|---|
+| `GET /orgs/:orgId/findings` | org.read | query `state` (`open` padrão, `resolved`, `all`), `instanceId`, `severity`, `limit` (≤ 100), `offset` → `{ items: FindingSummary[], total }`; filtro inválido → `422` |
+| `GET /orgs/:orgId/findings/counts` | org.read | `{ open, bySeverity, lastSeenAt }` (card "Achados abertos" da Visão geral) |
+| `GET /orgs/:orgId/findings/:findingId` | org.read | `FindingDetail`: achado + `evidence[]` (detectado, escalado, resolvido), parâmetros com marca de provisório |
+| `POST /orgs/:orgId/findings/:findingId/status` | findings.update + CSRF | `{ status: 'ACKNOWLEDGED' \| 'SUPPRESSED' \| 'OPEN' }` → `200 FindingSummary`; transição não permitida (ou achado resolvido) → `409 FINDING_STATUS_INVALID`; auditado como `finding.status_changed` |
+
 ### 1.3 Mapeamento das rotas do documento mestre (§19) para o padrão proposto
 
 | Documento mestre | Proposto |
