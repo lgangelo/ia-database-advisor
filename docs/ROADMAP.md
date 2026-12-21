@@ -149,7 +149,7 @@ Sprint 1 acima. Sprint 2:
 - E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**. SQL Server: código pronto (T-60, T-64), Aguardando VM.
 - E09-11 Spike Oracle: `go-ora` × `godror` → relatório e decisão.
 - E09-12 Adapter Oracle com scripts próprios: `V$SESSION`, `V$SQL`, `V$SYSTEM_EVENT`, `V$SYSSTAT`, `V$LOCK`, tablespaces, CDB/PDB; **amostragem própria de sessões** no lugar de ASH (D-02) → ⛔ política RAC.
-- E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle). Código pronto (T-68, T-69), Aguardando VM.
+- E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle). Código pronto (T-68, T-69), ✔ validado na VM (a539751).
 - E09-14 Detecção de capabilities e diagnóstico de permissões por engine. SQL Server e PostgreSQL: código pronto, Aguardando VM.
 - E09-15 mTLS (CA interna, CSR, rotação) → ⛔ ADR específica.
 - E09-16 Binário assinado, versionamento semântico, canal stable/beta. Pipeline de assinatura e verificação pronto (`scripts/signing/`, T-70, ADR-0006) → ⛔ certificado Authenticode e chave OpenPGP de release (P-25, P-26).
@@ -164,7 +164,7 @@ Sprint 1 acima. Sprint 2:
 
 ### Épico 10 — Métricas e Dashboard
 - E10-01 Catálogo de métricas normalizadas (nome, tipo, unidade, labels permitidos, engines). ✔ código pronto (T-50).
-- E10-02 `MetricsQueryService` com escopo de tenant → teste de isolamento no VM. Código pronto (T-57), Aguardando VM.
+- E10-02 `MetricsQueryService` com escopo de tenant → teste de isolamento no VM. Código pronto (T-57), ✔ validado na VM (a539751).
 - E10-03 Dashboard por instância (sessões, locks, waits, capacidade, coletores, cobertura).
 - E10-04 Dashboard global.
 - E10-05 Retenção e agregação (vmalert → VM de longa retenção) → ⛔ política por plano.
@@ -183,7 +183,7 @@ Sprint 1 acima. Sprint 2:
 ### Épico 11 — Intelligence Engine
 - E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro. ✔ código pronto (T-51..T-53).
 - E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55). DB-004: ✔ código pronto (T-56).
-- E11-11 Deduplicação e lifecycle (resolução automática só com evidência). Código pronto (T-58, T-59), Aguardando VM.
+- E11-11 Deduplicação e lifecycle (resolução automática só com evidência). Código pronto (T-58, T-59), ✔ validado na VM (a539751).
 - E11-12 Baseline histórica.
 - E11-13 Health Score versionado com cobertura → ⛔ regra para dimensões ausentes (I-12).
 - E11-14 Correlação; E11-15 Feedback.
@@ -297,7 +297,7 @@ Fluxo e regras de segurança em [ONBOARDING.md](ONBOARDING.md). Resumo: o usuár
 
 ## 7. Status dos diagnósticos (E10-01, E11)
 
-Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. Persistência de findings, deduplicação e lifecycle ficam para E11-11.
+Regras, achados persistidos, worker, API e página validados na VM em a539751 (`diagnostics_flow`, `evaluator.int.test.ts` e `tenant-isolation.int.test.ts`). Limiares da D-18 aplicados (T-83).
 
 | Tarefa | Status | Validação |
 |---|---|---|
@@ -306,12 +306,12 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | E11-02 DB-001 Banco indisponível | ✔ código pronto | regra v1 (T-54); `DEFAULT_RULE_SET` v2; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
 | E11-03 DB-002 Sessões bloqueadas | ✔ código pronto | regra v1 (T-55); `DEFAULT_RULE_SET` v3; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
 | E11-05 DB-004 Saturação de conexões | ✔ código pronto | regra v1 (T-56); `DEFAULT_RULE_SET` v4; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
-| E10-02 `MetricsQueryService` | código pronto, Aguardando VM | `packages/telemetry/src/query.service.ts` (T-57): leitura crua pelo `/api/v1/export`, banco conferido sob RLS antes da consulta, rótulos de tenant sempre no seletor, séries de outro escopo descartadas; 5 testes (inclui isolamento entre organizações). O teste no VM real é o passo de diagnósticos do `vm-test.sh` |
-| E11-11 Achados persistidos, deduplicação e ciclo de vida | código pronto, Aguardando VM | migration `0005_findings.sql` (RLS `FORCE`, evidências append-only, expurgo, `instances_due_for_evaluation`); `planLifecycle` puro + gravação em `packages/diagnostics/src/store.ts`; `FindingsService` (lista, detalhe, contagem, status manual auditado); 7 testes do ciclo de vida (T-58, T-59) |
-| Avaliação contínua no worker (fila `diagnostics.evaluate`) | código pronto, Aguardando VM | agendador + consumidor em `apps/worker/src/processors/diagnostics.*` (T-80), `VICTORIAMETRICS_URL` no worker dos dois compose; 3 testes do agendador; 9 testes de integração (telemetria → achado → OPEN → resolução, isolamento entre organizações, RLS direta em findings/finding_evidences, auditoria, evidências imutáveis, agenda, expurgo no encerramento) em `packages/diagnostics/src/evaluator.int.test.ts` |
-| Endpoints de achados na API (RBAC) | código pronto, Aguardando VM | `apps/api/src/findings/findings.controller.ts`: lista, contagem, detalhe com evidências, mudança de status auditada; 4 rotas novas na suíte de isolamento (404 entre organizações para todos os papéis) e 2 casos de RBAC/fluxo (billing 403, viewer não muda status, `RESOLVED` manual 422, transição inválida 409) |
-| Página Diagnósticos no app | código pronto, Aguardando VM | `apps/app/src/app/orgs/[orgId]/diagnosticos/`: lista (abertos, resolvidos, todos; resumo por severidade; atualiza a cada 30 s), detalhe com evidências, parâmetros (marca de provisório) e ações Reconhecer/Silenciar/Reabrir conforme o papel; estado vazio diz se falta servidor, agente conectado ou se nada foi detectado. Visão geral: card "Achados abertos" com o número real e passo 4 com link. Menu sem nenhum "em breve" |
-| Passo do vm-test.sh: telemetria → achado | Aguardando VM | `diagnostics_flow`: 17 amostras de `db_up = 0` pelo gateway assinado → worker → `DB-001` CRITICAL na API (lista, contagem, detalhe com E1 e parâmetros provisórios) → reconhecer (200) e resolver manual (422). Revogação do agente virou o passo seguinte (`agent_revoke`), reaproveitando o mesmo agente. Resolução automática fica nos testes de integração (exige 15 min sem falha) |
+| E10-02 `MetricsQueryService` | ✔ validado na VM (a539751) | `packages/telemetry/src/query.service.ts` (T-57): leitura crua pelo `/api/v1/export`, banco conferido sob RLS antes da consulta, rótulos de tenant sempre no seletor, séries de outro escopo descartadas; 5 testes (inclui isolamento entre organizações). O teste no VM real é o passo de diagnósticos do `vm-test.sh` |
+| E11-11 Achados persistidos, deduplicação e ciclo de vida | ✔ validado na VM (a539751) | migration `0005_findings.sql` (RLS `FORCE`, evidências append-only, expurgo, `instances_due_for_evaluation`); `planLifecycle` puro + gravação em `packages/diagnostics/src/store.ts`; `FindingsService` (lista, detalhe, contagem, status manual auditado); 7 testes do ciclo de vida (T-58, T-59) |
+| Avaliação contínua no worker (fila `diagnostics.evaluate`) | ✔ validado na VM (a539751) | agendador + consumidor em `apps/worker/src/processors/diagnostics.*` (T-80), `VICTORIAMETRICS_URL` no worker dos dois compose; 3 testes do agendador; 9 testes de integração (telemetria → achado → OPEN → resolução, isolamento entre organizações, RLS direta em findings/finding_evidences, auditoria, evidências imutáveis, agenda, expurgo no encerramento) em `packages/diagnostics/src/evaluator.int.test.ts` |
+| Endpoints de achados na API (RBAC) | ✔ validado na VM (a539751) | `apps/api/src/findings/findings.controller.ts`: lista, contagem, detalhe com evidências, mudança de status auditada; 4 rotas novas na suíte de isolamento (404 entre organizações para todos os papéis) e 2 casos de RBAC/fluxo (billing 403, viewer não muda status, `RESOLVED` manual 400 `VALIDATION_FAILED`, transição inválida 409) |
+| Página Diagnósticos no app | ✔ validado na VM (a539751) | `apps/app/src/app/orgs/[orgId]/diagnosticos/`: lista (abertos, resolvidos, todos; resumo por severidade; atualiza a cada 30 s), detalhe com evidências, parâmetros (marca de provisório) e ações Reconhecer/Silenciar/Reabrir conforme o papel; estado vazio diz se falta servidor, agente conectado ou se nada foi detectado. Visão geral: card "Achados abertos" com o número real e passo 4 com link. Menu sem nenhum "em breve" |
+| Passo do vm-test.sh: telemetria → achado | ✔ validado na VM (a539751) | `diagnostics_flow`: 17 amostras de `db_up = 0` pelo gateway assinado → worker → `DB-001` CRITICAL na API (lista, contagem, detalhe com E1 e parâmetros) → reconhecer (200) e resolver manual (400 `VALIDATION_FAILED`). Revogação do agente virou o passo seguinte (`agent_revoke`), reaproveitando o mesmo agente. Resolução automática fica nos testes de integração (exige 15 min sem falha) |
 
 ## 8. Status da Sprint 3
 
@@ -359,11 +359,11 @@ Versões: **15–19** (D-17). Testado contra o PostgreSQL 17 da VM e o contêine
 
 | Tarefa | Status | Validação |
 |---|---|---|
-| E09-13 Adapter PostgreSQL com scripts próprios | código pronto, Aguardando VM | `agent/scripts/postgresql/*.sql` (`pg_stat_activity`, bloqueios, `pg_stat_database`, tamanho, `pg_stat_statements` só se o cliente instalou) e `agent/internal/collectors/postgresql` com driver pgx (T-68), normalizado para o catálogo E10-01 (T-69). Texto das queries nunca lido; `RedactSQL` nas mensagens de erro. Testes com resultados gravados (17 ok com deltas de cache e de `pg_stat_statements`, 15 sem `pg_monitor`, 14 recusado, extensão não carregada, instância fora, senha errada) e teste de somente leitura dos scripts |
-| E09-14 Capabilities e permissões (PostgreSQL) | código pronto, Aguardando VM | versão, primário ou réplica, superusuário, `pg_monitor`, `pg_stat_statements` (schema e versão), bancos com `CONNECT`; `GRANT pg_monitor TO "login";` exato quando falta |
-| E09-22 `db add -engine postgresql` | código pronto, Aguardando VM | `-database`, `-sslmode`; mesmas garantias do SQL Server (só grava se tudo passar, senha fora da saída e do log) |
-| E09-23 Scripts do usuário de monitoramento (PostgreSQL) | código pronto, Aguardando VM | `agent/scripts/grants/postgresql/postgresql-{15,16,17,18}.sql` (psql); teste garante que concedem só `pg_monitor` e `CONNECT`, sem privilégio alto, com somente leitura e a trava do superusuário |
-| Integração na VM | Aguardando VM | passo "coletor PostgreSQL" do `vm-test.sh`: papel `advisor_monitor` criado pelo script de GRANT no PostgreSQL da VM (via `sudo -u postgres`; senha gerada em `ADVISOR_MONITOR_PASSWORD` no `.env`), `db add` e uma coleta de cada ciclo no `advisor_dev` (só leitura, sem carga); no contêiner `postgres:15`: GRANT por script, papel sem GRANT (exit 3), carga do "cliente" e média do `pg_stat_statements` |
+| E09-13 Adapter PostgreSQL com scripts próprios | ✔ validado na VM (a539751) | `agent/scripts/postgresql/*.sql` (`pg_stat_activity`, bloqueios, `pg_stat_database`, tamanho, `pg_stat_statements` só se o cliente instalou) e `agent/internal/collectors/postgresql` com driver pgx (T-68), normalizado para o catálogo E10-01 (T-69). Texto das queries nunca lido; `RedactSQL` nas mensagens de erro. Testes com resultados gravados (17 ok com deltas de cache e de `pg_stat_statements`, 15 sem `pg_monitor`, 14 recusado, extensão não carregada, instância fora, senha errada) e teste de somente leitura dos scripts |
+| E09-14 Capabilities e permissões (PostgreSQL) | ✔ validado na VM (a539751) | versão, primário ou réplica, superusuário, `pg_monitor`, `pg_stat_statements` (schema e versão), bancos com `CONNECT`; `GRANT pg_monitor TO "login";` exato quando falta |
+| E09-22 `db add -engine postgresql` | ✔ validado na VM (a539751) | `-database`, `-sslmode`; mesmas garantias do SQL Server (só grava se tudo passar, senha fora da saída e do log) |
+| E09-23 Scripts do usuário de monitoramento (PostgreSQL) | ✔ validado na VM (a539751) | `agent/scripts/grants/postgresql/postgresql-{15,16,17,18}.sql` (psql); teste garante que concedem só `pg_monitor` e `CONNECT`, sem privilégio alto, com somente leitura e a trava do superusuário |
+| Integração na VM | ✔ validado na VM (a539751) | passo "coletor PostgreSQL" do `vm-test.sh`: papel `advisor_monitor` criado pelo script de GRANT no PostgreSQL da VM (via `sudo -u postgres`; senha gerada em `ADVISOR_MONITOR_PASSWORD` no `.env`), `db add` e uma coleta de cada ciclo no `advisor_dev` (só leitura, sem carga); no contêiner `postgres:15`: GRANT por script, papel sem GRANT (exit 3), carga do "cliente" e média do `pg_stat_statements` |
 
 **Pendente:** dashboard por instância; diagnósticos específicos de PostgreSQL.
 
