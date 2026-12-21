@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** E11-01 (rule engine + DB-010) DB-001 e DB-002 com código pronto. Só lógica pura e testes unitários: ainda sem persistência de findings, sem migrations, sem endpoints e sem leitura do VictoriaMetrics.
+**Status:** E11-01 (rule engine + DB-010) DB-001, DB-002 e DB-004 com código pronto. Só lógica pura e testes unitários: ainda sem persistência de findings, sem migrations, sem endpoints e sem leitura do VictoriaMetrics.
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -65,6 +65,20 @@ Soma `db_blocked_sessions` de todos os bancos em cada instante e procura bloquei
 | `maxGapMs` | 3 min | sim |
 
 Borda: exatamente `minDurationMs` dispara. A soma por instante pressupõe que os bancos da instância são coletados juntos (mesmo `collectedAt`).
+
+### DB-004 — Saturação de conexões (v1) · dimensão: capacidade
+
+Uso = `db_connections_total` ÷ `db_connections_max`, com o limite mais recente informado até o instante de cada amostra (limite informado só depois não vale). Finding quando o uso fica ≥ `saturationRatio` por pelo menos `minDurationMs`. Severidade **HIGH**, ou **CRITICAL** se o pico chegar a `criticalRatio` (ambas provisórias). Evidências: uso em cada coleta do trecho, conexões abertas, limite usado e limiares. Sem uma das duas métricas, ou sem limite conhecido antes das amostras → `insufficient_data`.
+
+| Parâmetro | Padrão | Provisório |
+|---|---|---|
+| `windowMs` | 15 min | sim |
+| `saturationRatio` | 0,90 | sim |
+| `criticalRatio` | 0,98 | sim |
+| `minDurationMs` | 5 min | sim |
+| `maxGapMs` | 3 min | sim |
+
+Borda: exatamente 90% por exatamente 5 min dispara.
 
 ### DB-010 — Falha de coleta (v1) · dimensão: saúde operacional
 

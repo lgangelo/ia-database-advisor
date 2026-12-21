@@ -1,15 +1,16 @@
 import type { RuleSet } from '../engine';
 import { db001 } from './db-001';
 import { db002 } from './db-002';
+import { db004 } from './db-004';
 import { db010 } from './db-010';
 
-export { db001, db002, db010 };
+export { db001, db002, db004, db010 };
 
 /**
  * Conjunto padrão. A versão sobe quando uma regra entra, sai ou muda de versão,
  * para o worker saber com que regras um finding foi produzido.
  */
 export const DEFAULT_RULE_SET: RuleSet = {
-  version: 3,
-  rules: [db001, db002, db010],
+  version: 4,
+  rules: [db001, db002, db004, db010],
 };

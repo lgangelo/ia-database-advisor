@@ -170,7 +170,7 @@ Sprint 1 acima. Sprint 2:
 
 ### Épico 11 — Intelligence Engine
 - E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro. ✔ código pronto (T-51..T-53).
-- E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55).
+- E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55). DB-004: ✔ código pronto (T-56).
 - E11-11 Deduplicação e lifecycle (resolução automática só com evidência).
 - E11-12 Baseline histórica.
 - E11-13 Health Score versionado com cobertura → ⛔ regra para dimensões ausentes (I-12).
@@ -293,6 +293,7 @@ Só lógica pura e testes unitários: sem banco, sem migrations, sem endpoints. 
 | E11-01 Rule engine + DB-010 | ✔ código pronto | `packages/diagnostics` (T-51..T-53, [DIAGNOSTICS.md](DIAGNOSTICS.md)): avaliação pura por janela, regras e conjunto versionados, parâmetros provisórios sobreponíveis, findings com evidências; DB-010 por coletor (silêncio e falha explícita); 23 testes (engine + fixtures positivo, negativo, borda e dados ausentes). Limiares provisórios → P-29 |
 | E11-02 DB-001 Banco indisponível | ✔ código pronto | regra v1 (T-54); `DEFAULT_RULE_SET` v2; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
 | E11-03 DB-002 Sessões bloqueadas | ✔ código pronto | regra v1 (T-55); `DEFAULT_RULE_SET` v3; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
+| E11-05 DB-004 Saturação de conexões | ✔ código pronto | regra v1 (T-56); `DEFAULT_RULE_SET` v4; 8 testes com fixtures positivo, negativo, borda e dados ausentes. Limiares provisórios → P-29 |
 
 ## 8. Status da Sprint 3
 
