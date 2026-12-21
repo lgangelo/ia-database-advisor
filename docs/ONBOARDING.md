@@ -21,17 +21,19 @@ App ─ Agentes ─ [ Novo agente ]
 > **Sprint 3:** o app já cadastra o servidor e gera estes comandos (com `--url`/`-Url` da API) com token
 > real de uso único. O instalador (`install.sh`/`install.ps1`) chega na Sprint 4; até lá a tela avisa
 > que o comando ainda não instala nada (`AGENT_INSTALLER_AVAILABLE=false`, T-37).
+> Hospedagem (D-15): os scripts saem do domínio da plataforma (`/agent/install.sh`), os binários do
+> GitHub Releases; a opção só é ligada depois da primeira release assinada (`docs/RELEASE_AGENT.md`).
 
 **Linux** (systemd; x86_64 e arm64):
 
 ```bash
-curl -fsSL https://get.<dominio>/install.sh | sudo bash -s -- --token <ENROLLMENT_TOKEN>
+curl -fsSL https://<app>/agent/install.sh | sudo bash -s -- --token <ENROLLMENT_TOKEN>
 ```
 
 **Windows** (PowerShell como administrador; Windows Server 2016+):
 
 ```powershell
-& ([scriptblock]::Create((irm https://get.<dominio>/install.ps1))) -Token <ENROLLMENT_TOKEN>
+& ([scriptblock]::Create((irm https://<app>/agent/install.ps1))) -Token <ENROLLMENT_TOKEN>
 ```
 
 **Alternativa para ambientes restritos** (sem `curl | bash`, comum em empresas com política de segurança): o app oferece o download do pacote (`.deb`, `.rpm`, `.msi`) com o hash publicado, e o comando vira:

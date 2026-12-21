@@ -230,9 +230,14 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
   `ADVISOR_ALLOW_DEV_SIGNING=1`; o instalador desse build também exige a trava no ambiente e só instala
   de `file://`, `localhost` ou `*.localhost`; `build-release.sh layout` recusa o dist de desenvolvimento
   sem `--dev`. No Windows, a assinatura exige também o EKU de assinatura de código.
-- **Limite conhecido (P-31)**: os instaladores vêm do servidor de download; quem controla esse servidor
-  controla o script. A assinatura protege os binários, não amarra a versão (uma versão antiga ainda
-  assinada seria aceita). Os requisitos de hospedagem estão em P-31.
+- **Hospedagem (D-15)**: binários e assinaturas no GitHub Releases de um repositório só de
+  releases (2FA, tags protegidas, publicação só pelo responsável ou pelo CI com
+  `scripts/release/publish-github.sh`, que recusa build sem assinatura e confere o fingerprint);
+  `install.sh`/`install.ps1` servidos pela plataforma (`GET /agent/install.sh`), outro servidor.
+  Os instaladores só seguem redirecionamentos para https. Passo a passo: `docs/RELEASE_AGENT.md`.
+- **Limite conhecido (P-31, requisito 3)**: a assinatura protege os arquivos, não amarra a versão;
+  quem controlar o repositório de releases pode servir em `latest` uma versão antiga ainda
+  assinada. Manifesto com versão mínima: pendente.
 - **Sem recursos pagos das engines (D-02)**: guarda de licenciamento no `go test` (T-43).
 - **Coletor SQL Server só lê** (E09-10): scripts próprios, cada um uma única consulta `SELECT`/`WITH`
   (teste que recusa INSERT/UPDATE/DELETE/DDL/EXEC/USE/SET…); login de monitoramento com o mínimo

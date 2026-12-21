@@ -45,10 +45,13 @@ lento) que gravam lotes de telemetria no buffer.
 A árvore de distribuição sai em três passos: `installer/build-release.sh build` (binários linux/amd64,
 linux/arm64 e windows/amd64 e os instaladores com a URL de download gravada) →
 `scripts/signing/sign-release.sh` (ADR-0006: embute a verificação, assina e gera `SHA256SUMS`) →
-`installer/build-release.sh layout`. O app gera o comando:
+`installer/build-release.sh layout` → `scripts/release/publish-github.sh` (só o responsável ou o CI).
+Hospedagem (D-15, [RELEASE_AGENT.md](../docs/RELEASE_AGENT.md)): binários no GitHub Releases de um
+repositório só de releases (`ADVISOR_RELEASE_REPO`), scripts servidos pela plataforma em
+`/agent/install.sh` e `/agent/install.ps1` (`AGENT_INSTALLER_DIR` da API). O app gera o comando:
 
 ```bash
-curl -fsSL <base>/install.sh | sudo bash -s -- --token aet_… --url https://app.exemplo.com.br
+curl -fsSL https://app.exemplo.com.br/agent/install.sh | sudo bash -s -- --token aet_… --url https://app.exemplo.com.br
 ```
 
 `install.sh` (E09-19, T-48) confere a assinatura do `SHA256SUMS` com a chave embutida e o checksum,
