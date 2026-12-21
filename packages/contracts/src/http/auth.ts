@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { roleSchema } from './organizations';
+import { displayText, roleSchema } from './organizations';
 
 const email = z.string().trim().toLowerCase().email().max(254);
 
@@ -9,7 +9,7 @@ export const passwordSchema = z.string().min(12, 'mínimo de 12 caracteres').max
 export const registerRequestSchema = z.object({
   email,
   password: passwordSchema,
-  name: z.string().trim().min(1).max(120),
+  name: displayText(1, 120),
 });
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 

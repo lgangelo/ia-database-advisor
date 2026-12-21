@@ -15,7 +15,25 @@ export const organizationSchema = z.object({
 });
 export type Organization = z.infer<typeof organizationSchema>;
 
-const orgName = z.string().trim().min(2, 'mínimo de 2 caracteres').max(80);
+/**
+ * Caracteres de controle (\p{Cc}, inclusive quebra de linha e tab) e separadores de linha
+ * Unicode. Nomes entram no assunto e no corpo dos e-mails: uma quebra de linha ali permite
+ * forjar cabeçalhos ou embaralhar o texto.
+ */
+const CONTROL_CHARS = /[\p{Cc}\u2028\u2029]/u;
+export const CONTROL_CHARS_MESSAGE = 'não use caracteres de controle (quebra de linha, tab etc.)';
+
+/** Texto exibido a outras pessoas (nomes): recusa caracteres de controle. */
+export function displayText(min: number, max: number, minMessage?: string) {
+  return z
+    .string()
+    .trim()
+    .min(min, minMessage)
+    .max(max)
+    .refine((v) => !CONTROL_CHARS.test(v), CONTROL_CHARS_MESSAGE);
+}
+
+const orgName = displayText(2, 80, 'mínimo de 2 caracteres');
 
 export const createOrganizationRequestSchema = z.object({
   name: orgName,
