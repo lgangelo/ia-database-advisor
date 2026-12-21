@@ -23,8 +23,8 @@ const T0 = Date.UTC(2026, 11, 20, 12, 0, 0);
 async function seedOrg(orgId: string, slug: string, agentId?: string, instanceId?: string) {
   await withTenant(app, { orgId, userId: user }, async ({ client }) => {
     await client.query(
-      'INSERT INTO organizations (id, name, slug, created_by) VALUES ($1, $2, $2, $3)',
-      [orgId, slug, user],
+      'INSERT INTO organizations (id, name, slug, created_by) VALUES ($1, $2, $3, $4)',
+      [orgId, slug, slug, user],
     );
     if (!agentId || !instanceId) return;
     await client.query(
