@@ -40,13 +40,14 @@ type Entry struct {
 	Port        int    `json:"port,omitempty"`
 	Instance    string `json:"instance,omitempty"` // SQL Server: instância nomeada
 	Database    string `json:"database,omitempty"` // PostgreSQL: banco da conexão
+	Service     string `json:"service,omitempty"`  // Oracle: service name
 	User        string `json:"user"`
 	// Auth: "" (login e senha) ou AuthWindows (autenticação integrada do Windows, SQL Server).
 	Auth                   string         `json:"auth,omitempty"`
 	Password               logging.Secret `json:"-"`
 	Encrypt                string         `json:"encrypt,omitempty"`
 	TrustServerCertificate bool           `json:"trustServerCertificate,omitempty"`
-	SSLMode                string         `json:"sslMode,omitempty"` // PostgreSQL
+	SSLMode                string         `json:"sslMode,omitempty"` // PostgreSQL: sslmode; Oracle: tls (disable, require, verify-full)
 	IntervalSeconds        int            `json:"intervalSeconds"`
 	AddedAt                time.Time      `json:"addedAt"`
 }
@@ -70,8 +71,8 @@ func (e Entry) Validate() error {
 	switch {
 	case !uuidRe.MatchString(e.InstanceRef):
 		return fmt.Errorf("instance-ref deve ser o UUID do banco cadastrado na plataforma, recebido %q", e.InstanceRef)
-	case e.Engine != "sqlserver" && e.Engine != "postgresql":
-		return fmt.Errorf("engine %q ainda não suportada por este agente (disponíveis: sqlserver, postgresql)", e.Engine)
+	case e.Engine != "sqlserver" && e.Engine != "postgresql" && e.Engine != "oracle":
+		return fmt.Errorf("engine %q ainda não suportada por este agente (disponíveis: sqlserver, postgresql, oracle)", e.Engine)
 	case e.IntervalSeconds < MinIntervalSeconds || e.IntervalSeconds > MaxIntervalSeconds:
 		return fmt.Errorf("intervalo de coleta deve ficar entre %d s e %d s", MinIntervalSeconds, MaxIntervalSeconds)
 	case e.Auth != "" && e.Auth != AuthWindows:

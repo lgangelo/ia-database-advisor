@@ -139,6 +139,25 @@ Passo a passo no servidor do agente:
 
 Códigos de saída do `db`: 0 ok · 1 conexão ou coleta falhou · 2 uso inválido · 3 falta permissão ou versão/edição não suportada.
 
+### 2.3 Oracle — usuário de monitoramento e `db add` (E09-12, E09-22, E09-23)
+
+Versões suportadas: **19c, 21c e 26ai** (DECISIONS D-17). A 23ai sem o Release Update 23.26 e as versões até a 18c são recusadas com mensagem clara. **Só instância única:** RAC (`cluster_database = TRUE`) é recusado até a política P-12. Nenhum recurso dos Diagnostics/Tuning Packs é usado (D-02): o histórico de sessões é amostragem própria de `V$SESSION`.
+
+Permissões (as mesmas nas três versões; script em `agent/scripts/grants/oracle/oracle-19.sql`, `oracle-21.sql` e `oracle-23.sql` para a 26ai):
+`CREATE SESSION` e `SELECT` em `V_$INSTANCE`, `V_$DATABASE`, `V_$PARAMETER`, `V_$CONTAINERS`, `V_$SESSION`, `V_$LOCK`, `V_$SYSTEM_EVENT`, `V_$SYSSTAT`, `V_$CON_SYSSTAT`, `V_$OSSTAT`, `V_$SQLSTATS`, `V_$DATAFILE`, `V_$TEMPFILE`, `CDB_TABLESPACE_USAGE_METRICS` e `CDB_TABLESPACES`. Nada de DBA, `SELECT ANY DICTIONARY` ou `SELECT_CATALOG_ROLE`, nem acesso às tabelas da aplicação. Em CDB o usuário é **comum** (`C##…`), com os privilégios em todos os contêineres e `CONTAINER_DATA=ALL`, para que a conexão no `CDB$ROOT` colete root e PDBs. `V$SQLSTATS` tem as colunas de texto da consulta; o agente não as lê.
+
+Passo a passo no servidor do agente:
+
+1. Mostrar o script da versão: `advisor-agent db grants -engine oracle -version 19` (ou `21`, `26`).
+2. O DBA executa conectado como SYSDBA no `CDB$ROOT` (ou na instância, se não for CDB):
+   `sqlplus / as sysdba @oracle-19.sql C##ADVISOR_MONITOR "<senha forte>"`
+   O script cria o usuário (ou troca a senha e reaplica os privilégios) e recusa mexer num usuário que tenha o papel DBA. A senha não pode ter aspas duplas.
+3. Cadastrar o banco (senha sem eco; em automação, `-password-stdin`):
+   `advisor-agent db add -engine oracle -instance-ref <id do banco no app> -name ERP -host ora01 -service ORCLCDB -user C##ADVISOR_MONITOR`
+   Opções: `-port` (padrão 1521), `-service` (obrigatório: o service name do CDB$ROOT para coletar todas as PDBs, ou o de uma PDB para só ela; o SID não é aceito), `-tls disable|require|verify-full` (padrão `disable`; `require` não confere o certificado), `-interval`.
+4. O `db add` conecta, mostra versão, edição, CDB/PDB e os contêineres que serão coletados, confere cada permissão e roda uma coleta de teste. Se faltar, mostra os comandos exatos (ex.: `GRANT SELECT ON SYS.V_$LOCK TO "C##ADVISOR_MONITOR" CONTAINER=ALL;`) e **não grava nada** (código de saída 3). RAC ou versão fora da lista também saem com 3.
+5. Reiniciar o serviço do agente.
+
 ---
 
 ## 3. Onde a credencial do banco é digitada (D-08 — aprovada)

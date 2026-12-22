@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"advisor/agent/internal/app"
+	"advisor/agent/internal/collectors/oracle"
 	"advisor/agent/internal/collectors/postgresql"
 	"advisor/agent/internal/collectors/sqlserver"
 	"advisor/agent/internal/config"
@@ -37,6 +38,8 @@ func registerCollectors(a *app.App, cfg config.Config, log *slog.Logger, version
 			closeDB, tasks, status, err = sqlServerTasks(a, e, log, version)
 		case "postgresql":
 			closeDB, tasks, status, err = postgreSQLTasks(a, e, log, version)
+		case "oracle":
+			closeDB, tasks, status, err = oracleTasks(a, e, log, version)
 		default:
 			log.Warn("engine ainda não suportada; banco ignorado", "instance_ref", e.InstanceRef, "engine", e.Engine)
 			continue
@@ -86,6 +89,19 @@ func postgreSQLTasks(a *app.App, e credentials.Entry, log *slog.Logger, version 
 		return nil, nil, nil, err
 	}
 	col, err := postgresql.New(postgresql.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log})
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, nil, err
+	}
+	return db.Close, col.Tasks(a.Store(), version, e.Interval(), intervalFn(a, e)), col.HeartbeatStatuses, nil
+}
+
+func oracleTasks(a *app.App, e credentials.Entry, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
+	db, err := oracle.Open(oraTargetOf(e))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	col, err := oracle.New(oracle.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log})
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, nil, err

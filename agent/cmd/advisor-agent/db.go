@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"advisor/agent/internal/collectors/oracle"
 	"advisor/agent/internal/collectors/postgresql"
 	"advisor/agent/internal/collectors/sqlserver"
 	"advisor/agent/internal/config"
@@ -40,6 +41,7 @@ Comandos:
 Exemplos:
   advisor-agent db add -instance-ref <uuid do app> -name ERP -host sql01 -user advisor_monitor
   advisor-agent db add -engine postgresql -instance-ref <uuid> -host pg01 -database app -user advisor_monitor
+  advisor-agent db add -engine oracle -instance-ref <uuid> -host ora01 -service ORCLCDB -user C##ADVISOR_MONITOR
   advisor-agent db add -instance-ref <uuid> -name ERP -host sql01 -auth windows   (só no Windows: sem senha)
 
 A senha é pedida sem eco no terminal (ou lida da entrada padrão com -password-stdin) e fica
@@ -58,6 +60,13 @@ var (
 	}
 	connectPG = func(t postgresql.Target) (postgresql.Querier, func() error, error) {
 		db, err := postgresql.Open(t)
+		if err != nil {
+			return nil, nil, err
+		}
+		return db, db.Close, nil
+	}
+	connectOra = func(t oracle.Target) (oracle.Querier, func() error, error) {
+		db, err := oracle.Open(t)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -109,12 +118,14 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 	fs, cfgPath := newFlags("add", stderr)
 	ref := fs.String("instance-ref", "", "UUID do banco cadastrado na plataforma (obrigatório)")
 	name := fs.String("name", "", "nome para exibição (padrão: o servidor)")
-	engine := fs.String("engine", "sqlserver", "engine do banco: sqlserver ou postgresql")
+	engine := fs.String("engine", "sqlserver", "engine do banco: sqlserver, postgresql ou oracle")
 	host := fs.String("host", "", "servidor (nome ou IP)")
-	port := fs.Int("port", 0, "porta TCP (padrão 1433 no SQL Server, 5432 no PostgreSQL)")
+	port := fs.Int("port", 0, "porta TCP (padrão 1433 no SQL Server, 5432 no PostgreSQL, 1521 no Oracle)")
 	instance := fs.String("instance", "", "SQL Server: instância nomeada (opcional)")
 	database := fs.String("database", "", "PostgreSQL: banco da conexão (padrão postgres)")
 	sslmode := fs.String("sslmode", "", "PostgreSQL: disable, allow, prefer (padrão), require, verify-ca ou verify-full")
+	service := fs.String("service", "", "Oracle: service name (ex.: ORCLCDB para o CDB$ROOT, ou o de uma PDB)")
+	tlsMode := fs.String("tls", "", "Oracle: disable (padrão), require (sem conferir o certificado; só teste) ou verify-full")
 	user := fs.String("user", "", "login de monitoramento")
 	auth := fs.String("auth", "sql", "SQL Server: sql (login e senha) ou windows (autenticação integrada, só no Windows)")
 	pwStdin := fs.Bool("password-stdin", false, "ler a senha da primeira linha da entrada padrão")
@@ -154,8 +165,8 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 	}
 	switch *engine {
 	case "sqlserver":
-		if *database != "" || *sslmode != "" {
-			fmt.Fprintln(stderr, "-database e -sslmode são só do PostgreSQL")
+		if *database != "" || *sslmode != "" || *service != "" || *tlsMode != "" {
+			fmt.Fprintln(stderr, "-database e -sslmode são só do PostgreSQL; -service e -tls, só do Oracle")
 			return exitUsage
 		}
 		if *encrypt == "" {
@@ -163,11 +174,17 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 		}
 		e.Instance, e.Encrypt, e.TrustServerCertificate = *instance, *encrypt, *trust
 	case "postgresql":
-		if *instance != "" || *encrypt != "" || *trust {
-			fmt.Fprintln(stderr, "-instance, -encrypt e -trust-server-certificate são só do SQL Server (no PostgreSQL use -sslmode)")
+		if *instance != "" || *encrypt != "" || *trust || *service != "" || *tlsMode != "" {
+			fmt.Fprintln(stderr, "-instance, -encrypt e -trust-server-certificate são só do SQL Server (no PostgreSQL use -sslmode); -service e -tls, só do Oracle")
 			return exitUsage
 		}
 		e.Database, e.SSLMode = *database, *sslmode
+	case "oracle":
+		if *instance != "" || *encrypt != "" || *trust || *database != "" || *sslmode != "" {
+			fmt.Fprintln(stderr, "no Oracle use -service e -tls (-instance, -encrypt, -trust-server-certificate, -database e -sslmode são de outras engines)")
+			return exitUsage
+		}
+		e.Service, e.SSLMode = *service, *tlsMode
 	}
 	e.IntervalSeconds = int(interval.Seconds())
 	e.AddedAt = time.Now().UTC().Truncate(time.Second)
@@ -176,6 +193,10 @@ func dbAdd(args []string, stdout, stderr io.Writer) int {
 		// Confere os campos antes de pedir a senha (a senha provisória só serve para a validação).
 		e.Password = logging.NewSecret("-")
 		if err := e.Validate(); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
+		if err := validateTarget(e); err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitUsage
 		}
@@ -264,6 +285,9 @@ func dbList(args []string, stdout, stderr io.Writer) int {
 		if e.Engine == "postgresql" {
 			where = fmt.Sprintf("%s:%d/%s", e.Host, cmpOr(e.Port, 5432), cmpOr(e.Database, "postgres"))
 		}
+		if e.Engine == "oracle" {
+			where = fmt.Sprintf("%s:%d/%s", e.Host, cmpOr(e.Port, oracle.DefaultPort), e.Service)
+		}
 		login := "login " + e.User
 		if e.Auth == credentials.AuthWindows {
 			login = "autenticação do Windows"
@@ -299,8 +323,8 @@ func dbRemove(args []string, stdout, stderr io.Writer) int {
 func dbGrants(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("advisor-agent db grants", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	engine := fs.String("engine", "sqlserver", "sqlserver ou postgresql")
-	version := fs.Int("version", 0, "SQL Server: 2017, 2019, 2022 ou 2025 (padrão 2022); PostgreSQL: 15 a 19 (padrão 17)")
+	engine := fs.String("engine", "sqlserver", "sqlserver, postgresql ou oracle")
+	version := fs.Int("version", 0, "SQL Server: 2017, 2019, 2022 ou 2025 (padrão 2022); PostgreSQL: 15 a 19 (padrão 17); Oracle: 19, 21 ou 26 (padrão 19)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -331,8 +355,20 @@ func dbGrants(args []string, stdout, stderr io.Writer) int {
 			return exitFailure
 		}
 		text = s.Text
+	case "oracle":
+		major, ok := oracle.MajorForRelease(cmpOr(*version, 19))
+		if !ok {
+			fmt.Fprintln(stderr, "versão não suportada; use 19 (19c), 21 (21c) ou 26 (26ai)")
+			return exitUsage
+		}
+		s, err := oracle.GrantScriptFor(major)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailure
+		}
+		text = s.Text
 	default:
-		fmt.Fprintln(stderr, "engine desconhecida; use sqlserver ou postgresql")
+		fmt.Fprintln(stderr, "engine desconhecida; use sqlserver, postgresql ou oracle")
 		return exitUsage
 	}
 	fmt.Fprint(stdout, text)
@@ -385,10 +421,17 @@ func readLine(r io.Reader) (string, error) {
 
 // validateTarget confere os parâmetros de conexão da engine.
 func validateTarget(e credentials.Entry) error {
-	if e.Engine == "postgresql" {
+	switch e.Engine {
+	case "postgresql":
 		return pgTargetOf(e).Validate()
+	case "oracle":
+		return oraTargetOf(e).Validate()
 	}
 	return targetOf(e).Validate()
+}
+
+func oraTargetOf(e credentials.Entry) oracle.Target {
+	return oracle.Target{Host: e.Host, Port: e.Port, Service: e.Service, User: e.User, Password: e.Password, TLS: e.SSLMode}
 }
 
 func pgTargetOf(e credentials.Entry) postgresql.Target {
@@ -404,8 +447,11 @@ func targetOf(e credentials.Entry) sqlserver.Target {
 
 // check testa conexão, versão, permissões e uma coleta real, imprimindo o relatório.
 func check(e credentials.Entry, w io.Writer) int {
-	if e.Engine == "postgresql" {
+	switch e.Engine {
+	case "postgresql":
 		return checkPostgreSQL(e, w)
+	case "oracle":
+		return checkOracle(e, w)
 	}
 	return checkSQLServer(e, w)
 }

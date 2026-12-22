@@ -112,7 +112,7 @@ func TestPasswordProtectedOnDisk(t *testing.T) {
 func TestEntryValidate(t *testing.T) {
 	bad := map[string]func(*Entry){
 		"instance-ref":  func(e *Entry) { e.InstanceRef = "abc" },
-		"engine":        func(e *Entry) { e.Engine = "oracle" },
+		"engine":        func(e *Entry) { e.Engine = "mysql" },
 		"intervalo":     func(e *Entry) { e.IntervalSeconds = 5 },
 		"intervalo max": func(e *Entry) { e.IntervalSeconds = 7200 },
 		"senha":         func(e *Entry) { e.Password = logging.NewSecret("") },
