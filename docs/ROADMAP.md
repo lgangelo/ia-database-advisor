@@ -148,7 +148,7 @@ Sprint 1 acima. Sprint 2:
 - E09-09 Agente: transporte com retry, backoff, circuit breaker.
 - E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**. SQL Server: código pronto (T-60, T-64), Aguardando VM.
 - E09-11 Spike Oracle: `go-ora` × `godror` → relatório e decisão. ✔ `go-ora` (T-103, [relatório](pesquisas/oracle-driver-e-conteiner.md)); contêiner de teste 26ai Free (T-104).
-- E09-12 Adapter Oracle com scripts próprios: `V$SESSION`, `V$SQL`, `V$SYSTEM_EVENT`, `V$SYSSTAT`, `V$LOCK`, tablespaces, CDB/PDB; **amostragem própria de sessões** no lugar de ASH (D-02) → ⛔ política RAC.
+- E09-12 Adapter Oracle com scripts próprios: `V$SESSION`, `V$SQL`, `V$SYSTEM_EVENT`, `V$SYSSTAT`, `V$LOCK`, tablespaces, CDB/PDB; **amostragem própria de sessões** no lugar de ASH (D-02) → ⛔ política RAC. Código pronto para instância única, RAC recusado (T-107).
 - E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle). Código pronto (T-68, T-69), ✔ validado na VM (a539751).
 - E09-14 Detecção de capabilities e diagnóstico de permissões por engine. SQL Server e PostgreSQL: código pronto, Aguardando VM.
 - E09-15 mTLS (CA interna, CSR, rotação) → ⛔ ADR específica.

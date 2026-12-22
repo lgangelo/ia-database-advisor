@@ -10,5 +10,5 @@ import "embed"
 
 // FS contém os scripts embutidos, com os caminhos relativos a agent/scripts.
 //
-//go:embed sqlserver/*.sql grants/sqlserver/*.sql postgresql/*.sql grants/postgresql/*.sql
+//go:embed sqlserver/*.sql grants/sqlserver/*.sql postgresql/*.sql grants/postgresql/*.sql oracle/*.sql grants/oracle/*.sql
 var FS embed.FS

@@ -1,0 +1,6 @@
+{
+  "description": "Usuário sem nenhuma permissão no dicionário (só CREATE SESSION).",
+  "results": {
+    "oracle.permissions": []
+  }
+}

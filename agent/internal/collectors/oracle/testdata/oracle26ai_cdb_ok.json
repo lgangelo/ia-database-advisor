@@ -1,0 +1,277 @@
+{
+  "description": "Oracle 26ai Free (23.26), conexão no CDB$ROOT com usuário comum e CONTAINER_DATA: root e FREEPDB1.",
+  "results": {
+    "oracle.permissions": [
+      {
+        "object_name": "V_$INSTANCE"
+      },
+      {
+        "object_name": "V_$DATABASE"
+      },
+      {
+        "object_name": "V_$PARAMETER"
+      },
+      {
+        "object_name": "V_$CONTAINERS"
+      },
+      {
+        "object_name": "V_$SESSION"
+      },
+      {
+        "object_name": "V_$LOCK"
+      },
+      {
+        "object_name": "V_$SYSTEM_EVENT"
+      },
+      {
+        "object_name": "V_$SYSSTAT"
+      },
+      {
+        "object_name": "V_$CON_SYSSTAT"
+      },
+      {
+        "object_name": "V_$OSSTAT"
+      },
+      {
+        "object_name": "V_$SQLSTATS"
+      },
+      {
+        "object_name": "V_$DATAFILE"
+      },
+      {
+        "object_name": "V_$TEMPFILE"
+      },
+      {
+        "object_name": "CDB_TABLESPACE_USAGE_METRICS"
+      },
+      {
+        "object_name": "CDB_TABLESPACES"
+      }
+    ],
+    "oracle.waits": [
+      {
+        "wait_class": "User I/O",
+        "time_waited_ms": 5000
+      },
+      {
+        "wait_class": "Application",
+        "time_waited_ms": 1200
+      },
+      {
+        "wait_class": "Configuration",
+        "time_waited_ms": 30
+      },
+      {
+        "wait_class": "Commit",
+        "time_waited_ms": 700
+      }
+    ],
+    "oracle.sysstat#1": [
+      {
+        "name": "session logical reads",
+        "value": 100000
+      },
+      {
+        "name": "physical reads",
+        "value": 5000
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 3
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1000
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.sysstat#2": [
+      {
+        "name": "session logical reads",
+        "value": 110000
+      },
+      {
+        "name": "physical reads",
+        "value": 5500
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 4
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1600
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.sysstat": [
+      {
+        "name": "session logical reads",
+        "value": 110000
+      },
+      {
+        "name": "physical reads",
+        "value": 5500
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 4
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1600
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.instance": [
+      {
+        "version_full": "23.26.0.0.0",
+        "edition": "FREE",
+        "parallel": "NO",
+        "db_name": "FREE",
+        "cdb": "YES",
+        "database_role": "PRIMARY",
+        "open_mode": "READ WRITE",
+        "con_name": "CDB$ROOT",
+        "login": "C##ADVISOR_MONITOR",
+        "cluster_database": "FALSE",
+        "sessions_max": "472",
+        "processes_max": "300",
+        "pdbs_visible": 1
+      }
+    ],
+    "oracle.containers": [
+      {
+        "database": "CDB$ROOT",
+        "con_id": 1
+      },
+      {
+        "database": "FREEPDB1",
+        "con_id": 3
+      }
+    ],
+    "oracle.sessions": [
+      {
+        "database": "CDB$ROOT",
+        "connections": 3,
+        "active": 1
+      },
+      {
+        "database": "FREEPDB1",
+        "connections": 5,
+        "active": 2
+      }
+    ],
+    "oracle.locks": [
+      {
+        "database": "FREEPDB1",
+        "blocked": 1
+      }
+    ],
+    "oracle.con_sysstat": [
+      {
+        "database": "CDB$ROOT",
+        "transactions": 100,
+        "read_bytes": 1048576,
+        "write_bytes": 524288
+      },
+      {
+        "database": "FREEPDB1",
+        "transactions": 900,
+        "read_bytes": 2097152,
+        "write_bytes": 1048576
+      }
+    ],
+    "oracle.database_size": [
+      {
+        "database": "CDB$ROOT",
+        "size_bytes": 2147483648
+      },
+      {
+        "database": "FREEPDB1",
+        "size_bytes": 1073741824
+      }
+    ],
+    "oracle.tablespaces": [
+      {
+        "database": "FREEPDB1",
+        "tablespace_name": "USERS",
+        "used_percent": 12.5,
+        "used_bytes": 5242880
+      },
+      {
+        "database": "CDB$ROOT",
+        "tablespace_name": "SYSAUX",
+        "used_percent": 3.2,
+        "used_bytes": 681574400
+      }
+    ],
+    "oracle.statements#1": [
+      {
+        "database": "FREEPDB1",
+        "calls": 1000,
+        "total_exec_ms": 5000
+      }
+    ],
+    "oracle.statements#2": [
+      {
+        "database": "FREEPDB1",
+        "calls": 1100,
+        "total_exec_ms": 6000
+      }
+    ],
+    "oracle.query_stats#1": [
+      {
+        "database": "FREEPDB1",
+        "query_id": "7h35uxf5uhmm1",
+        "calls": 10,
+        "total_elapsed_ms": 100,
+        "total_cpu_ms": 80,
+        "logical_reads": 1000
+      }
+    ],
+    "oracle.query_stats#2": [
+      {
+        "database": "FREEPDB1",
+        "query_id": "7h35uxf5uhmm1",
+        "calls": 20,
+        "total_elapsed_ms": 600,
+        "total_cpu_ms": 380,
+        "logical_reads": 3000
+      }
+    ]
+  }
+}

@@ -49,7 +49,13 @@ export type ReservedLabel = (typeof RESERVED_LABELS)[number];
  * Labels que o agente pode enviar (nunca SQL, session id ou dado de negócio). `table` (schema.tabela)
  * e `query_id` (id estável da consulta no motor, nunca o texto) identificam um objeto: as métricas que o usam têm teto de séries por banco (`maxSeriesPerDatabase`).
  */
-export const metricLabelSchema = z.enum(['database', 'wait_class', 'table', 'query_id']);
+export const metricLabelSchema = z.enum([
+  'database',
+  'wait_class',
+  'table',
+  'query_id',
+  'tablespace',
+]);
 
 /**
  * Teto PROVISÓRIO de séries por banco, em cada item de telemetria, das métricas por objeto
@@ -166,7 +172,8 @@ export const METRIC_CATALOG = [
     labels: ['wait_class'],
     description:
       'Tempo acumulado de espera por classe de wait desde o reset do contador. ' +
-      'PostgreSQL: estimado pelo agente por amostragem de pg_stat_activity.wait_event_type (sessões ativas esperando × tempo entre coletas), zera quando o agente reinicia (T-98).',
+      'PostgreSQL: estimado pelo agente por amostragem de pg_stat_activity.wait_event_type (sessões ativas esperando × tempo entre coletas), zera quando o agente reinicia (T-98).' +
+      ' Oracle: V$SYSTEM_EVENT sem a classe Idle, classes do Oracle traduzidas (T-107).',
   }),
   metric('db_cpu_usage_ratio', {
     type: 'gauge',
@@ -267,7 +274,7 @@ export const METRIC_CATALOG = [
     type: 'gauge',
     unit: 'count',
     labels: ['database', 'query_id'],
-    engines: ['sqlserver', 'postgresql'],
+    engines: ['sqlserver', 'postgresql', 'oracle'],
     maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
     description:
       'Execuções da consulta no intervalo entre duas coletas lentas (DB-007). Uma série por consulta, pelo id estável do motor (SQL Server: query_hash; PostgreSQL: queryid), nunca pelo texto; só as N de maior tempo no intervalo por banco.',
@@ -276,7 +283,7 @@ export const METRIC_CATALOG = [
     type: 'gauge',
     unit: 'ms',
     labels: ['database', 'query_id'],
-    engines: ['sqlserver', 'postgresql'],
+    engines: ['sqlserver', 'postgresql', 'oracle'],
     maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
     description:
       'Duração média por execução da consulta no intervalo (SQL Server: total_elapsed_time de sys.dm_exec_query_stats; PostgreSQL: total_exec_time de pg_stat_statements). Base da regressão SQL (DB-007).',
@@ -285,7 +292,7 @@ export const METRIC_CATALOG = [
     type: 'gauge',
     unit: 'ms',
     labels: ['database', 'query_id'],
-    engines: ['sqlserver'],
+    engines: ['sqlserver', 'oracle'],
     maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
     description:
       'CPU média por execução da consulta no intervalo (SQL Server: total_worker_time). O PostgreSQL não mede CPU por consulta.',
@@ -294,10 +301,28 @@ export const METRIC_CATALOG = [
     type: 'gauge',
     unit: 'count',
     labels: ['database', 'query_id'],
-    engines: ['sqlserver', 'postgresql'],
+    engines: ['sqlserver', 'postgresql', 'oracle'],
     maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
     description:
       'Leituras lógicas médias por execução da consulta no intervalo (SQL Server: páginas, total_logical_reads; PostgreSQL: blocos de shared buffers lidos ou achados no cache).',
+  }),
+  metric('db_tablespace_used_ratio', {
+    type: 'gauge',
+    unit: 'ratio',
+    labels: ['database', 'tablespace'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Uso da tablespace em relação ao tamanho máximo, contando o autoextend (Oracle: CDB_TABLESPACE_USAGE_METRICS.USED_PERCENT ÷ 100). Só as N mais cheias por contêiner.',
+  }),
+  metric('db_tablespace_used_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: ['database', 'tablespace'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Bytes usados na tablespace (Oracle: USED_SPACE × tamanho do bloco). Mesmas tablespaces de db_tablespace_used_ratio.',
   }),
   metric('db_io_write_bytes_total', {
     type: 'counter',

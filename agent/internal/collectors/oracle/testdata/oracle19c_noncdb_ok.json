@@ -1,0 +1,221 @@
+{
+  "description": "Oracle 19c Enterprise não-CDB (respostas a partir das colunas documentadas das views).",
+  "results": {
+    "oracle.permissions": [
+      {
+        "object_name": "V_$INSTANCE"
+      },
+      {
+        "object_name": "V_$DATABASE"
+      },
+      {
+        "object_name": "V_$PARAMETER"
+      },
+      {
+        "object_name": "V_$CONTAINERS"
+      },
+      {
+        "object_name": "V_$SESSION"
+      },
+      {
+        "object_name": "V_$LOCK"
+      },
+      {
+        "object_name": "V_$SYSTEM_EVENT"
+      },
+      {
+        "object_name": "V_$SYSSTAT"
+      },
+      {
+        "object_name": "V_$CON_SYSSTAT"
+      },
+      {
+        "object_name": "V_$OSSTAT"
+      },
+      {
+        "object_name": "V_$SQLSTATS"
+      },
+      {
+        "object_name": "V_$DATAFILE"
+      },
+      {
+        "object_name": "V_$TEMPFILE"
+      },
+      {
+        "object_name": "CDB_TABLESPACE_USAGE_METRICS"
+      },
+      {
+        "object_name": "CDB_TABLESPACES"
+      }
+    ],
+    "oracle.waits": [
+      {
+        "wait_class": "User I/O",
+        "time_waited_ms": 5000
+      },
+      {
+        "wait_class": "Application",
+        "time_waited_ms": 1200
+      },
+      {
+        "wait_class": "Configuration",
+        "time_waited_ms": 30
+      },
+      {
+        "wait_class": "Commit",
+        "time_waited_ms": 700
+      }
+    ],
+    "oracle.sysstat#1": [
+      {
+        "name": "session logical reads",
+        "value": 100000
+      },
+      {
+        "name": "physical reads",
+        "value": 5000
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 3
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1000
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.sysstat#2": [
+      {
+        "name": "session logical reads",
+        "value": 110000
+      },
+      {
+        "name": "physical reads",
+        "value": 5500
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 4
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1600
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.sysstat": [
+      {
+        "name": "session logical reads",
+        "value": 110000
+      },
+      {
+        "name": "physical reads",
+        "value": 5500
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 4
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1600
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.instance": [
+      {
+        "version_full": "19.21.0.0.0",
+        "edition": "EE",
+        "parallel": "NO",
+        "db_name": "ORCL",
+        "cdb": "NO",
+        "database_role": "PRIMARY",
+        "open_mode": "READ WRITE",
+        "con_name": "ORCL",
+        "login": "ADVISOR_MONITOR",
+        "cluster_database": "FALSE",
+        "sessions_max": "1528",
+        "processes_max": "1000",
+        "pdbs_visible": 0
+      }
+    ],
+    "oracle.containers": [
+      {
+        "database": "ORCL",
+        "con_id": 0
+      }
+    ],
+    "oracle.sessions": [
+      {
+        "database": "ORCL",
+        "connections": 40,
+        "active": 4
+      }
+    ],
+    "oracle.locks": [],
+    "oracle.con_sysstat": [
+      {
+        "database": "ORCL",
+        "transactions": 5000,
+        "read_bytes": 1,
+        "write_bytes": 2
+      }
+    ],
+    "oracle.database_size": [
+      {
+        "database": "ORCL",
+        "size_bytes": 10737418240
+      }
+    ],
+    "oracle.tablespaces": [
+      {
+        "database": "ORCL",
+        "tablespace_name": "USERS",
+        "used_percent": 91,
+        "used_bytes": 9663676416
+      }
+    ],
+    "oracle.statements": [
+      {
+        "database": "ORCL",
+        "calls": 10,
+        "total_exec_ms": 10
+      }
+    ],
+    "oracle.query_stats": []
+  }
+}

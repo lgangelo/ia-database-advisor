@@ -1,0 +1,115 @@
+{
+  "description": "Oracle 21c com usuário que só tem CREATE SESSION e as views de detecção: faltam V$LOCK, V$SQLSTATS e as de tablespace.",
+  "results": {
+    "oracle.permissions": [
+      {
+        "object_name": "V_$INSTANCE"
+      },
+      {
+        "object_name": "V_$DATABASE"
+      },
+      {
+        "object_name": "V_$PARAMETER"
+      },
+      {
+        "object_name": "V_$CONTAINERS"
+      },
+      {
+        "object_name": "V_$SESSION"
+      },
+      {
+        "object_name": "V_$SYSTEM_EVENT"
+      },
+      {
+        "object_name": "V_$SYSSTAT"
+      },
+      {
+        "object_name": "V_$CON_SYSSTAT"
+      },
+      {
+        "object_name": "V_$OSSTAT"
+      },
+      {
+        "object_name": "V_$DATAFILE"
+      },
+      {
+        "object_name": "V_$TEMPFILE"
+      }
+    ],
+    "oracle.instance": [
+      {
+        "version_full": "21.3.0.0.0",
+        "edition": "XE",
+        "parallel": "NO",
+        "db_name": "XE",
+        "cdb": "YES",
+        "database_role": "PRIMARY",
+        "open_mode": "READ WRITE",
+        "con_name": "XEPDB1",
+        "login": "ADVISOR",
+        "cluster_database": "FALSE",
+        "sessions_max": "200",
+        "processes_max": "150",
+        "pdbs_visible": 1
+      }
+    ],
+    "oracle.containers": [
+      {
+        "database": "XEPDB1",
+        "con_id": 3
+      }
+    ],
+    "oracle.sessions": [
+      {
+        "database": "XEPDB1",
+        "connections": 2,
+        "active": 0
+      }
+    ],
+    "oracle.waits": [],
+    "oracle.sysstat": [
+      {
+        "name": "session logical reads",
+        "value": 1
+      },
+      {
+        "name": "physical reads",
+        "value": 1
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 0
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.con_sysstat": [
+      {
+        "database": "XEPDB1",
+        "transactions": 1,
+        "read_bytes": 1,
+        "write_bytes": 1
+      }
+    ],
+    "oracle.database_size": [
+      {
+        "database": "XEPDB1",
+        "size_bytes": 1
+      }
+    ]
+  }
+}

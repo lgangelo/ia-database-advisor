@@ -129,6 +129,8 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_statement_duration_ms: 'Duração por consulta',
   db_statement_cpu_ms: 'CPU por consulta',
   db_statement_logical_reads: 'Leituras lógicas por consulta',
+  db_tablespace_used_ratio: 'Uso das tablespaces',
+  db_tablespace_used_bytes: 'Espaço usado nas tablespaces',
 };
 
 /** Texto da cobertura: quantas métricas do catálogo chegaram, para a engine deste banco. */

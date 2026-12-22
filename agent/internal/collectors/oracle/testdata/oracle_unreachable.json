@@ -1,0 +1,8 @@
+{
+  "description": "Listener inacessível.",
+  "results": {
+    "*": {
+      "network": true
+    }
+  }
+}

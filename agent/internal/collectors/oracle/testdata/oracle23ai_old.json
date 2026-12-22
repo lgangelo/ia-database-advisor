@@ -1,0 +1,183 @@
+{
+  "description": "Oracle 23ai (23.5) sem o RU 23.26: fora do suporte.",
+  "results": {
+    "oracle.permissions": [
+      {
+        "object_name": "V_$INSTANCE"
+      },
+      {
+        "object_name": "V_$DATABASE"
+      },
+      {
+        "object_name": "V_$PARAMETER"
+      },
+      {
+        "object_name": "V_$CONTAINERS"
+      },
+      {
+        "object_name": "V_$SESSION"
+      },
+      {
+        "object_name": "V_$LOCK"
+      },
+      {
+        "object_name": "V_$SYSTEM_EVENT"
+      },
+      {
+        "object_name": "V_$SYSSTAT"
+      },
+      {
+        "object_name": "V_$CON_SYSSTAT"
+      },
+      {
+        "object_name": "V_$OSSTAT"
+      },
+      {
+        "object_name": "V_$SQLSTATS"
+      },
+      {
+        "object_name": "V_$DATAFILE"
+      },
+      {
+        "object_name": "V_$TEMPFILE"
+      },
+      {
+        "object_name": "CDB_TABLESPACE_USAGE_METRICS"
+      },
+      {
+        "object_name": "CDB_TABLESPACES"
+      }
+    ],
+    "oracle.waits": [
+      {
+        "wait_class": "User I/O",
+        "time_waited_ms": 5000
+      },
+      {
+        "wait_class": "Application",
+        "time_waited_ms": 1200
+      },
+      {
+        "wait_class": "Configuration",
+        "time_waited_ms": 30
+      },
+      {
+        "wait_class": "Commit",
+        "time_waited_ms": 700
+      }
+    ],
+    "oracle.sysstat#1": [
+      {
+        "name": "session logical reads",
+        "value": 100000
+      },
+      {
+        "name": "physical reads",
+        "value": 5000
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 3
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1000
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.sysstat#2": [
+      {
+        "name": "session logical reads",
+        "value": 110000
+      },
+      {
+        "name": "physical reads",
+        "value": 5500
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 4
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1600
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.sysstat": [
+      {
+        "name": "session logical reads",
+        "value": 110000
+      },
+      {
+        "name": "physical reads",
+        "value": 5500
+      },
+      {
+        "name": "physical reads direct",
+        "value": 0
+      },
+      {
+        "name": "physical reads direct (lob)",
+        "value": 0
+      },
+      {
+        "name": "enqueue deadlocks",
+        "value": 4
+      },
+      {
+        "name": "CPU used by this session",
+        "value": 1600
+      },
+      {
+        "name": "NUM_CPUS",
+        "value": 2
+      }
+    ],
+    "oracle.instance": [
+      {
+        "version_full": "23.5.0.24.07",
+        "edition": "FREE",
+        "parallel": "NO",
+        "db_name": "FREE",
+        "cdb": "YES",
+        "database_role": "PRIMARY",
+        "open_mode": "READ WRITE",
+        "con_name": "FREEPDB1",
+        "login": "ADVISOR",
+        "cluster_database": "FALSE",
+        "sessions_max": "400",
+        "processes_max": "300",
+        "pdbs_visible": 1
+      }
+    ],
+    "oracle.containers": [
+      {
+        "database": "FREEPDB1",
+        "con_id": 3
+      }
+    ]
+  }
+}

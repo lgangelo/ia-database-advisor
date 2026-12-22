@@ -186,6 +186,29 @@ no banco informado: todas as visões usadas cobrem a instância inteira. O texto
 | `postgresql.table_stats`   | `table_stats.sql` (só o banco da conexão, top 20)             | `db_table_stats_modified_rows`, `db_table_live_rows`, `db_table_stats_age_ms` (T-99)                                        | lento  |
 | `postgresql.table_scans`   | `table_scans.sql` (só o banco da conexão, top 20)             | `db_table_seq_scans_total`, `db_table_seq_rows_read_total`, `db_table_index_scans_total`, `db_table_unused_indexes` (T-100) | lento  |
 
+## Coletor Oracle
+
+Versões: 19c, 21c e 26ai (23.26) (D-17); a 23ai sem o RU 23.26 é recusada. **Instância única**:
+RAC (`cluster_database = TRUE`) é recusado até a política P-12. Driver `go-ora` (Go puro, T-103).
+Sem packs pagos (D-02): só views V$ e CDB_ gratuitas; a guarda de licenciamento confere. O
+histórico de sessões é amostragem própria de `V$SESSION` a cada ciclo rápido. O texto das
+consultas (`SQL_TEXT`, `SQL_FULLTEXT`) nunca é lido. Em CDB, a conexão no `CDB$ROOT` com o
+usuário comum (`C##…`, com `CONTAINER_DATA=ALL`) coleta root e PDBs, uma série por contêiner
+(rótulo `database`); conectado numa PDB, só ela. Decisões em T-107.
+
+| Coletor                | Script                                                   | Métricas                                                                                                   | Ciclo  |
+| ---------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------ |
+| `oracle.instance`      | `permissions.sql`, `instance.sql`, `containers.sql`      | `db_up`                                                                                                    | rápido |
+| `oracle.sessions`      | `sessions.sql` (amostragem de V$SESSION)                 | `db_connections_total`, `db_connections_max` (parâmetro sessions), `db_active_sessions`                    | rápido |
+| `oracle.locks`         | `locks.sql` (V$LOCK)                                     | `db_blocked_sessions`                                                                                      | rápido |
+| `oracle.waits`         | `waits.sql` (V$SYSTEM_EVENT, sem Idle)                   | `db_wait_duration_ms{wait_class}`                                                                          | rápido |
+| `oracle.sysstat`       | `sysstat.sql` (V$SYSSTAT, V$OSSTAT)                      | `db_deadlocks_total`, `db_cache_hit_ratio`, `db_cpu_usage_ratio`                                           | rápido |
+| `oracle.con_sysstat`   | `con_sysstat.sql` (V$CON_SYSSTAT)                        | `db_transactions_total`, `db_io_read_bytes_total`, `db_io_write_bytes_total`                               | rápido |
+| `oracle.database_size` | `database_size.sql` (V$DATAFILE, V$TEMPFILE)             | `db_database_size_bytes`                                                                                   | lento  |
+| `oracle.tablespaces`   | `tablespaces.sql` (CDB_TABLESPACE_USAGE_METRICS, top 20) | `db_tablespace_used_ratio`, `db_tablespace_used_bytes`                                                     | lento  |
+| `oracle.statements`    | `statements.sql` (V$SQLSTATS por contêiner)              | `db_query_duration_ms`                                                                                     | lento  |
+| `oracle.query_stats`   | `query_stats.sql` (V$SQLSTATS por SQL_ID, sem texto)     | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_cpu_ms`, `db_statement_logical_reads` | lento  |
+
 ## Testes
 
 Não há Go nas máquinas Windows de desenvolvimento. Os testes rodam:
