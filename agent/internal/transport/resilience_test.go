@@ -33,7 +33,7 @@ type gateway struct {
 	replied          map[string]bool // a resposta 202 do lote chegou a ser escrita
 	order            []string        // ordem em que os lotes foram gravados
 	dups             int             // reenvios deduplicados
-	resentAfterReply int             // reenvios de lote cuja resposta foi entregue (não pode haver)
+	resentAfterReply int             // reenvios de lote cuja resposta foi entregue (só depois de o agente morrer antes do ack)
 }
 
 func newGateway() *gateway {
@@ -112,17 +112,18 @@ func (g *gateway) dupCount() int {
 	return g.dups
 }
 
-// assertDelivered: a plataforma gravou exatamente want, nessa ordem, e o agente nunca reenviou
-// um lote cuja resposta de aceite chegou.
-func (g *gateway) assertDelivered(t *testing.T, want []string) {
+// assertDelivered: a plataforma gravou exatamente want, nessa ordem, e o agente reenviou
+// exatamente resent lote(s) cuja resposta de aceite chegou. Fora do restart no meio da
+// confirmação, isso é zero: um lote com 202 recebido sai do buffer e não volta.
+func (g *gateway) assertDelivered(t *testing.T, want []string, resent int) {
 	t.Helper()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !slices.Equal(g.order, want) {
 		t.Fatalf("lotes gravados na plataforma: %v, esperado %v (ordem, sem perda)", g.order, want)
 	}
-	if g.resentAfterReply != 0 {
-		t.Fatalf("o agente reenviou %d lote(s) já aceitos", g.resentAfterReply)
+	if g.resentAfterReply != resent {
+		t.Fatalf("o agente reenviou %d lote(s) já aceitos, esperado %d", g.resentAfterReply, resent)
 	}
 }
 
@@ -239,7 +240,7 @@ func TestOutageBufferStaysWithinLimitAndDrainsOnce(t *testing.T) {
 	for i := 12; i < 20; i++ {
 		want = append(want, fmt.Sprintf("b%02d", i))
 	}
-	g.assertDelivered(t, want)
+	g.assertDelivered(t, want, 0)
 	for i, n := range g.postsOf(want...) {
 		if n != 1 {
 			t.Fatalf("lote %s enviado %d vezes com a plataforma no ar", want[i], n)
@@ -274,7 +275,7 @@ func TestUnstableNetworkLostRepliesAreDeduplicated(t *testing.T) {
 	g.setDown(false)
 	drain(t, f, store, clk)
 
-	g.assertDelivered(t, ids)
+	g.assertDelivered(t, ids, 0)
 	if n := g.dupCount(); n < 2 {
 		t.Fatalf("reenvios deduplicados: %d (as 2 respostas perdidas exigem reenvio)", n)
 	}
@@ -324,7 +325,7 @@ func TestRestartKeepsPendingAndDoesNotResendAccepted(t *testing.T) {
 	f = newFwd(t, url, store, clk)
 	drain(t, f, store, clk)
 
-	g.assertDelivered(t, ids)
+	g.assertDelivered(t, ids, 1) // r3: aceito, mas o agente parou antes do ack
 	// r1 e r2 não voltam; r3 volta uma vez e a plataforma deduplica pelo batchId.
 	if got := g.postsOf(ids...); !slices.Equal(got, []int{1, 1, 2, 1}) {
 		t.Fatalf("envios por lote: %v, esperado [1 1 2 1]", got)
