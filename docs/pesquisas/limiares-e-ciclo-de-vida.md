@@ -244,3 +244,9 @@ Observações para a P-27:
 - O agente já declara `versao_minima: 14.0` (SQL Server 2017) e `versao_minima: 15` (PostgreSQL) nos scripts de coleta. Isso bate exatamente com "só versões com suporte vigente". A tabela mostra que essas duas mínimas sobem dentro de 12 meses: SQL Server para 2019 (15.x) depois de 12/10/2027 e PostgreSQL para 16 depois de 11/11/2027.
 - SQL Server 2022 sai do mainstream em 11/01/2028, logo depois do horizonte. Fica no estendido, então continua na lista.
 - Para Oracle, a matriz é 19c, 21c e 26ai. A 21c tem vida curta (jul/2027), então pode não valer o esforço de homologar.
+
+## Adendo (2026-12-21): tablespace quase cheia no Oracle (DB-012, T-108)
+
+- **Oracle (padrão do servidor):** um banco novo vem com alerta de tablespace em **85%** (aviso) e **97%** (crítico), e as tablespaces locais novas herdam esses valores. O alerta dispara quando o uso fica maior ou igual ao percentual. Fontes: [Managing Tablespace Alerts (Oracle Database Administrator's Guide 11g)](https://docs.oracle.com/cd/B28359_01/server.111/b28310/schema001.htm) e [tela de limiares de tablespace](https://docs.oracle.com/cd/E16338_01/server.112/b56320/img_text/tablespace_thresholds.htm).
+- **Zabbix (template Oracle by Zabbix agent 2, 7.4):** `{$ORACLE.TBS.UTIL.PCT.MAX.WARN}` = 80 e `{$ORACLE.TBS.UTIL.PCT.MAX.HIGH}` = 90, sobre o tamanho máximo. Fonte: [integração Oracle do Zabbix](https://www.zabbix.com/integrations/oracle). O pedido [ZBXNEXT-7731](https://support.zabbix.com/si/jira.issueviews:issue-html/ZBXNEXT-7731/ZBXNEXT-7731.html) registra o falso positivo de medir sem o autoextend. A DB-012 evita isso porque `USED_PERCENT` de `CDB_TABLESPACE_USAGE_METRICS` já é relativo ao MAXSIZE.
+- **Escolha:** os valores do próprio Oracle (85% e 97%), não provisórios. Histerese, coletas seguidas e projeção são convenção nossa (provisórios).

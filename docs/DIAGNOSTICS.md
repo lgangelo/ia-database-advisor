@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as dez regras DB-001 a DB-010 com código pronto (DB-009 só PostgreSQL), conjunto de regras v15, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v16, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -245,6 +245,37 @@ Por coletor (label reservado `collector`):
 Severidades: silêncio **HIGH** (meio-termo entre o critical do Prometheus/PMM e o Average do Zabbix) e falha explícita **MEDIUM** (igual ao Redgate).
 
 Bordas: silêncio exatamente igual ao limite não dispara (precisa ser maior). Com coleta de 15 s, 3 falhas não bastam: são precisas 12 (3 min). Sem coletores esperados nem séries `db_collector_up` → `insufficient_data`.
+
+### DB-012 — Tablespace quase cheia (v1) · dimensão: capacidade
+
+Só **Oracle**. A DB-011 está reservada para a conformidade com a homologação do ERP (D-07). Há um achado por tablespace **permanente** e contêiner (CDB$ROOT, cada PDB ou o banco não-CDB); o assunto é `contêiner:tablespace`.
+
+`db_tablespace_used_ratio` é o uso em relação ao **tamanho máximo, já contando o autoextend** (`USED_PERCENT` de `CDB_TABLESPACE_USAGE_METRICS`). Por isso a regra não precisa de `maxbytes`: uma tablespace pequena com autoextend folgado não dispara. Limitação: o Oracle conta o MAXSIZE configurado, não o disco livre. Se o disco encher antes, o autoextend para. A recomendação manda conferir isso, porque o disco não é medido.
+- **MEDIUM:** as últimas `minSamples` coletas ≥ `minUsedRatio`.
+- **HIGH:** uso ≥ `highUsedRatio`, ou acima do limiar com projeção de encher em menos de `highIfFullWithinMs`.
+- **Histerese:** com achado aberto, ele só resolve abaixo de `resolveBelowRatio`.
+- **Projeção:** a mesma conta da DB-005 sobre `db_tablespace_used_bytes`, entre a primeira e a última amostra da janela, com pelo menos `minCoverageMs` entre elas. Máximo estimado = usados ÷ uso; o texto diz em quanto tempo enche. Sem cobertura ou sem crescimento, o texto diz isso.
+
+**TEMP e UNDO ficam fora.**
+- **UNDO:** o Oracle mantém o undo não expirado até a retenção (autotuned). Uso perto de 100% é o comportamento normal e não impede transações. O problema real é outro sinal (ORA-01555, ORA-30036 em `V$UNDOSTAT`), que precisaria de métrica e regra próprias.
+- **TEMP:** o espaço é reaproveitado entre ordenações e hash joins, e o uso alto passa sozinho. A falta de TEMP aparece como ORA-01652 em uma consulta, outro sinal.
+
+Para separar sem adivinhar pelo nome, a regra só avalia séries com o rótulo `contents="permanent"`, pedido ao Coletor (T-108). Sem esse rótulo → `insufficient_data`, dizendo que o agente ainda não separa TEMP e UNDO.
+
+Tablespace cuja última coleta é mais velha que `maxRecentAgeMs` não é avaliada: saiu do top 20 por contêiner (T-99) ou não foi coletada. Sem nenhuma avaliável → `insufficient_data`.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `windowMs` | 6 h | **sim** | convenção nossa (igual à DB-005, para a projeção) |
+| `minUsedRatio` | 0,85 | não | limiar de aviso padrão do próprio Oracle para tablespace (Oracle Database Administrator's Guide, "Managing Tablespace Alerts"); o template Oracle do Zabbix usa 80% |
+| `highUsedRatio` | 0,97 | não | limiar crítico padrão do Oracle (mesma fonte); o Zabbix usa 90% |
+| `resolveBelowRatio` | 0,80 | **sim** | convenção nossa (histerese de 5 pontos, como a DB-004) |
+| `minSamples` | 2 | **sim** | convenção nossa (uma leitura isolada não abre) |
+| `maxRecentAgeMs` | 30 min | **sim** | convenção nossa (ciclo lento do agente) |
+| `minCoverageMs` | 3 h | **sim** | igual à DB-005 |
+| `highIfFullWithinMs` | 24 h | **sim** | convenção nossa |
+
+As severidades são provisórias. Bordas: exatamente 85% nas 2 últimas coletas dispara e uma coleta só não dispara. Com achado aberto, 82% mantém e 79% resolve; sem achado aberto, 82% não abre.
 
 ## 4. Achados persistidos e ciclo de vida (E11-11)
 
