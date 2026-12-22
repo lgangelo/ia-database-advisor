@@ -260,7 +260,7 @@ Só **Oracle**. A DB-011 está reservada para a conformidade com a homologação
 - **UNDO:** o Oracle mantém o undo não expirado até a retenção (autotuned). Uso perto de 100% é o comportamento normal e não impede transações. O problema real é outro sinal (ORA-01555, ORA-30036 em `V$UNDOSTAT`), que precisaria de métrica e regra próprias.
 - **TEMP:** o espaço é reaproveitado entre ordenações e hash joins, e o uso alto passa sozinho. A falta de TEMP aparece como ORA-01652 em uma consulta, outro sinal.
 
-Para separar sem adivinhar pelo nome, a regra só avalia séries com o rótulo `contents="permanent"`, pedido ao Coletor (T-108). Sem esse rótulo → `insufficient_data`, dizendo que o agente ainda não separa TEMP e UNDO.
+Para separar sem adivinhar pelo nome, a regra só avalia séries com o rótulo `contents="permanent"`. O coletor envia o rótulo desde c1c2ad9 e filtra `CONTENTS = 'PERMANENT'` antes do top 20 (T-108). Sem esse rótulo → `insufficient_data`, dizendo que o agente ainda não separa TEMP e UNDO.
 
 Tablespace cuja última coleta é mais velha que `maxRecentAgeMs` não é avaliada: saiu do top 20 por contêiner (T-99) ou não foi coletada. Sem nenhuma avaliável → `insufficient_data`.
 
