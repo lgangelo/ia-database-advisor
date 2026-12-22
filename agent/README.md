@@ -219,6 +219,8 @@ Não há Go nas máquinas Windows de desenvolvimento. Os testes rodam:
   (o lote gravado na queda chega uma vez quando ela volta; o já aceito não é reenviado); e o passo
   "coletor SQL Server" sobe os contêineres oficiais 2017 e 2025 e roda `go test -tags integration`;
   o passo "coletor PostgreSQL" faz o mesmo no PostgreSQL da VM (só leitura) e no contêiner `postgres:15`;
+  o passo "coletor Oracle" sobe o contêiner oficial Oracle AI Database 26ai Free sozinho (a stack parada), cria o
+  usuário pelo script de GRANT e roda `db add` e `go test -tags integration`; sem a imagem, o passo sai como SKIP explicado;
 - no CI (`actions/setup-go` + `pnpm verify`);
 - resiliência (E09-17), sem rede nem banco reais: `internal/transport/resilience_test.go` (plataforma
   fora, buffer no limite, circuito abrindo e fechando, rede instável com resposta perdida e dedup

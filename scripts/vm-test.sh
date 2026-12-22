@@ -224,6 +224,93 @@ sqlserver_collector_one() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   return $rc
 }
+# --- coletor Oracle (E09-12) ---
+# Contêiner oficial gratuito Oracle AI Database 26ai Free (DECISIONS T-104): pull anônimo, sem login
+# nem aceite. Pede ~2 GB de RAM: a stack do compose já foi parada no passo do SQL Server, cujos
+# contêineres foram removidos; o Oracle sobe sozinho e é removido no fim. Sem a imagem (registro fora,
+# rede, disco) ou se ele não ficar saudável, o passo vira SKIP explicado, não FAIL.
+ORA_IMAGE="${ORA_IMAGE:-container-registry.oracle.com/database/free:latest}"
+ORA_NAME=advisor-oracle-test
+ORA_PORT=15210
+ORA_SYS_PW=""
+oracle_prepare() { # imprime no stdout só o motivo do SKIP; o resto vai para o log
+  "${COMPOSE[@]}" stop >/dev/null 2>&1 || true
+  docker rm -f "$ORA_NAME" >/dev/null 2>&1 || true
+  echo "===== coletor Oracle: preparação =====" >>"$LOG"
+  if ! timeout 1800 docker pull "$ORA_IMAGE" >>"$LOG" 2>&1; then
+    echo "imagem $ORA_IMAGE indisponível: o pull anônimo falhou (rede, registro ou disco; detalhe no log)"
+    return 1
+  fi
+  echo "memória disponível antes do Oracle: $(free -m | awk '/^Mem:/ {print $7}') MB" >>"$LOG"
+  ORA_SYS_PW="Sys1x$(openssl rand -hex 12)"
+  if ! docker run -d --name "$ORA_NAME" -e "ORACLE_PWD=$ORA_SYS_PW" -p "127.0.0.1:$ORA_PORT:1521" "$ORA_IMAGE" >>"$LOG" 2>&1; then
+    echo "o contêiner $ORA_IMAGE não iniciou (detalhe no log)"
+    return 1
+  fi
+  local health=""
+  for _ in $(seq 1 120); do # até 10 min: a primeira subida abre o CDB e a PDB FREEPDB1
+    health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$ORA_NAME" 2>/dev/null)"
+    [[ $health == healthy ]] && return 0
+    [[ $health == exited || $health == dead ]] && break
+    sleep 5
+  done
+  docker logs "$ORA_NAME" 2>&1 | tail -n 25 >>"$LOG"
+  echo "o Oracle Free não ficou saudável em 10 min (estado: ${health:-?}; memória disponível: $(free -m | awk '/^Mem:/ {print $7}') MB; logs no log completo)"
+  return 1
+}
+oracle_cleanup() { docker rm -f "$ORA_NAME" >/dev/null 2>&1 || true; }
+oracle_collector() {
+  # 1. o usuário comum C##ADVISOR_MONITOR é criado PELO SCRIPT DE GRANT da 26ai, como SYSDBA no CDB$ROOT;
+  # 2. "advisor-agent db add -engine oracle" com ele: versão, CDB/PDB, permissões, coleta de teste → exit 0;
+  # 3. um usuário só com CREATE SESSION: "db add" sai com 3 e mostra o GRANT exato que falta;
+  # 4. go test -tags integration: coleta real do root e da FREEPDB1, catálogo, escrita recusada.
+  local mon_pw; mon_pw="Mon1x$(openssl rand -hex 12)"
+  git show "HEAD:agent/scripts/grants/oracle/oracle-23.sql" | docker exec -i "$ORA_NAME" bash -c "cat > /tmp/grant.sql" || return 1
+  docker exec "$ORA_NAME" bash -c 'sqlplus -S -L "/ as sysdba" @/tmp/grant.sql C##ADVISOR_MONITOR "$1" </dev/null' _ "$mon_pw" |
+    tee /dev/stderr | grep -q "OK: usuário de monitoramento C##ADVISOR_MONITOR pronto" || return 1
+  docker exec -i "$ORA_NAME" sqlplus -S -L "/ as sysdba" >/dev/null <<SQL || return 1
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+CREATE USER C##ADVISOR_SEMGRANT IDENTIFIED BY "$mon_pw" CONTAINER=ALL;
+GRANT CREATE SESSION TO C##ADVISOR_SEMGRANT CONTAINER=ALL;
+EXIT
+SQL
+  echo "usuários C##ADVISOR_MONITOR (script de GRANT) e C##ADVISOR_SEMGRANT (só CREATE SESSION) criados"
+  git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i --network host \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+    -e ADVISOR_ORA_HOST=127.0.0.1 -e "ADVISOR_ORA_PORT=$ORA_PORT" -e ADVISOR_ORA_SERVICE=FREE \
+    -e ADVISOR_ORA_USER=C##ADVISOR_MONITOR -e "ADVISOR_ORA_PASSWORD=$mon_pw" -e ADVISOR_ORA_MAJOR=23 \
+    -e ADVISOR_ORA_PDB=FREEPDB1 -e ADVISOR_AGENT_PLATFORM_URL=https://localhost \
+    "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x && cd agent
+    export ADVISOR_AGENT_DATA_DIR="$(mktemp -d)"
+    bin="$(mktemp -d)/advisor-agent"
+    go build -trimpath -o "$bin" ./cmd/advisor-agent
+    ref=5d1c3b2a-0f9e-4d8c-8b7a-6e5f4d3c2b1a
+    echo "--- db add (usuário do script de GRANT)"
+    printf "%s\n" "$ADVISOR_ORA_PASSWORD" | "$bin" db add -config /nao-existe.json -engine oracle -instance-ref $ref \
+      -name vm-test -host 127.0.0.1 -port "$ADVISOR_ORA_PORT" -service FREE -user "$ADVISOR_ORA_USER" -password-stdin \
+      -interval 15s | tee /tmp/add.out
+    grep -q "Oracle 26ai" /tmp/add.out
+    grep -q "FREEPDB1" /tmp/add.out
+    grep -q "\[ok      \] oracle.query_stats" /tmp/add.out
+    grep -q "\[ok      \] oracle.tablespaces" /tmp/add.out
+    "$bin" db list -config /nao-existe.json | grep -q "127.0.0.1:$ADVISOR_ORA_PORT/FREE"
+    if grep -rqF "$ADVISOR_ORA_PASSWORD" /tmp/add.out "$ADVISOR_AGENT_DATA_DIR/databases.json"; then echo "ERRO: senha em texto"; exit 1; fi
+    test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/databases.json")" = 600
+    echo "--- db add (usuário sem GRANT): deve sair com 3 e mostrar o GRANT"
+    set +e
+    printf "%s\n" "$ADVISOR_ORA_PASSWORD" | "$bin" db add -config /nao-existe.json -engine oracle \
+      -instance-ref 11111111-2222-4333-8444-5555555555c1 -host 127.0.0.1 -port "$ADVISOR_ORA_PORT" -service FREE \
+      -user C##ADVISOR_SEMGRANT -password-stdin > /tmp/semgrant.out
+    code=$?
+    set -e
+    cat /tmp/semgrant.out
+    test $code = 3
+    grep -qF "GRANT SELECT ON SYS.V_\$SESSION TO \"C##ADVISOR_SEMGRANT\"" /tmp/semgrant.out
+    if grep -qF "$ADVISOR_ORA_PASSWORD" /tmp/semgrant.out; then echo "ERRO: senha em texto"; exit 1; fi
+    echo "--- coleta real (go test -tags integration)"
+    go test -count=1 -tags integration -run Integration -v ./internal/collectors/oracle/'
+}
 postgresql_collector() {
   # Coletor PostgreSQL (E09-13, D-14). Duas instâncias:
   #   1. o PostgreSQL da VM (17), compartilhado com outro app: papel advisor_monitor criado PELO
@@ -1270,6 +1357,13 @@ step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" u
 step "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests
 step "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline
 step "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector
+ORA_STEP="coletor Oracle: GRANT por script, db add e coleta real (contêiner oficial Oracle AI Database 26ai Free, CDB com FREEPDB1)"
+if ora_reason="$(oracle_prepare)"; then
+  step "$ORA_STEP" oracle_collector
+else
+  skip "$ORA_STEP" "$ora_reason"
+fi
+oracle_cleanup
 step "postgresql da VM acessível pelos contêineres" postgres_from_containers
 step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
 step "migrations no banco advisor_dev (contêiner migrate)" migrations
