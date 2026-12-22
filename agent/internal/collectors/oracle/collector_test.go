@@ -125,7 +125,7 @@ func TestCollect26aiCDB(t *testing.T) {
 		{"oracle.sysstat", "db_cache_hit_ratio", nil, 0.95}, // 1 − 500/10000
 		{"oracle.con_sysstat", "db_transactions_total", db("FREEPDB1"), 900},
 		{"oracle.database_size", "db_database_size_bytes", db("FREEPDB1"), 1073741824},
-		{"oracle.tablespaces", "db_tablespace_used_ratio", map[string]string{"database": "FREEPDB1", "tablespace": "USERS"}, 0.125},
+		{"oracle.tablespaces", "db_tablespace_used_ratio", map[string]string{"database": "FREEPDB1", "tablespace": "USERS", "contents": "permanent"}, 0.125},
 		{"oracle.statements", "db_query_duration_ms", db("FREEPDB1"), 10},
 		{"oracle.query_stats", "db_statement_cpu_ms", map[string]string{"database": "FREEPDB1", "query_id": "7h35uxf5uhmm1"}, 30},
 		{"oracle.query_stats", "db_statement_duration_ms", map[string]string{"database": "FREEPDB1", "query_id": "7h35uxf5uhmm1"}, 50},
@@ -156,7 +156,7 @@ func TestCollect19cNonCDB(t *testing.T) {
 	if got := find(t, items, "oracle.locks", "db_blocked_sessions", db("ORCL")); got != 0 {
 		t.Errorf("sem lock deveria ser 0: %v", got)
 	}
-	if got := find(t, items, "oracle.tablespaces", "db_tablespace_used_ratio", map[string]string{"database": "ORCL", "tablespace": "USERS"}); got != 0.91 {
+	if got := find(t, items, "oracle.tablespaces", "db_tablespace_used_ratio", map[string]string{"database": "ORCL", "tablespace": "USERS", "contents": "permanent"}); got != 0.91 {
 		t.Errorf("tablespace: %v", got)
 	}
 	if caps := c.Capabilities(); caps.CDB || oracle.ReleaseName(caps.Version) != "Oracle 19c" || len(caps.Warnings()) != 0 {

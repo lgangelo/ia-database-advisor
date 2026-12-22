@@ -199,7 +199,10 @@ func normTablespaces(rows []Row) ([]payload.TelemetrySample, error) {
 			return nil, err
 		}
 		l := func() map[string]string {
-			return map[string]string{"database": labelValue(str(r["database"])), "tablespace": labelValue(str(r["tablespace_name"]))}
+			// contents="permanent" marca a série: o script só traz tablespaces PERMANENT, e a DB-012
+			// avalia só séries com esse rótulo (um agente antigo mandava TEMP e UNDO juntos).
+			return map[string]string{"database": labelValue(str(r["database"])), "tablespace": labelValue(str(r["tablespace_name"])),
+				"contents": "permanent"}
 		}
 		out = append(out, sample("db_tablespace_used_ratio", min(max(pct/100, 0), 1), l()), sample("db_tablespace_used_bytes", used, l()))
 	}

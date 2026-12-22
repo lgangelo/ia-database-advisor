@@ -3,7 +3,9 @@
 -- escopo: instancia
 -- permissoes: SELECT em CDB_TABLESPACE_USAGE_METRICS, CDB_TABLESPACES, V_$CONTAINERS e V_$DATABASE
 -- descricao: uso das tablespaces em relação ao tamanho máximo (com autoextend) e bytes usados, por contêiner.
---   Só as 20 mais cheias por contêiner: teto de séries (OBJECT_SERIES_PER_DATABASE, T-99).
+--   Só tablespaces PERMANENT: TEMP (espaço reaproveitado) e UNDO (cheio por retenção, o que é normal)
+--   ficam fora e não ocupam vaga. Só as 20 mais cheias por contêiner: teto de séries
+--   (OBJECT_SERIES_PER_DATABASE, T-99).
 SELECT database, tablespace_name, used_percent, used_bytes
   FROM (SELECT NVL(c.name, d.name) AS database,
                m.tablespace_name AS tablespace_name,
@@ -17,6 +19,7 @@ SELECT database, tablespace_name, used_percent, used_bytes
          CROSS JOIN v$database d
           LEFT JOIN v$containers c
             ON c.con_id = m.con_id
-         WHERE m.con_id <> 2)
+         WHERE m.con_id <> 2
+           AND t.contents = 'PERMANENT')
  WHERE rn <= 20
  ORDER BY database, rn

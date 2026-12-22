@@ -47,7 +47,7 @@ export type ReservedLabel = (typeof RESERVED_LABELS)[number];
 
 /**
  * Labels que o agente pode enviar (nunca SQL, session id ou dado de negócio). `table` (schema.tabela)
- * e `query_id` (id estável da consulta no motor, nunca o texto) identificam um objeto: as métricas que o usam têm teto de séries por banco (`maxSeriesPerDatabase`).
+ * e `query_id` (id estável da consulta no motor, nunca o texto) identificam um objeto (`tablespace` também; `contents` marca o tipo da tablespace, hoje só "permanent"): as métricas que o usam têm teto de séries por banco (`maxSeriesPerDatabase`).
  */
 export const metricLabelSchema = z.enum([
   'database',
@@ -55,6 +55,7 @@ export const metricLabelSchema = z.enum([
   'table',
   'query_id',
   'tablespace',
+  'contents',
 ]);
 
 /**
@@ -309,16 +310,16 @@ export const METRIC_CATALOG = [
   metric('db_tablespace_used_ratio', {
     type: 'gauge',
     unit: 'ratio',
-    labels: ['database', 'tablespace'],
+    labels: ['database', 'tablespace', 'contents'],
     engines: ['oracle'],
     maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
     description:
-      'Uso da tablespace em relação ao tamanho máximo, contando o autoextend (Oracle: CDB_TABLESPACE_USAGE_METRICS.USED_PERCENT ÷ 100). Só as N mais cheias por contêiner.',
+      'Uso da tablespace em relação ao tamanho máximo, contando o autoextend (Oracle: CDB_TABLESPACE_USAGE_METRICS.USED_PERCENT ÷ 100). Só tablespaces PERMANENT (sem TEMP e UNDO), marcadas com contents="permanent"; só as N mais cheias por contêiner.',
   }),
   metric('db_tablespace_used_bytes', {
     type: 'gauge',
     unit: 'bytes',
-    labels: ['database', 'tablespace'],
+    labels: ['database', 'tablespace', 'contents'],
     engines: ['oracle'],
     maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
     description:

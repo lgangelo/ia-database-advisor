@@ -196,18 +196,18 @@ consultas (`SQL_TEXT`, `SQL_FULLTEXT`) nunca é lido. Em CDB, a conexão no `CDB
 usuário comum (`C##…`, com `CONTAINER_DATA=ALL`) coleta root e PDBs, uma série por contêiner
 (rótulo `database`); conectado numa PDB, só ela. Decisões em T-107.
 
-| Coletor                | Script                                                   | Métricas                                                                                                   | Ciclo  |
-| ---------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------ |
-| `oracle.instance`      | `permissions.sql`, `instance.sql`, `containers.sql`      | `db_up`                                                                                                    | rápido |
-| `oracle.sessions`      | `sessions.sql` (amostragem de V$SESSION)                 | `db_connections_total`, `db_connections_max` (parâmetro sessions), `db_active_sessions`                    | rápido |
-| `oracle.locks`         | `locks.sql` (V$LOCK)                                     | `db_blocked_sessions`                                                                                      | rápido |
-| `oracle.waits`         | `waits.sql` (V$SYSTEM_EVENT, sem Idle)                   | `db_wait_duration_ms{wait_class}`                                                                          | rápido |
-| `oracle.sysstat`       | `sysstat.sql` (V$SYSSTAT, V$OSSTAT)                      | `db_deadlocks_total`, `db_cache_hit_ratio`, `db_cpu_usage_ratio`                                           | rápido |
-| `oracle.con_sysstat`   | `con_sysstat.sql` (V$CON_SYSSTAT)                        | `db_transactions_total`, `db_io_read_bytes_total`, `db_io_write_bytes_total`                               | rápido |
-| `oracle.database_size` | `database_size.sql` (V$DATAFILE, V$TEMPFILE)             | `db_database_size_bytes`                                                                                   | lento  |
-| `oracle.tablespaces`   | `tablespaces.sql` (CDB_TABLESPACE_USAGE_METRICS, top 20) | `db_tablespace_used_ratio`, `db_tablespace_used_bytes`                                                     | lento  |
-| `oracle.statements`    | `statements.sql` (V$SQLSTATS por contêiner)              | `db_query_duration_ms`                                                                                     | lento  |
-| `oracle.query_stats`   | `query_stats.sql` (V$SQLSTATS por SQL_ID, sem texto)     | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_cpu_ms`, `db_statement_logical_reads` | lento  |
+| Coletor                | Script                                                                 | Métricas                                                                                                   | Ciclo  |
+| ---------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------ |
+| `oracle.instance`      | `permissions.sql`, `instance.sql`, `containers.sql`                    | `db_up`                                                                                                    | rápido |
+| `oracle.sessions`      | `sessions.sql` (amostragem de V$SESSION)                               | `db_connections_total`, `db_connections_max` (parâmetro sessions), `db_active_sessions`                    | rápido |
+| `oracle.locks`         | `locks.sql` (V$LOCK)                                                   | `db_blocked_sessions`                                                                                      | rápido |
+| `oracle.waits`         | `waits.sql` (V$SYSTEM_EVENT, sem Idle)                                 | `db_wait_duration_ms{wait_class}`                                                                          | rápido |
+| `oracle.sysstat`       | `sysstat.sql` (V$SYSSTAT, V$OSSTAT)                                    | `db_deadlocks_total`, `db_cache_hit_ratio`, `db_cpu_usage_ratio`                                           | rápido |
+| `oracle.con_sysstat`   | `con_sysstat.sql` (V$CON_SYSSTAT)                                      | `db_transactions_total`, `db_io_read_bytes_total`, `db_io_write_bytes_total`                               | rápido |
+| `oracle.database_size` | `database_size.sql` (V$DATAFILE, V$TEMPFILE)                           | `db_database_size_bytes`                                                                                   | lento  |
+| `oracle.tablespaces`   | `tablespaces.sql` (CDB_TABLESPACE_USAGE_METRICS, só PERMANENT, top 20) | `db_tablespace_used_ratio`, `db_tablespace_used_bytes` (`contents="permanent"`)                            | lento  |
+| `oracle.statements`    | `statements.sql` (V$SQLSTATS por contêiner)                            | `db_query_duration_ms`                                                                                     | lento  |
+| `oracle.query_stats`   | `query_stats.sql` (V$SQLSTATS por SQL_ID, sem texto)                   | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_cpu_ms`, `db_statement_logical_reads` | lento  |
 
 ## Testes
 

@@ -17,6 +17,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,8 +114,15 @@ func TestIntegrationRealCollection(t *testing.T) {
 			t.Errorf("tamanho de %s: %v", name, v)
 		}
 	}
-	if v := find(t, slow, "oracle.tablespaces", "db_tablespace_used_bytes", map[string]string{"database": pdb, "tablespace": "SYSTEM"}); v <= 0 {
+	if v := find(t, slow, "oracle.tablespaces", "db_tablespace_used_bytes", map[string]string{"database": pdb, "tablespace": "SYSTEM", "contents": "permanent"}); v <= 0 {
 		t.Errorf("tablespace SYSTEM de %s: %v", pdb, v)
+	}
+	for _, it := range slow {
+		for _, m := range it.Metrics {
+			if tb := m.Labels["tablespace"]; tb == "TEMP" || strings.HasPrefix(tb, "UNDO") {
+				t.Errorf("tablespace %s não é PERMANENT e não devia ser enviada", tb)
+			}
+		}
 	}
 	time.Sleep(2 * time.Second)
 	fast2 := c.CollectFast(ctx)

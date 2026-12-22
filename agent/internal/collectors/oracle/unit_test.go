@@ -202,3 +202,13 @@ func TestSysRatios(t *testing.T) {
 		t.Error("contador zerado: sem acerto de cache (CPU 0 ainda vale)")
 	}
 }
+
+func TestTablespacesOnlyPermanent(t *testing.T) {
+	s, err := LoadScripts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(s["oracle.tablespaces"].Text, "t.contents = 'PERMANENT'") {
+		t.Fatal("tablespaces.sql precisa filtrar PERMANENT antes do ROW_NUMBER (sem TEMP e UNDO)")
+	}
+}
