@@ -14,7 +14,7 @@ const readsS = (v: (number | null)[]) => series('db_statement_logical_reads', v,
 
 function run(
   list: Parameters<typeof input>[0]['series'],
-  engine: 'sqlserver' | 'postgresql' = 'sqlserver',
+  engine: 'sqlserver' | 'postgresql' | 'oracle' = 'sqlserver',
 ) {
   return evaluate(
     input({ instance: { instanceId: 'inst-1', engine, capabilities: [] }, series: list }),
@@ -39,6 +39,18 @@ describe('DB-007 — regressão SQL', () => {
     expect(f.summary).toBe(
       `A consulta ${Q} do banco erp ficou 3,3× mais lenta: 400 ms por execução nas últimas 2 coletas, contra 120 ms antes (300 execuções na última coleta); as leituras lógicas por execução subiram 45×, sinal de mudança de plano.`,
     );
+  });
+
+  it('Oracle (query_id = SQL_ID, T-107) vale igual', () => {
+    const lbl = { labels: { database: 'PDB1', query_id: '8zf9b3kq1v2xw' }, stepMs: 10 * MIN };
+    const r = run(
+      [
+        series('db_statement_duration_ms', [...repeat(120, 6), 400, 410], lbl),
+        series('db_statement_executions', repeat(300, 8), lbl),
+      ],
+      'oracle',
+    );
+    expect(r.findings[0]).toMatchObject({ severity: 'MEDIUM', subject: 'PDB1:8zf9b3kq1v2xw' });
   });
 
   it('positivo: 5× ou mais → HIGH (PostgreSQL também)', () => {

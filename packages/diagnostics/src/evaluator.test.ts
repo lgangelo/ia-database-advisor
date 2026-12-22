@@ -134,12 +134,14 @@ describe('linha de base histórica no avaliador', () => {
     // Hora seguinte: relê.
     await ev.baselines(ORG, INST, 'postgresql', T + HOUR, []);
     expect(ranges.length).toBe(2 * reads);
-    // Oracle (outra hora): só a DB-005 se aplica, então só a janela de 6 h é lida.
+    // Oracle (outra hora): as três regras com baseline se aplicam (T-107), duas durações lidas.
     const before = ranges.length;
-    expect(await ev.baselines(ORG, INST, 'oracle', T + 2 * HOUR, [])).toEqual({
-      'DB-005': expect.anything(),
-    });
-    expect(ranges.length).toBe(before + BASELINE_SETTINGS.weeks + BASELINE_SETTINGS.days);
+    expect(Object.keys(await ev.baselines(ORG, INST, 'oracle', T + 2 * HOUR, [])).sort()).toEqual([
+      'DB-005',
+      'DB-006',
+      'DB-007',
+    ]);
+    expect(ranges.length).toBe(before + 2 * (BASELINE_SETTINGS.weeks + BASELINE_SETTINGS.days));
   });
 
   it('falha ao ler o histórico: regra recebe o erro, avaliação segue e a hora não fica cacheada', async () => {

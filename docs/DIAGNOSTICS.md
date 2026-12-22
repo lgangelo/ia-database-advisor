@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as dez regras DB-001 a DB-010 com código pronto (DB-009 só PostgreSQL), conjunto de regras v14, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as dez regras DB-001 a DB-010 com código pronto (DB-009 só PostgreSQL), conjunto de regras v15, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -125,7 +125,7 @@ Sem uma das duas métricas, ou sem limite conhecido antes das amostras → `insu
 
 Bordas: exatamente 85% por exatamente 5 min dispara. 83 de 100 brutos não satura; 83 de 97 utilizáveis (85,6%) satura. 99% em uma coleta só não vira CRITICAL. Com achado aberto, 80% mantém e 79% resolve.
 
-**Oracle:** sem coletor ainda. O denominador será o maior entre sessions% e processes% de `V$RESOURCE_LIMIT`, com métricas próprias (nota no catálogo).
+**Oracle:** o coletor (T-107) não envia `db_connections_usable_max`, então o denominador é `db_connections_max` (parâmetro `sessions`). O maior entre sessions% e processes% de `V$RESOURCE_LIMIT` fica para depois, com métrica própria (nota no catálogo).
 
 ### DB-005 — Crescimento acelerado (v2) · dimensão: capacidade
 
@@ -145,9 +145,9 @@ A pesquisa de limiares não cobre DB-005: todos os valores e as severidades são
 
 **Linha de base (v2, §5a):** quando o banco costuma crescer nessas mesmas 6 h (carga semanal, por exemplo), o mínimo em bytes sobe para `baselineFactor` (1,5, provisório) × o crescimento habitual, até `maxBaselineRaise` (4, provisório) × 1 GiB. A razão mínima de 10% continua fixa.
 
-### DB-006 — Waits elevados (v3) · dimensão: performance
+### DB-006 — Waits elevados (v4) · dimensão: performance
 
-SQL Server e PostgreSQL. `db_wait_duration_ms` é contador por classe de wait (`wait_class`), sem as esperas ociosas. No SQL Server vem de `sys.dm_os_wait_stats` (`waitclass.go`). No PostgreSQL, o agente estima o contador por amostragem de `pg_stat_activity` (sessões ativas esperando × tempo, T-98), com as mesmas classes, e ele zera quando o agente reinicia. Esperas mais curtas que o intervalo podem não aparecer. Em cada intervalo de coleta, o aumento somado das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média. Queda do contador é reset e conta o valor novo.
+SQL Server, PostgreSQL e Oracle (desde a v4). `db_wait_duration_ms` é contador por classe de wait (`wait_class`), sem as esperas ociosas. No SQL Server vem de `sys.dm_os_wait_stats` (`waitclass.go`). No PostgreSQL, o agente estima o contador por amostragem de `pg_stat_activity` (sessões ativas esperando × tempo, T-98), com as mesmas classes, e ele zera quando o agente reinicia. No Oracle vem de `V$SYSTEM_EVENT` sem a classe Idle, com as classes traduzidas (T-107); o contador zera quando a instância reinicia. Esperas mais curtas que o intervalo podem não aparecer. Em cada intervalo de coleta, o aumento somado das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média. Queda do contador é reset e conta o valor novo.
 - **MEDIUM:** média ≥ `minWaitingTasks` por pelo menos `minDurationMs`.
 - **HIGH:** um trecho com média ≥ `highWaitingTasks` dura `minDurationMs`.
 
@@ -165,16 +165,16 @@ Bordas: exatamente 2 por exatamente 5 min dispara e 4 min não. Um pico curto, m
 
 **Linha de base (v3, §5a):** o nível habitual é o quantil `baselineQuantile` (0,95) das tarefas em espera na mesma hora das semanas (ou dias) anteriores; a janela comparável só conta com `minBaselineSamples` (10) intervalos. Os dois limiares sobem para `baselineFactor` (1,5) × o habitual, nunca abaixo do fixo e no máximo `maxBaselineRaise` (4) × o fixo. Todos provisórios. Exemplo: habitual 3 → MEDIUM a partir de 4,5; habitual 20 → MEDIUM a partir de 8 e HIGH a partir de 30.
 
-### DB-007 — Regressão SQL (v2) · dimensão: performance
+### DB-007 — Regressão SQL (v3) · dimensão: performance
 
-Por consulta (`query_id`: `query_hash` no SQL Server, `queryid` no PostgreSQL; nunca o texto), a regra compara a duração média por execução (`db_statement_duration_ms`) das últimas `recentSamples` coletas com a **linha de base da própria consulta**: a mediana das coletas anteriores na janela de 6 h.
+Por consulta (`query_id`: `query_hash` no SQL Server, `queryid` no PostgreSQL, SQL_ID no Oracle desde a v3; nunca o texto), a regra compara a duração média por execução (`db_statement_duration_ms`) das últimas `recentSamples` coletas com a **linha de base da própria consulta**: a mediana das coletas anteriores na janela de 6 h.
 
 Há finding quando **todas** as coletas recentes atendem às três condições:
 - duração ≥ `minSlowdownRatio` × a linha de base;
 - piora de pelo menos `minDeltaMs` por execução;
 - pelo menos `minExecutions` execuções.
 
-A severidade é **MEDIUM**, ou **HIGH** a partir de `highSlowdownRatio`. Um pico de uma coleta só não dispara. As leituras lógicas e a CPU por execução (CPU só no SQL Server) entram na evidência. Se subiram na mesma proporção, o texto aponta mudança de plano como causa provável.
+A severidade é **MEDIUM**, ou **HIGH** a partir de `highSlowdownRatio`. Um pico de uma coleta só não dispara. As leituras lógicas e a CPU por execução (CPU no SQL Server e no Oracle) entram na evidência. Se subiram na mesma proporção, o texto aponta mudança de plano como causa provável.
 
 Há um finding por consulta (assunto `banco:query_id`). O agente envia, por banco, só as 20 consultas de maior tempo no intervalo lento (T-101). Consulta cuja última coleta é mais velha que `maxRecentAgeMs` saiu do top 20 e não é avaliada, assim como a que não tem `recentSamples` + `minBaselineSamples` coletas. Se nenhuma consulta der para avaliar → `insufficient_data`.
 
@@ -300,8 +300,8 @@ A regra roda o próprio cálculo (`baseline.summarize`) em cada janela comparáv
 | Regra | Nível habitual por janela | Uso |
 |---|---|---|
 | DB-005 (v2) | crescimento em bytes de cada banco nas mesmas 6 h | mínimo em bytes = `baselineFactor` × habitual, com o fixo como piso e `maxBaselineRaise` × o fixo como teto; a razão mínima continua fixa |
-| DB-006 (v3) | quantil 95 das tarefas em espera na hora | os dois limiares (MEDIUM e HIGH) = `baselineFactor` × habitual, com piso e teto como na DB-005 |
-| DB-007 (v2) | mediana da duração por execução de cada consulta na hora | compara com a maior entre a mediana da janela e a habitual; com histórico, avalia também consulta recém-chegada ao top 20 |
+| DB-006 (v3+) | quantil 95 das tarefas em espera na hora | os dois limiares (MEDIUM e HIGH) = `baselineFactor` × habitual, com piso e teto como na DB-005 |
+| DB-007 (v2+) | mediana da duração por execução de cada consulta na hora | compara com a maior entre a mediana da janela e a habitual; com histórico, avalia também consulta recém-chegada ao top 20 |
 
 O teto existe para que um problema crônico não desapareça só porque sempre acontece. Na DB-006, uma instância que costuma ter 20 tarefas esperando ainda abre MEDIUM a partir de 8 (4 × 2).
 
@@ -318,7 +318,7 @@ Se a leitura do histórico falhar, a avaliação segue com o limiar fixo, o moti
 
 Os limiares foram decididos em D-18. Ficam em aberto:
 - revisar os valores **provisórios** da §3 (convenção nossa) com os dados reais do piloto;
-- o denominador da DB-004 no Oracle, quando houver coletor (§3, DB-004);
+- o denominador da DB-004 no Oracle: hoje `sessions`; `V$RESOURCE_LIMIT` fica para depois (§3, DB-004);
 - a versão mínima de engine de cada regra (`minEngineVersion: null`), que depende de P-27.
 
 ### Sinais que ainda faltam

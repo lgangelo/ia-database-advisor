@@ -104,17 +104,17 @@ function totalWaiting(series: readonly Series[]) {
  * das classes ÷ a duração do intervalo dá quantas tarefas esperavam ao mesmo tempo, em média.
  * Finding quando essa média fica ≥ `minWaitingTasks` por `minDurationMs`; HIGH quando um
  * trecho ≥ `highWaitingTasks` dura `minDurationMs`. PostgreSQL: o agente estima o mesmo
- * contador por amostragem de `pg_stat_activity` (T-98); Oracle ainda sem coletor.
+ * contador por amostragem de `pg_stat_activity` (T-98). Oracle (v4): `V$SYSTEM_EVENT` sem a classe Idle, com as classes traduzidas (T-107).
  * Linha de base (v3, E11-12): com histórico da mesma hora, os dois limiares sobem para
  * `baselineFactor` × o nível habitual (quantil `baselineQuantile` de cada janela comparável),
  * com o fixo como piso e `maxBaselineRaise` × o fixo como teto.
  */
 export const db006 = defineRule({
   id: 'DB-006',
-  version: 3,
+  version: 4,
   title: 'Waits elevados',
   dimension: 'performance',
-  engines: ['sqlserver', 'postgresql'],
+  engines: ['sqlserver', 'postgresql', 'oracle'],
   minEngineVersion: null,
   requiredCapabilities: [],
   metrics: ['db_wait_duration_ms'],

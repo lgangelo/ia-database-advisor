@@ -92,7 +92,7 @@ function compare(points: readonly Point[], recentN: number, recentTimes: readonl
 }
 
 /**
- * DB-007 — Regressão SQL (PRODUCT §10.2). Por consulta (`query_id`: `query_hash` ou `queryid`,
+ * DB-007 — Regressão SQL (PRODUCT §10.2). Por consulta (`query_id`: `query_hash`, `queryid` ou SQL_ID do Oracle, v3;
  * nunca o texto), compara a duração média por execução (`db_statement_duration_ms`) das últimas
  * `recentSamples` coletas com a mediana das coletas anteriores da janela. Finding quando todas
  * as recentes ficam ≥ `minSlowdownRatio` × a linha de base, pioram pelo menos `minDeltaMs` e têm
@@ -106,10 +106,10 @@ function compare(points: readonly Point[], recentN: number, recentTimes: readonl
  */
 export const db007 = defineRule({
   id: 'DB-007',
-  version: 2,
+  version: 3,
   title: 'Regressão SQL',
   dimension: 'performance',
-  engines: ['sqlserver', 'postgresql'],
+  engines: ['sqlserver', 'postgresql', 'oracle'],
   minEngineVersion: null,
   requiredCapabilities: [],
   metrics: [

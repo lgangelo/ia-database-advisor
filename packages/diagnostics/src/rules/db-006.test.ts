@@ -65,7 +65,7 @@ describe('DB-006 — waits elevados', () => {
     expect(r.status).toBe('ok');
   });
 
-  it('PostgreSQL (estimado por amostragem, T-98) vale igual; Oracle não se aplica', () => {
+  it('PostgreSQL (amostragem, T-98) e Oracle (V$SYSTEM_EVENT, T-107) valem igual', () => {
     const on = (engine: 'postgresql' | 'oracle') =>
       evaluate(
         input({
@@ -75,7 +75,7 @@ describe('DB-006 — waits elevados', () => {
         SET,
       ).results[0]!;
     expect(on('postgresql').status).toBe('triggered');
-    expect(on('oracle').status).toBe('not_applicable');
+    expect(on('oracle').status).toBe('triggered');
   });
 
   it('reinício do agente no PostgreSQL zera o contador: conta como reset', () => {
