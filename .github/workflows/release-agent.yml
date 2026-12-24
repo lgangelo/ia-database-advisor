@@ -1,0 +1,190 @@
+# Release do agente (E09-16, D-15, D-16, ADR-0006). Só manual e só na main.
+#
+#   preparo  → recusa outra branch, versão inválida ou já publicada e Environment sem aprovação
+#   testes   → pnpm verify (sem segredos)
+#   build    → compila, testa o binário e sela os hashes (sem segredos)
+#   assinar  → Environment `release`: espera a aprovação do responsável, confere que o dist é o do
+#              build, assina com a subchave e, se não for ensaio, publica
+#
+# Segredos e variáveis: docs/signing/chave-openpgp.md §5. A lógica está em
+# scripts/release/ci-release.sh; as regras deste arquivo são testadas em
+# scripts/release-workflow.test.mjs. Nada de ${{ }} dentro de `run`: valores entram por `env`.
+name: Release do agente
+
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: 'Versão, sem "v" (ex.: 0.1.0 ou 0.2.0-rc.1)'
+        required: true
+        type: string
+      ensaio:
+        description: 'Ensaio: assina e confere tudo, mas não publica'
+        required: true
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: release-agent
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  VERSION: ${{ inputs.versao }}
+  ADVISOR_RELEASE_REPO: lgangelo/agent-advisor-releases
+  # Primeira release só para Linux; o Windows espera o certificado Authenticode (P-25).
+  ADVISOR_RELEASE_TARGETS: linux
+
+jobs:
+  preparo:
+    name: Conferir pedido
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Só na main
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo '::error::release só a partir da main'; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Versão válida
+        run: bash scripts/release/ci-release.sh versao
+      - name: Environment release com aprovação obrigatória
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/environments/release" |
+            bash scripts/release/ci-release.sh ambiente
+      - name: Versão ainda não publicada
+        run: |
+          tags="$(git ls-remote --tags "https://github.com/$ADVISOR_RELEASE_REPO" "refs/tags/v$VERSION")"
+          [[ -z "$tags" ]] || { echo '::error::esta versão já foi publicada; use outra'; exit 1; }
+
+  testes:
+    name: Testes
+    needs: preparo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+
+  # Separado dos testes: aqui não entra dependência do npm que pudesse mexer no binário.
+  build:
+    name: Build
+    needs: preparo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      lista_sha256: ${{ steps.selo.outputs.lista_sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Compilar
+        run: bash agent/installer/build-release.sh build "$RUNNER_TEMP/agente/dist"
+      - name: Testar o binário compilado
+        run: |
+          saida="$("$RUNNER_TEMP/agente/dist/advisor-agent_linux_amd64" -version)"
+          echo "$saida"
+          [[ "$saida" == *"$VERSION"* ]]
+      - name: Selar os hashes
+        id: selo
+        run: |
+          sha="$(bash scripts/release/ci-release.sh selar "$RUNNER_TEMP/agente")"
+          cat "$RUNNER_TEMP/agente/BUILD-SHA256SUMS"
+          echo "lista_sha256=$sha" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: agente-sem-assinatura
+          path: ${{ runner.temp }}/agente
+          if-no-files-found: error
+          retention-days: 3
+
+  assinar:
+    name: Assinar e publicar
+    needs: [preparo, testes, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    env:
+      ADVISOR_RELEASE: '1'
+      ADVISOR_GPG_KEY_FPR: ${{ vars.ADVISOR_GPG_KEY_FPR }}
+      ADVISOR_GPG_SIGNING_SUBKEY: ${{ vars.ADVISOR_GPG_SIGNING_SUBKEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: agente-sem-assinatura
+          path: ${{ runner.temp }}/agente
+      - name: Conferir que o dist é o do build
+        env:
+          LISTA_SHA256: ${{ needs.build.outputs.lista_sha256 }}
+        run: |
+          bash scripts/release/ci-release.sh conferir "$RUNNER_TEMP/agente" "$LISTA_SHA256"
+          echo "GNUPGHOME=$RUNNER_TEMP/gnupg-release" >>"$GITHUB_ENV"
+      - name: Importar a subchave
+        env:
+          ADVISOR_GPG_SUBKEY: ${{ secrets.ADVISOR_GPG_SUBKEY }}
+          ADVISOR_GPG_SUBKEY_PASSPHRASE: ${{ secrets.ADVISOR_GPG_SUBKEY_PASSPHRASE }}
+        run: bash scripts/release/ci-release.sh importar-chave
+      - name: Assinar
+        run: bash scripts/signing/sign-release.sh "$RUNNER_TEMP/agente/dist"
+      - name: Apagar a subchave
+        if: always()
+        run: bash scripts/release/ci-release.sh limpar-chave
+      - name: Conferir binários e ensaiar a publicação
+        env:
+          ADVISOR_PUBLISH_DRY_RUN: '1'
+        run: |
+          bash scripts/release/ci-release.sh conferir-binarios "$RUNNER_TEMP/agente"
+          bash scripts/release/publish-github.sh "$RUNNER_TEMP/agente/dist"
+      # Comparação com texto: só publica com ensaio explicitamente desligado.
+      - name: Publicar
+        if: format('{0}', inputs.ensaio) == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.ADVISOR_RELEASES_TOKEN }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo '::error::segredo ADVISOR_RELEASES_TOKEN ausente'; exit 1; }
+          bash scripts/release/publish-github.sh "$RUNNER_TEMP/agente/dist"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ format('{0}', inputs.ensaio) == 'false' && 'instalador-para-a-vps' || 'ensaio-nao-instalar' }}
+          path: |
+            ${{ runner.temp }}/agente/dist/install.sh
+            ${{ runner.temp }}/agente/dist/install.sh.asc
+          if-no-files-found: error
+          retention-days: 30

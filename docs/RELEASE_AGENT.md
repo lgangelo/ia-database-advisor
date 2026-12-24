@@ -64,6 +64,11 @@ assinada com ela.
 
 ## 4. Publicar uma versão
 
+**Caminho normal: o workflow [`release-agent.yml`](../.github/workflows/release-agent.yml)**, manual,
+com ensaio ligado por padrão e aprovação do responsável. Configuração e passo a passo em
+[signing/chave-openpgp.md](signing/chave-openpgp.md) §5. Os comandos abaixo são os mesmos passos à
+mão, para entender ou diagnosticar.
+
 ```bash
 export VERSION=0.1.0 ADVISOR_RELEASE_REPO=lgangelo/agent-advisor-releases
 

@@ -18,17 +18,30 @@ completo do `sign-release.sh` com a subchave (teste "chave do D-16" em
 `scripts/signing/signing.test.mjs`). Tempo total: cerca de 2 horas, quase tudo com backup e teste
 de restauração.
 
+**Palavras usadas aqui**, para quem nunca usou gpg:
+
+- **gpg** (GnuPG): o programa que cria chaves e assina arquivos. Tudo é digitado no Terminal.
+- **Chave mestra:** a identidade. Só serve para criar e cancelar subchaves.
+- **Subchave:** a que assina cada versão. Pode ser trocada sem mudar a identidade.
+- **Fingerprint:** a "impressão digital" da chave, 40 caracteres de 0 a 9 e de A a F. É público.
+- **Pinentry:** a janela que pede a senha da chave. Só digite a senha nela.
+- **Arquivo `.asc`:** uma chave ou assinatura em forma de texto.
+
 ---
 
 ## 0. Antes de começar
 
 **Material:**
-- 3 pendrives:
+- 4 pendrives:
   - um para o sistema live, com 8 GB ou mais;
   - dois para os backups (A e B), de qualquer tamanho;
+  - um comum, de transporte, para levar a subchave ao GitHub (§4 e §5.3). Ponha nele antes uma
+    cópia deste roteiro: no Tails offline você não terá internet para lê-lo;
   - de preferência novos ou recém-formatados.
 - Papel e caneta, e um envelope lacrável para cada local de guarda.
-- **Três senhas fortes e diferentes**, por exemplo 6 palavras aleatórias (diceware):
+- **Três senhas fortes e diferentes**, cada uma com 6 palavras sorteadas (diceware). Use **só letras
+  minúsculas de a a z, sem acento nem cedilha**, com espaço entre as palavras: assim a senha é a
+  mesma em qualquer teclado. Escreva as três no papel antes de começar, com o nome de cada uma:
   1. **senha da chave** mestra;
   2. **senha dos pendrives** de backup (LUKS);
   3. **senha da subchave do CI**, usada só no segredo do CI.
@@ -59,9 +72,28 @@ Se usar a VM Rocky, os comandos são os mesmos. A diferença é criar os pendriv
 
 1. Baixe o Tails em `tails.net` e **verifique a imagem** como o próprio site ensina. Grave a
    imagem no pendrive do sistema.
-2. Dê boot por ele. Na tela de boas-vindas, em configurações adicionais, **desative toda a rede**
-   (modo offline). Não configure armazenamento persistente.
-3. Abra um Terminal. Tudo a seguir roda nele.
+2. Dê boot por ele. Na tela de boas-vindas, **antes de clicar em iniciar**:
+   - em **Language** (idioma), escolha **Português (Brasil)**;
+   - em **Keyboard Layout** (teclado), escolha **Português (Brasil)**, ou o teclado que você tem de
+     fato. O Tails começa com o teclado **americano**: vários símbolos e o `ç` ficam em outro lugar;
+   - em **Additional Settings** (configurações adicionais), ative o **Offline Mode** (modo offline).
+
+   Não configure armazenamento persistente. Clique em **Start Tails** (iniciar).
+3. **Teste o teclado antes de criar qualquer senha.** Abra o **Editor de texto** e digite
+   `ç ã / ? " ' ~ @ - $`. Se algum sair trocado, reinicie e corrija o teclado na tela de boas-vindas.
+   As janelas de senha não mostram o que você digita: com o teclado errado, você criaria uma senha
+   que não consegue repetir depois. Feche o editor sem salvar.
+4. Abra um **Terminal**. Tudo a seguir roda nele.
+
+**Como usar os comandos deste roteiro:**
+
+- Abra a cópia do roteiro no pendrive de transporte e copie os comandos de lá. No Terminal, cole com
+  **Ctrl+Shift+V** e aperte Enter. Rode **uma linha por vez** e leia o resultado. Exceções, que vão
+  de uma vez só: o bloco de `cat > LEIA-ME.txt` até `EOF` (§3) e linhas que terminam em `\`.
+- O que vem depois de `#` é explicação: não precisa digitar.
+- **Não feche o Terminal** até o fim do §4. Ele guarda onde a chave está (`GNUPGHOME`) e os
+  fingerprints (`FPR` e `SUB`). Se fechar antes do backup do §3, recomece do §1.
+- Se aparecer um erro, pare. Até o §3 nada é definitivo: desligue o Tails e recomece.
 
 ```bash
 gpg --version | head -1        # GnuPG 2.2 ou mais novo
@@ -81,11 +113,14 @@ chmod 700 "$GNUPGHOME"
 - **Por que não chave v5 ou pós-quântica:** o `gpgv` antigo dos clientes não lê chave v5 nem
   pós-quântica. O GnuPG 2.2 e o 2.4 geram v4 por padrão.
 
+Troque `release@DOMINIO` pelo e-mail de release antes de apertar Enter:
+
 ```bash
 gpg --quick-gen-key "AI Database Advisor - release <release@DOMINIO>" rsa4096 cert never
 ```
 
-- A janela do pinentry pede a **senha da chave**. Digite duas vezes.
+- A janela do pinentry pede a **senha da chave**. Digite duas vezes, a mesma do papel. A geração pode
+  levar alguns minutos.
 - `cert` deixa a mestra só com a capacidade Certify.
 - `never` significa sem validade. Uma mestra com validade obrigaria a renová-la, e todo
   `install.sh` antigo, com a chave embutida, pararia de funcionar na data. A proteção de longo
@@ -118,7 +153,7 @@ Vai para os dois backups (§3). Opcionalmente, imprima e guarde no envelope.
 ## 2. Subchave de assinatura (2 anos)
 
 ```bash
-gpg --quick-add-key "$FPR" rsa4096 sign 2y
+gpg --quick-add-key "$FPR" rsa4096 sign 2y   # pede a senha da chave
 SUB="$(gpg --with-colons --list-keys "$FPR" | awk -F: '$1=="fpr"{f=$10} END{print f}')"
 echo "$SUB"                       # fingerprint da subchave (a última da lista)
 gpg --list-keys --keyid-format long "$FPR"
@@ -126,7 +161,7 @@ gpg --list-keys --keyid-format long "$FPR"
 #  sub rsa4096 ... [S] [expires: <daqui a 2 anos>]
 ```
 
-Anote a **data de expiração**. A rotação (§6) começa **um mês antes** dela.
+Escreva o fingerprint da subchave e a **data de expiração** no papel. A rotação (§7) começa **um mês antes** dela.
 
 ---
 
@@ -139,8 +174,16 @@ Anote a **data de expiração**. A rotação (§6) começa **um mês antes** del
 O VeraCrypt também serve, mas o Tails só *abre* volumes VeraCrypt, não cria. Se escolher VeraCrypt,
 crie o volume em outro lugar confiável.
 
-**No Tails:** abra **Discos** e escolha o pendrive A. Formate com "Criptografado, compatível com
-sistemas Linux (LUKS + Ext4)", nome `ADVISOR-A`, usando a **senha dos pendrives**. Repita para o B.
+**No Tails** (os nomes podem aparecer em português ou em inglês):
+
+1. Ligue **só o pendrive A**, para não apagar outro por engano. Abra **Discos** (*Disks*, em
+   Utilitários) e clique nele na lista. Confira o nome e o tamanho: **tudo nele será apagado**.
+2. No menu da barra de título, escolha **Formatar disco** (*Format Disk*) e confirme.
+3. Clique no botão **+** (criar partição) e avance até o nome do volume. Digite `ADVISOR-A`.
+4. Em tipo, escolha **Disco interno para uso somente com sistemas Linux (Ext4)** e marque **Volume
+   protegido por senha (LUKS)**.
+5. Digite duas vezes a **senha dos pendrives** e clique em **Criar**.
+6. Repita com o pendrive B e o nome `ADVISOR-B`.
 
 **Na VM Rocky** (pendrive em `/dev/sdX`; confira com `lsblk` antes, porque o comando apaga o
 pendrive):
@@ -153,6 +196,8 @@ sudo mount /dev/mapper/advisor-a /mnt && sudo chown "$USER" /mnt
 ```
 
 **Exporte para uma pasta e copie a mesma pasta nos dois pendrives:**
+
+O primeiro `gpg` pede a **senha da chave**.
 
 ```bash
 mkdir advisor-release && cd advisor-release
@@ -172,6 +217,9 @@ sync
 ```
 
 Ejete os dois pela interface (no Rocky, `sudo umount /mnt && sudo cryptsetup close advisor-a`).
+
+**Não siga para o §4 sem conferir** que os dois pendrives abrem com a senha e têm a pasta
+`advisor-release` com 5 arquivos. O teste completo é o do §6.
 
 **Onde guardar:**
 - **A** e **B** ficam em lugares fisicamente diferentes, por exemplo um cofre na empresa e outro
@@ -201,76 +249,151 @@ gpgconf --kill gpg-agent; GNUPGHOME="$COPIA" gpgconf --kill gpg-agent; rm -rf "$
 
 ```bash
 T="$(mktemp -d)"; GNUPGHOME="$T" gpg --batch --import ci-subchave.asc
-GNUPGHOME="$T" gpg --list-secret-keys
+GNUPGHOME="$T" gpg --list-secret-keys --with-subkey-fingerprint
 #  sec#  rsa4096 ... [C]     <- o "#" quer dizer: segredo da mestra AUSENTE (é o que queremos)
 #  ssb   rsa4096 ... [S]
 GNUPGHOME="$T" gpgconf --kill gpg-agent; rm -rf "$T"
 ```
 
-Leve `ci-subchave.asc` e `chave-publica.asc` para fora do Tails num **quarto pendrive comum**, só de
-transporte. Cadastre a subchave como segredo do CI (§5). Depois **apague `ci-subchave.asc` do
-pendrive de transporte**. O original da subchave continua dentro do `mestra-secreta.asc` dos
-backups.
+Se aparecer `sec` **sem** o `#`, a mestra foi junto: apague o arquivo e refaça este passo.
+
+Copie `ci-subchave.asc` e `advisor-release/chave-publica.asc` para o **pendrive de transporte** e
+ejete-o. **Não o ligue no Windows corporativo**: o cadastro no GitHub é feito como no §5.3, e depois o
+pendrive é formatado. O original da subchave continua dentro do `mestra-secreta.asc` dos backups.
 
 Desligue o Tails. A pasta do GnuPG na RAM desaparece.
 
 ---
 
-## 5. Configurar no repositório e no CI
+## 5. Configurar no GitHub e no repositório
 
-**Repositório** (por PR, feito pelo responsável ou por alguém da equipe com o arquivo público):
+O job que assina é o `.github/workflows/release-agent.yml` (E09-16). Ele só roda quando alguém clica
+em **Run workflow**, só na `main`, e para antes de assinar até o responsável aprovar.
 
-- Publique `chave-publica.asc` em `docs/signing/advisor-release-key.asc`.
-- Publique o fingerprint na seção "Fingerprint publicado" abaixo e em [SECURITY.md](../SECURITY.md)
-  §10.
-- Publique o fingerprint também no site, que é um servidor **diferente** do de downloads
-  (requisito 2 de P-31, D-15).
+### 5.1 O que cadastrar
 
-**CI.** No GitHub do repositório, crie o *Environment* `release` com aprovação obrigatória do
-responsável e com estes valores:
+Tudo no *Environment* `release` do repositório `lgangelo/ia-database-advisor`. Não use os segredos
+gerais do repositório: eles ficam visíveis para qualquer workflow.
 
-| Nome | Tipo | Conteúdo |
-| --- | --- | --- |
-| `ADVISOR_GPG_SUBKEY` | segredo | conteúdo de `ci-subchave.asc` |
-| `ADVISOR_GPG_SUBKEY_PASSPHRASE` | segredo | senha da subchave do CI |
-| `ADVISOR_GPG_KEY_FPR` | variável | fingerprint da **mestra** (40 hex) |
-| `ADVISOR_GPG_SIGNING_SUBKEY` | variável (opcional) | fingerprint da subchave (fixa qual assina; o `sign-release.sh` recusa se ela não for da mestra) |
+| Nome | Tipo | Conteúdo | De onde vem |
+| --- | --- | --- | --- |
+| `ADVISOR_GPG_SUBKEY` | segredo | `ci-subchave.asc` inteiro, com as linhas `BEGIN` e `END` | §4 |
+| `ADVISOR_GPG_SUBKEY_PASSPHRASE` | segredo | **senha da subchave do CI** (não a da mestra) | papel |
+| `ADVISOR_RELEASES_TOKEN` | segredo | token que só escreve em `lgangelo/agent-advisor-releases` | §5.4 |
+| `ADVISOR_GPG_KEY_FPR` | variável | fingerprint da **mestra**: 40 caracteres, maiúsculos, sem espaços | papel, §1.1 |
+| `ADVISOR_GPG_SIGNING_SUBKEY` | variável, opcional | fingerprint da **subchave**, no mesmo formato | papel, §2 |
 
-O job de release (E09-16, **ainda não existe**) prepara o GnuPG antes do `sign-release.sh`. Não
-é preciso configurar a chave pública à parte: o `sign-release.sh` a exporta do GnuPG do CI e a
-embute no `install.sh` junto com o fingerprint (marcadores `@advisor-release-key@` e
-`@advisor-release-fpr@`). Esboço do passo de preparação:
+A chave pública não é cadastrada: o `sign-release.sh` a tira da própria subchave importada e a
+embute no `install.sh`.
 
-```bash
-export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
-printf '%s' "$ADVISOR_GPG_SUBKEY_PASSPHRASE" > "$GNUPGHOME/senha"
-printf 'pinentry-mode loopback\npassphrase-file %s\n' "$GNUPGHOME/senha" > "$GNUPGHOME/gpg.conf"
-printf '%s\n' "$ADVISOR_GPG_SUBKEY" | gpg --batch --import
-# confere que a chave importada é a fixada (falha se não for)
-gpg --batch --with-colons --list-keys "$ADVISOR_GPG_KEY_FPR" | grep -q "^fpr:::::::::$ADVISOR_GPG_KEY_FPR:"
-```
+### 5.2 Criar o Environment (em qualquer computador)
 
-### Trocar o modo dev pelo modo required
+Este passo não usa nenhum segredo. Pode ser feito no computador de trabalho.
 
-Hoje a VM de testes monta a árvore com `ADVISOR_SIGNING_MODE=dev ADVISOR_ALLOW_DEV_SIGNING=1`:
-- não assina;
-- gera a faixa "MODO DE DESENVOLVIMENTO" e o `DEV-UNSIGNED.txt`.
+1. Abra o repositório `lgangelo/ia-database-advisor` no GitHub e clique em **Settings**.
+2. No menu da esquerda, clique em **Environments** e depois em **New environment**.
+3. Digite `release` e clique em **Configure environment**.
+4. Marque **Required reviewers** e escolha o seu usuário. Deixe **Prevent self-review**
+   **desmarcado**: você é o único guardião, e com a opção marcada não poderia aprovar uma release
+   que você mesmo disparou.
+5. Desmarque **Allow administrators to bypass configured protection rules**.
+6. Clique em **Save protection rules**.
+7. Em **Deployment branches**, escolha **Selected branches and tags**. Clique em **Add deployment
+   branch or tag rule**, deixe o tipo em **Branch**, digite `main` e clique em **Add rule**.
+8. Em **Environment variables**, clique em **Add environment variable** e cadastre
+   `ADVISOR_GPG_KEY_FPR` (e, se quiser, `ADVISOR_GPG_SIGNING_SUBKEY`). Confira com o papel,
+   caractere por caractere.
 
-No job de release:
-- **não** defina `ADVISOR_SIGNING_MODE`, porque o padrão já é `required`;
-- **não** defina `ADVISOR_ALLOW_DEV_SIGNING`;
-- defina **`ADVISOR_RELEASE=1`**, que recusa o modo dev mesmo que alguém o configure por engano.
+> **Se o repositório ficar privado.** Nos planos Free, Pro e Team, o GitHub só oferece *Required
+> reviewers* em repositório **público**. Se o repositório virar privado num desses planos, a
+> aprovação deixa de existir. O workflow confere isso no início e se recusa a continuar.
 
-```bash
-ADVISOR_RELEASE=1 bash scripts/signing/sign-release.sh <dist>
-```
+### 5.3 Cadastrar a subchave (fora do Windows corporativo)
 
-A VM de testes continua em dev, que é o lugar dele.
+> **Não abra `ci-subchave.asc` no Windows corporativo, nem ligue nele o pendrive de transporte
+> enquanto o arquivo estiver lá.** Antivírus, backup e ferramentas de gestão podem copiar o arquivo,
+> e copiar e colar pode ficar no histórico da área de transferência. A senha da subchave também não
+> deve ser digitada nesse computador.
 
-**Atenção, Windows:** enquanto o certificado Authenticode (P-25) não existir, um release em modo
-required **com** `.exe`/`.ps1` falha de propósito (`ADVISOR_AUTHENTICODE_SIGN_CMD ausente`). Para
-validar a parte Linux antes disso, rode o `sign-release.sh` num diretório só com os artefatos
-Linux (binário e `install.sh`) e depois rode o `install.sh` gerado.
+Use uma segunda sessão do Tails, agora com internet, ou um computador pessoal em que você confie. Com
+o Tails:
+
+1. **Desligue** o Tails da geração e **guarde os pendrives A e B**. Eles nunca ficam ligados num
+   computador com internet.
+2. Ligue o Tails de novo, escolha idioma e teclado como no §0 e, desta vez, **não** ative o modo
+   offline. Conecte à rede e abra o **Tor Browser**.
+3. Entre no GitHub com a sua conta e o segundo fator. O GitHub pode pedir uma confirmação extra por
+   causa do Tor.
+4. Volte a **Settings → Environments → release**. Em **Environment secrets**, clique em **Add
+   environment secret**.
+5. Ligue o pendrive de transporte e abra `ci-subchave.asc` no **Editor de texto**. Selecione tudo
+   (Ctrl+A), copie (Ctrl+C) e cole no campo **Value**, com o nome `ADVISOR_GPG_SUBKEY`. A primeira
+   linha precisa ser `-----BEGIN PGP PRIVATE KEY BLOCK-----` e a última
+   `-----END PGP PRIVATE KEY BLOCK-----`. Clique em **Add secret**.
+6. Do mesmo jeito, cadastre `ADVISOR_GPG_SUBKEY_PASSPHRASE` com a senha da subchave do CI.
+7. **Formate o pendrive de transporte** no aplicativo **Discos**, com a opção de sobrescrever os
+   dados com zeros. Antes, copie `chave-publica.asc` para onde for usá-la: ela é pública e pode ir
+   para qualquer lugar. Saia do GitHub e desligue o Tails.
+
+O GitHub não mostra o valor de um segredo depois de salvo. Se colar errado, cadastre de novo por
+cima; o workflow avisa qual está errado.
+
+### 5.4 Criar o token de publicação (em qualquer computador)
+
+O token só publica arquivos no repositório de releases. Sem a subchave, quem o tiver não consegue
+assinar uma versão falsa.
+
+1. No GitHub, clique na sua foto, em **Settings**, **Developer settings**, **Personal access tokens**
+   e **Fine-grained tokens**. Clique em **Generate new token**.
+2. **Token name:** `advisor-releases-ci`. **Expiration:** 90 dias; anote a data para renovar.
+   **Resource owner:** `lgangelo`.
+3. Em **Repository access**, escolha **Only select repositories** e marque **só**
+   `agent-advisor-releases`.
+4. Em **Permissions**, na parte de repositório, dê **Contents** com leitura e escrita (*Read and
+   write*). Nada mais. O GitHub inclui *Metadata* (leitura) sozinho.
+5. Clique em **Generate token**, copie e cadastre como o segredo `ADVISOR_RELEASES_TOKEN` no
+   Environment `release`. Não guarde em arquivo.
+
+### 5.5 Primeiro ensaio e publicação
+
+1. No repositório, abra **Actions → Release do agente → Run workflow**. Confira que a branch é
+   `main`, digite a versão (por exemplo `0.1.0`) e **deixe Ensaio marcado**. Clique em **Run
+   workflow**.
+2. Os jobs *Conferir pedido*, *Testes* e *Build* rodam sozinhos, sem nenhum segredo. Depois a página
+   mostra que está esperando revisão: clique em **Review deployments**, marque `release` e em
+   **Approve and deploy**. Só aprove uma execução que você mesmo iniciou.
+3. O ensaio assina de verdade e faz todas as conferências, mas **não publica**. O artefato
+   `ensaio-nao-instalar` serve só para conferir.
+4. Se tudo passar, repita com a **mesma versão** e **Ensaio desmarcado**. A versão sai em
+   `lgangelo/agent-advisor-releases` e não pode ser substituída depois.
+5. No fim da página da execução, baixe o artefato **`instalador-para-a-vps`** (`install.sh` e
+   `install.sh.asc`) e siga os passos 8 a 10 de "Primeira release, só Linux" em [RELEASE_AGENT.md](../RELEASE_AGENT.md)
+   (no passo 8, use os dois arquivos baixados em vez do `layout`). O
+   artefato fica disponível por 30 dias.
+
+O que o workflow garante:
+
+- o job que assina recusa um binário diferente do que o job de build testou;
+- a subchave fica numa pasta temporária, apagada mesmo se algo falhar;
+- se a **mestra** tiver ido junto por engano, ele para e avisa: apague o segredo e siga o §8;
+- faltando menos de 30 dias para a subchave expirar, aparece um aviso (§7).
+
+A primeira release é **só para Linux**. O Windows espera o certificado Authenticode (P-25).
+
+### 5.6 No repositório
+
+Por PR, feito pelo responsável ou por alguém da equipe com o arquivo **público**:
+
+- `chave-publica.asc` em `docs/signing/advisor-release-key.asc`;
+- o fingerprint na seção "Fingerprint publicado" abaixo e em [SECURITY.md](../SECURITY.md) §10;
+- o fingerprint também no site, que é um servidor **diferente** do de downloads (requisito 2 de
+  P-31, D-15).
+
+### Modo dev e modo required
+
+A VM de testes continua montando a árvore com `ADVISOR_SIGNING_MODE=dev ADVISOR_ALLOW_DEV_SIGNING=1`,
+sem assinatura e com a faixa "MODO DE DESENVOLVIMENTO". O workflow de release não define nenhuma das
+duas e usa `ADVISOR_RELEASE=1`, que recusa o modo dev mesmo que alguém o configure por engano.
 
 ### Fingerprint publicado
 

@@ -297,6 +297,9 @@ Ainda **não há certificado nem chave de release**: nenhum artefato publicado �
   assinatura, com senha própria. Geração, backup, rotação e vazamento:
   [signing/chave-openpgp.md](signing/chave-openpgp.md). Nada disso fica no repositório, a não ser a
   chave **pública** e o fingerprint, depois de gerados.
+- **Workflow de release** (`release-agent.yml`, T-110): manual, só na `main`, segredos só no Environment
+  `release` com aprovação obrigatória. Build e testes rodam sem segredos, e o job que assina confere os
+  hashes do build. A subchave é apagada antes da publicação, e a chave mestra é recusada se vier junto.
 - **Anti-falso-positivo**: empacotadores (UPX e afins) são recusados pelo `artifact-check.mjs`; build
   reprodutível conferido no `vm-test.sh`; envio de cada versão ao Microsoft Security Intelligence
   como desenvolvedor; nenhum binário é enviado a serviço externo pelo pipeline (consulta ao

@@ -248,9 +248,10 @@ Nenhum binário é enviado a serviço externo por este pipeline.
 **Depois da compra** (a equipe técnica faz, com o acesso concedido):
 - Segredos no CI (P-17): credencial da API de assinatura da CA (ou federação OIDC → Azure),
   `ADVISOR_AUTHENTICODE_PUBLISHER`; para o OpenPGP, os nomes e o passo de preparação do GnuPG
-  estão no [roteiro, §5](../signing/chave-openpgp.md#5-configurar-no-repositório-e-no-ci)
+  estão no [roteiro, §5](../signing/chave-openpgp.md#5-configurar-no-github-e-no-repositório)
   (`ADVISOR_GPG_SUBKEY`, `ADVISOR_GPG_SUBKEY_PASSPHRASE`, `ADVISOR_GPG_KEY_FPR`).
-- Job de release (E09-16) chamando `scripts/signing/sign-release.sh` com `ADVISOR_RELEASE=1`.
+- Job de release: pronto em `.github/workflows/release-agent.yml` (E09-16, T-110), só Linux por enquanto;
+  o Windows entra quando houver o certificado.
 - Publicar o fingerprint OpenPGP no site e na documentação.
 
 ## 7. O que falta validar
