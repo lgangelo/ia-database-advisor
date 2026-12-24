@@ -17,7 +17,8 @@ ele, executa. Nenhuma sessão de desenvolvimento cria o repositório nem publica
 
 1. Use uma conta ou organização do GitHub **com 2FA obrigatório** para todos os membros
    (Settings → Authentication security → Require two-factor authentication).
-2. Crie um repositório **público** só para releases, por exemplo `<dono>/advisor-agent-releases`.
+2. Crie um repositório **público** só para releases. **Criado pelo responsável em 2026-12-24:**
+   `lgangelo/agent-advisor-releases` (D-15).
    Ele recebe apenas um README com:
    - o que o repositório contém;
    - um link para a página onde o fingerprint está publicado (ver 3).
@@ -34,7 +35,7 @@ ele, executa. Nenhuma sessão de desenvolvimento cria o repositório nem publica
      - O token do CI deve ser um *fine-grained token* restrito a esse repositório, com
        **Contents: write** e nada mais.
      - Guarde o token como segredo do CI, nunca em arquivo.
-4. Anote o nome `<dono>/<repo>`. É o `ADVISOR_RELEASE_REPO` dos passos 4 e 5.
+4. O nome `lgangelo/agent-advisor-releases` é o `ADVISOR_RELEASE_REPO` dos passos 4 e 5.
 
 ## 2. Chaves de assinatura (uma vez)
 
@@ -64,9 +65,9 @@ assinada com ela.
 ## 4. Publicar uma versão
 
 ```bash
-export VERSION=0.1.0 ADVISOR_RELEASE_REPO=<dono>/<repo>
+export VERSION=0.1.0 ADVISOR_RELEASE_REPO=lgangelo/agent-advisor-releases
 
-# 1. Build: grava https://github.com/<dono>/<repo>/releases nos instaladores.
+# 1. Build: grava https://github.com/lgangelo/agent-advisor-releases/releases nos instaladores.
 bash agent/installer/build-release.sh download-url   # confira as URLs antes
 bash agent/installer/build-release.sh build dist
 
@@ -111,7 +112,7 @@ Depois de publicar:
    curl -fsSL https://<app>/agent/install.sh -o install.sh
    curl -fsSL https://<app>/agent/install.sh.asc -o install.sh.asc
    gpg --verify install.sh.asc install.sh   # fingerprint igual ao publicado no passo 3
-   curl -fsSLI https://github.com/<dono>/<repo>/releases/latest/download/SHA256SUMS
+   curl -fsSLI https://github.com/lgangelo/agent-advisor-releases/releases/latest/download/SHA256SUMS
    ```
 4. Instale numa máquina de teste com o comando gerado no app.
 
@@ -124,20 +125,22 @@ estiver comprometido:
 
 ## Primeira release, só Linux
 
-**Pendente de aprovação do responsável:** publicar só o Linux antes do certificado Authenticode
-muda o que está em P-25 ("nenhuma versão publicada"). Ver T-109 em [DECISIONS.md](DECISIONS.md).
+**Aprovado pelo responsável em D-20 (2026-12-24):** a primeira versão sai só para Linux, sem
+esperar o certificado Authenticode. A proibição de publicar vale para os artefatos Windows até
+haver certificado ([DECISIONS.md](DECISIONS.md), D-20 e T-109).
 
 Sem o certificado, o Linux pode sair sozinho com `ADVISOR_RELEASE_TARGETS=linux`. A assinatura
 OpenPGP continua obrigatória, e nada do Windows é gerado nem publicado: o app mostra o comando
 Windows como "ainda não publicado". Use o **mesmo** valor em todos os passos (por isso o `export`).
 
-1. **Repositório de releases:** seção 1 acima (uma vez). Anote `<dono>/<repo>`.
+1. **Repositório de releases:** `lgangelo/agent-advisor-releases`, já criado. Falta o responsável
+   conferir as proteções da seção 1 e o README.
 2. **Chave OpenPGP:** [signing/chave-openpgp.md](signing/chave-openpgp.md) (uma vez). No
    `GNUPGHOME` de assinatura fica só a subchave. Publique o fingerprint da primária (seção 3).
 3. **Variáveis da versão:**
 
    ```bash
-   export VERSION=0.1.0 ADVISOR_RELEASE_REPO=<dono>/<repo> ADVISOR_RELEASE_TARGETS=linux
+   export VERSION=0.1.0 ADVISOR_RELEASE_REPO=lgangelo/agent-advisor-releases ADVISOR_RELEASE_TARGETS=linux
    export ADVISOR_GPG_KEY_FPR=<fingerprint da primária> ADVISOR_GPG_SIGNING_SUBKEY=<fingerprint da subchave>
    bash agent/installer/build-release.sh download-url   # confira as URLs
    ```

@@ -6,9 +6,13 @@ chave de release** ainda, e nada foi comprado ou cadastrado.
 
 **Decisão do responsável (2026-12-21):** o agente Windows roda **no Windows** (sem contorno
 "Linux primeiro" para clientes de SQL Server). O pipeline fica pronto agora; a compra do
-certificado, a escolha da CA e a validação da assinatura real ficam para depois (§7). Até lá, os
-builds só saem em modo de desenvolvimento, para a VM, e nenhuma versão é publicada para clientes
-(`ADVISOR_RELEASE=1` recusa o modo dev).
+certificado, a escolha da CA e a validação da assinatura real ficam para depois (§7). Até lá,
+nenhum artefato Windows (`.exe`, `install.ps1`) é publicado para clientes; os builds Windows só
+saem em modo de desenvolvimento, para a VM (`ADVISOR_RELEASE=1` recusa o modo dev).
+
+**Revisto em D-20 (2026-12-24):** a primeira versão pode sair **só para Linux**, sem esperar o
+certificado, com a assinatura OpenPGP obrigatória (`ADVISOR_RELEASE_TARGETS=linux`, T-109). Nesse
+modo o build não gera nada do Windows, e assinatura, layout e publicação recusam artefato Windows.
 
 **Linux decidido (D-16, 2026-12-21):** OpenPGP, com um único guardião por enquanto (o
 responsável). Chave mestra RSA 4096 só com Certify, offline em duas cópias criptografadas; o CI usa
