@@ -153,7 +153,7 @@ Sprint 1 acima. Sprint 2:
 - E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle). Código pronto (T-68, T-69), ✔ validado na VM (a539751).
 - E09-14 Detecção de capabilities e diagnóstico de permissões por engine. SQL Server e PostgreSQL: código pronto, ✔ validado na VM (07c2764).
 - E09-15 mTLS (CA interna, CSR, rotação) → ⛔ ADR específica.
-- E09-16 Binário assinado, versionamento semântico, canal stable/beta. Pipeline de assinatura e verificação pronto (`scripts/signing/`, T-70, ADR-0006) e workflow manual `release-agent.yml` (T-110), primeira release só Linux → ⛔ chave OpenPGP e segredos do Environment `release` (P-26); Windows espera o certificado (P-25). Canal stable/beta: só o sufixo de pré-release por enquanto.
+- E09-16 Binário assinado, versionamento semântico, canal stable/beta. Pipeline de assinatura e verificação pronto (`scripts/signing/`, T-70, ADR-0006) e workflow manual `release-agent.yml` (T-112), primeira release só Linux → ⛔ chave OpenPGP e segredos do Environment `release` (P-26); Windows espera o certificado (P-25). Canal stable/beta: só o sufixo de pré-release por enquanto.
 - E09-17 Testes de resiliência (rede instável, banco caído, restart). Código pronto (transporte, buffer, coletor PostgreSQL, DB-010 com o que o agente manda na queda do banco; e2e com a api do compose parada no meio), Aguardando VM.
 - E09-18 Pré-cadastro do agente no app + geração dos comandos de instalação Linux/Windows com token de uso único → comando expira e não pode ser reutilizado.
 - E09-19 `install.sh` (systemd, usuário sem root, verificação de assinatura) → instala e conecta numa VM limpa Ubuntu/RHEL com um comando.
