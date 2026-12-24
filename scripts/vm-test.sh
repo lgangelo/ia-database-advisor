@@ -3,6 +3,7 @@
 # Uso (na raiz do repositório, na VM):
 #   bash scripts/vm-test.sh            # atualiza pelo git e roda tudo
 #   bash scripts/vm-test.sh --no-pull  # não faz git pull
+#   bash scripts/vm-test.sh --no-cache # baixa e compila tudo do zero (mais lento)
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,17 +15,35 @@ GO_IMAGE="${GO_IMAGE:-golang:1.27.5-bookworm}"
 AGENT_INSTALL_IMAGE="${AGENT_INSTALL_IMAGE:-rockylinux/rockylinux:10.3}"
 PNPM_VERSION="$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' package.json)"
 
+# Entre etapas e rodadas só se reaproveitam downloads e compilação (Go e pnpm), em volumes próprios.
+# Nenhum resultado de teste vem do cache: os testes Go usam -count=1 e o turbo começa sem histórico.
+# O passo da assinatura não usa a compilação guardada: ele prova o build reprodutível a partir do zero.
+# Para apagar: docker volume rm advisor-vmtest-gomod advisor-vmtest-gobuild advisor-vmtest-pnpm
+PULL=1
+GO_MOD=(-v advisor-vmtest-gomod:/go/pkg/mod)
+GO_CACHE=("${GO_MOD[@]}" -v advisor-vmtest-gobuild:/root/.cache/go-build)
+PNPM_CACHE=(-v advisor-vmtest-pnpm:/root/.local/share/pnpm/store)
+for arg in "$@"; do
+  case "$arg" in
+    --no-pull) PULL=0 ;;
+    --no-cache) GO_MOD=(); GO_CACHE=(); PNPM_CACHE=() ;;
+    *) echo "opção desconhecida: $arg (use --no-pull ou --no-cache)" >&2; exit 2 ;;
+  esac
+done
+
 declare -a RESULTS=()
 declare -a AF=() # contexto do agent_flow para os passos de diagnósticos e revogação
 FAILED=0
 
+elapsed() { printf '%2dm%02ds' $(((SECONDS - $1) / 60)) $(((SECONDS - $1) % 60)); } # elapsed <início em SECONDS>
+
 step() { # step "<nome>" <comando...>
-  local name="$1"; shift
+  local name="$1" t0=$SECONDS; shift
   echo "===== $name =====" >>"$LOG"
   if "$@" >>"$LOG" 2>&1; then
-    RESULTS+=("PASS  $name")
+    RESULTS+=("PASS  $(elapsed "$t0")  $name")
   else
-    RESULTS+=("FAIL  $name")
+    RESULTS+=("FAIL  $(elapsed "$t0")  $name")
     FAILED=1
     echo "----- últimas linhas de: $name -----"
     tail -n 25 "$LOG"
@@ -59,7 +78,7 @@ env_file() {
 }
 unit_tests()    {
   # Testa exatamente o que está commitado (git archive), dentro de um contêiner Node limpo.
-  git archive --format=tar HEAD | docker run --rm -i "$NODE_IMAGE" bash -euo pipefail -c "
+  git archive --format=tar HEAD | docker run --rm -i "${PNPM_CACHE[@]}" "$NODE_IMAGE" bash -euo pipefail -c "
     mkdir /repo && cd /repo && tar -x
     npm i -g pnpm@${PNPM_VERSION} >/dev/null 2>&1
     pnpm install --frozen-lockfile
@@ -71,7 +90,7 @@ agent_go_tests() {
   # algo estiver fora do padrão; o build para Windows confere que o binário compila lá também.
   # As fixtures do contrato (E09-01) vão junto: o teste do payload decodifica cada uma.
   # O catálogo de métricas (E10-01) também: o coletor SQL Server confere o seu contra ele.
-  git archive --format=tar HEAD agent packages/contracts/fixtures/agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i \
+  git archive --format=tar HEAD agent packages/contracts/fixtures/agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
     "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x && cd agent
@@ -93,7 +112,7 @@ signing_pipeline() {
   # A assinatura de verdade (certificado e chave de release) não existe ainda: required é testado
   # com chave descartável no pnpm verify (scripts/signing/signing.test.mjs).
   local tmp; tmp="$(mktemp -d)"
-  git archive --format=tar HEAD agent | docker run --rm -i \
+  git archive --format=tar HEAD agent | docker run --rm -i "${GO_MOD[@]}" \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
     "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x && cd agent
@@ -186,7 +205,7 @@ sqlserver_collector_one() {
     docker exec "$name" $sqlcmd -S localhost -U sa -P "$sa_pw" -b -i /tmp/grant.sql \
       -v ADVISOR_LOGIN=advisor_monitor "ADVISOR_PASSWORD=$mon_pw" &&
     echo "login advisor_monitor criado pelo script de GRANT da versão $major" &&
-    git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i --network host \
+    git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" --network host \
       -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
       -e ADVISOR_MSSQL_HOST=127.0.0.1 -e "ADVISOR_MSSQL_PORT=$port" -e ADVISOR_MSSQL_USER=advisor_monitor \
       -e "ADVISOR_MSSQL_PASSWORD=$mon_pw" -e "ADVISOR_MSSQL_SA_PASSWORD=$sa_pw" -e ADVISOR_MSSQL_QS_DB=advisor_qs \
@@ -275,7 +294,7 @@ GRANT CREATE SESSION TO C##ADVISOR_SEMGRANT CONTAINER=ALL;
 EXIT
 SQL
   echo "usuários C##ADVISOR_MONITOR (script de GRANT) e C##ADVISOR_SEMGRANT (só CREATE SESSION) criados"
-  git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i --network host \
+  git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" --network host \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
     -e ADVISOR_ORA_HOST=127.0.0.1 -e "ADVISOR_ORA_PORT=$ORA_PORT" -e ADVISOR_ORA_SERVICE=FREE \
     -e ADVISOR_ORA_USER=C##ADVISOR_MONITOR -e "ADVISOR_ORA_PASSWORD=$mon_pw" -e ADVISOR_ORA_MAJOR=23 \
@@ -395,7 +414,7 @@ postgresql_collector_container() {
 }
 postgresql_collector_go() { # host porta banco major expect_pgss papel_sem_grant (senhas pelo ambiente)
   export ADVISOR_PG_PASSWORD ADVISOR_PG_ADMIN_PASSWORD
-  git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i --network host \
+  git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" --network host \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
     -e "ADVISOR_PG_HOST=$1" -e "ADVISOR_PG_PORT=$2" -e "ADVISOR_PG_DATABASE=$3" -e ADVISOR_PG_USER=advisor_monitor \
     -e ADVISOR_PG_PASSWORD -e ADVISOR_PG_ADMIN_PASSWORD -e "ADVISOR_PG_MAJOR=$4" -e "ADVISOR_PG_EXPECT_PGSS=$5" \
@@ -439,7 +458,7 @@ integration_tests() {
   # Os testes que precisam de Redis ficam "skipped" aqui (sem REDIS_URL): ver redis_integration_tests.
   # --network host: o contêiner alcança o PostgreSQL em 127.0.0.1 como o próprio host.
   set -a; . infrastructure/docker/.env; set +a
-  git archive --format=tar HEAD | docker run --rm -i --network host \
+  git archive --format=tar HEAD | docker run --rm -i "${PNPM_CACHE[@]}" --network host \
     -e PGHOST="${PGHOST:-127.0.0.1}" -e PGPORT="${PGPORT:-5432}" -e ADVISOR_TEST_DB=advisor_test \
     -e ADVISOR_MIGRATOR_PASSWORD -e ADVISOR_APP_PASSWORD \
     "$NODE_IMAGE" bash -euo pipefail -c "
@@ -456,7 +475,7 @@ redis_integration_tests() {
   # do Docker. Os testes usam prefixo de chaves aleatório: não disputam jobs com o worker do compose.
   set -a; . infrastructure/docker/.env; set +a
   local cid
-  cid="$(REDIS_URL="redis://:${REDIS_PASSWORD}@redis:6379" docker create -i --rm -e REDIS_URL "$NODE_IMAGE" \
+  cid="$(REDIS_URL="redis://:${REDIS_PASSWORD}@redis:6379" docker create -i --rm "${PNPM_CACHE[@]}" -e REDIS_URL "$NODE_IMAGE" \
     bash -euo pipefail -c "
       mkdir /repo && cd /repo && tar -x
       npm i -g pnpm@${PNPM_VERSION} >/dev/null 2>&1
@@ -971,7 +990,7 @@ agent_go_e2e() {
   # O teste roda em segundo plano: no meio dele (fase 3b, E09-17) a api do compose cai e volta,
   # coordenado por arquivos no diretório $sig (ver go_e2e_outage).
   local gout sig pid rc=0; gout="$(mktemp)"; sig="$(mktemp -d)"; chmod 0777 "$sig"
-  git archive --format=tar HEAD agent packages/contracts/fixtures/agent | ADVISOR_E2E_TOKEN="$GA_TOKEN" docker run --rm -i \
+  git archive --format=tar HEAD agent packages/contracts/fixtures/agent | ADVISOR_E2E_TOKEN="$GA_TOKEN" docker run --rm -i "${GO_CACHE[@]}" \
     --network host --add-host "app.localhost:${GA_IP}" -v "$sig:/sig" -e ADVISOR_E2E_SIGNAL_DIR=/sig \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local -e ADVISOR_E2E_TOKEN \
     -e ADVISOR_E2E_URL="$GA_URL" -e ADVISOR_E2E_AGENT_ID="$GA_AGENT" -e ADVISOR_E2E_INSTANCE="$GA_INST" \
@@ -1014,7 +1033,7 @@ agent_install_app_command() {
   # mesma URL, como root e com o download local (file://, no lugar do GitHub Releases) e
   # --no-start (sem systemd no contêiner). No fim a api volta à configuração do .env.
   local rel rc=0; rel="$(mktemp -d)"; mkdir -p "$rel/dist" "$rel/out"; chmod 0755 "$rel" "$rel/out"
-  git archive --format=tar HEAD agent scripts/signing scripts/release | docker run --rm -i -v "$rel/dist:/dist" -v "$rel/out:/out" \
+  git archive --format=tar HEAD agent scripts/signing scripts/release | docker run --rm -i "${GO_CACHE[@]}" -v "$rel/dist:/dist" -v "$rel/out:/out" \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local -e VERSION=0.0.0-vm -e ADVISOR_RELEASE_TARGETS=linux \
     -e ADVISOR_RELEASE_REPO=dono-teste/advisor-agent-releases "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x
@@ -1096,7 +1115,7 @@ agent_installer_linux() {
   go_agent_setup instalador || return 1
   local rel; rel="$(mktemp -d)"; mkdir -p "$rel/dist" "$rel/out" "$rel/raw"
   git show HEAD:agent/installer/install.sh >"$rel/raw/install.sh"
-  git archive --format=tar HEAD agent | docker run --rm -i -v "$rel/dist:/dist" \
+  git archive --format=tar HEAD agent | docker run --rm -i "${GO_CACHE[@]}" -v "$rel/dist:/dist" \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x
     VERSION=0.0.0-vm bash agent/installer/build-release.sh build /dist
@@ -1431,7 +1450,7 @@ postgres_checks() {
 }
 
 # --- execução ---
-[[ "${1:-}" == "--no-pull" ]] || step "git pull" git_pull
+[[ $PULL -eq 0 ]] || step "git pull" git_pull
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
 step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
@@ -1439,7 +1458,9 @@ step "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licencia
 step "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline
 step "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector
 ORA_STEP="coletor Oracle: GRANT por script, db add e coleta real (contêiner oficial Oracle AI Database 26ai Free, CDB com FREEPDB1)"
+ora_t0=$SECONDS
 if ora_reason="$(oracle_prepare)"; then
+  RESULTS+=("INFO  $(elapsed "$ora_t0")  Oracle: baixar a imagem e subir o contêiner")
   step "$ORA_STEP" oracle_collector
 else
   skip "$ORA_STEP" "$ora_reason"
@@ -1481,5 +1502,6 @@ step "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" red
 echo
 echo "===== RESUMO vm-test ($(git rev-parse --short HEAD 2>/dev/null)) ====="
 printf '%s\n' "${RESULTS[@]}"
+echo "Tempo total: $(elapsed 0)"
 echo "Log completo: $LOG"
 exit "$FAILED"
