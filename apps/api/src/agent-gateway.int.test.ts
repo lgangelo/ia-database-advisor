@@ -9,6 +9,12 @@ import type { EmailJob } from '@advisor/contracts';
 import { FixedClock, newId } from '@advisor/core';
 import { runMigrations, withTenant } from '@advisor/database';
 import { resetSchema, testPools } from '@advisor/database/testing';
+import {
+  EntitlementService,
+  StaticPolicySource,
+  DEFAULT_PILOT_POLICY,
+} from '@advisor/entitlements';
+import { InstancesService } from '@advisor/instances';
 import { MemoryMetricsWriter } from '@advisor/telemetry';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -330,6 +336,33 @@ describe('Agent Gateway — fluxo completo', () => {
       .post(`/api/v1/orgs/${orgA}/agents/${agentId}/enrollments`)
       .set(headers(ownerA))
       .expect(409);
+  });
+
+  it('banco novo nunca fica em agente revogado, mesmo sem a checagem do controller (corrida)', async () => {
+    const { agentId } = await preRegister(ownerA, orgA, 'Servidor corrida');
+    await http()
+      .post(`/api/v1/orgs/${orgA}/agents/${agentId}/revoke`)
+      .set(headers(ownerA))
+      .expect(200);
+    // O serviço chamado direto representa a requisição que passou pela checagem do controller
+    // antes da revogação: a transação do cadastro precisa recusar sozinha.
+    const instances = new InstancesService({
+      pool: appPool,
+      entitlements: new EntitlementService(new StaticPolicySource(DEFAULT_PILOT_POLICY)),
+    });
+    const { rows } = await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+      client.query<{ created_by: string }>('SELECT created_by FROM agents WHERE id = $1', [
+        agentId,
+      ]),
+    );
+    const actor = { orgId: orgA, userId: rows[0]!.created_by };
+    const input = { name: 'Banco órfão', engine: 'postgresql', environment: 'other' } as const;
+    await expect(instances.create(actor, agentId, input)).rejects.toMatchObject({
+      code: 'AGENT_REVOKED',
+    });
+    await expect(instances.create(actor, newId(), input)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
   });
   it('token reutilizado: recusa, alerta na auditoria e revoga a credencial do primeiro uso', async () => {
     const { agentId, enrollment } = await preRegister(ownerA, orgA, 'Servidor do token vazado');

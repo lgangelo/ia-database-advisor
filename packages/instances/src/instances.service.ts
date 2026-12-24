@@ -55,6 +55,9 @@ export async function listInstancesOfAgent(
   return rows.map(toInstance);
 }
 
+const agentNotFound = () =>
+  new AppError('not_found', ErrorCodes.NOT_FOUND, 'Agente não encontrado.');
+
 const instanceNotFound = () =>
   new AppError('not_found', ErrorCodes.NOT_FOUND, 'Banco não encontrado.');
 
@@ -76,16 +79,27 @@ export interface InstanceActor {
 export class InstancesService {
   constructor(private readonly deps: InstancesServiceDeps) {}
 
-  /** O chamador garante que o agente existe e está ativo nesta organização (agents). */
+  /** Agente inexistente ou de outra organização → 404; revogado → 409 AGENT_REVOKED. */
   async create(
     actor: InstanceActor,
     agentId: string,
     input: CreateInstanceRequest,
     meta: { requestId?: string; ip?: string } = {},
   ): Promise<DatabaseInstance> {
+    if (!isUuid(agentId)) throw agentNotFound();
     return withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
       // Trava a organização: duas criações simultâneas não passam juntas do limite.
       await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [actor.orgId]);
+      // Agente ativo conferido aqui, com FOR SHARE: uma revogação simultânea espera esta
+      // transação (ou vence antes dela), e nenhum banco novo fica pendurado em agente revogado.
+      const { rows: agent } = await client.query<{ revoked_at: Date | null }>(
+        'SELECT revoked_at FROM agents WHERE id = $1 FOR SHARE',
+        [agentId],
+      );
+      if (!agent[0]) throw agentNotFound();
+      if (agent[0].revoked_at) {
+        throw new AppError('conflict', ErrorCodes.AGENT_REVOKED, 'Agente revogado.');
+      }
       const { rows: used } = await client.query<{ n: string }>(
         'SELECT count(*) AS n FROM database_instances WHERE deleted_at IS NULL',
       );
