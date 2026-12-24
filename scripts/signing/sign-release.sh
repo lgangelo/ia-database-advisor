@@ -30,7 +30,7 @@
 #
 #   Linux (OpenPGP, P-26)
 #   ADVISOR_GPG_KEY_FPR               fingerprint (40 hex) da chave primária de release (a que vai
-#                                     fixada no install.sh). A primária só certifica e fica offline
+#                                     fixada no install.sh). A primária só certifica, fora do CI
 #                                     (D-16); o GNUPGHOME do CI tem só a subchave de assinatura.
 #   ADVISOR_GPG_SIGNING_SUBKEY        opcional: fingerprint (40 hex) da subchave que assina; tem de
 #                                     pertencer a ADVISOR_GPG_KEY_FPR. Sem ela, o gpg escolhe a

@@ -5,7 +5,11 @@ sessão de IA gera, vê ou guarda a chave mestra. Decisão: [D-16](../DECISIONS.
 [ADR-0006 §3](../adr/0006-assinatura-de-codigo-do-agente.md); pipeline:
 `scripts/signing/sign-release.sh`.
 
-**Arranjo do D-16:**
+> **Situação em 2026-12-24:** a chave em uso é **provisória**, só para teste, e **não** seguiu este
+> roteiro (D-21; ver "Variante provisória", no fim). Este roteiro é o caminho da chave
+> **definitiva**, que precisa existir antes do primeiro cliente (P-34).
+
+**Arranjo do D-16 (definitivo):**
 
 - **Chave mestra.** Só com a capacidade *Certify*. Fica **offline**, em duas cópias criptografadas
   guardadas em lugares diferentes.
@@ -397,7 +401,21 @@ duas e usa `ADVISOR_RELEASE=1`, que recusa o modo dev mesmo que alguém o config
 
 ### Fingerprint publicado
 
-Aguardando a geração da chave pelo responsável.
+**Chave PROVISÓRIA, só para teste** (D-21). Será trocada antes do primeiro cliente (P-34).
+
+| | |
+| --- | --- |
+| Mestra (a que fica fixada no `install.sh`) | `38F367793516B15AAF863674AA7BEA30770DAE9E` |
+| Subchave de assinatura | `C6F4D7C8D590FFA87A27DFF65A4EFFA224CED686`, expira em 2028-12-23 |
+| Identificação | `AI Database Advisor - release <release@btechsecurity.com.br>` |
+| Em uso desde | 2026-12-24 |
+| Chave pública | [advisor-release-key.asc](advisor-release-key.asc) |
+
+Confira a chave pública com:
+
+```bash
+gpg --show-keys --with-subkey-fingerprint docs/signing/advisor-release-key.asc
+```
 
 ---
 
@@ -508,3 +526,49 @@ Se um guardião sair:
 
 A mestra continua a mesma, a menos que haja suspeita de cópia. Nesse caso, siga "Se a mestra
 vazar".
+
+---
+
+## Variante provisória: contêiner sem rede na VPS (só para teste)
+
+Foi o caminho da chave atual (D-21). Serve para testar a release assinada antes de ter o Tails e os
+pendrives. **Não use para a chave que vai a clientes.**
+
+**O que ela não garante.** O contêiner não tem rede, mas a **VPS tem**. Quem controla o servidor (um
+invasor, o provedor, quem tem `root`) pode ler a memória durante a geração. Esta chave não pode ser
+chamada de offline.
+
+O que muda em relação ao roteiro:
+
+- **Onde:** um contêiner descartável, sem rede, com a pasta do GnuPG em memória. A imagem precisa já
+  ter o `gpg`, porque não há rede para instalar:
+
+  ```bash
+  docker run --rm -it --network none --log-driver none \
+    --tmpfs /chave:mode=700,size=16m --workdir /chave golang:1.27.5-bookworm bash
+  export GNUPGHOME=/chave/gnupg GPG_TTY=$(tty) && mkdir -m 700 "$GNUPGHOME"
+  ```
+
+  O `--log-driver none` importa: sem ele, o Docker grava em disco tudo o que aparece no terminal,
+  inclusive uma chave mostrada com `cat`. Este comando é um modelo e ainda não foi ensaiado.
+- **Geração:** os comandos dos §1, §2 e §4 são os mesmos. Confira o `sec#` do §4 antes de levar a
+  subchave ao GitHub.
+- **Guarda, no lugar dos pendrives:** `mestra-secreta.asc` (já cifrado pela senha da chave) e o
+  certificado de revogação vão para o gerenciador de senhas pessoal, com uma **segunda cópia em outro
+  lugar**. Guarde a senha da chave separada do arquivo: juntas, uma só invasão leva as duas.
+- **No fim:** saia do contêiner (a pasta em memória some), limpe a tela e o histórico do terminal e não
+  deixe cópia da chave no disco da VPS.
+
+### Trocar pela chave definitiva (P-34)
+
+Antes do primeiro cliente:
+
+1. Gere uma chave **nova** pelos §1 a §4. Não importe a provisória no Tails nem crie subchave nela: o
+   que se perde é a confiança na mestra.
+2. Troque no Environment `release` os dois segredos da subchave e as duas variáveis de fingerprint
+   (§5).
+3. Troque `advisor-release-key.asc`, "Fingerprint publicado", SECURITY.md §10 e o site.
+4. Publique uma versão nova e copie o `install.sh` e o `install.sh.asc` dela para a VPS. O
+   `install.sh` antigo recusa as versões novas, e isso é o esperado.
+5. Revogue a provisória com o certificado de revogação dela e tire do ar as versões de teste que ela
+   assinou.

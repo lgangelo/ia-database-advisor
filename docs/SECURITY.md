@@ -292,11 +292,17 @@ Ainda **não há certificado nem chave de release**: nenhum artefato publicado �
   obrigatório. Publicação de versão (`ADVISOR_RELEASE=1`) recusa esse modo; um instalador de
   produção não pode ser trocado para dev por variável de ambiente.
 - **Segredos**: chave privada Authenticode só em HSM (exigência do CA/Browser Forum); chave
-  primária OpenPGP (RSA 4096, só Certify) offline em dois pendrives LUKS guardados em lugares
+  primária OpenPGP (RSA 4096, só Certify): o arranjo **definitivo** é offline, em dois pendrives LUKS guardados em lugares
   diferentes, por enquanto com um único guardião, o responsável (D-16); no CI fica só a subchave de
   assinatura, com senha própria. Geração, backup, rotação e vazamento:
   [signing/chave-openpgp.md](signing/chave-openpgp.md). Nada disso fica no repositório, a não ser a
   chave **pública** e o fingerprint, depois de gerados.
+- **Fingerprint da chave de release — PROVISÓRIA, só para teste**, em uso desde 2026-12-24:
+  `38F367793516B15AAF863674AA7BEA30770DAE9E`. Chave pública:
+  [signing/advisor-release-key.asc](signing/advisor-release-key.asc). Ela **não** foi gerada offline:
+  nasceu num contêiner sem rede dentro da VPS, que é ligada à internet, e a mestra está cifrada no
+  gerenciador de senhas do responsável (D-21). Será trocada por uma nova antes do primeiro cliente
+  (P-34).
 - **Workflow de release** (`release-agent.yml`, T-112): manual, só na `main`, segredos só no Environment
   `release` com aprovação obrigatória. Build e testes rodam sem segredos, e o job que assina confere os
   hashes do build. A subchave é apagada antes da publicação, e a chave mestra é recusada se vier junto.

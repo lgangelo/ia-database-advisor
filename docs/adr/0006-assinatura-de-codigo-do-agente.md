@@ -1,8 +1,8 @@
 # ADR-0006 — Assinatura de código do agente e dos instaladores (P-25, P-26)
 
-**Status:** recomendação pronta, **aguardando escolha do responsável** (2026-12-20). O pipeline
-(`scripts/signing/`) está pronto e testado com chaves descartáveis; **não existe certificado nem
-chave de release** ainda, e nada foi comprado ou cadastrado.
+**Status:** Linux decidido (D-16), com **chave provisória** em uso só para teste (D-21); Windows
+**aguardando a escolha do certificado** (P-25). O pipeline (`scripts/signing/`) está pronto e testado
+com chaves descartáveis. **Não existe certificado Authenticode**, e nada foi comprado.
 
 **Decisão do responsável (2026-12-21):** o agente Windows roda **no Windows** (sem contorno
 "Linux primeiro" para clientes de SQL Server). O pipeline fica pronto agora; a compra do
@@ -17,7 +17,11 @@ modo o build não gera nada do Windows, e assinatura, layout e publicação recu
 **Linux decidido (D-16, 2026-12-21):** OpenPGP, com um único guardião por enquanto (o
 responsável). Chave mestra RSA 4096 só com Certify, offline em duas cópias criptografadas; o CI usa
 só uma subchave de assinatura. O responsável gera a chave sozinho, pelo roteiro
-[docs/signing/chave-openpgp.md](../signing/chave-openpgp.md). Ainda não foi gerada.
+[docs/signing/chave-openpgp.md](../signing/chave-openpgp.md).
+
+**Chave provisória (D-21, 2026-12-24):** a chave em uso **não** segue esse arranjo. Foi gerada na VPS, em
+contêiner sem rede, e serve só para teste. A definitiva, offline, é a P-34 e bloqueia o primeiro
+cliente.
 
 **Premissa (decisão do responsável):** assinatura é **obrigatória**. Binários e scripts não podem
 ser bloqueados por antivírus/EDR nem marcados pelo Microsoft Defender ou pelo SmartScreen.
@@ -167,7 +171,7 @@ Variáveis do build (nada de segredo no repositório):
 | `ADVISOR_AUTHENTICODE_SIGN_CMD` | comando do provedor que assina `.exe`/`.ps1` no lugar, com carimbo de tempo |
 | `ADVISOR_AUTHENTICODE_VERIFY_CMD` | verificação completa (cadeia, carimbo, identidade) depois da assinatura |
 | `ADVISOR_AUTHENTICODE_PUBLISHER` | *Subject* exato do certificado; vai fixado no `install.ps1` |
-| `ADVISOR_GPG_KEY_FPR` | fingerprint da chave primária de release, o que vai fixado no `install.sh` (a primária só certifica e fica offline; o `GNUPGHOME` do CI tem só a subchave) |
+| `ADVISOR_GPG_KEY_FPR` | fingerprint da chave primária de release, o que vai fixado no `install.sh` (a primária só certifica e fica fora do CI; o `GNUPGHOME` do CI tem só a subchave) |
 | `ADVISOR_GPG_SIGNING_SUBKEY` | opcional: fingerprint da subchave que assina; recusado se não for subchave de `ADVISOR_GPG_KEY_FPR` |
 | `ADVISOR_REQUIRE_VERSION_INFO=1` | falha se o `.exe` não tiver VERSIONINFO (§5) |
 
@@ -230,8 +234,8 @@ Nenhum binário é enviado a serviço externo por este pipeline.
 **Escolhas**
 1. Windows: confirmar a opção A (OV + nuvem da CA) ou B (OV + Azure Key Vault), e qual CA, após
    cotação.
-2. Linux: ~~confirmar OpenPGP; definir os guardiões~~ **decidido (D-16)**. Falta o responsável
-   gerar a chave pelo [roteiro](../signing/chave-openpgp.md) e entregar a subchave ao CI.
+2. Linux: ~~confirmar OpenPGP; definir os guardiões~~ **decidido (D-16)**. Falta gerar a
+   chave definitiva pelo [roteiro](../signing/chave-openpgp.md) (P-34); a atual é provisória (D-21).
 3. Aprovar (ou não) a ferramenta de build para VERSIONINFO (§5).
 4. Quem faz o envio ao WDSI a cada versão (conta Microsoft).
 
