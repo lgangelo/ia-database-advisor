@@ -101,3 +101,26 @@ describe('DB-012 — tablespace quase cheia', () => {
     expect(pg.status).toBe('not_applicable');
   });
 });
+
+describe('DB-012 — ciclo lento acima de 5 min (T-110)', () => {
+  it('intervalo da instância de 20 min: última coleta há 50 min ainda é recente', () => {
+    const list = [
+      series('db_tablespace_used_ratio', [0.9, 0.9], {
+        labels: { database: 'PDB1', tablespace: 'USERS', contents: 'permanent' },
+        stepMs: 20 * MIN,
+        end: Date.UTC(2026, 11, 20, 11, 10),
+      }),
+    ];
+    const at = (intervalMs: number) =>
+      evaluate(
+        input({
+          instance: { instanceId: 'inst-1', engine: 'oracle', capabilities: [] },
+          expectedCollectors: [{ collector: 'oracle.tablespaces', intervalMs, cycle: 'slow' }],
+          series: list,
+        }),
+        { version: 1, rules: [db012] },
+      ).results[0]!.status;
+    expect(at(20 * MIN)).toBe('triggered');
+    expect(at(5 * MIN)).toBe('insufficient_data');
+  });
+});

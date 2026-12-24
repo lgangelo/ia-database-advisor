@@ -215,6 +215,7 @@ export function evaluate(
       windowEnd,
       params,
       expectedCollectors: parsed.expectedCollectors,
+      agentBacklogFrom: parsed.agentBacklogFrom,
       isOpen: (subject) => open.some((f) => f.ruleId === def.id && f.subject === subject),
       isActive: (ruleId) =>
         open.some((f) => f.ruleId === ruleId) ||

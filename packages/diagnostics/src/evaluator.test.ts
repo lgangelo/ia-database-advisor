@@ -3,7 +3,12 @@ import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import type { RawSeries } from '@advisor/telemetry';
 import { BASELINE_SETTINGS } from './baseline';
-import { DiagnosticsEvaluator, MemoryBaselineCache } from './evaluator';
+import {
+  agentBacklogFrom,
+  DiagnosticsEvaluator,
+  expectedCollectorsFor,
+  MemoryBaselineCache,
+} from './evaluator';
 import { DEFAULT_RULE_SET } from './rules';
 
 const ORG = '0193f6c2-0000-7000-8000-00000000000a';
@@ -22,6 +27,8 @@ function fakePool(readStatus: string, writeStatus: string) {
               org_status: readStatus,
               engine: 'postgresql',
               collection_interval_seconds: 60,
+              instance_created_at: new Date(0),
+              last_heartbeat_at: null,
               last_heartbeat: null,
             },
           ],
@@ -180,5 +187,50 @@ describe('linha de base histórica no avaliador', () => {
     cache.set('d', b(3 * HOUR));
     cache.set('e', b(3 * HOUR));
     expect(cache.size).toBe(3);
+  });
+});
+
+describe('coletores esperados e buffer do agente (T-110)', () => {
+  const HB_AT = new Date(Date.UTC(2026, 11, 24, 10, 0));
+  const row = {
+    collection_interval_seconds: 60,
+    instance_created_at: new Date(Date.UTC(2026, 11, 1)),
+    last_heartbeat_at: HB_AT,
+    last_heartbeat: {
+      uptimeSeconds: 120,
+      buffer: { oldestAt: '2026-12-24T09:40:00.000Z' },
+      collectors: [
+        { id: 'postgresql.sessions', instanceRef: INST, state: 'ok' },
+        { id: 'postgresql.database_size', instanceRef: INST, state: 'starting' },
+        { id: 'postgresql.table_stats', instanceRef: INST, state: 'disabled' },
+        { id: 'postgresql.sessions', instanceRef: 'outra', state: 'ok' },
+      ],
+    },
+  };
+
+  it('intervalo efetivo por ciclo e carência desde o início do agente', () => {
+    const since = HB_AT.getTime() - 120_000;
+    expect(expectedCollectorsFor(row, INST)).toEqual([
+      { collector: 'postgresql.sessions', intervalMs: 60_000, cycle: 'fast', since },
+      { collector: 'postgresql.database_size', intervalMs: 300_000, cycle: 'slow', since },
+    ]);
+    // Sem heartbeat com uptime: a carência é o cadastro do banco.
+    expect(
+      expectedCollectorsFor(
+        { ...row, last_heartbeat: { collectors: row.last_heartbeat.collectors } },
+        INST,
+      )[0]?.since,
+    ).toBe(Date.UTC(2026, 11, 1));
+  });
+
+  it('buffer só conta com heartbeat recente', () => {
+    expect(agentBacklogFrom(row, HB_AT.getTime() + 60_000)).toBe(Date.UTC(2026, 11, 24, 9, 40));
+    expect(agentBacklogFrom(row, HB_AT.getTime() + 11 * 60_000)).toBeNull();
+    expect(
+      agentBacklogFrom(
+        { ...row, last_heartbeat: { ...row.last_heartbeat, buffer: { oldestAt: null } } },
+        HB_AT.getTime(),
+      ),
+    ).toBeNull();
   });
 });

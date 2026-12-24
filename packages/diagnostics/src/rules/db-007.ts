@@ -1,6 +1,6 @@
 import { baselineEvidence, median } from '../baseline';
 import { defineRule } from '../engine';
-import { combineByTime, formatDuration, isoUtc } from '../series';
+import { combineByTime, formatDuration, isoUtc, slowIntervalMs } from '../series';
 import type { FindingDraft, Point, RuleEvaluation, Series } from '../types';
 
 const maxOf = (vs: number[]): number => Math.max(...vs);
@@ -106,7 +106,7 @@ function compare(points: readonly Point[], recentN: number, recentTimes: readonl
  */
 export const db007 = defineRule({
   id: 'DB-007',
-  version: 3,
+  version: 4,
   title: 'Regressão SQL',
   dimension: 'performance',
   engines: ['sqlserver', 'postgresql', 'oracle'],
@@ -156,7 +156,12 @@ export const db007 = defineRule({
       const [database, query] = key.split('\u0000') as [string, string];
       const points = combineByTime(list, maxOf);
       const last = points[points.length - 1];
-      if (!last || last.t < ctx.windowEnd - ctx.params.maxRecentAgeMs) continue;
+      // Ciclo lento acima de 5 min (T-110): 3 intervalos lentos, se for maior que o parâmetro.
+      const maxAgeMs = Math.max(
+        ctx.params.maxRecentAgeMs,
+        3 * slowIntervalMs(ctx.expectedCollectors),
+      );
+      if (!last || last.t < ctx.windowEnd - maxAgeMs) continue;
       const history = ctx.baseline(`${database}:${query}`);
       const before = points.slice(0, -n);
       const inWindow =

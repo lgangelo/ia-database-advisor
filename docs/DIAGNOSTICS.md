@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v16, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v17, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -40,7 +40,7 @@ EvaluationInput (instância, windowEnd, séries, coletores esperados)
 
 Limiares aprovados pelo responsável em D-18 ([DECISIONS.md](DECISIONS.md)), ajustados às boas práticas publicadas. A pesquisa completa, com links, está em [pesquisas/limiares-e-ciclo-de-vida.md](pesquisas/limiares-e-ciclo-de-vida.md) (§A). A coluna **Fonte** resume de onde veio cada valor. **Provisório** fica marcado só onde a pesquisa diz "convenção nossa", ou seja, valor sem fonte direta. O finding registra o valor usado e se ele era o padrão provisório. Qualquer parâmetro pode ser trocado por chamada (`evaluate(…, { params: { 'DB-010': { … } } })`).
 
-**Intervalo de coleta:** os buracos e pisos escalam com o intervalo. Ele é o maior intervalo configurado entre os coletores esperados do banco. Sem coletor esperado, vale a mediana dos espaços entre as amostras (`collectionIntervalMs`). O buraco máximo efetivo é `max(maxGapMs, 2 × intervalo)`.
+**Intervalo de coleta:** os buracos e pisos escalam com o intervalo. Ele é o maior intervalo efetivo entre os coletores **rápidos** esperados do banco, porque as regras que o usam (DB-001, DB-002, DB-004, DB-006) leem métricas do ciclo rápido. O ciclo lento (≥ 5 min, T-110) só conta quando não há coletor rápido esperado. As regras de métrica lenta com "última coleta recente" (DB-007, DB-012) aceitam até 3 intervalos lentos. Sem coletor esperado, vale a mediana dos espaços entre as amostras (`collectionIntervalMs`). O buraco máximo efetivo é `max(maxGapMs, 2 × intervalo)`.
 
 **Estado entre avaliações:** o worker passa ao engine os achados ainda não resolvidos do banco (`EvaluateOptions.openFindings`). As regras os consultam por `ctx.isOpen(assunto)` (histerese da DB-004) e `ctx.isActive(regra)` (supressão da DB-010). `isActive` também é verdadeiro quando a regra disparou na mesma avaliação, desde que venha antes no conjunto. Uma regra pode devolver `not_applicable` quando o sinal não informa nada naquele banco. Como `insufficient_data`, isso nunca resolve achado.
 
@@ -228,15 +228,18 @@ Há um finding por banco (assunto = nome do banco), com até 5 tabelas no texto 
 
 Bordas: exatamente 30 min acima dos limiares dispara e 25 min não. Quando a tabela é analisada (modificadas voltam a 0), o finding resolve.
 
-### DB-010 — Falha de coleta (v2) · dimensão: saúde operacional
+### DB-010 — Falha de coleta (v3) · dimensão: saúde operacional
 
 Por coletor (label reservado `collector`):
-1. **Silêncio** (**HIGH**): coletor esperado (`expectedCollectors`) sem nenhuma amostra, de qualquer métrica, há mais de `max(intervalo × missedIntervals, minSilenceMs)`.
-2. **Falha explícita** (**MEDIUM**): `db_collector_up = 0` em `minConsecutiveFailures` coletas seguidas e por pelo menos `minFailureMs`. O tempo conta da primeira à última coleta em falha, mais um intervalo, porque cada coleta cobre o seu intervalo: a 60 s, 3 falhas = 3 min. Esse sinal **não abre achado enquanto a DB-001 estiver ativa** no mesmo banco (disparada na avaliação ou com achado aberto): com o banco fora, a falha de coleta é consequência. Se a única falha encontrada for essa, a regra devolve `not_applicable`, que não resolve achado aberto.
+1. **Silêncio** (**HIGH**): coletor esperado (`expectedCollectors`) sem nenhuma amostra de `db_collector_up` (todo item do agente traz essa métrica) há mais de `max(intervalo × missedIntervals, minSilenceMs)`. O **intervalo é o efetivo do coletor** (T-110): o da instância no ciclo rápido e max(instância, 5 min) no lento, pelo mapa `COLLECTOR_CYCLES` dos contratos, conferido contra o agente. Coletor fora do mapa conta como lento.
+   - **Carência:** o silêncio só conta a partir do mais recente entre o cadastro do banco e o início do agente (último heartbeat − `uptimeSeconds`). O heartbeat que chega antes da primeira amostra não abre "sem dados"; depois da carência, o silêncio real abre HIGH, dizendo desde quando o coletor era esperado.
+   - **Atraso de entrega:** se o último heartbeat (de até 10 min) informa buffer pendente que começa até o limite depois do último dado (`buffer.oldestAt`), o buraco é dado em trânsito, por exemplo na volta de uma queda da plataforma. Não abre achado, e o motivo do `ok` diz isso. Quando o agente reenvia, as amostras chegam com o horário original e o buraco some.
+2. **Falha explícita** (**MEDIUM**): `db_collector_up = 0` em `minConsecutiveFailures` coletas seguidas e por pelo menos `minFailureMs`, olhando só o fim da janela (`failureWindowMs`, ou (minConsecutiveFailures + 1) intervalos do coletor se for maior). O tempo conta da primeira à última coleta em falha, mais um intervalo, porque cada coleta cobre o seu intervalo: a 60 s, 3 falhas = 3 min. Esse sinal **não abre achado enquanto a DB-001 estiver ativa** no mesmo banco (disparada na avaliação ou com achado aberto): com o banco fora, a falha de coleta é consequência. Se a única falha encontrada for essa, a regra devolve `not_applicable`, que não resolve achado aberto.
 
 | Parâmetro | Padrão | Provisório | Fonte |
 |---|---|---|---|
-| `windowMs` | 15 min | não | pesquisa A.4 (comporta o piso de 5 min) |
+| `windowMs` | 4 h | não | 3 × o maior intervalo permitido (`collection_interval_seconds` ≤ 3600) mais 1 h (T-110) |
+| `failureWindowMs` | 15 min | não | a janela da v2, pesquisa A.4 |
 | `missedIntervals` | 3 | não | padrão recorrente "vários intervalos sem dado" (Zabbix agente passivo: 3 min) |
 | `minSilenceMs` | 5 min | **sim** | convenção nossa, próxima do `nodata(…,5m)` do Zabbix Oracle |
 | `minConsecutiveFailures` | 3 | não | Zabbix Oracle (`#3`, 3 coletas) |
@@ -244,7 +247,7 @@ Por coletor (label reservado `collector`):
 
 Severidades: silêncio **HIGH** (meio-termo entre o critical do Prometheus/PMM e o Average do Zabbix) e falha explícita **MEDIUM** (igual ao Redgate).
 
-Bordas: silêncio exatamente igual ao limite não dispara (precisa ser maior). Com coleta de 15 s, 3 falhas não bastam: são precisas 12 (3 min). Sem coletores esperados nem séries `db_collector_up` → `insufficient_data`.
+Bordas: silêncio exatamente igual ao limite não dispara (precisa ser maior). Coletor lento a 60 s de instância: 15 min sem dado é ok e 16 min dispara; com instância de 1 h, o limite é 3 h. Simulação de 24 h com avaliação a cada minuto, ciclo lento e jitter de ±10% e ±50% (mais a duração da execução): nenhum falso positivo (`db-010.test.ts`). Com coleta de 15 s, 3 falhas não bastam: são precisas 12 (3 min). Sem coletores esperados nem séries `db_collector_up` → `insufficient_data`.
 
 ### DB-012 — Tablespace quase cheia (v1) · dimensão: capacidade
 
@@ -298,6 +301,7 @@ Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor
 ```text
 agendador (a cada DIAGNOSTICS_INTERVAL_MS) → instances_due_for_evaluation() → job por banco (id = banco + janela)
   → DiagnosticsEvaluator: banco e coletores esperados (último heartbeat) sob RLS
+  → coletores esperados: intervalo efetivo por ciclo (rápido/lento), carência e buffer do agente (T-110)
   → MetricsQueryService.rawSeries (cada métrica pela maior janela entre as regras que a usam)
   → linha de base das regras que a declaram (janelas comparáveis, cache por hora; §5a)
   → advisory lock do banco → achados não resolvidos → evaluate(DEFAULT_RULE_SET, openFindings, baselines) → planLifecycle → findings/finding_evidences
@@ -342,6 +346,8 @@ O teto existe para que um problema crônico não desapareça só porque sempre a
 - DB-008 e DB-009 medem estado (varreduras, estatísticas), não carga do horário.
 
 **Onde é calculada (T-105).** No worker, pelo mesmo export cru da avaliação (`MetricsQueryService.rawSeries`). Para cada duração de janela (1 h: DB-006 e DB-007; 6 h: DB-005), o worker faz uma leitura por janela comparável (10) e roda o `summarize` de cada regra. O resultado (números por assunto) fica num **cache em memória por hora** (`MemoryBaselineCache`), então na mesma hora o histórico não é relido: são cerca de 20 leituras por banco por hora, contra 180 da avaliação de cada minuto.
+
+Com intervalo de instância longo, as janelas comparáveis de 1 h podem não ter amostras suficientes (DB-006: 10 intervalos; DB-007: 2 coletas). Nesse caso não há baseline e vale o limiar fixo, com o motivo na evidência.
 
 Se a leitura do histórico falhar, a avaliação segue com o limiar fixo, o motivo vai para a evidência e a hora não é cacheada (a próxima avaliação tenta de novo). Limitação: a baseline absorve um problema que se repete toda semana no mesmo horário. É a redução de falso positivo pedida, e o teto evita que ela esconda o caso grave.
 

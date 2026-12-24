@@ -1,5 +1,12 @@
 import { defineRule } from '../engine';
-import { combineByTime, formatBytes, formatDuration, formatPercent, isoUtc } from '../series';
+import {
+  combineByTime,
+  formatBytes,
+  formatDuration,
+  formatPercent,
+  isoUtc,
+  slowIntervalMs,
+} from '../series';
 import type { FindingDraft, Point, RuleEvaluation, Series } from '../types';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -115,7 +122,7 @@ function projection(bytes: readonly Point[], usedRatio: number, minCoverageMs: n
  */
 export const db012 = defineRule({
   id: 'DB-012',
-  version: 1,
+  version: 2,
   title: 'Tablespace quase cheia',
   dimension: 'capacidade',
   engines: ['oracle'],
@@ -149,7 +156,12 @@ export const db012 = defineRule({
     let measured = 0;
     for (const t of list) {
       const last = t.ratio[t.ratio.length - 1];
-      if (!last || last.t < ctx.windowEnd - ctx.params.maxRecentAgeMs) continue;
+      // Ciclo lento acima de 5 min (T-110): 3 intervalos lentos, se for maior que o parâmetro.
+      const maxAgeMs = Math.max(
+        ctx.params.maxRecentAgeMs,
+        3 * slowIntervalMs(ctx.expectedCollectors),
+      );
+      if (!last || last.t < ctx.windowEnd - maxAgeMs) continue;
       measured++;
       const subject = `${t.database}:${t.tablespace}`;
       const tail = t.ratio.slice(-ctx.params.minSamples);

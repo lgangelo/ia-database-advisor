@@ -1,4 +1,9 @@
-import { type Engine, METRIC_CATALOG, type MetricName } from '@advisor/contracts';
+import {
+  collectorIntervalMs,
+  type Engine,
+  METRIC_CATALOG,
+  type MetricName,
+} from '@advisor/contracts';
 import type { Logger } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type { MetricsQueryService } from '@advisor/telemetry';
@@ -32,13 +37,59 @@ export const DEFAULT_COLLECTION_INTERVAL_SEC = 60;
 
 const ALL_METRICS: readonly MetricName[] = METRIC_CATALOG.map((m) => m.name);
 
+/** Heartbeat mais velho que isto não informa o buffer do agente (DB-010, T-110; provisório). */
+export const HEARTBEAT_FRESH_MS = 10 * 60_000;
+
 interface InstanceRow {
   org_status: string;
   engine: Engine;
   collection_interval_seconds: number | null;
+  instance_created_at: Date;
+  last_heartbeat_at: Date | null;
   last_heartbeat: {
+    uptimeSeconds?: number;
+    buffer?: { oldestAt?: string | null };
     collectors?: { id: string; instanceRef: string | null; state: string }[];
   } | null;
+}
+
+/**
+ * Coletores esperados do banco (T-110): os que o último heartbeat declara para ele, exceto os
+ * desligados, cada um com o intervalo efetivo do seu ciclo (rápido ou lento) e com a carência
+ * a partir do mais recente entre o cadastro do banco e o início do agente.
+ */
+export function expectedCollectorsFor(
+  row: Pick<
+    InstanceRow,
+    'collection_interval_seconds' | 'instance_created_at' | 'last_heartbeat_at' | 'last_heartbeat'
+  >,
+  instanceId: string,
+): ExpectedCollector[] {
+  const seconds = row.collection_interval_seconds ?? DEFAULT_COLLECTION_INTERVAL_SEC;
+  const hb = row.last_heartbeat;
+  const agentStart =
+    row.last_heartbeat_at && typeof hb?.uptimeSeconds === 'number'
+      ? row.last_heartbeat_at.getTime() - hb.uptimeSeconds * 1000
+      : Number.NEGATIVE_INFINITY;
+  const since = Math.max(row.instance_created_at.getTime(), agentStart);
+  return (hb?.collectors ?? [])
+    .filter((c) => c.instanceRef === instanceId && c.state !== 'disabled')
+    .map((c) => {
+      const { cycle, intervalMs } = collectorIntervalMs(c.id, seconds);
+      return { collector: c.id, intervalMs, cycle, since: Math.max(0, Math.round(since)) };
+    });
+}
+
+/** Amostra mais antiga ainda no buffer do agente, se o heartbeat for recente (T-110). */
+export function agentBacklogFrom(
+  row: Pick<InstanceRow, 'last_heartbeat_at' | 'last_heartbeat'>,
+  windowEnd: number,
+): number | null {
+  const oldest = row.last_heartbeat?.buffer?.oldestAt;
+  if (!oldest || !row.last_heartbeat_at) return null;
+  if (windowEnd - row.last_heartbeat_at.getTime() > HEARTBEAT_FRESH_MS) return null;
+  const t = Date.parse(oldest);
+  return Number.isFinite(t) ? t : null;
 }
 
 /** Cache das linhas de base por hora (E11-12): a mesma hora não relê o histórico. */
@@ -207,7 +258,8 @@ export class DiagnosticsEvaluator {
     const { pool } = this.deps;
     const instance = await withTenant(pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<InstanceRow>(
-        `SELECT o.status AS org_status, d.engine, d.collection_interval_seconds, a.last_heartbeat
+        `SELECT o.status AS org_status, d.engine, d.collection_interval_seconds,
+                d.created_at AS instance_created_at, a.last_heartbeat_at, a.last_heartbeat
            FROM database_instances d
            JOIN agents a ON a.id = d.agent_id AND a.organization_id = d.organization_id
            JOIN organizations o ON o.id = d.organization_id
@@ -233,11 +285,7 @@ export class DiagnosticsEvaluator {
         ),
       )
     ).flat();
-    const intervalMs =
-      (instance.collection_interval_seconds ?? DEFAULT_COLLECTION_INTERVAL_SEC) * 1000;
-    const expectedCollectors: ExpectedCollector[] = (instance.last_heartbeat?.collectors ?? [])
-      .filter((c) => c.instanceRef === instanceId && c.state !== 'disabled')
-      .map((c) => ({ collector: c.id, intervalMs }));
+    const expectedCollectors = expectedCollectorsFor(instance, instanceId);
 
     const baselines = await this.baselines(
       orgId,
@@ -252,6 +300,7 @@ export class DiagnosticsEvaluator {
       windowEnd,
       series: series.map((s) => ({ metric: s.metric, labels: s.labels, samples: [...s.samples] })),
       expectedCollectors,
+      agentBacklogFrom: agentBacklogFrom(instance, windowEnd),
     };
     type Applied =
       | { readonly inactive: string }

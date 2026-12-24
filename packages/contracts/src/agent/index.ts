@@ -1,4 +1,5 @@
 export * from './common';
+export * from './collectors';
 export * from './config';
 export * from './enroll';
 export * from './heartbeat';

@@ -47,8 +47,15 @@ export interface InstanceInfo {
 
 export interface ExpectedCollector {
   readonly collector: string;
-  /** Intervalo configurado do coletor (PRODUCT §7.5). */
+  /** Intervalo efetivo do coletor: o da instância no ciclo rápido, nunca abaixo de 5 min no lento (T-110). */
   readonly intervalMs: number;
+  /** Ciclo do coletor no agente; ausente = rápido (compatível com entradas antigas). */
+  readonly cycle?: 'fast' | 'slow';
+  /**
+   * Desde quando o coletor deveria estar enviando: o mais recente entre o cadastro do banco e o
+   * início do agente (carência da DB-010; ausente = sem carência).
+   */
+  readonly since?: EpochMs;
 }
 
 /**
@@ -158,6 +165,11 @@ export interface RuleContext<K extends string = string> {
    * ou tem achado não resolvido nesta instância.
    */
   isActive(ruleId: RuleId): boolean;
+  /**
+   * Amostra mais antiga que o agente ainda tem no buffer, segundo um heartbeat recente (null =
+   * nada pendente ou heartbeat velho). Dado em trânsito não é coletor parado (DB-010).
+   */
+  readonly agentBacklogFrom: EpochMs | null;
   /** Séries da métrica já cortadas para a janela da regra ([start, end]). */
   series(metric: MetricName): readonly Series[];
   /**

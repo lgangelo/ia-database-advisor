@@ -24,8 +24,17 @@ export const evaluationInputSchema = z.object({
   ),
   /** Coletores que deveriam estar enviando dados (base da DB-010). */
   expectedCollectors: z
-    .array(z.object({ collector: z.string().min(1), intervalMs: z.number().int().positive() }))
+    .array(
+      z.object({
+        collector: z.string().min(1),
+        intervalMs: z.number().int().positive(),
+        cycle: z.enum(['fast', 'slow']).optional(),
+        since: z.number().int().nonnegative().optional(),
+      }),
+    )
     .default([]),
+  /** Buffer pendente do agente (heartbeat recente): amostra mais antiga ainda não enviada. */
+  agentBacklogFrom: z.number().int().nonnegative().nullable().default(null),
 });
 export type EvaluationInput = z.input<typeof evaluationInputSchema>;
 export type ParsedEvaluationInput = z.output<typeof evaluationInputSchema>;
@@ -150,15 +159,26 @@ export function isoUtc(t: EpochMs): string {
  * amostras; sem duas amostras, 0.
  */
 export function collectionIntervalMs(
-  expected: readonly { readonly intervalMs: number }[],
+  expected: readonly { readonly intervalMs: number; readonly cycle?: 'fast' | 'slow' }[],
   points: readonly Point[],
 ): number {
-  if (expected.length) return Math.max(...expected.map((c) => c.intervalMs));
+  // As regras que usam este intervalo leem métricas do ciclo rápido; o lento (≥ 5 min) só
+  // conta quando não há coletor rápido esperado (T-110).
+  const fast = expected.filter((c) => c.cycle !== 'slow');
+  const pool = fast.length ? fast : expected;
+  if (pool.length) return Math.max(...pool.map((c) => c.intervalMs));
   const gaps: number[] = [];
   for (let i = 1; i < points.length; i++) gaps.push(points[i]!.t - points[i - 1]!.t);
   if (!gaps.length) return 0;
   gaps.sort((a, b) => a - b);
   return gaps[Math.floor((gaps.length - 1) / 2)]!;
+}
+
+/** Maior intervalo entre os coletores do ciclo lento esperados (0 sem nenhum). */
+export function slowIntervalMs(
+  expected: readonly { readonly intervalMs: number; readonly cycle?: 'fast' | 'slow' }[],
+): number {
+  return Math.max(0, ...expected.filter((c) => c.cycle === 'slow').map((c) => c.intervalMs));
 }
 
 /** Buraco máximo efetivo: o parâmetro, ou 2 intervalos de coleta se for maior. */
