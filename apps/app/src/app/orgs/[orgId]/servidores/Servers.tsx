@@ -306,6 +306,8 @@ function InstallCommand({ issued, onClose }: { issued: IssuedCommand; onClose: (
   const [copied, setCopied] = useState(false);
   const { enrollment } = issued;
   const command = enrollment.installCommands[os];
+  // Por sistema: uma release pode sair só para Linux (Windows aguarda o certificado Authenticode).
+  const installer = enrollment.installer.platforms[os];
 
   async function copy() {
     try {
@@ -319,9 +321,14 @@ function InstallCommand({ issued, onClose }: { issued: IssuedCommand; onClose: (
   return (
     <section className="panel panel-accent" aria-labelledby="comando-titulo">
       <h2 id="comando-titulo">Comando de instalação — {issued.agentName}</h2>
-      {!enrollment.installer.available && (
+      {!installer.available && (
         <Notice kind="warning">
-          <strong>Instalador ainda não disponível.</strong> {enrollment.installer.message}
+          <strong>
+            {os === 'windows' && enrollment.installer.platforms.linux.available
+              ? 'Instalador para Windows ainda não publicado.'
+              : 'Instalador ainda não disponível.'}
+          </strong>{' '}
+          {installer.message}
         </Notice>
       )}
       <p className="muted">

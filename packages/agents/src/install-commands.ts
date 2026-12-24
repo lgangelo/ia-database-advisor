@@ -1,6 +1,8 @@
+import type { AgentEnrollmentResponse } from '@advisor/contracts';
+
 /**
- * Comandos de instalação (ONBOARDING §1.1, E09-18). O instalador real é da Sprint 4 (E09-19/20):
- * até lá o comando é gerado com a URL prevista e a API informa `installer.available = false`.
+ * Comandos de instalação (ONBOARDING §1.1, E09-18). O comando sai sempre no formato final; a API
+ * diz por sistema se ele já instala (`installer.platforms`, ver installerStatus).
  */
 export interface InstallCommandInput {
   /** Base pública dos instaladores, ex.: `https://get.<domínio>`. */
@@ -53,4 +55,36 @@ export function buildInstallCommands(input: InstallCommandInput): {
     linux: `curl -fsSL ${get}/install.sh | sudo bash -s -- --token ${input.token} --url ${api}`,
     windows: `& ([scriptblock]::Create((irm ${get}/install.ps1))) -Token ${input.token} -Url ${api}`,
   };
+}
+
+/** Sistemas com instalador publicado (AGENT_INSTALLER_AVAILABLE e AGENT_INSTALLER_TARGETS). */
+export interface InstallerPlatforms {
+  linux: boolean;
+  windows: boolean;
+}
+
+const NOT_PUBLISHED =
+  'O instalador já existe, mas a versão assinada do agente ainda não foi publicada para download. O comando já está no formato final; até a publicação, ele não instala nada.';
+const WINDOWS_PENDING =
+  'O instalador para Windows ainda não foi publicado: falta o certificado de assinatura de código (Authenticode). O comando já está no formato final, mas ainda não instala nada. No Linux, o comando já funciona.';
+
+/** Disponibilidade do instalador para a tela do comando, por sistema e no geral (compatibilidade). */
+export function installerStatus(p: InstallerPlatforms): AgentEnrollmentResponse['installer'] {
+  const linux = p.linux
+    ? {
+        available: true,
+        message: 'Cole o comando no servidor, num terminal como root (ou com sudo).',
+      }
+    : { available: false, message: NOT_PUBLISHED };
+  const windows = p.windows
+    ? { available: true, message: 'Cole o comando no PowerShell aberto como administrador.' }
+    : { available: false, message: p.linux ? WINDOWS_PENDING : NOT_PUBLISHED };
+  let message = NOT_PUBLISHED;
+  if (p.linux && p.windows)
+    message = 'Cole o comando no servidor (terminal como root ou PowerShell como administrador).';
+  else if (p.linux)
+    message = 'Disponível para Linux. O instalador para Windows ainda não foi publicado.';
+  else if (p.windows)
+    message = 'Disponível para Windows. O instalador para Linux ainda não foi publicado.';
+  return { available: p.linux || p.windows, message, platforms: { linux, windows } };
 }

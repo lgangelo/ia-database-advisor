@@ -12,6 +12,7 @@ import {
   CredentialKeyUnavailableError,
   generateAgentSecret,
   generateEnrollmentToken,
+  installerStatus,
   isSecureOrLocalUrl,
   MemoryNonceStore,
   nonceKey,
@@ -137,6 +138,34 @@ describe('credencial', () => {
     const s = generateAgentSecret();
     expect(secretFingerprint(s)).toBe(secretFingerprint(s));
     expect(secretFingerprint(s)).toMatch(/^[a-f0-9]{16}$/);
+  });
+});
+
+describe('disponibilidade do instalador por sistema', () => {
+  it('nada publicado: os dois indisponíveis, com o motivo', () => {
+    const st = installerStatus({ linux: false, windows: false });
+    expect(st.available).toBe(false);
+    expect(st.platforms.linux.available).toBe(false);
+    expect(st.platforms.windows.available).toBe(false);
+    expect(st.message).toMatch(/versão assinada do agente ainda não foi publicada/);
+  });
+
+  it('release só Linux: Linux disponível, Windows ainda não publicado', () => {
+    const st = installerStatus({ linux: true, windows: false });
+    expect(st.available).toBe(true);
+    expect(st.platforms.linux).toEqual({ available: true, message: expect.stringMatching(/root/) });
+    expect(st.platforms.windows.available).toBe(false);
+    expect(st.platforms.windows.message).toMatch(/Windows ainda não foi publicado.*Authenticode/);
+    expect(st.message).toMatch(/Disponível para Linux/);
+  });
+
+  it('release completa: os dois disponíveis', () => {
+    const st = installerStatus({ linux: true, windows: true });
+    expect(st.available).toBe(true);
+    expect(st.platforms.windows).toEqual({
+      available: true,
+      message: expect.stringMatching(/PowerShell/),
+    });
   });
 });
 

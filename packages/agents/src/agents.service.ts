@@ -32,7 +32,7 @@ import {
   signAgentRequest,
   signaturesMatch,
 } from './crypto';
-import { buildInstallCommands } from './install-commands';
+import { buildInstallCommands, type InstallerPlatforms, installerStatus } from './install-commands';
 import { nonceKey, type NonceStore } from './nonce-store';
 
 type Queryable = Pick<pg.PoolClient, 'query'>;
@@ -44,8 +44,8 @@ export interface AgentsSettings {
   installBaseUrl: string;
   /** URL pública que o agente chama (mesma origem do app, T-23). */
   apiUrl: string;
-  /** O instalador da Sprint 4 já está publicado em `installBaseUrl`? */
-  installerAvailable: boolean;
+  /** Sistemas com instalador publicado em `installBaseUrl` (release pode ser só Linux). */
+  installerPlatforms: InstallerPlatforms;
 }
 
 export interface AgentsServiceDeps {
@@ -301,18 +301,13 @@ export class AgentsService {
         metadata: { expiresAt: expiresAt.toISOString(), previousRevoked: rowCount ?? 0 },
       });
     });
-    const { installBaseUrl, apiUrl, installerAvailable } = this.deps.settings;
+    const { installBaseUrl, apiUrl, installerPlatforms } = this.deps.settings;
     return {
       agentId,
       enrollmentToken: token,
       expiresAt: expiresAt.toISOString(),
       installCommands: buildInstallCommands({ installBaseUrl, apiUrl, token }),
-      installer: {
-        available: installerAvailable,
-        message: installerAvailable
-          ? 'Cole o comando no servidor (terminal como root ou PowerShell como administrador).'
-          : 'O instalador já existe, mas a versão assinada do agente ainda não foi publicada para download. O comando já está no formato final; até a publicação, ele não instala nada.',
-      },
+      installer: installerStatus(installerPlatforms),
     };
   }
 

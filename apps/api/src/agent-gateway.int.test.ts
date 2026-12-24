@@ -185,6 +185,8 @@ describe('Agent Gateway — fluxo completo', () => {
     expect(enrollment.installCommands.linux).toContain(`--token ${enrollment.enrollmentToken}`);
     expect(enrollment.installCommands.windows).toContain(`-Token ${enrollment.enrollmentToken}`);
     expect(enrollment.installer.available).toBe(false);
+    expect(enrollment.installer.platforms.linux.available).toBe(false);
+    expect(enrollment.installer.platforms.windows.available).toBe(false);
 
     // Gerar novo comando revoga o anterior.
     const again = await http()

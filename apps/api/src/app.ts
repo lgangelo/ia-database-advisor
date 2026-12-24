@@ -147,7 +147,10 @@ function agentGatewayServices(deps: AppDeps) {
       installBaseUrl:
         config.AGENT_INSTALL_BASE_URL ?? `${config.APP_URL.replace(/\/+$/, '')}/agent`,
       apiUrl: config.AGENT_API_URL ?? config.APP_URL,
-      installerAvailable: config.AGENT_INSTALLER_AVAILABLE,
+      installerPlatforms: {
+        linux: config.AGENT_INSTALLER_AVAILABLE,
+        windows: config.AGENT_INSTALLER_AVAILABLE && config.AGENT_INSTALLER_TARGETS === 'all',
+      },
     },
   });
   const ingestion = new IngestionService({

@@ -53,15 +53,24 @@ export type AgentSummary = z.infer<typeof agentSummarySchema>;
 
 /**
  * Resposta de `POST /orgs/:orgId/agents/:agentId/enrollments`. O token aparece só aqui, uma vez.
- * O instalador (`install.sh`/`install.ps1`) é da Sprint 4: `installer.available` diz se a URL do
- * comando já responde; enquanto for `false`, a tela avisa e não finge que o comando funciona.
+ * `installer.platforms` diz, por sistema, se o comando já instala (uma release pode sair só para
+ * Linux, sem o certificado Authenticode do Windows). `installer.available` (algum sistema
+ * disponível) e `installer.message` ficam por compatibilidade. Comando indisponível: a tela
+ * avisa e não finge que ele funciona.
  */
+export const installerPlatformSchema = z.object({ available: z.boolean(), message: z.string() });
+export type InstallerPlatform = z.infer<typeof installerPlatformSchema>;
+
 export const agentEnrollmentResponseSchema = z.object({
   agentId: z.uuid(),
   enrollmentToken: z.string(),
   expiresAt: z.string(),
   installCommands: z.object({ linux: z.string(), windows: z.string() }),
-  installer: z.object({ available: z.boolean(), message: z.string() }),
+  installer: z.object({
+    available: z.boolean(),
+    message: z.string(),
+    platforms: z.object({ linux: installerPlatformSchema, windows: installerPlatformSchema }),
+  }),
 });
 export type AgentEnrollmentResponse = z.infer<typeof agentEnrollmentResponseSchema>;
 
