@@ -1034,6 +1034,8 @@ a.nav-item:hover {
 .sidebar-account {
   margin-top: auto;
   display: grid;
+  /* minmax(0, …): nome ou e-mail longo é cortado com reticências, sem empurrar o Sair para fora. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   padding-top: var(--space-3);
   border-top: 1px solid var(--color-border);
@@ -1047,6 +1049,7 @@ a.nav-item:hover {
 }
 
 .user-card button {
+  flex-shrink: 0;
   min-height: 2rem;
   padding: 0.3rem 0.65rem;
   font-size: var(--font-size-xs);
