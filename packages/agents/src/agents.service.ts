@@ -311,7 +311,7 @@ export class AgentsService {
         available: installerAvailable,
         message: installerAvailable
           ? 'Cole o comando no servidor (terminal como root ou PowerShell como administrador).'
-          : 'O instalador do agente ainda não foi publicado (previsto para a Sprint 4). O comando já está no formato final, mas ainda não instala nada.',
+          : 'O instalador já existe, mas a versão assinada do agente ainda não foi publicada para download. O comando já está no formato final; até a publicação, ele não instala nada.',
       },
     };
   }

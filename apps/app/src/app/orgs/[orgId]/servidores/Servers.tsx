@@ -4,12 +4,14 @@ import type {
   AgentEnrollmentResponse,
   AgentOs,
   AgentSummary,
-  DatabaseInstance,
+  InstanceLiveStatus,
+  OnboardingResponse,
   OrganizationWithRole,
 } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { Field, Notice } from '@/components/ui';
+import { Databases } from './Databases';
 import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 
@@ -31,7 +33,7 @@ export function Servers() {
   const orgId = ws.org?.id ?? '';
   const [org, setOrg] = useState<OrganizationWithRole | null>(null);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
-  const [instances, setInstances] = useState<DatabaseInstance[] | null>(null);
+  const [live, setLive] = useState<InstanceLiveStatus[] | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [issued, setIssued] = useState<IssuedCommand | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +46,7 @@ export function Servers() {
     try {
       setOrg(await api.get<OrganizationWithRole>(base));
       setAgents((await api.get<{ items: AgentSummary[] }>(`${base}/agents`)).items);
-      setInstances((await api.get<{ items: DatabaseInstance[] }>(`${base}/instances`)).items);
+      setLive((await api.get<OnboardingResponse>(`${base}/onboarding`)).instances);
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 404
@@ -287,53 +289,16 @@ export function Servers() {
         <p className="muted">A lista se atualiza sozinha a cada {POLL_MS / 1000} segundos.</p>
       )}
 
-      <h2 id="bancos-titulo">Bancos monitorados</h2>
-      <section className="panel panel-flush" aria-labelledby="bancos-titulo">
-        {instances === null ? (
-          <p className="loading">Carregando os bancos…</p>
-        ) : instances.length === 0 ? (
-          <p className="muted empty">
-            Nenhum banco cadastrado ainda. Cada banco cadastrado num servidor e ligado ao agente com{' '}
-            <code>advisor-agent db add</code> ganha um painel aqui.
-          </p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Banco</th>
-                  <th scope="col">Engine</th>
-                  <th scope="col">Ambiente</th>
-                  <th scope="col">Servidor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {instances.map((i) => (
-                  <tr key={i.id}>
-                    <td>
-                      <a href={`/orgs/${encodeURIComponent(orgId)}/servidores/bancos/${i.id}`}>
-                        <strong>{i.name}</strong>
-                      </a>
-                    </td>
-                    <td>{ENGINE_NAMES[i.engine]}</td>
-                    <td>{i.environment}</td>
-                    <td>{agents.find((a) => a.id === i.agentId)?.name ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <Databases
+        base={base}
+        agents={agents}
+        live={live}
+        manage={manage}
+        onChanged={() => void load()}
+      />
     </>
   );
 }
-
-const ENGINE_NAMES: Record<DatabaseInstance['engine'], string> = {
-  sqlserver: 'SQL Server',
-  postgresql: 'PostgreSQL',
-  oracle: 'Oracle',
-};
 
 /** Comando gerado: aparece uma vez; o token não volta a ser mostrado. */
 function InstallCommand({ issued, onClose }: { issued: IssuedCommand; onClose: () => void }) {

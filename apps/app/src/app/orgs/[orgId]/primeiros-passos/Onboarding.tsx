@@ -1,27 +1,17 @@
 'use client';
 
 import {
-  type DatabaseEngine,
-  type DatabaseInstance,
-  grantInstructions,
   type InstanceLiveStatus,
   type OnboardingResponse,
   supportedEngine,
 } from '@advisor/contracts';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
-import { Field, Notice } from '@/components/ui';
+import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
+import { Notice } from '@/components/ui';
 import { AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
-import { api, ApiError, errorMessage } from '@/lib/api';
-import {
-  connectionText,
-  ENGINE_OPTIONS,
-  pickVersion,
-  progressOf,
-  STEP_TEXT,
-  stepState,
-  versionKey,
-} from '@/lib/onboarding';
+import { api, errorMessage } from '@/lib/api';
+import { connectionText, progressOf, STEP_TEXT, stepState } from '@/lib/onboarding';
 
 const POLL_MS = 10_000;
 
@@ -198,7 +188,12 @@ function CurrentStep(props: {
       );
     case 'instance_added':
       return manage ? (
-        <InstanceForm data={data} base={base} onCreated={props.onChange} />
+        <InstanceForm
+          agents={data.agents}
+          base={base}
+          title="Agora: cadastrar o banco"
+          onCreated={props.onChange}
+        />
       ) : (
         <section className="panel panel-accent">
           <h2>Agora: cadastrar o banco</h2>
@@ -216,171 +211,17 @@ function CurrentStep(props: {
           {data.instances
             .filter((s) => s.agentStatus !== 'revoked' && !s.firstCollectionAt)
             .map((s) => (
-              <GrantSteps key={s.instance.id} instance={s.instance} />
+              <GrantSteps
+                key={s.instance.id}
+                instance={s.instance}
+                os={data.agents.find((a) => a.id === s.instance.agentId)?.os ?? 'linux'}
+              />
             ))}
         </section>
       );
     default:
       return null;
   }
-}
-
-function InstanceForm(props: { data: OnboardingResponse; base: string; onCreated: () => void }) {
-  const installed = props.data.agents.filter((a) => a.enrolledAt !== null);
-  const [engine, setEngine] = useState<DatabaseEngine>('sqlserver');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
-  const apiErr = error instanceof ApiError ? error : undefined;
-
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    setBusy(true);
-    setError(null);
-    try {
-      await api.post(`${props.base}/agents/${String(f.get('agentId'))}/instances`, {
-        name: String(f.get('name') ?? ''),
-        engine,
-        environment: String(f.get('environment')),
-      });
-      props.onCreated();
-    } catch (err) {
-      setError(err instanceof Error ? err : new Error(String(err)));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="panel panel-accent" aria-labelledby="banco-titulo">
-      <h2 id="banco-titulo">Agora: cadastrar o banco</h2>
-      <p className="muted">
-        Só o nome, a engine e o ambiente. Endereço, usuário e senha ficam no servidor, com o agente:
-        nunca vêm para a plataforma.
-      </p>
-      <form onSubmit={(e) => void submit(e)} className="row" noValidate>
-        <Field
-          label="Nome do banco"
-          name="name"
-          required
-          placeholder="ex.: ERP produção"
-          error={apiErr?.fieldError('name')}
-        />
-        <div className="field">
-          <label htmlFor="engine">Engine</label>
-          <select
-            id="engine"
-            value={engine}
-            onChange={(e) => setEngine(e.target.value as DatabaseEngine)}
-          >
-            {ENGINE_OPTIONS.map((o) => (
-              <option key={o.engine} value={o.engine} disabled={o.disabled}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="environment">Ambiente</label>
-          <select id="environment" name="environment" defaultValue="production">
-            <option value="production">Produção</option>
-            <option value="staging">Homologação</option>
-            <option value="development">Desenvolvimento</option>
-            <option value="other">Outro</option>
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="agentId">Servidor (agente)</label>
-          <select id="agentId" name="agentId">
-            {installed.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <button type="submit" disabled={busy || installed.length === 0}>
-            Cadastrar banco
-          </button>
-        </div>
-      </form>
-      {error && !apiErr?.fieldError('name') && <Notice kind="error">{errorMessage(error)}</Notice>}
-    </section>
-  );
-}
-
-/** Instruções por engine e versão (E08-02): GRANTs do script da versão e os três comandos. */
-function GrantSteps({ instance }: { instance: DatabaseInstance }) {
-  const engine = supportedEngine(instance.engine);
-  const [version, setVersion] = useState(engine.defaultVersion);
-
-  useEffect(() => {
-    setVersion(pickVersion(instance.engine, localStorage.getItem(versionKey(instance.id))));
-  }, [instance.engine, instance.id]);
-
-  const g = grantInstructions(instance.engine, version, instance);
-  const selectId = `versao-${instance.id}`;
-  return (
-    <div className="grant-steps">
-      <h3>
-        {instance.name} <span className="muted">· {engine.label}</span>
-      </h3>
-      <div className="field">
-        <label htmlFor={selectId}>Versão</label>
-        <select
-          id={selectId}
-          value={version}
-          onChange={(e) => {
-            setVersion(e.target.value);
-            localStorage.setItem(versionKey(instance.id), e.target.value);
-          }}
-        >
-          {engine.versions.map((v) => (
-            <option key={v.version} value={v.version}>
-              {v.label}
-            </option>
-          ))}
-        </select>
-      </div>
-      {!g ? (
-        <Notice kind="warning">
-          O coletor do agente para {engine.label} ainda não existe. Este banco fica cadastrado, mas
-          não haverá coleta até ele ser lançado.
-        </Notice>
-      ) : (
-        <>
-          <p className="muted">
-            Permissões que o script concede ao login <code>advisor_monitor</code> (só leitura de
-            visões de desempenho, nenhum dado de tabela):
-          </p>
-          <pre className="command">
-            <code>{g.grants.join('\n')}</code>
-          </pre>
-          <ol className="command-steps">
-            <li>
-              No servidor do agente, gere o script desta versão:
-              <pre className="command">
-                <code>{g.scriptCommand}</code>
-              </pre>
-            </li>
-            <li>
-              Rode o script como administrador do banco:
-              <pre className="command">
-                <code>{g.runCommand}</code>
-              </pre>
-            </li>
-            <li>
-              Cadastre o banco no agente (testa conexão, permissões e uma coleta real):
-              <pre className="command">
-                <code>{g.addCommand}</code>
-              </pre>
-            </li>
-          </ol>
-        </>
-      )}
-    </div>
-  );
 }
 
 /** Status ao vivo de cada banco (E08-04): agente, conexão, permissões e última coleta. */

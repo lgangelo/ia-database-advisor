@@ -51,6 +51,21 @@ describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {
     expect(pg.grants).toContain(`GRANT CONNECT ON DATABASE postgres TO ${MONITOR_LOGIN};`);
     expect(pg.addCommand).toContain('-engine postgresql');
     expect(grantInstructions('oracle', '19c', inst)).toBeNull();
+    // Linux (padrão): caminho completo do instalador com sudo e reinício do serviço.
+    expect(ss.scriptCommand.startsWith('sudo /opt/advisor-agent/bin/advisor-agent db grants')).toBe(
+      true,
+    );
+    expect(ss.addCommand.startsWith('sudo /opt/advisor-agent/bin/advisor-agent db add')).toBe(true);
+    expect(ss.restartCommand).toBe('sudo systemctl restart advisor-agent');
+    // scripts/vm/agent.sh acha o banco pelo primeiro UUID do comando colado.
+    expect(
+      ss.addCommand.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)?.[0],
+    ).toBe(inst.id);
+    const win = grantInstructions('postgresql', '17', inst, 'windows')!;
+    expect(win.addCommand).toMatch(
+      /^& "\$env:ProgramFiles\\AdvisorAgent\\advisor-agent\.exe" db add /,
+    );
+    expect(win.restartCommand).toBe('Restart-Service AdvisorAgent');
     expect(grantInstructions('sqlserver', '2016', inst)).toBeNull();
     expect(grantInstructions('postgresql', '14', inst)).toBeNull();
   });

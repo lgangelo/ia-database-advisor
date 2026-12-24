@@ -1,0 +1,64 @@
+import type { DatabaseInstance } from '@advisor/contracts';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
+
+const inst: DatabaseInstance = {
+  id: '0193f6a0-1111-7222-8333-000000000001',
+  agentId: '0193f6c2-0000-7000-8000-0000000000a1',
+  name: 'ERP',
+  engine: 'postgresql',
+  environment: 'production',
+  collectionIntervalSeconds: null,
+  createdAt: '2026-12-21T10:00:00.000Z',
+};
+const agents = [
+  { id: 'a1', name: 'Servidor 1', os: 'linux' as const, status: 'online' as const },
+  { id: 'a2', name: 'Servidor revogado', os: 'linux' as const, status: 'revoked' as const },
+  { id: 'a3', name: 'Servidor novo', os: 'windows' as const, status: 'pending_install' as const },
+];
+
+describe('cadastro de banco', () => {
+  it('engine sem valor marcado: exige a escolha (botão desabilitado)', () => {
+    const html = renderToStaticMarkup(
+      <InstanceForm agents={agents} base="/orgs/o1" onCreated={() => undefined} />,
+    );
+    expect(html).toMatch(/<option value="" disabled="" selected="">Escolha…<\/option>/);
+    expect(html).toMatch(/<button type="submit" disabled="">Cadastrar banco<\/button>/);
+  });
+
+  it('só agentes não revogados aparecem; agente não instalado avisado', () => {
+    const html = renderToStaticMarkup(
+      <InstanceForm agents={agents} base="/orgs/o1" onCreated={() => undefined} />,
+    );
+    expect(html).toContain('Servidor 1');
+    expect(html).not.toContain('Servidor revogado');
+    expect(html).toContain('Servidor novo (agente não instalado)');
+  });
+
+  it('sem servidor ativo: pede o cadastro do servidor antes', () => {
+    const html = renderToStaticMarkup(
+      <InstanceForm agents={[agents[1]!]} base="/orgs/o1" onCreated={() => undefined} />,
+    );
+    expect(html).toContain('Nenhum servidor ativo');
+    expect(html).not.toContain('<form');
+  });
+});
+
+describe('passos de permissão do banco', () => {
+  it('Linux: caminho completo com sudo, db add com o id do banco e reinício do serviço', () => {
+    const html = renderToStaticMarkup(<GrantSteps instance={inst} os="linux" />);
+    expect(html).toContain(
+      'sudo /opt/advisor-agent/bin/advisor-agent db grants -engine postgresql',
+    );
+    expect(html).toContain(`db add -engine postgresql -instance-ref ${inst.id}`);
+    expect(html).toContain('sudo systemctl restart advisor-agent');
+  });
+
+  it('Windows: executável em Program Files e Restart-Service', () => {
+    const html = renderToStaticMarkup(<GrantSteps instance={inst} os="windows" />);
+    expect(html).toContain('AdvisorAgent\\advisor-agent.exe');
+    expect(html).toContain('Restart-Service AdvisorAgent');
+    expect(html).toContain('PowerShell como administrador');
+  });
+});

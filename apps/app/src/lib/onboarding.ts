@@ -1,5 +1,6 @@
 import {
   type DatabaseEngine,
+  type DatabaseInstance,
   type GlobalDashboardInstance,
   type InstanceHealth,
   type InstanceLiveStatus,
@@ -108,3 +109,10 @@ export function capacityRows(
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
     .slice(0, 5);
 }
+
+export const ENVIRONMENT_LABELS: Record<DatabaseInstance['environment'], string> = {
+  production: 'Produção',
+  staging: 'Homologação',
+  development: 'Desenvolvimento',
+  other: 'Outro',
+};

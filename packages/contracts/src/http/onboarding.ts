@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { agentErrorSchema, agentOsSchema, type DatabaseEngine } from '../agent/common';
+import {
+  type AgentOs,
+  agentErrorSchema,
+  agentOsSchema,
+  type DatabaseEngine,
+} from '../agent/common';
 import { agentStatusSchema, databaseInstanceSchema } from './agents';
 
 /**
@@ -98,6 +103,7 @@ export const MONITOR_LOGIN = 'advisor_monitor';
 export interface GrantInstructions {
   readonly engine: DatabaseEngine;
   readonly version: EngineVersion;
+  readonly os: AgentOs;
   /** GRANTs da versão com o login de monitoramento no lugar da variável. */
   readonly grants: readonly string[];
   /** 1) gera o script da versão com o próprio agente (embutido no binário assinado). */
@@ -106,7 +112,22 @@ export interface GrantInstructions {
   readonly runCommand: string;
   /** 3) cadastra o banco no agente (testa conexão, permissões e uma coleta real). */
   readonly addCommand: string;
+  /** 4) reinicia o serviço para o agente começar a coletar o banco novo. */
+  readonly restartCommand: string;
 }
+
+/**
+ * Onde o instalador grava o agente (agent/installer): fora do PATH. No Linux, como root
+ * (/etc/advisor-agent é do serviço); no Windows, PowerShell como administrador.
+ */
+export const AGENT_BINARY: Record<AgentOs, string> = {
+  linux: 'sudo /opt/advisor-agent/bin/advisor-agent',
+  windows: '& "$env:ProgramFiles\\AdvisorAgent\\advisor-agent.exe"',
+};
+export const AGENT_RESTART: Record<AgentOs, string> = {
+  linux: 'sudo systemctl restart advisor-agent',
+  windows: 'Restart-Service AdvisorAgent',
+};
 
 /** Aspas para o shell (POSIX e PowerShell aceitam aspas duplas sem `"`, `$` ou crase). */
 function quoteName(name: string): string {
@@ -114,13 +135,15 @@ function quoteName(name: string): string {
 }
 
 /**
- * Instruções da versão escolhida (E08-02). null para engine sem coletor ou versão fora da D-17:
- * a tela diz isso em vez de mostrar comando que não funcionaria.
+ * Instruções da versão escolhida (E08-02), para o sistema do servidor do agente. null para engine
+ * sem coletor na tela ou versão fora da D-17: a tela diz isso em vez de mostrar comando que não
+ * funcionaria. O `-instance-ref <uuid>` é o único UUID do `db add` (scripts/vm/agent.sh o procura).
  */
 export function grantInstructions(
   engine: DatabaseEngine,
   version: string,
   instance: { id: string; name: string },
+  os: AgentOs = 'linux',
 ): GrantInstructions | null {
   const e = supportedEngine(engine);
   const v = e.versions.find((x) => x.version === version);
@@ -131,24 +154,22 @@ export function grantInstructions(
       .replaceAll(':"ADVISOR_LOGIN"', MONITOR_LOGIN)
       .replaceAll(':"ADVISOR_DATABASE"', 'postgres'),
   );
+  const bin = AGENT_BINARY[os];
   const name = quoteName(instance.name);
+  const common = { engine, version: v, os, grants, restartCommand: AGENT_RESTART[os] };
   if (engine === 'sqlserver') {
     return {
-      engine,
-      version: v,
-      grants,
-      scriptCommand: `advisor-agent db grants -engine sqlserver -version ${v.version} > advisor-grants.sql`,
+      ...common,
+      scriptCommand: `${bin} db grants -engine sqlserver -version ${v.version} > advisor-grants.sql`,
       runCommand: `sqlcmd -S <servidor> -E -b -i advisor-grants.sql -v ADVISOR_LOGIN="${MONITOR_LOGIN}" ADVISOR_PASSWORD="<senha forte>"`,
-      addCommand: `advisor-agent db add -instance-ref ${instance.id} -name ${name} -host <servidor> -user ${MONITOR_LOGIN}`,
+      addCommand: `${bin} db add -instance-ref ${instance.id} -name ${name} -host <servidor> -user ${MONITOR_LOGIN}`,
     };
   }
   return {
-    engine,
-    version: v,
-    grants,
-    scriptCommand: `advisor-agent db grants -engine postgresql -version ${v.version} > advisor-grants.sql`,
+    ...common,
+    scriptCommand: `${bin} db grants -engine postgresql -version ${v.version} > advisor-grants.sql`,
     runCommand: `psql -v ON_ERROR_STOP=1 -v ADVISOR_LOGIN=${MONITOR_LOGIN} -v ADVISOR_PASSWORD='<senha forte>' -v ADVISOR_DATABASE=postgres -f advisor-grants.sql`,
-    addCommand: `advisor-agent db add -engine postgresql -instance-ref ${instance.id} -name ${name} -host <servidor> -database postgres -user ${MONITOR_LOGIN}`,
+    addCommand: `${bin} db add -engine postgresql -instance-ref ${instance.id} -name ${name} -host <servidor> -database postgres -user ${MONITOR_LOGIN}`,
   };
 }
 

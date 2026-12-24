@@ -80,6 +80,15 @@ App ─ Agente X ─ [ Adicionar banco ]
 
 Os scripts de criação do usuário são mantidos pela equipe em `agent/scripts/grants/<engine>/<versão>.sql`, versionados e testados contra contêineres das engines.
 
+**No app (Servidores → Bancos monitorados → Adicionar banco)**, sempre disponível para qualquer agente não revogado, não só no primeiro passo do onboarding. A engine não vem marcada: é escolha obrigatória, porque engine errada faz a ingestão recusar as métricas. Depois do cadastro, e a qualquer momento para um banco ainda sem coleta ("Ver passos de permissão"), a tela mostra os GRANTs da versão e os comandos para o sistema do servidor do agente. O instalador grava o agente fora do PATH, então os comandos usam o caminho completo:
+
+| | Linux (root) | Windows (PowerShell como administrador) |
+|---|---|---|
+| Agente | `sudo /opt/advisor-agent/bin/advisor-agent` | `& "$env:ProgramFiles\AdvisorAgent\advisor-agent.exe"` |
+| Depois do `db add` | `sudo systemctl restart advisor-agent` | `Restart-Service AdvisorAgent` |
+
+O `db add` mostrado traz o `-instance-ref <id do banco>` (o único UUID do comando).
+
 Para SQL Server com o agente no Windows, dá para usar **autenticação integrada** (T-96), sem senha cadastrada: `advisor-agent db add ... -auth windows` (sem `-user`). O serviço conecta como a conta virtual `NT SERVICE\AdvisorAgent` quando o SQL Server está na mesma máquina, ou como a conta da máquina (`DOMÍNIO\MÁQUINA$`, exige domínio) quando está em outra. Como o `db add` roda com a conta de quem o chama, o teste dele usa essa conta; o comando mostra o `CREATE LOGIN [...] FROM WINDOWS;` e o `sqlcmd` do script de permissões para o login do serviço. Fora do Windows, `-auth windows` é recusado com mensagem clara. **Pendente:** teste real no Windows Server do responsável (conta virtual com SQL Server local e conta da máquina com SQL Server remoto em domínio); gMSA fica para depois.
 
 ### 2.1 SQL Server — usuário de monitoramento e `db add` (E09-22, E09-23)

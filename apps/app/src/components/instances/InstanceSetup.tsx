@@ -1,0 +1,249 @@
+'use client';
+
+import {
+  type AgentOs,
+  type AgentStatus,
+  type DatabaseEngine,
+  type DatabaseInstance,
+  grantInstructions,
+  supportedEngine,
+} from '@advisor/contracts';
+import { type FormEvent, useEffect, useState } from 'react';
+import { Field, Notice } from '@/components/ui';
+import { api, ApiError, errorMessage } from '@/lib/api';
+import { ENGINE_OPTIONS, ENVIRONMENT_LABELS, pickVersion, versionKey } from '@/lib/onboarding';
+
+export interface AgentChoice {
+  id: string;
+  name: string;
+  os: AgentOs;
+  status: AgentStatus;
+}
+
+/**
+ * Cadastro de banco (usado nos Primeiros passos e em Servidores). Só agentes não revogados; a
+ * engine não vem marcada: engine errada faz a ingestão recusar as métricas do banco.
+ */
+export function InstanceForm(props: {
+  agents: readonly AgentChoice[];
+  base: string;
+  onCreated: (instance: DatabaseInstance) => void;
+  onCancel?: () => void;
+  title?: string;
+  /** Agente já escolhido (ex.: "Adicionar banco" na linha do servidor). */
+  agentId?: string;
+}) {
+  const agents = props.agents.filter((a) => a.status !== 'revoked');
+  const [engine, setEngine] = useState<DatabaseEngine | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const apiErr = error instanceof ApiError ? error : undefined;
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!engine) {
+      setError(new Error('Escolha a engine do banco.'));
+      return;
+    }
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api.post<DatabaseInstance>(
+        `${props.base}/agents/${encodeURIComponent(String(f.get('agentId')))}/instances`,
+        {
+          name: String(f.get('name') ?? ''),
+          engine,
+          environment: String(f.get('environment')),
+        },
+      );
+      props.onCreated(created);
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error(String(err)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel panel-accent" aria-labelledby="banco-form-titulo">
+      <h2 id="banco-form-titulo">{props.title ?? 'Adicionar banco'}</h2>
+      <p className="muted">
+        Só o nome, a engine e o ambiente. Endereço, usuário e senha ficam no servidor, com o agente:
+        nunca vêm para a plataforma.
+      </p>
+      {agents.length === 0 ? (
+        <p className="muted">Nenhum servidor ativo. Cadastre um servidor antes.</p>
+      ) : (
+        <form onSubmit={(e) => void submit(e)} className="row" noValidate>
+          <Field
+            label="Nome do banco"
+            name="name"
+            required
+            placeholder="ex.: ERP produção"
+            error={apiErr?.fieldError('name')}
+          />
+          <div className="field">
+            <label htmlFor="engine">Engine</label>
+            <select
+              id="engine"
+              required
+              value={engine}
+              aria-invalid={error && !engine ? true : undefined}
+              onChange={(e) => setEngine(e.target.value as DatabaseEngine | '')}
+            >
+              <option value="" disabled>
+                Escolha…
+              </option>
+              {ENGINE_OPTIONS.map((o) => (
+                <option key={o.engine} value={o.engine} disabled={o.disabled}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="environment">Ambiente</label>
+            <select id="environment" name="environment" defaultValue="production">
+              {ENVIRONMENT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="agentId">Servidor (agente)</label>
+            <select id="agentId" name="agentId" defaultValue={props.agentId ?? agents[0]?.id}>
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                  {a.status === 'pending_install' ? ' (agente não instalado)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <button type="submit" disabled={busy || !engine}>
+              Cadastrar banco
+            </button>
+          </div>
+          {props.onCancel && (
+            <div className="field">
+              <button type="button" className="secondary" onClick={props.onCancel}>
+                Cancelar
+              </button>
+            </div>
+          )}
+        </form>
+      )}
+      {error && !apiErr?.fieldError('name') && <Notice kind="error">{errorMessage(error)}</Notice>}
+    </section>
+  );
+}
+
+const ENVIRONMENT_OPTIONS = (
+  Object.entries(ENVIRONMENT_LABELS) as [DatabaseInstance['environment'], string][]
+).map(([value, label]) => ({ value, label }));
+
+/**
+ * Permissões e cadastro no agente de um banco (E08-02): GRANTs do script da versão e os
+ * comandos para o sistema do servidor do agente (caminho completo do instalador e reinício).
+ */
+export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: AgentOs }) {
+  const engine = supportedEngine(instance.engine);
+  const [version, setVersion] = useState(engine.defaultVersion);
+
+  useEffect(() => {
+    setVersion(pickVersion(instance.engine, localStorage.getItem(versionKey(instance.id))));
+  }, [instance.engine, instance.id]);
+
+  const g = grantInstructions(instance.engine, version, instance, os);
+  const selectId = `versao-${instance.id}`;
+  const shell = os === 'windows' ? 'PowerShell como administrador' : 'terminal';
+  return (
+    <div className="grant-steps">
+      <h3>
+        {instance.name} <span className="muted">· {engine.label}</span>
+      </h3>
+      <div className="field">
+        <label htmlFor={selectId}>Versão</label>
+        <select
+          id={selectId}
+          value={version}
+          onChange={(e) => {
+            setVersion(e.target.value);
+            localStorage.setItem(versionKey(instance.id), e.target.value);
+          }}
+        >
+          {engine.versions.map((v) => (
+            <option key={v.version} value={v.version}>
+              {v.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!g ? (
+        <Notice kind="warning">
+          A tela ainda não mostra os passos de {engine.label}. Veja o guia de onboarding (
+          <code>advisor-agent db grants -engine {instance.engine}</code>) no servidor do agente.
+        </Notice>
+      ) : (
+        <>
+          <p className="muted">
+            Permissões que o script concede ao login <code>advisor_monitor</code> (só leitura de
+            visões de desempenho, nenhum dado de tabela):
+          </p>
+          <pre className="command">
+            <code>{g.grants.join('\n')}</code>
+          </pre>
+          <ol className="command-steps">
+            <li>
+              No servidor do agente ({shell}), gere o script desta versão:
+              <CommandBlock text={g.scriptCommand} />
+            </li>
+            <li>
+              Rode o script como administrador do banco:
+              <CommandBlock text={g.runCommand} />
+            </li>
+            <li>
+              Cadastre o banco no agente (testa conexão, permissões e uma coleta real; a senha é
+              pedida sem eco e fica só no servidor):
+              <CommandBlock text={g.addCommand} />
+            </li>
+            <li>
+              Reinicie o serviço para o agente começar a coletar este banco:
+              <CommandBlock text={g.restartCommand} />
+            </li>
+          </ol>
+          <p className="muted">
+            O banco aparece com dados no painel em 1 a 2 minutos depois do reinício.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CommandBlock({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="command-block">
+      <pre className="command">
+        <code>{text}</code>
+      </pre>
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => {
+          navigator.clipboard.writeText(text).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          );
+        }}
+      >
+        {copied ? 'Copiado' : 'Copiar'}
+      </button>
+    </div>
+  );
+}
