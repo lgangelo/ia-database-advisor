@@ -3,7 +3,8 @@
 # Uso (na raiz do repositório, na VM):
 #   bash scripts/vm-test.sh            # atualiza pelo git e roda tudo
 #   bash scripts/vm-test.sh --no-pull  # não faz git pull
-#   bash scripts/vm-test.sh --no-cache # baixa e compila tudo do zero (mais lento)
+#   bash scripts/vm-test.sh --all      # roda também as etapas que já passaram com as mesmas entradas
+#   bash scripts/vm-test.sh --no-cache # como --all, e baixa e compila tudo do zero (mais lento)
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,9 +17,12 @@ AGENT_INSTALL_IMAGE="${AGENT_INSTALL_IMAGE:-rockylinux/rockylinux:10.3}"
 PNPM_VERSION="$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' package.json)"
 
 # Entre etapas e rodadas só se reaproveitam downloads e compilação (Go e pnpm), em volumes próprios.
-# Nenhum resultado de teste vem do cache: os testes Go usam -count=1 e o turbo começa sem histórico.
+# Pular uma etapa inteira é outra coisa: só quando ela já passou com as mesmas entradas (vm/test-cache.sh).
 # O passo da assinatura não usa a compilação guardada: ele prova o build reprodutível a partir do zero.
 # Para apagar: docker volume rm advisor-vmtest-gomod advisor-vmtest-gobuild advisor-vmtest-pnpm
+# shellcheck source=vm/test-cache.sh
+. "$ROOT/scripts/vm/test-cache.sh" || exit 1
+TC_ENABLED=1
 PULL=1
 GO_MOD=(-v advisor-vmtest-gomod:/go/pkg/mod)
 GO_CACHE=("${GO_MOD[@]}" -v advisor-vmtest-gobuild:/root/.cache/go-build)
@@ -26,8 +30,9 @@ PNPM_CACHE=(-v advisor-vmtest-pnpm:/root/.local/share/pnpm/store)
 for arg in "$@"; do
   case "$arg" in
     --no-pull) PULL=0 ;;
-    --no-cache) GO_MOD=(); GO_CACHE=(); PNPM_CACHE=() ;;
-    *) echo "opção desconhecida: $arg (use --no-pull ou --no-cache)" >&2; exit 2 ;;
+    --all) TC_ENABLED=0 ;;
+    --no-cache) TC_ENABLED=0; GO_MOD=(); GO_CACHE=(); PNPM_CACHE=() ;;
+    *) echo "opção desconhecida: $arg (use --no-pull, --all ou --no-cache)" >&2; exit 2 ;;
   esac
 done
 
@@ -39,16 +44,30 @@ elapsed() { printf '%2dm%02ds' $(((SECONDS - $1) / 60)) $(((SECONDS - $1) % 60))
 
 step() { # step "<nome>" <comando...>
   local name="$1" t0=$SECONDS; shift
+  STEP_RC=0
   echo "===== $name =====" >>"$LOG"
   if "$@" >>"$LOG" 2>&1; then
     RESULTS+=("PASS  $(elapsed "$t0")  $name")
   else
     RESULTS+=("FAIL  $(elapsed "$t0")  $name")
-    FAILED=1
+    FAILED=1; STEP_RC=1
     echo "----- últimas linhas de: $name -----"
     tail -n 25 "$LOG"
     echo "------------------------------------"
   fi
+}
+
+reused() { # reused "<nome>" <função> "<auxiliares>" <caminhos...> — 0 se já passou; deixa a chave em STEP_KEY
+  local name="$1" fn="$2" helpers="$3" hit; shift 3
+  STEP_KEY="$(tc_key "$fn $helpers" "$@")" || { STEP_KEY=""; echo "aviso: sem chave para $fn; a etapa roda" >&2; }
+  hit="$(tc_passed "$fn" "$STEP_KEY")" || return 1
+  RESULTS+=("JA-OK         $name (passou em ${hit% *}, há $((${hit#* } / 3600)) h, com as mesmas entradas)")
+  TC_REUSED=$((TC_REUSED + 1))
+}
+step_once() { # step_once "<nome>" <função> "<auxiliares>" <caminhos...> — pula se já passou igual
+  reused "$@" && return 0
+  step "$1" "$2"
+  tc_record "$2" "$STEP_KEY" "$STEP_RC"
 }
 
 skip() { # skip "<nome>" "<motivo>" — aparece no resumo; não conta como falha nem como sucesso
@@ -1450,18 +1469,24 @@ postgres_checks() {
 }
 
 # --- execução ---
+# Entradas das etapas isoladas (caminhos no git). Na dúvida, inclua: caminho a mais só faz rodar de novo.
+IN_AGENT=(agent packages/contracts/fixtures/agent packages/contracts/src/metrics/catalog.ts)
+IN_NODE=(apps packages package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json scripts/turbo.mjs)
 [[ $PULL -eq 0 ]] || step "git pull" git_pull
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
-step "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests
-step "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests
-step "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline
-step "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector
+step_once "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests "" .
+step_once "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests "" "${IN_AGENT[@]}"
+step_once "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline "" "${IN_AGENT[@]}" scripts/signing
+step_once "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector "sqlserver_collector_one" "${IN_AGENT[@]}"
 ORA_STEP="coletor Oracle: GRANT por script, db add e coleta real (contêiner oficial Oracle AI Database 26ai Free, CDB com FREEPDB1)"
 ora_t0=$SECONDS
-if ora_reason="$(oracle_prepare)"; then
+if reused "$ORA_STEP" oracle_collector oracle_prepare "${IN_AGENT[@]}"; then
+  :
+elif ora_reason="$(oracle_prepare)"; then
   RESULTS+=("INFO  $(elapsed "$ora_t0")  Oracle: baixar a imagem e subir o contêiner")
   step "$ORA_STEP" oracle_collector
+  tc_record oracle_collector "$STEP_KEY" "$STEP_RC"
 else
   skip "$ORA_STEP" "$ora_reason"
 fi
@@ -1495,13 +1520,14 @@ if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
   step "publicação pela Cloudflare (hostnames públicos)" public_hosts
 fi
 step "postgresql: conexão; nenhum papel advisor_* superusuário ou com BYPASSRLS" postgres_checks
-step "coletor PostgreSQL: GRANT por script, db add e coleta real (PostgreSQL da VM em advisor_dev, só leitura; contêiner postgres:15)" postgresql_collector
-step "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests
-step "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests
+step_once "coletor PostgreSQL: GRANT por script, db add e coleta real (PostgreSQL da VM em advisor_dev, só leitura; contêiner postgres:15)" postgresql_collector "postgresql_collector_vm postgresql_collector_container postgresql_collector_go" "${IN_AGENT[@]}"
+step_once "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests "" "${IN_NODE[@]}"
+step_once "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests "" "${IN_NODE[@]}"
 
 echo
 echo "===== RESUMO vm-test ($(git rev-parse --short HEAD 2>/dev/null)) ====="
 printf '%s\n' "${RESULTS[@]}"
+((TC_REUSED == 0)) || echo "$TC_REUSED etapa(s) JA-OK não rodaram de novo; para rodar tudo: bash scripts/vm-test.sh --all"
 echo "Tempo total: $(elapsed 0)"
 echo "Log completo: $LOG"
 exit "$FAILED"

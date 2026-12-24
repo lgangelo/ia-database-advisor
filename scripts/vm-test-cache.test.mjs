@@ -1,0 +1,106 @@
+// Etapas reaproveitadas do vm-test.sh: só pula o que já passou com exatamente as mesmas entradas.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const vmTest = readFileSync(join(root, 'scripts', 'vm-test.sh'), 'utf8');
+// No Windows, o bash do PATH pode ser o do WSL: usa o do Git (VM_TEST_BASH indica outro lugar).
+const gitBash = process.env.VM_TEST_BASH ?? 'C:/Program Files/Git/bin/bash.exe';
+const bash = process.platform === 'win32' ? gitBash : 'bash';
+const hasBash = process.platform !== 'win32' || existsSync(gitBash);
+
+const SCENARIO = `
+set -uo pipefail
+. "$LIB"
+cd "$WORK" && git init -q . && git config user.email t@example.com && git config user.name t
+git config commit.gpgsign false; git config core.autocrlf false
+commit() { git add -A && git commit -q -m x; }
+mkdir -p agent apps && echo 1 >agent/a.go && echo 1 >agent/LEIA.md && echo 1 >apps/b.ts && commit
+etapa() { echo um; }
+GO_IMAGE=go:1
+k() { tc_key etapa agent; }
+check() { if [[ "$2" == "$3" ]]; then echo "ok $1"; else echo "ERRO $1"; fi; }
+hit() { if tc_passed etapa "$(k)" >/dev/null; then echo sim; else echo nao; fi; }
+
+check "sem registro, roda" "$(hit)" nao
+tc_record etapa "$(k)" 0;                         check "passou, reaproveita" "$(hit)" sim
+echo 2 >apps/b.ts; commit;                        check "mudança fora das entradas" "$(hit)" sim
+echo 2 >agent/LEIA.md; commit;                    check "documentação não conta" "$(hit)" sim
+echo 2 >agent/a.go;                               check "só o commitado conta" "$(hit)" sim
+commit;                                           check "entrada mudou, roda" "$(hit)" nao
+tc_record etapa "$(k)" 0; GO_IMAGE=go:2;          check "imagem mudou, roda" "$(hit)" nao
+tc_record etapa "$(k)" 0; etapa() { echo dois; }; check "código da etapa mudou, roda" "$(hit)" nao
+tc_record etapa "$(k)" 0; TC_ENABLED=0;           check "--all roda" "$(hit)" nao
+TC_ENABLED=1;                                     check "registro continua valendo" "$(hit)" sim
+tc_record etapa "$(k)" 1;                         check "falha invalida o registro" "$(hit)" nao
+echo "$(k) abc $(( $(date +%s) - 8 * 86400 ))" >"$TC_DIR/etapa"; check "registro de 8 dias, roda" "$(hit)" nao
+echo lixo >"$TC_DIR/etapa";                       check "registro corrompido, roda" "$(hit)" nao
+if tc_key etapa nao-existe >/dev/null; then r=0; else r=1; fi; check "caminho inexistente não gera chave" "$r" 1
+if tc_key funcao_inexistente agent >/dev/null; then r=0; else r=1; fi; check "função inexistente não gera chave" "$r" 1
+tc_record etapa "" 0; if tc_passed etapa ""; then r=0; else r=1; fi; check "chave vazia nunca vale" "$r" 1
+a="$(tc_key etapa .)"; echo 3 >agent/LEIA.md; commit
+if [[ "$a" != "$(tc_key etapa .)" ]]; then r=1; else r=0; fi; check "repositório inteiro inclui documentação" "$r" 1
+`;
+
+describe('vm-test: etapas já aprovadas', () => {
+  it.skipIf(!hasBash)(
+    'reaproveita só com as mesmas entradas',
+    () => {
+      const work = mkdtempSync(join(tmpdir(), 'advisor-tc-'));
+      const state = mkdtempSync(join(tmpdir(), 'advisor-tcs-'));
+      const posix = (p) => p.replaceAll('\\', '/');
+      try {
+        const r = spawnSync(bash, ['-s'], {
+          input: SCENARIO,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            LIB: posix(join(root, 'scripts', 'vm', 'test-cache.sh')),
+            WORK: posix(work),
+            VM_TEST_STATE: posix(state),
+          },
+        });
+        expect(r.stdout, r.stderr).not.toContain('ERRO');
+        expect(r.stdout.match(/^ok /gm), r.stderr).toHaveLength(17);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+        rmSync(state, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
+
+  it('os caminhos de entrada existem no repositório', () => {
+    const paths = [...vmTest.matchAll(/^IN_\w+=\(([^)]*)\)$/gm)].flatMap((m) => m[1].split(' '));
+    expect(paths.length).toBeGreaterThan(8);
+    for (const p of paths) expect(existsSync(join(root, p)), p).toBe(true);
+  });
+
+  it('deploy e fluxos ponta a ponta nunca são reaproveitados', () => {
+    const once = [...vmTest.matchAll(/^step_once ".*" (\w+) /gm)].map((m) => m[1]).sort();
+    expect(once).toEqual([
+      'agent_go_tests',
+      'integration_tests',
+      'postgresql_collector',
+      'redis_integration_tests',
+      'signing_pipeline',
+      'sqlserver_collector',
+      'unit_tests',
+    ]);
+    const always = [
+      'compose_up',
+      'migrations',
+      'app_flow',
+      'agent_flow',
+      'agent_go_e2e',
+      'agent_install_app_command',
+      'staging_images',
+    ];
+    for (const fn of always) expect(vmTest).toMatch(new RegExp(`^step ".*" ${fn}$`, 'm'));
+  });
+});
