@@ -7,21 +7,38 @@
 #   --build-arg NODE_IMAGE=node:26.15.1-alpine@sha256:<digest>
 ARG NODE_IMAGE=node:26.15.1-alpine
 
-FROM ${NODE_IMAGE} AS build
+FROM ${NODE_IMAGE} AS base
 ENV NEXT_TELEMETRY_DISABLED=1 TURBO_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1
 WORKDIR /repo
 # pnpm na versão exata do "packageManager" do package.json.
 COPY package.json ./
 RUN PNPM_VERSION="$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' package.json)" \
   && test -n "$PNPM_VERSION" && npm install -g "pnpm@${PNPM_VERSION}" >/dev/null 2>&1
+
+# --- dependências: só os package.json do workspace e o lockfile ---
+# O estágio "manifests" roda a cada mudança, mas só extrai os package.json (mesmos caminhos); o
+# COPY seguinte só invalida a camada quando eles ou o lockfile mudam (o BuildKit compara conteúdo,
+# não data). O store do pnpm fica num cache do BuildKit, fora das camadas: nada de segredo nele.
+FROM base AS manifests
+COPY . /src
+RUN mkdir /out && cd /src \
+ && { echo pnpm-lock.yaml; echo pnpm-workspace.yaml; find . -name package.json -not -path '*/node_modules/*'; } \
+  | tar -cf - -T - | tar -xf - -C /out
+
+FROM base AS deps
+COPY --from=manifests /out/ ./
+RUN --mount=type=cache,id=advisor-pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --prefer-offline --store-dir /pnpm/store
+
+# --- build: código-fonte por cima das dependências ---
+FROM deps AS build
 COPY . .
-# Instalação completa: o build usa typescript e @types/node declarados na raiz.
-RUN pnpm install --frozen-lockfile
 ARG NEXT_PUBLIC_APP_URL=http://app.localhost
 ARG NEXT_PUBLIC_SITE_URL=http://localhost
 ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL} \
     NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
-RUN pnpm --filter @advisor/marketing build
+RUN --mount=type=cache,id=advisor-next-marketing,target=/repo/apps/marketing/.next/cache \
+    pnpm --filter @advisor/marketing build
 
 FROM ${NODE_IMAGE} AS runtime
 ARG VERSION=dev

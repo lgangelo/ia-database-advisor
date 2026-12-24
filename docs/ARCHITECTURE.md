@@ -289,6 +289,11 @@ compose.staging.yml (projeto advisor-staging) ──────────┘
   `packageManager`; `--frozen-lockfile`; api e worker com `pnpm deploy --prod`; app e site com o
   standalone do Next.js. Runtime com arquivos do root e usuário `node`. Rótulos
   `org.opencontainers.image.{title,version,revision,created}`: `docker inspect` leva do contêiner ao commit.
+- **Build com cache (T-118)**: estágios `manifests` → `deps` → `build` → `runtime`. O `pnpm install`
+  depende só dos `package.json` e do lockfile; o store do pnpm, o cache do turbo e o `.next/cache`
+  ficam em caches do BuildKit (fora das camadas, chaveados por conteúdo). `docs/`, `agent/`,
+  `scripts/`, `infrastructure/`, `*.md` e testes ficam fora do contexto (`.dockerignore`): mudar só
+  eles não refaz imagem. O `build-images.sh` reaproveita as camadas do build de dev do mesmo conteúdo.
 - **Staging**: as mesmas imagens que iriam para produção, nenhum `build:`. Endurecimento comum
   (`x-hardening`): read-only, `/tmp` em tmpfs, `cap_drop: ALL`, `no-new-privileges`, `init`, rotação
   de logs; limites de memória por serviço. Única pasta gravável do Next.js: `.next/cache` (tmpfs).

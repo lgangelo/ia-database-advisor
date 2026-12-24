@@ -44,6 +44,11 @@ if [[ "$REF" == HEAD && -n "$(git status --porcelain --untracked-files=no)" ]]; 
   echo "aviso: há alterações não commitadas; elas NÃO entram nas imagens (contexto = commit $TAG)" >&2
 fi
 
+# BuildKit obrigatório: os Dockerfiles usam cache de build (store do pnpm, turbo e Next, T-118).
+# Esses caches ficam fora das camadas e são chaveados pelo conteúdo: a imagem continua saindo só do
+# commit, e o build de dev do compose (mesmo conteúdo) deixa as camadas prontas para este.
+export DOCKER_BUILDKIT=1
+
 CTX="$(mktemp -d -t advisor-build.XXXXXX)"
 trap 'rm -rf "$CTX"' EXIT
 git archive --format=tar "$REVISION" | tar -x -C "$CTX"

@@ -44,6 +44,70 @@ describe('Dockerfiles de produção', () => {
   });
 });
 
+describe('build das imagens com cache (T-118)', () => {
+  for (const app of APPS) {
+    describe(app, () => {
+      const file = read(`apps/${app}/Dockerfile`);
+      const runtime = file.slice(file.lastIndexOf('FROM '));
+      const build = file.slice(file.indexOf('AS build'), file.lastIndexOf('FROM '));
+
+      it('instala as dependências só com os package.json e o lockfile, antes do código', () => {
+        const deps = file.slice(file.indexOf('AS deps'), file.indexOf('AS build'));
+        expect(file).toMatch(/^FROM base AS manifests$/m);
+        expect(deps).toContain('COPY --from=manifests /out/ ./');
+        expect(deps).toContain('pnpm install --frozen-lockfile');
+        expect(deps).not.toMatch(/^COPY \. \.$/m);
+        expect(file).toMatch(/^FROM deps AS build$/m);
+        expect(build).toMatch(/^COPY \. \.$/m);
+      });
+
+      it('só caches do BuildKit (nunca secret ou ssh) e o store do pnpm fora das camadas', () => {
+        const mounts = [...file.matchAll(/--mount=([^\s\\]+)/g)].map((m) => m[1]);
+        expect(mounts.length).toBeGreaterThan(0);
+        for (const m of mounts) expect(m).toMatch(/^type=cache,id=advisor-[a-z-]+,target=\//);
+        expect(file).toContain('--store-dir /pnpm/store');
+      });
+
+      it('imagem final sem pnpm, caches nem ferramentas de build', () => {
+        expect(runtime).not.toMatch(/--mount|pnpm|npm install|apk add|apt-get/);
+        for (const from of runtime.matchAll(/COPY --from=(\S+)/g)) expect(from[1]).toBe('build');
+      });
+    });
+  }
+
+  it('docs, agent, scripts e infra fora do contexto; o mesmo .dockerignore nos três arquivos', () => {
+    const body = (p) =>
+      read(p)
+        .split('\n')
+        .filter((l) => l && !l.startsWith('#'))
+        .join('\n');
+    const root = body('.dockerignore');
+    expect(body('apps/app/Dockerfile.dockerignore')).toBe(root);
+    expect(body('apps/marketing/Dockerfile.dockerignore')).toBe(root);
+    const lines = root.split('\n');
+    for (const p of [
+      'docs',
+      'agent',
+      'scripts',
+      'infrastructure',
+      '.git',
+      '**/.env',
+      '**/.env.*',
+    ]) {
+      expect(lines).toContain(p);
+    }
+    // apps/*/scripts (wrapper do Next) precisa continuar no contexto.
+    expect(lines).not.toContain('**/scripts');
+  });
+
+  it('build-images.sh exige BuildKit; vm-test compila em grupos antes do up', () => {
+    expect(read('scripts/build-images.sh')).toMatch(/^export DOCKER_BUILDKIT=1$/m);
+    const vm = read('scripts/vm-test.sh');
+    expect(vm).not.toContain('up -d --build');
+    expect(vm).toMatch(/VM_TEST_BUILD_GROUPS:-api,worker app marketing/);
+  });
+});
+
 describe('compose de staging', () => {
   const compose = read('infrastructure/docker/compose.staging.yml');
   const services = compose

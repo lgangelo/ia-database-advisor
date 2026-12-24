@@ -27,11 +27,12 @@ PULL=1
 GO_MOD=(-v advisor-vmtest-gomod:/go/pkg/mod)
 GO_CACHE=("${GO_MOD[@]}" -v advisor-vmtest-gobuild:/root/.cache/go-build)
 PNPM_CACHE=(-v advisor-vmtest-pnpm:/root/.local/share/pnpm/store)
+BUILD_NO_CACHE=() # --no-cache: camadas das imagens refeitas (os caches de build do BuildKit ficam)
 for arg in "$@"; do
   case "$arg" in
     --no-pull) PULL=0 ;;
     --all) TC_ENABLED=0 ;;
-    --no-cache) TC_ENABLED=0; GO_MOD=(); GO_CACHE=(); PNPM_CACHE=() ;;
+    --no-cache) TC_ENABLED=0; GO_MOD=(); GO_CACHE=(); PNPM_CACHE=(); BUILD_NO_CACHE=(--no-cache) ;;
     *) echo "opção desconhecida: $arg (use --no-pull, --all ou --no-cache)" >&2; exit 2 ;;
   esac
 done
@@ -527,8 +528,20 @@ postgres_from_containers() {
     return 1
   fi
 }
+# Build das imagens de dev em grupos (T-118): a VM tem 3,6 GB e dois builds do Next ao mesmo tempo
+# pressionam a memória. Grupos separados por espaço, serviços de um grupo por vírgula (rodam juntos).
+COMPOSE_BUILD_GROUPS="${VM_TEST_BUILD_GROUPS:-api,worker app marketing}"
+compose_build() {
+  local group
+  for group in $COMPOSE_BUILD_GROUPS; do
+    echo "==> build: ${group//,/ }"
+    # shellcheck disable=SC2086 # lista de serviços
+    "${COMPOSE[@]}" build "${BUILD_NO_CACHE[@]}" ${group//,/ } || return 1
+  done
+}
 compose_up() {
-  "${COMPOSE[@]}" up -d --build --wait --wait-timeout 300 && return 0
+  compose_build || return 1
+  "${COMPOSE[@]}" up -d --wait --wait-timeout 300 && return 0
   "${COMPOSE[@]}" ps
   "${COMPOSE[@]}" logs --tail 20 api app
   return 1
@@ -1499,7 +1512,7 @@ else
 fi
 oracle_cleanup
 step "postgresql da VM acessível pelos contêineres" postgres_from_containers
-step "docker compose up --build (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
+step "docker compose build em grupos e up (redis, victoriametrics, traefik, worker, marketing, api, app)" compose_up
 step "migrations no banco advisor_dev (contêiner migrate)" migrations
 step "redis, victoriametrics, worker, api e app sem porta publicada" no_public_ports
 step "worker: fila de e-mail e expurgo de organizações iniciados" worker_running

@@ -1,15 +1,29 @@
 # Usado pelo BuildKit para apps/app/Dockerfile (contexto = raiz do repositório).
+# Mesmo conteúdo do .dockerignore da raiz (scripts/images.test.mjs confere).
 **/node_modules
+**/dist
 **/.next
 **/.turbo
-**/dist
 **/coverage
 **/*.tsbuildinfo
 **/next-env.d.ts
 .git
-.github
-docs
-reports
-research_notes
+.env
 **/.env
 **/.env.*
+!**/.env.example
+# Fora das imagens: nada disso entra no build das apps. Mudar só estes caminhos não refaz imagem
+# (T-118). "scripts" é só o da raiz; apps/*/scripts (wrapper do Next) continua no contexto.
+.github
+.claude
+agent
+docs
+infrastructure
+scripts
+reports
+research_notes
+var
+*.md
+**/*.md
+**/*.test.ts
+**/*.test.tsx
