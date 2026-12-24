@@ -100,7 +100,13 @@ fi
 
 APP_URL="$(sed -n 's/^APP_PUBLIC_URL=//p' "$ENV_FILE" | tail -1)"
 APP_URL="${APP_URL:-http://app.localhost}"
-curl -fsSL "$APP_URL/agent/install.sh" -o "$TMP/servido.sh" && cmp -s "$TMP/servido.sh" "$DEST/install.sh" ||
-  die "a api subiu, mas $APP_URL/agent/install.sh não entrega o arquivo esperado"
+# O Traefik leva alguns segundos para enxergar o contêiner recriado; até lá responde 404.
+served=0
+for _ in {1..30}; do
+  if curl -fsSL --max-time 10 "$APP_URL/agent/install.sh" -o "$TMP/servido.sh" 2>/dev/null &&
+    cmp -s "$TMP/servido.sh" "$DEST/install.sh"; then served=1; break; fi
+  sleep 2
+done
+[[ $served -eq 1 ]] || die "a api subiu, mas $APP_URL/agent/install.sh não entrega o arquivo esperado"
 echo "Pronto: $APP_URL/agent/install.sh está no ar."
 echo "Agora gere um comando NOVO no app (cada um vale 15 min) e cole aqui no servidor."
