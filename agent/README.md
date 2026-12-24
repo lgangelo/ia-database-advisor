@@ -84,6 +84,13 @@ recusa conteúdo criado por outra conta e confere o resultado) e faz o enroll. O
 serviço fica em `%ProgramData%\AdvisorAgent\logs\advisor-agent.log`. Remover: `-Uninstall`
 (`-Purge` apaga também os dados). Proxy: o serviço não herda o `HTTPS_PROXY` da sessão.
 
+### Na VM de testes, sem release assinada
+
+Enquanto não há release assinada (P-26), `scripts/vm/agent.sh` compila o commit atual em modo de
+desenvolvimento e instala o agente como serviço na própria VM: `install` (pede o comando gerado no
+app), `db` (cadastra o PostgreSQL da VM com o `advisor_monitor` criado pelo `vm-test.sh`),
+`status` e `remove`. Não usar em clientes.
+
 ## Configuração
 
 Arquivo padrão: `/etc/advisor-agent/agent.json` (Linux) ou `%ProgramData%\AdvisorAgent\agent.json`
