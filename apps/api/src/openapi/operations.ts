@@ -24,6 +24,7 @@ import {
   organizationSchema,
   organizationWithRoleSchema,
   revokeOtherSessionsResponseSchema,
+  technicalReportSchema,
   telemetryAcceptedResponseSchema,
   telemetryBatchSchema,
   userSchema,
@@ -282,6 +283,11 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Painel do banco',
     tag: INSTANCES,
     response: instanceDashboardSchema,
+  },
+  'GET /api/v1/orgs/:orgId/instances/:instanceId/report': {
+    summary: 'Laudo técnico do banco (auditado)',
+    tag: INSTANCES,
+    response: technicalReportSchema,
   },
   'GET /api/v1/orgs/:orgId/dashboard': {
     summary: 'Painel global (todos os bancos)',
