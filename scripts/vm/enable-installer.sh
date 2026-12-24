@@ -34,13 +34,14 @@ verify_signature() {
 }
 
 # assemble <commit> <arquivo com a chave em base64>: o install.sh da release feita daquele commit, igual
-# ao que build-release.sh (URL) e sign-release.sh (verificação embutida) geram.
+# ao que build-release.sh (URL e versão) e sign-release.sh (verificação embutida) geram. A versão vem do
+# RELEASE publicado (P-31, requisito 3); versões anteriores a ele (0.1.0) não têm RELEASE nem o marcador.
 assemble() {
   local key_b64
   key_b64="$(tr -d '\r\n' <"$2")"
   git -C "$ROOT" show "$1:scripts/signing/verify-release.sh" >"$TMP/lib.sh" 2>/dev/null || return 1
   git -C "$ROOT" show "$1:agent/installer/install.sh" 2>/dev/null |
-    sed "s|__ADVISOR_DOWNLOAD_URL__|$RELEASES|" |
+    sed -e "s|__ADVISOR_DOWNLOAD_URL__|$RELEASES|" -e "s|__ADVISOR_RELEASE_VERSION__|${VERSION:-__ADVISOR_RELEASE_VERSION__}|" |
     awk -v lib="$TMP/lib.sh" -v key="$key_b64" -v fpr="$FPR" '
       BEGIN { while ((getline line < lib) > 0) { if (line ~ /@fim-embutivel@/) break; code = code line "\n" } }
       /^[[:space:]]*# @advisor-verify-release@[[:space:]]*$/ { printf "%s", code; next }
@@ -68,6 +69,17 @@ for f in SHA256SUMS SHA256SUMS.asc release-key.gpg.b64; do
 done
 verify_signature "$TMP/SHA256SUMS" "$TMP/SHA256SUMS.asc" ||
   die "a assinatura da versão publicada não confere com a chave de release"
+# RELEASE (versão assinada), quando a versão publicada tiver: confere pelo SHA256SUMS já verificado.
+VERSION=""
+if awk '$2 == "RELEASE" { f = 1 } END { exit !f }' "$TMP/SHA256SUMS"; then
+  curl -fsSL --proto '=https' --proto-redir '=https' -o "$TMP/RELEASE" "$RELEASES/latest/download/RELEASE" ||
+    die "não consegui baixar RELEASE de $RELEASES"
+  [[ "$(sha256sum "$TMP/RELEASE" | cut -d' ' -f1)" == "$(awk '$2 == "RELEASE" { print $1 }' "$TMP/SHA256SUMS")" ]] ||
+    die "o RELEASE baixado não confere com o SHA256SUMS assinado"
+  VERSION="$(sed -n 's/^version=\([0-9A-Za-z.+-]*\)$/\1/p' "$TMP/RELEASE")"
+  [[ -n "$VERSION" ]] || die "RELEASE em formato inválido"
+  echo "Versão publicada: $VERSION."
+fi
 want="$(awk '$2 == "install.sh" { print $1 }' "$TMP/SHA256SUMS")"
 [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "o SHA256SUMS da versão não traz o install.sh"
 echo "Assinatura da versão publicada confere (chave $FPR)."

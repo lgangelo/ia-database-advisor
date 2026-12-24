@@ -244,4 +244,9 @@ Consequências:
 - Ordem de versões: SemVer 2.0. Um pré-release (`0.2.0-rc.1`) vem antes da versão final
   (`0.2.0`), e metadados `+…` não contam.
 
+O `scripts/vm/enable-installer.sh` remonta o `install.sh` com a versão do `RELEASE` publicado,
+conferido pelo `SHA256SUMS` assinado. A 0.1.0, anterior a esta regra, não tem `RELEASE` e continua
+sendo remontada pelo código da época. `scripts/vm/enable-installer.test.mjs` confere que o
+`install.sh` remontado é idêntico ao assinado.
+
 Validado com testes (bash, gpg e Windows PowerShell 5.1). Falta rodar na VM e num Windows Server.
