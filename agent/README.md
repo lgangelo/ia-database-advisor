@@ -239,3 +239,50 @@ Não há Go nas máquinas Windows de desenvolvimento. Os testes rodam:
 cd agent
 CGO_ENABLED=0 go test ./...
 ```
+
+## Laboratório de monitoramento (VM)
+
+`scripts/vm/lab.sh` sobe na VM de testes um PostgreSQL 17 **isolado** (contêiner `advisor-lab-pg`,
+volume `advisor-lab-pgdata`, só em `127.0.0.1:25432`) e provoca problemas nele, para ver o agente, o
+painel e as regras com dados reais. Ele nunca se conecta ao PostgreSQL da VM, que é compartilhado com
+outro app, nem o reinicia. O vm-test não usa esse nome, esse volume nem essa porta, e não apaga
+contêineres que não criou (o `scripts/vm-lab.test.mjs` confere).
+
+Uso, como root, na raiz do repositório:
+
+1. `bash scripts/vm/lab.sh up`: confere a memória disponível (recusa abaixo de 900 MB, dizendo o
+   valor), o disco e a porta. Sobe o `postgres:17` com 512 MB, 1 CPU, `max_connections = 20` e o
+   `pg_stat_statements` carregado, e cria o `advisor_monitor` pelo script de GRANT do PostgreSQL 17
+   (`CONNECTION LIMIT 5`). As senhas são geradas e ficam em `/var/lib/advisor-lab`, em arquivos 0600
+   fora do git. Elas chegam ao Docker por `--env-file`, ao psql pela entrada padrão e ao agente por
+   `-password-stdin`: nunca na linha de comando nem na saída.
+2. No app, cadastre um banco PostgreSQL "Laboratório" (intervalo de 15 s) e rode
+   `bash scripts/vm/lab.sh db`. Ele lê o `db add` colado, como o `scripts/vm/agent.sh db`, cadastra o
+   laboratório no agente e reinicia o serviço. O agente usa uma conexão por banco, e o `db add`, mais
+   uma: cabe no limite de 5 do papel.
+3. `bash scripts/vm/lab.sh run <cenário>` roda o cenário em segundo plano, com duração limitada. Use
+   `status` para acompanhar e `stop` para interromper. Ao terminar, ser interrompido ou morrer, o
+   cenário derruba as sessões que abriu (todas com `application_name` `advisor_lab_*` e um
+   `timeout` dentro do contêiner) e apaga as tabelas que criou. Roda um cenário por vez.
+4. `bash scripts/vm/lab.sh down` pede confirmação ("apagar") e remove só o contêiner, o volume, o
+   cadastro do laboratório no agente e `/var/lib/advisor-lab`.
+
+Os limiares estão em `packages/diagnostics/src/rules`. O worker avalia a cada 60 s e o ciclo lento
+do agente é de 5 min.
+
+| Cenário        | Dura   | O que faz                                                                   | Achado esperado                                                      |
+| -------------- | ------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `locks`        | 12 min | uma sessão segura `LOCK TABLE … ACCESS EXCLUSIVE`; 4 sessões esperam        | DB-002 MEDIUM em ~6 min, HIGH após 10 min; DB-006 MEDIUM em ~6-7 min |
+| `deadlocks`    | 6 min  | duas transações atualizam as mesmas linhas em ordem inversa, a cada 20 s    | DB-003 MEDIUM em ~2-3 min (3/min; HIGH só acima de 5/min)            |
+| `conexoes`     | 8 min  | conexões ociosas até 16 das 17 utilizáveis (94%)                            | DB-004 HIGH em ~6 min (CRITICAL de propósito não: vaga do agente)    |
+| `indice`       | 15 min | seq scan de 200 mil linhas a cada 3 s, num filtro sem índice                | DB-008 LOW em ~10-15 min                                             |
+| `estatisticas` | 50 min | tabela sem autoanalyze, com 200% das linhas modificadas depois do ANALYZE   | DB-009 MEDIUM em ~35-45 min                                          |
+| `queda`        | 3 min  | para o contêiner e religa                                                   | DB-001 CRITICAL em ~2 min (pode vir a DB-010 junto)                  |
+| `regressao`    | 40 min | a mesma consulta a cada 3 s; aos 25 min a função dela ganha `pg_sleep(0.3)` | DB-007 HIGH em ~35-40 min                                            |
+
+A DB-005 (crescimento do banco) fica de fora: pede 1 GiB de crescimento em 3 h, demais para o disco e
+o tempo da VM. `bash scripts/vm/lab.sh cenarios` lista tudo isso.
+
+O que só a VM confirma: o contêiner subir dentro dos limites, cada achado aparecer no tempo da
+tabela e a limpeza deixar o banco sem sessões e tabelas dos cenários. Aqui são testados o `bash -n`,
+o isolamento, a senha fora da linha de comando e a ligação entre as durações e os limiares das regras.
