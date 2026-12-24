@@ -543,7 +543,10 @@ describe('gestão de bancos: editar e remover', () => {
   it('papéis: viewer e billing não editam nem removem; member, admin e owner editam', async () => {
     const inst = await seed(orgA, ownerA.userId);
     const path = `/api/v1/orgs/${orgA}/instances/${inst}`;
-    for (const s of [viewerA, billingA]) {
+    // billingA foi removido de A num teste anterior (não-membro → 404); aqui, um billing ativo.
+    const billing = await signUp('billing-gestao-a@exemplo.test', 'Billing Gestão A');
+    await invite(ownerA, orgA, 'billing-gestao-a@exemplo.test', 'billing', billing);
+    for (const s of [viewerA, billing]) {
       await http().patch(path).set(headers(s)).send({ name: 'Nome novo' }).expect(403);
       await http().delete(path).set(headers(s)).expect(403);
     }

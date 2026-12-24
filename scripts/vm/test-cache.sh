@@ -52,3 +52,23 @@ tc_record() {
     echo falhou >"$TC_DIR/$1"
   fi
 }
+
+# tc_ci_passed — 0 se o CI do GitHub (ci.yml: o mesmo "pnpm verify", com Node e Go) passou neste exato
+# commit, por push na main. Espera até 4 min se ainda estiver rodando. Na dúvida (sem rede, commit não
+# enviado, CI vermelho), sai com 1 e a etapa roda aqui. Só lê a API pública; não envia nada.
+tc_ci_passed() {
+  local sha url json i
+  [[ "${TC_ENABLED:-1}" == 1 ]] || return 1
+  sha="$(git rev-parse HEAD)" || return 1
+  url="$(git remote get-url origin 2>/dev/null)"
+  [[ "$url" =~ ^(https://|git@)github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$ ]] || return 1
+  url="${TC_API:-https://api.github.com}/repos/${BASH_REMATCH[2]%.git}/actions/workflows/ci.yml/runs"
+  for ((i = 0; i < 24; i++)); do
+    json="$(curl -fsS --max-time 10 "$url?head_sha=$sha&branch=main&event=push&per_page=1" 2>/dev/null)" || return 1
+    [[ "$json" == *"\"head_sha\": \"$sha\""* ]] || return 1
+    [[ "$json" =~ \"conclusion\":\ \"success\" ]] && return 0
+    [[ "$json" =~ \"conclusion\":\ null ]] || return 1
+    sleep "${TC_CI_POLL_SEC:-10}"
+  done
+  return 1
+}

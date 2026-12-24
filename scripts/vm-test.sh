@@ -310,8 +310,10 @@ oracle_collector() {
   # 4. go test -tags integration: coleta real do root e da FREEPDB1, catálogo, escrita recusada.
   local mon_pw; mon_pw="Mon1x$(openssl rand -hex 12)"
   git show "HEAD:agent/scripts/grants/oracle/oracle-23.sql" | docker exec -i "$ORA_NAME" bash -c "cat > /tmp/grant.sql" || return 1
-  docker exec "$ORA_NAME" bash -c 'sqlplus -S -L "/ as sysdba" @/tmp/grant.sql C##ADVISOR_MONITOR "$1" </dev/null' _ "$mon_pw" |
-    tee /dev/stderr | grep -q "OK: usuário de monitoramento C##ADVISOR_MONITOR pronto" || return 1
+  # Sem acento na conferência: o SQL*Plus do contêiner troca "á" por "??" conforme o NLS_LANG.
+  local grant_out; grant_out="$(docker exec -e NLS_LANG=.AL32UTF8 "$ORA_NAME" bash -c 'sqlplus -S -L "/ as sysdba" @/tmp/grant.sql C##ADVISOR_MONITOR "$1" </dev/null' _ "$mon_pw")"
+  echo "$grant_out"
+  [[ "$grant_out" == *"C##ADVISOR_MONITOR pronto"* ]] || { echo "o script de GRANT não terminou com OK"; return 1; }
   docker exec -i "$ORA_NAME" sqlplus -S -L "/ as sysdba" >/dev/null <<SQL || return 1
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 CREATE USER C##ADVISOR_SEMGRANT IDENTIFIED BY "$mon_pw" CONTAINER=ALL;
@@ -1494,7 +1496,14 @@ IN_NODE=(apps packages package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.jso
 [[ $PULL -eq 0 ]] || step "git pull" git_pull
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
-step_once "lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})" unit_tests "" .
+UNIT_STEP="lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})"
+running "$UNIT_STEP"
+if tc_ci_passed; then
+  result "CI-OK         $UNIT_STEP (o GitHub já rodou estes testes neste commit)"
+  TC_REUSED=$((TC_REUSED + 1))
+else
+  step_once "$UNIT_STEP" unit_tests "" .
+fi
 step_once "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests "" "${IN_AGENT[@]}"
 step_once "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline "" "${IN_AGENT[@]}" scripts/signing
 step_once "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector "sqlserver_collector_one" "${IN_AGENT[@]}"
@@ -1547,7 +1556,7 @@ step_once "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)
 echo
 echo "===== RESUMO vm-test ($(git rev-parse --short HEAD 2>/dev/null)) ====="
 printf '%s\n' "${RESULTS[@]}"
-((TC_REUSED == 0)) || echo "$TC_REUSED etapa(s) JA-OK não rodaram de novo; para rodar tudo: bash scripts/vm-test.sh --all"
+((TC_REUSED == 0)) || echo "$TC_REUSED etapa(s) JA-OK/CI-OK não rodaram de novo; para rodar tudo: bash scripts/vm-test.sh --all"
 echo "Tempo total: $(elapsed 0)"
 echo "Log completo: $LOG"
 exit "$FAILED"

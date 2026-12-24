@@ -370,7 +370,8 @@ assinar uma versão falsa.
    `ensaio-nao-instalar` serve só para conferir.
 4. Se tudo passar, repita com a **mesma versão** e **Ensaio desmarcado**. A versão sai em
    `lgangelo/agent-advisor-releases` e não pode ser substituída depois.
-5. No fim da página da execução, baixe o artefato **`instalador-para-a-vps`** (`install.sh` e
+5. Na VM de testes, rode `bash scripts/vm/enable-installer.sh` e pule o resto deste passo. Em outro
+   servidor: no fim da página da execução, baixe o artefato **`instalador-para-a-vps`** (`install.sh` e
    `install.sh.asc`) e siga os passos 8 a 10 de "Primeira release, só Linux" em [RELEASE_AGENT.md](../RELEASE_AGENT.md)
    (no passo 8, use os dois arquivos baixados em vez do `layout`). O
    artefato fica disponível por 30 dias.

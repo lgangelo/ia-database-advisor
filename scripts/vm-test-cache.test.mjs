@@ -45,6 +45,21 @@ if tc_key funcao_inexistente agent >/dev/null; then r=0; else r=1; fi; check "fu
 tc_record etapa "" 0; if tc_passed etapa ""; then r=0; else r=1; fi; check "chave vazia nunca vale" "$r" 1
 a="$(tc_key etapa .)"; echo 3 >agent/LEIA.md; commit
 if [[ "$a" != "$(tc_key etapa .)" ]]; then r=1; else r=0; fi; check "repositório inteiro inclui documentação" "$r" 1
+
+# CI do GitHub (curl simulado): só vale verde, neste commit.
+git remote add origin https://github.com/dono/repo.git; sha="$(git rev-parse HEAD)"; TC_CI_POLL_SEC=0
+curl() { [[ "$*" == *"/repos/dono/repo/actions/workflows/ci.yml/runs?head_sha=$sha&branch=main"* ]] && echo "$RESP"; }
+ci() { if tc_ci_passed; then echo sim; else echo nao; fi; }
+run() { printf '{"total_count": 1, "head_sha": "%s", "conclusion": %s}' "$1" "$2"; }
+RESP="$(run "$sha" '"success"')";  check "CI verde" "$(ci)" sim
+TC_ENABLED=0;                      check "CI verde com --all" "$(ci)" nao
+TC_ENABLED=1
+RESP="$(run "$sha" '"failure"')";  check "CI vermelho" "$(ci)" nao
+RESP="$(run "$sha" null)";         check "CI que não termina" "$(ci)" nao
+RESP="$(run abc '"success"')";     check "CI de outro commit" "$(ci)" nao
+RESP='{"total_count": 0}';         check "commit sem CI" "$(ci)" nao
+curl() { return 22; };             check "sem rede" "$(ci)" nao
+git remote set-url origin https://exemplo.test/dono/repo.git; check "remoto fora do GitHub" "$(ci)" nao
 `;
 
 describe('vm-test: etapas já aprovadas', () => {
@@ -66,7 +81,7 @@ describe('vm-test: etapas já aprovadas', () => {
           },
         });
         expect(r.stdout, r.stderr).not.toContain('ERRO');
-        expect(r.stdout.match(/^ok /gm), r.stderr).toHaveLength(17);
+        expect(r.stdout.match(/^ok /gm), r.stderr).toHaveLength(25);
       } finally {
         rmSync(work, { recursive: true, force: true });
         rmSync(state, { recursive: true, force: true });
@@ -82,7 +97,7 @@ describe('vm-test: etapas já aprovadas', () => {
   });
 
   it('deploy e fluxos ponta a ponta nunca são reaproveitados', () => {
-    const once = [...vmTest.matchAll(/^step_once ".*" (\w+) /gm)].map((m) => m[1]).sort();
+    const once = [...vmTest.matchAll(/^ *step_once ".*" (\w+) /gm)].map((m) => m[1]).sort();
     expect(once).toEqual([
       'agent_go_tests',
       'integration_tests',

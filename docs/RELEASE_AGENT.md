@@ -102,6 +102,11 @@ bash agent/installer/build-release.sh layout dist saida
 
 Uma versão com sufixo (`0.2.0-rc.1`) vira pré-release e não passa a ser a "latest".
 
+Na VM de testes, `bash scripts/vm/enable-installer.sh` (como root) faz os passos 1 e 2 sem copiar
+arquivos: remonta o `install.sh` a partir do repositório, só o aceita se o SHA-256 for o do
+`SHA256SUMS` assinado da versão publicada, liga a opção e recria a API. Não gera o
+`install.sh.asc`: `/agent/install.sh.asc` responde 404 até ele ser copiado do artefato.
+
 Depois de publicar:
 
 1. Copie `saida/install.sh`, `saida/install.ps1` e `saida/install.sh.asc` para o diretório do
