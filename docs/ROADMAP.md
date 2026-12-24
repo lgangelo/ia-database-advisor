@@ -188,6 +188,7 @@ Sprint 1 acima. Sprint 2:
 - E11-11 Deduplicação e lifecycle (resolução automática só com evidência). Código pronto (T-58, T-59), ✔ validado na VM (a539751).
 - DB-010 v3 (T-110): intervalo efetivo por coletor (ciclo rápido/lento, mapa conferido contra o agente), carência para banco ou agente novo, buffer em trânsito não abre silêncio; simulação de 24 h com jitter sem falso positivo. DB-007 v4 e DB-012 v2 aceitam ciclo lento acima de 5 min. Conjunto de regras v17. Ainda não rodou na VM.
 - E11-12 Baseline histórica. ✔ código pronto (T-105): janelas comparáveis (mesma hora e dia da semana; dias anteriores como reserva), mediana, cálculo no worker com cache por hora; DB-005 v2, DB-006 v3 e DB-007 v2 usam, com o limiar fixo como piso; conjunto de regras v14. Ainda não rodou na VM.
+- Laudo técnico exportável v1 (D-06, Sprint 6). Código pronto (T-114): por banco e período (24 h, 7 e 30 dias), com identificação, resumo para gestor por regras, cobertura e lacunas, disponibilidade, achados com evidência e versão da regra, capacidade e limitações. Página de impressão A4 no app (o navegador salva o PDF), acessível pelo painel do banco, e `GET .../instances/:id/report` auditado. Impressão conferida com 0, 1 e 100 achados e textos longos (Edge, HTML de teste). PDF no servidor depende da biblioteca, pendente do responsável. Aguardando VM.
 - E11-13 Health Score versionado com cobertura → ⛔ regra para dimensões ausentes (I-12).
 - E11-14 Correlação; E11-15 Feedback.
 

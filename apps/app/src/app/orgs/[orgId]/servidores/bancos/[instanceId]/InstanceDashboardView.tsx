@@ -111,7 +111,10 @@ export function InstanceDashboardView() {
         <div>
           <p className="eyebrow">
             <a href={`${base}/servidores`}>Servidores e agentes</a> ·{' '}
-            {ENGINE_LABELS[instance.engine]} · {instance.environment}
+            {ENGINE_LABELS[instance.engine]} · {instance.environment} ·{' '}
+            <a href={`${base}/servidores/bancos/${encodeURIComponent(instance.id)}/laudo`}>
+              Laudo técnico
+            </a>
           </p>
           <h1>{instance.name}</h1>
           <p className="muted">
