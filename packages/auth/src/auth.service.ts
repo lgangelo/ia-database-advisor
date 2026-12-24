@@ -699,8 +699,14 @@ export class AuthService {
     const user = rows[0];
     if (!user) throw unauthenticated();
     const memberships = await withTenant(this.deps.pool, { userId }, async ({ client }) => {
-      const res = await client.query<{ id: string; name: string; slug: string; role: string }>(
-        `SELECT o.id, o.name, o.slug, m.role
+      const res = await client.query<{
+        id: string;
+        name: string;
+        slug: string;
+        status: string;
+        role: string;
+      }>(
+        `SELECT o.id, o.name, o.slug, o.status, m.role
            FROM memberships m JOIN organizations o ON o.id = m.organization_id
           WHERE m.user_id = $1 AND m.status = 'active' AND o.status = 'active'
           ORDER BY o.name`,
@@ -711,7 +717,12 @@ export class AuthService {
     return {
       user: toUser(user),
       memberships: memberships.map((m) => ({
-        organization: { id: m.id, name: m.name, slug: m.slug },
+        organization: {
+          id: m.id,
+          name: m.name,
+          slug: m.slug,
+          status: m.status as MeResponse['memberships'][number]['organization']['status'],
+        },
         role: m.role as MeResponse['memberships'][number]['role'],
       })),
     };

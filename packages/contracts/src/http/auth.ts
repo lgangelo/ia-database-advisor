@@ -44,7 +44,13 @@ export const userSchema = z.object({
 export type User = z.infer<typeof userSchema>;
 
 export const membershipSummarySchema = z.object({
-  organization: z.object({ id: z.string().uuid(), name: z.string(), slug: z.string() }),
+  organization: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    slug: z.string(),
+    /** UI-02. Hoje o /me só lista organizações ativas; as encerradas vêm de /closed-orgs. */
+    status: z.enum(['active', 'suspended', 'closed']),
+  }),
   role: roleSchema,
 });
 

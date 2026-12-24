@@ -328,7 +328,7 @@ describe('me', () => {
     });
     const me = await auth.me(s.user.id);
     expect(me.memberships).toEqual([
-      { organization: { id: orgId, name: 'Acme', slug: 'acme' }, role: 'owner' },
+      { organization: { id: orgId, name: 'Acme', slug: 'acme', status: 'active' }, role: 'owner' },
     ]);
   });
 });

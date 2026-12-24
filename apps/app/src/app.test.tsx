@@ -233,7 +233,7 @@ describe('navegação do app', () => {
   const me = (roles: [string, Role][]): MeResponse => ({
     user: { id: 'u', name: 'Ana', email: 'ana@exemplo.test', emailVerified: true },
     memberships: roles.map(([id, role]) => ({
-      organization: { id, name: id, slug: id },
+      organization: { id, name: id, slug: id, status: 'active' },
       role,
     })),
   });

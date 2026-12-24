@@ -1,4 +1,4 @@
-import type { Role } from '@advisor/contracts';
+import type { Organization, Role } from '@advisor/contracts';
 
 export const ROLE_LABELS: Record<Role, string> = {
   owner: 'Proprietário',
@@ -19,3 +19,10 @@ export function assignableRoles(actor: Role): Role[] {
   if (actor === 'admin') return ['admin', 'member', 'viewer', 'billing'];
   return [];
 }
+
+/** UI-02: status da organização, nos cards e na lista de encerradas. */
+export const ORG_STATUS_LABELS: Record<Organization['status'], string> = {
+  active: 'Ativa',
+  suspended: 'Suspensa',
+  closed: 'Encerrada',
+};

@@ -4,13 +4,14 @@ import type {
   ClosedOrganization,
   ListClosedOrganizationsResponse,
   MeResponse,
+  Organization,
   OrganizationWithRole,
 } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/device';
-import { ROLE_LABELS } from '@/lib/roles';
+import { ORG_STATUS_LABELS, ROLE_LABELS } from '@/lib/roles';
 
 /** Lista de organizações do usuário, encerradas (para reabrir) e criação de uma nova. */
 export function Organizations() {
@@ -143,7 +144,10 @@ export function Organizations() {
                 // O papel de faturamento não lê a organização; o faturamento ainda não existe (D-01).
                 <div className="card-static">
                   <span className="card-title">{m.organization.name}</span>
-                  <span className="role-chip">{ROLE_LABELS[m.role]}</span>
+                  <span className="card-chips">
+                    <OrgStatus status={m.organization.status} />
+                    <span className="role-chip">{ROLE_LABELS[m.role]}</span>
+                  </span>
                   <span className="muted">Faturamento ainda não disponível.</span>
                 </div>
               ) : (
@@ -154,7 +158,10 @@ export function Organizations() {
                       →
                     </span>
                   </span>
-                  <span className="role-chip">{ROLE_LABELS[m.role]}</span>
+                  <span className="card-chips">
+                    <OrgStatus status={m.organization.status} />
+                    <span className="role-chip">{ROLE_LABELS[m.role]}</span>
+                  </span>
                 </a>
               )}
             </li>
@@ -175,6 +182,7 @@ export function Organizations() {
               <thead>
                 <tr>
                   <th scope="col">Organização</th>
+                  <th scope="col">Status</th>
                   <th scope="col">Encerrada em</th>
                   <th scope="col">Apagada em</th>
                   <th scope="col">Ações</th>
@@ -184,6 +192,9 @@ export function Organizations() {
                 {closed.map((c) => (
                   <tr key={c.organization.id}>
                     <td>{c.organization.name}</td>
+                    <td>
+                      <OrgStatus status="closed" />
+                    </td>
                     <td>{formatDateTime(c.closedAt)}</td>
                     <td>{formatDateTime(c.purgeAfter)}</td>
                     <td>
@@ -199,5 +210,14 @@ export function Organizations() {
         </section>
       )}
     </>
+  );
+}
+
+function OrgStatus({ status }: { status: Organization['status'] }) {
+  return (
+    <span className={`status-chip status-chip-${status}`}>
+      <span className="visually-hidden">Status: </span>
+      {ORG_STATUS_LABELS[status]}
+    </span>
   );
 }
