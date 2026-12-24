@@ -156,6 +156,13 @@ describe('isolamento entre organizações', () => {
     ['get', `/api/v1/orgs/${orgId}/dashboard`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/dashboard`],
+    // Gestão de bancos: editar e remover.
+    [
+      'patch',
+      `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`,
+      { name: 'Outro' },
+    ],
+    ['delete', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
   ];
 
   it('nenhum papel da org A acessa nada da org B (sempre 404)', async () => {
@@ -503,6 +510,110 @@ describe('dashboard por banco (E10-03)', () => {
     const ob = await http().get(`/api/v1/orgs/${orgB}/onboarding`).set(headers(ownerB)).expect(200);
     expect(ob.body.completed).toBe(true);
     expect(ob.body.current).toBeNull();
+  });
+});
+
+describe('gestão de bancos: editar e remover', () => {
+  async function seed(orgId: string, userId: string): Promise<string> {
+    const agentId = newId();
+    const instanceId = newId();
+    await withTenant(appPool, { orgId, userId }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
+         VALUES ($1, $2, $3, 'linux', $4, now())`,
+        [agentId, orgId, `Servidor ${agentId}`, userId],
+      );
+      await client.query(
+        `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+         VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
+        [instanceId, orgId, agentId, `Banco Gestão ${instanceId}`, userId],
+      );
+    });
+    return instanceId;
+  }
+  const audits = (orgId: string, action: string, target: string) =>
+    withTenant(appPool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<{ n: string }>(
+        'SELECT count(*) AS n FROM audit_logs WHERE action = $1 AND target_id = $2',
+        [action, target],
+      );
+      return Number(rows[0]!.n);
+    });
+
+  it('papéis: viewer e billing não editam nem removem; member, admin e owner editam', async () => {
+    const inst = await seed(orgA, ownerA.userId);
+    const path = `/api/v1/orgs/${orgA}/instances/${inst}`;
+    for (const s of [viewerA, billingA]) {
+      await http().patch(path).set(headers(s)).send({ name: 'Nome novo' }).expect(403);
+      await http().delete(path).set(headers(s)).expect(403);
+    }
+    for (const [i, s] of [memberA, adminA, ownerA].entries()) {
+      const r = await http()
+        .patch(path)
+        .set(headers(s))
+        .send({
+          name: `Banco editado ${i} ${inst}`,
+          environment: 'staging',
+          collectionIntervalSeconds: 60,
+        })
+        .expect(200);
+      expect(r.body).toMatchObject({ environment: 'staging', collectionIntervalSeconds: 60 });
+    }
+    expect(await audits(orgA, 'instance.updated', inst)).toBe(3);
+    // Sem CSRF: recusado.
+    await http().patch(path).set({ Cookie: ownerA.cookie }).send({ name: 'x y' }).expect(403);
+  });
+
+  it('engine muda antes da primeira coleta e fica travada depois (409)', async () => {
+    const inst = await seed(orgA, ownerA.userId);
+    const path = `/api/v1/orgs/${orgA}/instances/${inst}`;
+    await http().patch(path).set(headers(memberA)).send({ engine: 'sqlserver' }).expect(200);
+    await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+      client.query('UPDATE database_instances SET first_collection_at = now() WHERE id = $1', [
+        inst,
+      ]),
+    );
+    const r = await http()
+      .patch(path)
+      .set(headers(memberA))
+      .send({ engine: 'postgresql' })
+      .expect(409);
+    expect(r.body.code).toBe('INSTANCE_ENGINE_LOCKED');
+    // Nome e ambiente continuam editáveis.
+    await http().patch(path).set(headers(memberA)).send({ environment: 'other' }).expect(200);
+    await http().patch(path).set(headers(memberA)).send({}).expect(400);
+  });
+
+  it('remover: some da lista, do painel, do onboarding e da config; outra organização intacta', async () => {
+    const inst = await seed(orgA, ownerA.userId);
+    const instB = await seed(orgB, ownerB.userId);
+    // A não remove o banco de B pelo próprio caminho.
+    await http().delete(`/api/v1/orgs/${orgA}/instances/${instB}`).set(headers(ownerA)).expect(404);
+    await http().get(`/api/v1/orgs/${orgB}/instances/${instB}`).set(headers(ownerB)).expect(200);
+
+    await http().delete(`/api/v1/orgs/${orgA}/instances/${inst}`).set(headers(memberA)).expect(204);
+    expect(await audits(orgA, 'instance.removed', inst)).toBe(1);
+    await http().get(`/api/v1/orgs/${orgA}/instances/${inst}`).set(headers(ownerA)).expect(404);
+    await http()
+      .get(`/api/v1/orgs/${orgA}/instances/${inst}/dashboard`)
+      .set(headers(ownerA))
+      .expect(404);
+    await http().delete(`/api/v1/orgs/${orgA}/instances/${inst}`).set(headers(ownerA)).expect(404);
+    const has = (body: unknown) => JSON.stringify(body).includes(inst);
+    expect(
+      has((await http().get(`/api/v1/orgs/${orgA}/instances`).set(headers(ownerA))).body),
+    ).toBe(false);
+    expect(
+      has((await http().get(`/api/v1/orgs/${orgA}/onboarding`).set(headers(ownerA))).body),
+    ).toBe(false);
+    expect(
+      has((await http().get(`/api/v1/orgs/${orgA}/dashboard`).set(headers(ownerA))).body),
+    ).toBe(false);
+    // A linha continua lá (deleted_at), para auditoria e histórico; nada apagado.
+    const kept = await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+      client.query('SELECT deleted_at FROM database_instances WHERE id = $1', [inst]),
+    );
+    expect(kept.rows[0].deleted_at).not.toBeNull();
   });
 });
 

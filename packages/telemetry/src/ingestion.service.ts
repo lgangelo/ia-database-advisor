@@ -158,9 +158,20 @@ export class IngestionService {
         const instances = new Map<string, DatabaseInstance>(
           (await listInstancesOfAgent(client, agent.agentId)).map((i) => [i.id, i]),
         );
-        const unknown = [...new Set(batch.items.map((i) => i.instanceRef))].filter(
+        const missing = [...new Set(batch.items.map((i) => i.instanceRef))].filter(
           (ref) => !instances.has(ref),
         );
+        // Banco removido no app (deleted_at) deste mesmo agente: a telemetria dele é descartada
+        // sem derrubar o resto do lote (o agente só para de enviar depois de buscar a config).
+        const { rows: removedRows } = missing.length
+          ? await client.query<{ id: string }>(
+              `SELECT id FROM database_instances
+                WHERE agent_id = $1 AND deleted_at IS NOT NULL AND id = ANY($2::uuid[])`,
+              [agent.agentId, missing],
+            )
+          : { rows: [] };
+        const removed = new Set(removedRows.map((r) => r.id));
+        const unknown = missing.filter((ref) => !removed.has(ref));
         if (unknown.length) {
           throw invalid(
             ErrorCodes.TELEMETRY_UNKNOWN_INSTANCE,
@@ -168,8 +179,9 @@ export class IngestionService {
             unknown.map((ref) => ({ path: 'instanceRef', message: `banco desconhecido: ${ref}` })),
           );
         }
+        const kept = { ...batch, items: batch.items.filter((i) => !removed.has(i.instanceRef)) };
         const catalogErrors = validateBatchAgainstCatalog(
-          batch,
+          kept,
           (ref) => instances.get(ref)!.engine,
         );
         if (catalogErrors.length) {
@@ -192,7 +204,7 @@ export class IngestionService {
           );
           if (rows[0]?.status === 'stored') return { duplicate: true as const };
         }
-        return { duplicate: false as const, instances };
+        return { duplicate: false as const, instances, removed };
       },
     );
     if (prepared.duplicate) {
@@ -205,11 +217,23 @@ export class IngestionService {
       };
     }
 
+    // Itens de banco removido saem aqui e contam como descartados.
+    const liveItems = batch.items.filter((i) => !prepared.removed.has(i.instanceRef));
+    const removedSamples = batch.items
+      .filter((i) => prepared.removed.has(i.instanceRef))
+      .reduce((n, i) => n + i.metrics.length, 0);
+    if (removedSamples) {
+      this.deps.logger.info(
+        { orgId: agent.orgId, agentId: agent.agentId, removedSamples },
+        'telemetria de banco removido descartada',
+      );
+    }
+
     // Cardinalidade por banco (24 h) e montagem das séries com rótulos injetados.
     const day = new Date(now).toISOString().slice(0, 10);
     const maxSeries = await entitlements.limit(agent.orgId, 'telemetry.max_series_per_instance');
     const keysByInstance = new Map<string, string[]>();
-    for (const item of batch.items) {
+    for (const item of liveItems) {
       const keys = keysByInstance.get(item.instanceRef) ?? [];
       for (const m of item.metrics) keys.push(seriesKey(m.name, m.labels));
       keysByInstance.set(item.instanceRef, keys);
@@ -229,10 +253,10 @@ export class IngestionService {
     }
 
     const series: VmSeries[] = [];
-    let dropped = 0;
+    let dropped = removedSamples;
     // Coleta válida (E08-01): db_up = 1 gravado. Menor e maior instante por banco neste lote.
     const valid = new Map<string, { first: number; last: number }>();
-    for (const item of batch.items) {
+    for (const item of liveItems) {
       const instance = prepared.instances.get(item.instanceRef)!;
       const allowed = admitted.get(item.instanceRef);
       const ts = Date.parse(item.collectedAt);
@@ -266,15 +290,15 @@ export class IngestionService {
         }
       }
     }
-    if (dropped) {
+    if (dropped > removedSamples) {
       this.deps.logger.warn(
-        { orgId: agent.orgId, agentId: agent.agentId, dropped },
+        { orgId: agent.orgId, agentId: agent.agentId, dropped: dropped - removedSamples },
         'amostras descartadas por limite de séries por banco',
       );
     }
 
     try {
-      await this.deps.writer.write(series);
+      if (series.length) await this.deps.writer.write(series);
     } catch (err) {
       this.deps.logger.error(
         {

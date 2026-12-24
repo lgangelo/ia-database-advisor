@@ -1820,3 +1820,9 @@ button.text-link:hover:not(:disabled) {
   flex: 1;
   min-width: 0;
 }
+td.actions {
+  white-space: nowrap;
+}
+td.actions > * + * {
+  margin-left: 0.5rem;
+}

@@ -1,7 +1,27 @@
-import { type InstanceDashboardQuery, instanceDashboardQuerySchema } from '@advisor/contracts';
+import {
+  type InstanceDashboardQuery,
+  instanceDashboardQuerySchema,
+  type UpdateInstanceRequest,
+  updateInstanceRequestSchema,
+} from '@advisor/contracts';
 import type { InstancesService } from '@advisor/instances';
 import type { InstanceDashboardService } from '@advisor/telemetry';
-import { Controller, Get, Inject, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Patch,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { requestMeta } from '../auth/auth.controller';
+import { type AuthContext, CurrentAuth } from '../auth/guards';
 import { RateLimit } from '../http/rate-limit';
 import { ZodPipe } from '../http/zod.pipe';
 import { Can, CurrentTenant, type TenantContextHttp, TenantGuard } from '../orgs/tenant.guard';
@@ -30,6 +50,41 @@ export class InstancesController {
   @Can('org.read')
   get(@CurrentTenant() t: TenantContextHttp, @Param('instanceId') instanceId: string) {
     return this.instances.get(t.orgId, instanceId);
+  }
+
+  /** Edita nome, ambiente, intervalo e (antes da primeira coleta) a engine. Auditado. */
+  @Patch(':instanceId')
+  @Can('instances.manage')
+  update(
+    @CurrentAuth() auth: AuthContext,
+    @CurrentTenant() t: TenantContextHttp,
+    @Param('instanceId') instanceId: string,
+    @Body(new ZodPipe(updateInstanceRequestSchema)) body: UpdateInstanceRequest,
+    @Req() req: Request,
+  ) {
+    return this.instances.update(
+      { orgId: t.orgId, userId: auth.userId },
+      instanceId,
+      body,
+      requestMeta(req),
+    );
+  }
+
+  /** Remove (deleted_at) e audita; séries já gravadas no VictoriaMetrics ficam. */
+  @Delete(':instanceId')
+  @HttpCode(204)
+  @Can('instances.manage')
+  async remove(
+    @CurrentAuth() auth: AuthContext,
+    @CurrentTenant() t: TenantContextHttp,
+    @Param('instanceId') instanceId: string,
+    @Req() req: Request,
+  ) {
+    await this.instances.remove(
+      { orgId: t.orgId, userId: auth.userId },
+      instanceId,
+      requestMeta(req),
+    );
   }
 
   /** Cada abertura lê até 24 h de amostras cruas: limite por IP contra recarga em laço. */

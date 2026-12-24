@@ -23,7 +23,7 @@ const INSTANCE = '0193f6a0-1111-7222-8333-444455556666';
 const OTHER_INSTANCE = '0193f6a0-1111-7222-8333-999999999999';
 
 /** Pool falso: só os comandos que a ingestão usa. Guarda os recibos como o PostgreSQL guardaria. */
-function fakePool() {
+function fakePool(removed: readonly string[] = []) {
   const receipts = new Map<string, string>();
   const sql: string[] = [];
   const calls: { text: string; params: unknown[] }[] = [];
@@ -31,6 +31,10 @@ function fakePool() {
     query: async (text: string, params: unknown[] = []) => {
       sql.push(text);
       calls.push({ text, params });
+      if (/deleted_at IS NOT NULL AND id = ANY/.test(text)) {
+        const asked = params[1] as string[];
+        return { rows: removed.filter((id) => asked.includes(id)).map((id) => ({ id })) };
+      }
       if (/FROM database_instances/.test(text)) {
         return {
           rows: [
@@ -65,8 +69,8 @@ function fakePool() {
   return { pool: { connect: async () => client } as unknown as pg.Pool, sql, calls, receipts };
 }
 
-function setup(policy?: string) {
-  const { pool, receipts, calls } = fakePool();
+function setup(policy?: string, removed: readonly string[] = []) {
+  const { pool, receipts, calls } = fakePool(removed);
   const writer = new MemoryMetricsWriter();
   const clock = new FixedClock('2026-12-20T14:01:00Z');
   const service = new IngestionService({
@@ -182,6 +186,30 @@ describe('ingestão de telemetria (E09-06)', () => {
       ),
     ).rejects.toMatchObject({ code: 'TELEMETRY_STORAGE_UNAVAILABLE' });
     expect(calls.some((c) => /UPDATE database_instances/.test(c.text))).toBe(false);
+  });
+
+  it('banco removido no app: telemetria dele descartada, o resto do lote é gravado', async () => {
+    const { service, writer } = setup(undefined, [OTHER_INSTANCE]);
+    const removedItem = {
+      ...batch().items[0]!,
+      instanceRef: OTHER_INSTANCE,
+      metrics: [{ name: 'db_up', type: 'gauge', value: 1, unit: 'bool', labels: {} }],
+    };
+    const res = await service.ingest(agent, batch({ items: [...batch().items, removedItem] }));
+    expect(res).toMatchObject({ duplicate: false, samples: 2, droppedSamples: 1 });
+    expect(writer.written.every((w) => w.metric.instance_id === INSTANCE)).toBe(true);
+
+    // Só ele no lote: aceito (202), nada gravado; banco que nunca foi do agente segue 422.
+    const only = setup(undefined, [OTHER_INSTANCE]);
+    const r2 = await only.service.ingest(agent, batch({ items: [removedItem] }));
+    expect(r2).toMatchObject({ samples: 0, droppedSamples: 1 });
+    expect(only.writer.written).toHaveLength(0);
+    expect(only.calls.some((c) => /UPDATE database_instances/.test(c.text))).toBe(false);
+    await expect(
+      setup().service.ingest(agent, batch({ items: [removedItem] })),
+    ).rejects.toMatchObject({
+      code: 'TELEMETRY_UNKNOWN_INSTANCE',
+    });
   });
 
   it('idempotência: o mesmo batchId não é gravado duas vezes', async () => {

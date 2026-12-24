@@ -135,6 +135,7 @@ Sprint 1 acima. Sprint 2:
 - E08-03 Geração de enrollment token pela UI → reutiliza endpoint de agentes.
 - E08-04 Status ao vivo (agente, conexão, erros de permissão, última coleta). Código pronto (T-106), Aguardando VM.
 - E08-05 Retomada de fluxo interrompido. Código pronto (T-106), Aguardando VM.
+- Gestão de bancos na interface (adicionar a qualquer momento, editar, remover). Código pronto (T-111), Aguardando VM. Pendências: mover banco entre agentes, expurgo de séries de banco removido.
 
 ### Épico 09 — Agent Gateway e agente Go
 - E09-01 Schemas JSON do agente + geração TS/Go + fixtures compartilhadas.

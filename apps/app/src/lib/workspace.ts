@@ -85,6 +85,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'agent.enrollment_reused': 'Tentativa de reusar comando de instalação',
   'agent.revoked': 'Agente revogado',
   'instance.created': 'Banco cadastrado',
+  'instance.updated': 'Banco alterado',
+  'instance.removed': 'Banco removido',
   'finding.status_changed': 'Situação de achado alterada',
 };
 

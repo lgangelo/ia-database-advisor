@@ -86,6 +86,22 @@ export const createInstanceRequestSchema = z.object({
 });
 export type CreateInstanceRequest = z.infer<typeof createInstanceRequestSchema>;
 
+/**
+ * Edição de banco. A engine só muda enquanto não houve coleta válida (409 INSTANCE_ENGINE_LOCKED
+ * depois); o agente não muda (as credenciais do banco ficam só no servidor do agente).
+ */
+export const updateInstanceRequestSchema = z
+  .object({
+    name: z.string().trim().min(2, 'mínimo de 2 caracteres').max(120).optional(),
+    engine: databaseEngineSchema.optional(),
+    environment: instanceEnvironmentSchema.optional(),
+    /** null = volta ao padrão da organização. */
+    collectionIntervalSeconds: z.number().int().min(15).max(3600).nullable().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, { message: 'nada para alterar' });
+export type UpdateInstanceRequest = z.infer<typeof updateInstanceRequestSchema>;
+
 export const databaseInstanceSchema = z.object({
   id: z.uuid(),
   agentId: z.uuid(),

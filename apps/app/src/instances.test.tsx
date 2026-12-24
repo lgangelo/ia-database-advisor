@@ -1,6 +1,7 @@
-import type { DatabaseInstance } from '@advisor/contracts';
+import type { AgentSummary, DatabaseInstance, InstanceLiveStatus } from '@advisor/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { Databases } from '@/app/orgs/[orgId]/servidores/Databases';
 import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
 
 const inst: DatabaseInstance = {
@@ -60,5 +61,70 @@ describe('passos de permissão do banco', () => {
     expect(html).toContain('AdvisorAgent\\advisor-agent.exe');
     expect(html).toContain('Restart-Service AdvisorAgent');
     expect(html).toContain('PowerShell como administrador');
+  });
+});
+
+describe('bancos monitorados em Servidores', () => {
+  const live = (over: Partial<InstanceLiveStatus> = {}): InstanceLiveStatus => ({
+    instance: inst,
+    agentName: 'Servidor 1',
+    agentStatus: 'online',
+    firstCollectionAt: null,
+    lastCollectionAt: null,
+    connection: { state: 'unknown', error: null },
+    permissionErrors: [],
+    partialCoverage: [],
+    collectors: { ok: 0, error: 0, disabled: 0, starting: 0 },
+    ...over,
+  });
+  const agent = {
+    id: inst.agentId,
+    name: 'Servidor 1',
+    os: 'linux',
+    status: 'online',
+  } as AgentSummary;
+  const render = (l: InstanceLiveStatus[], manage = true, agents = [agent]) =>
+    renderToStaticMarkup(
+      <Databases
+        base="/orgs/o1"
+        agents={agents}
+        live={l}
+        manage={manage}
+        onChanged={() => undefined}
+      />,
+    );
+
+  it('quem gerencia: "Adicionar banco", editar, remover e passos para banco sem coleta', () => {
+    const html = render([live()]);
+    expect(html).toContain('Adicionar banco');
+    expect(html).toContain('Editar');
+    expect(html).toContain('Remover');
+    expect(html).toContain('Ver passos de permissão');
+  });
+
+  it('banco com coleta: sem passos; leitor (viewer) não vê ações', () => {
+    const html = render(
+      [
+        live({
+          firstCollectionAt: '2026-12-24T10:00:00Z',
+          lastCollectionAt: '2026-12-24T10:00:00Z',
+        }),
+      ],
+      false,
+    );
+    expect(html).not.toContain('Ver passos de permissão');
+    expect(html).not.toContain('Adicionar banco');
+    expect(html).not.toContain('Remover');
+  });
+
+  it('agente revogado: só oferece remover; sem agente ativo, sem "Adicionar banco"', () => {
+    const html = render([live({ agentStatus: 'revoked' })], true, [
+      { ...agent, status: 'revoked' },
+    ]);
+    expect(html).toContain('Agente revogado');
+    expect(html).toContain('Remover');
+    expect(html).not.toContain('>Editar<');
+    expect(html).not.toContain('Ver passos de permissão');
+    expect(html).not.toContain('Adicionar banco');
   });
 });

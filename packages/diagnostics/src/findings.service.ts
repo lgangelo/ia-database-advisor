@@ -57,7 +57,11 @@ const SELECT = `SELECT f.id, f.instance_id, d.name AS instance_name, d.engine, f
        f.status_changed_at
   FROM findings f
   JOIN database_instances d ON d.id = f.instance_id AND d.organization_id = f.organization_id
- WHERE f.organization_id = $1`;
+ WHERE f.organization_id = $1 AND d.deleted_at IS NULL`;
+/** Banco removido (deleted_at) some de listas e contagens; os achados ficam guardados. */
+const NOT_REMOVED = `NOT EXISTS (SELECT 1 FROM database_instances r
+  WHERE r.id = findings.instance_id AND r.organization_id = findings.organization_id
+    AND r.deleted_at IS NOT NULL)`;
 // Defesa em profundidade: toda consulta filtra organization_id ($1) explicitamente, além do RLS.
 
 /** Gravidade primeiro, depois o mais recente. */
@@ -116,7 +120,7 @@ export class FindingsService {
     orgId: string,
     q: ListFindingsQuery,
   ): Promise<{ items: FindingSummary[]; total: number }> {
-    const where: string[] = ['f.organization_id = $1'];
+    const where: string[] = ['f.organization_id = $1', NOT_REMOVED.replaceAll('findings.', 'f.')];
     const params: unknown[] = [orgId];
     if (q.state === 'open') where.push(`f.status <> 'RESOLVED'`);
     if (q.state === 'resolved') where.push(`f.status = 'RESOLVED'`);
@@ -195,7 +199,8 @@ export class FindingsService {
         n: string;
       }>(
         `SELECT instance_id, severity, count(*) AS n FROM findings
-          WHERE organization_id = $1 AND status <> 'RESOLVED' GROUP BY instance_id, severity`,
+          WHERE organization_id = $1 AND status <> 'RESOLVED' AND ${NOT_REMOVED}
+          GROUP BY instance_id, severity`,
         [orgId],
       );
       const out = new Map<string, InstanceFindingsCounts>();
@@ -213,11 +218,12 @@ export class FindingsService {
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<{ severity: FindingSeverity; n: string }>(
         `SELECT severity, count(*) AS n FROM findings
-          WHERE organization_id = $1 AND status <> 'RESOLVED' GROUP BY severity`,
+          WHERE organization_id = $1 AND status <> 'RESOLVED' AND ${NOT_REMOVED}
+          GROUP BY severity`,
         [orgId],
       );
       const { rows: last } = await client.query<{ at: Date | null }>(
-        'SELECT max(last_seen_at) AS at FROM findings WHERE organization_id = $1',
+        `SELECT max(last_seen_at) AS at FROM findings WHERE organization_id = $1 AND ${NOT_REMOVED}`,
         [orgId],
       );
       const bySeverity: FindingsCounts['bySeverity'] = {

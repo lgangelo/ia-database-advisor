@@ -62,6 +62,8 @@ export const ErrorCodes = {
   AGENT_REPLAY: 'AGENT_REPLAY',
   /** Já existe banco com este nome na organização. */
   INSTANCE_NAME_TAKEN: 'INSTANCE_NAME_TAKEN',
+  /** Engine só muda antes da primeira coleta válida (as séries já gravadas são da engine antiga). */
+  INSTANCE_ENGINE_LOCKED: 'INSTANCE_ENGINE_LOCKED',
   /** Lote fora do contrato ou do catálogo de métricas; reenviar igual não adianta. */
   TELEMETRY_INVALID: 'TELEMETRY_INVALID',
   /** O lote cita um banco que não pertence a este agente. */

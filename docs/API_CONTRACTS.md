@@ -100,6 +100,8 @@ Schemas em `packages/contracts/src/http/dashboard.ts`. Ver: `org.read` (owner, a
 |---|---|---|
 | `GET /orgs/:orgId/instances` | org.read | `{ items: DatabaseInstance[] }`, ordenados por nome |
 | `GET /orgs/:orgId/instances/:instanceId` | org.read | `DatabaseInstance` |
+| `PATCH /orgs/:orgId/instances/:instanceId` | instances.manage + CSRF | `{ name?, engine?, environment?, collectionIntervalSeconds?: number\|null }` (ao menos um campo) → `200 DatabaseInstance`; auditado (`instance.updated`, antes e depois). Engine depois da primeira coleta → `409 INSTANCE_ENGINE_LOCKED`; nome repetido → `409 INSTANCE_NAME_TAKEN`; removido ou de outra organização → `404` (T-111) |
+| `DELETE /orgs/:orgId/instances/:instanceId` | instances.manage + CSRF | `204`; marca `deleted_at` e audita (`instance.removed`). Some de listas, painéis, onboarding, config remota, avaliação e achados; séries históricas mantidas (T-111) |
 | `GET /orgs/:orgId/instances/:instanceId/dashboard` | org.read; 60 req/min por IP | query `range` = `15m`, `1h` (padrão), `6h` ou `24h` (outro valor → `400 VALIDATION_FAILED`) → `InstanceDashboard`: 60 intervalos (`range.stepMs`), `hasData`, disponibilidade, números com tendência (`current`, `first`, `null` sem amostra), séries de sessões e conexões (`[ms, valor\|null][]`), waits (mapa de calor em ms/s e top 5), maiores bancos, coletores e cobertura do catálogo. VictoriaMetrics fora → `503 METRICS_UNAVAILABLE` |
 
 ### 1.2.3 Onboarding e painel global (E08, E10-04)
@@ -163,7 +165,7 @@ Schemas em `packages/contracts/src/http/onboarding.ts` e `dashboard.ts`. Ver: `o
 | `POST /agent/v1/collection-status` | resultado de coleta por coletor (**Sprint 4–5**, ainda não existe) |
 | `POST /agent/v1/events` | eventos discretos, já redigidos (**Sprint 4–5**, ainda não existe) |
 
-Respostas relevantes: `202` aceito — inclusive lote já gravado (`duplicate: true`, T-36; não há `409`); `413 PAYLOAD_TOO_LARGE` corpo/lote grande demais; `422 TELEMETRY_INVALID` (fora do contrato, do catálogo ou da janela de horário) e `422 TELEMETRY_UNKNOWN_INSTANCE` (banco que não é do agente) — não reenviar igual; heartbeat e enroll fora do contrato → `422 VALIDATION_FAILED`; `429`/`503 TELEMETRY_STORAGE_UNAVAILABLE` — reenviar com backoff + jitter; `401 AGENT_UNAUTHENTICATED` / `AGENT_CLOCK_SKEW` / `AGENT_REPLAY` — corrigir relógio ou assinatura; `401 AGENT_REVOKED` — parar e reportar localmente.
+Respostas relevantes: `202` aceito — inclusive lote já gravado (`duplicate: true`, T-36; não há `409`); `413 PAYLOAD_TOO_LARGE` corpo/lote grande demais; `422 TELEMETRY_INVALID` (fora do contrato, do catálogo ou da janela de horário) e `422 TELEMETRY_UNKNOWN_INSTANCE` (banco que não é do agente; banco do agente removido no app não recusa o lote: os itens dele são descartados e contados em `droppedSamples`, T-111) — não reenviar igual; heartbeat e enroll fora do contrato → `422 VALIDATION_FAILED`; `429`/`503 TELEMETRY_STORAGE_UNAVAILABLE` — reenviar com backoff + jitter; `401 AGENT_UNAUTHENTICATED` / `AGENT_CLOCK_SKEW` / `AGENT_REPLAY` — corrigir relógio ou assinatura; `401 AGENT_REVOKED` — parar e reportar localmente.
 
 ### 2.3 Telemetria (`schemaVersion: 1`)
 

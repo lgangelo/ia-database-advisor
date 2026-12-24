@@ -5,6 +5,7 @@ import {
   type DatabaseInstance,
   ErrorCodes,
   type InstanceEnvironment,
+  type UpdateInstanceRequest,
 } from '@advisor/contracts';
 import { AppError, isUuid, newId } from '@advisor/core';
 import { withTenant } from '@advisor/database';
@@ -53,6 +54,9 @@ export async function listInstancesOfAgent(
   );
   return rows.map(toInstance);
 }
+
+const instanceNotFound = () =>
+  new AppError('not_found', ErrorCodes.NOT_FOUND, 'Banco não encontrado.');
 
 export interface InstancesServiceDeps {
   pool: pg.Pool;
@@ -132,6 +136,111 @@ export class InstancesService {
     });
   }
 
+  /**
+   * Edita nome, ambiente, intervalo e, só antes da primeira coleta válida, a engine. Banco de outra
+   * organização ou removido → 404. Auditado com os campos alterados (antes e depois).
+   */
+  async update(
+    actor: InstanceActor,
+    instanceId: string,
+    input: UpdateInstanceRequest,
+    meta: { requestId?: string; ip?: string } = {},
+  ): Promise<DatabaseInstance> {
+    if (!isUuid(instanceId)) throw instanceNotFound();
+    return withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
+      const { rows: cur } = await client.query<InstanceRow & { first_collection_at: Date | null }>(
+        `SELECT ${COLUMNS}, first_collection_at FROM database_instances
+          WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+        [instanceId],
+      );
+      const before = cur[0];
+      if (!before) throw instanceNotFound();
+      if (input.engine && input.engine !== before.engine && before.first_collection_at) {
+        throw new AppError(
+          'conflict',
+          ErrorCodes.INSTANCE_ENGINE_LOCKED,
+          'A engine não muda depois da primeira coleta: remova o banco e cadastre de novo.',
+        );
+      }
+      const next = {
+        name: input.name ?? before.name,
+        engine: input.engine ?? before.engine,
+        environment: input.environment ?? before.environment,
+        collection_interval_seconds:
+          input.collectionIntervalSeconds === undefined
+            ? before.collection_interval_seconds
+            : input.collectionIntervalSeconds,
+      };
+      const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
+        (k) => next[k] !== before[k],
+      );
+      if (!changed.length) return toInstance(before);
+      try {
+        const { rows } = await client.query<InstanceRow>(
+          `UPDATE database_instances
+              SET name = $2, engine = $3, environment = $4, collection_interval_seconds = $5,
+                  updated_at = now()
+            WHERE id = $1 AND deleted_at IS NULL RETURNING ${COLUMNS}`,
+          [instanceId, next.name, next.engine, next.environment, next.collection_interval_seconds],
+        );
+        await recordAudit(client, {
+          organizationId: actor.orgId,
+          actorType: 'user',
+          actorId: actor.userId,
+          action: 'instance.updated',
+          targetType: 'database_instance',
+          targetId: instanceId,
+          requestId: meta.requestId ?? null,
+          ip: meta.ip ?? null,
+          metadata: Object.fromEntries(changed.map((k) => [k, { from: before[k], to: next[k] }])),
+        });
+        return toInstance(rows[0]!);
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505') {
+          throw new AppError(
+            'conflict',
+            ErrorCodes.INSTANCE_NAME_TAKEN,
+            'Já existe um banco com este nome na organização.',
+          );
+        }
+        throw err;
+      }
+    });
+  }
+
+  /**
+   * Remove o banco (deleted_at): some dos painéis, da config remota, da avaliação de regras e do
+   * onboarding; a ingestão passa a descartar a telemetria dele. Séries já gravadas no
+   * VictoriaMetrics ficam (retenção). Idempotente só no sentido de 404 na segunda vez.
+   */
+  async remove(
+    actor: InstanceActor,
+    instanceId: string,
+    meta: { requestId?: string; ip?: string } = {},
+  ): Promise<void> {
+    if (!isUuid(instanceId)) throw instanceNotFound();
+    await withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
+      const { rows } = await client.query<{ name: string; engine: string; agent_id: string }>(
+        `UPDATE database_instances SET deleted_at = now(), updated_at = now()
+          WHERE id = $1 AND deleted_at IS NULL RETURNING name, engine, agent_id`,
+        [instanceId],
+      );
+      const row = rows[0];
+      if (!row) throw instanceNotFound();
+      await recordAudit(client, {
+        organizationId: actor.orgId,
+        actorType: 'user',
+        actorId: actor.userId,
+        action: 'instance.removed',
+        targetType: 'database_instance',
+        targetId: instanceId,
+        requestId: meta.requestId ?? null,
+        ip: meta.ip ?? null,
+        metadata: { name: row.name, engine: row.engine, agentId: row.agent_id },
+      });
+    });
+  }
+
   /** Todos os bancos da organização (RLS), para a navegação até o dashboard (E10-03). */
   async listForOrg(orgId: string): Promise<DatabaseInstance[]> {
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
@@ -145,7 +254,7 @@ export class InstancesService {
 
   /** Um banco da organização; de outra organização (RLS) ou inexistente → 404. */
   async get(orgId: string, instanceId: string): Promise<DatabaseInstance> {
-    const notFound = () => new AppError('not_found', ErrorCodes.NOT_FOUND, 'Banco não encontrado.');
+    const notFound = instanceNotFound;
     if (!isUuid(instanceId)) throw notFound();
     const found = await withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<InstanceRow>(

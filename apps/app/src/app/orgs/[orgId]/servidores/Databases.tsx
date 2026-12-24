@@ -1,15 +1,18 @@
 'use client';
 
 import {
+  AGENT_BINARY,
   type AgentSummary,
   type DatabaseInstance,
   type InstanceLiveStatus,
   supportedEngine,
 } from '@advisor/contracts';
-import { useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
+import { Field, Notice } from '@/components/ui';
+import { api, ApiError, errorMessage } from '@/lib/api';
 import { AGENT_STATUS_LABELS, timeAgo } from '@/lib/agents';
-import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
+import { ENGINE_OPTIONS, ENVIRONMENT_LABELS } from '@/lib/onboarding';
 
 /**
  * Bancos monitorados (gestão na interface): adicionar a qualquer momento, em qualquer agente não
@@ -26,6 +29,26 @@ export function Databases(props: {
   const { base, agents, live, manage } = props;
   const [adding, setAdding] = useState(false);
   const [openSteps, setOpenSteps] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove(s: InstanceLiveStatus) {
+    const ok = window.confirm(
+      `Remover o banco "${s.instance.name}"? Ele some dos painéis e o agente para de coletá-lo na próxima atualização da configuração. Os dados já coletados não são apagados.`,
+    );
+    if (!ok) return;
+    setError(null);
+    try {
+      await api.delete(`${base}/instances/${encodeURIComponent(s.instance.id)}`);
+      setNotice(
+        `Banco "${s.instance.name}" removido. No servidor do agente, apague também a credencial local: ${AGENT_BINARY[osOf(s.instance)]} db remove -instance-ref ${s.instance.id}`,
+      );
+      props.onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
   const active = agents.filter((a) => a.status !== 'revoked');
   const osOf = (i: DatabaseInstance) => agents.find((a) => a.id === i.agentId)?.os ?? 'linux';
 
@@ -61,6 +84,8 @@ export function Databases(props: {
           />
         </div>
       )}
+      {notice && <Notice>{notice}</Notice>}
+      {error && <Notice kind="error">{error}</Notice>}
       <section className="panel panel-flush" aria-labelledby="bancos-titulo">
         {live === null ? (
           <p className="loading">Carregando os bancos…</p>
@@ -83,6 +108,7 @@ export function Databases(props: {
                   <th scope="col">Ambiente</th>
                   <th scope="col">Servidor</th>
                   <th scope="col">Coleta</th>
+                  {manage && <th scope="col">Ações</th>}
                 </tr>
               </thead>
               <tbody>
@@ -97,6 +123,15 @@ export function Databases(props: {
                       open={open}
                       onToggle={() => setOpenSteps(open ? null : i.id)}
                       os={osOf(i)}
+                      manage={manage}
+                      editing={editing === i.id}
+                      onEdit={() => setEditing(editing === i.id ? null : i.id)}
+                      onSaved={() => {
+                        setEditing(null);
+                        setNotice(`Banco "${i.name}" alterado.`);
+                        props.onChanged();
+                      }}
+                      onRemove={() => void remove(s)}
                     />
                   );
                 })}
@@ -115,10 +150,16 @@ function DatabaseRow(props: {
   open: boolean;
   onToggle: () => void;
   os: 'linux' | 'windows';
+  manage: boolean;
+  editing: boolean;
+  onEdit: () => void;
+  onSaved: () => void;
+  onRemove: () => void;
 }) {
   const { s, base, open } = props;
   const i = s.instance;
   const pending = !s.firstCollectionAt && s.agentStatus !== 'revoked';
+  const cols = props.manage ? 6 : 5;
   return (
     <>
       <tr>
@@ -159,14 +200,135 @@ function DatabaseRow(props: {
             </>
           )}
         </td>
+        {props.manage && (
+          <td className="actions">
+            {s.agentStatus === 'revoked' ? (
+              <span className="muted">Agente revogado: este banco não é mais coletado.</span>
+            ) : (
+              <button
+                type="button"
+                className="secondary"
+                aria-expanded={props.editing}
+                onClick={props.onEdit}
+              >
+                {props.editing ? 'Cancelar' : 'Editar'}
+              </button>
+            )}
+            <button type="button" className="danger" onClick={props.onRemove}>
+              Remover
+            </button>
+          </td>
+        )}
       </tr>
+      {props.manage && props.editing && (
+        <tr>
+          <td colSpan={cols}>
+            <EditForm s={s} base={base} onSaved={props.onSaved} />
+          </td>
+        </tr>
+      )}
       {pending && open && (
         <tr id={`passos-${i.id}`}>
-          <td colSpan={5}>
+          <td colSpan={cols}>
             <GrantSteps instance={i} os={props.os} />
           </td>
         </tr>
       )}
     </>
+  );
+}
+
+/** Edição: nome, ambiente e intervalo; engine só antes da primeira coleta válida. */
+function EditForm(props: { s: InstanceLiveStatus; base: string; onSaved: () => void }) {
+  const i = props.s.instance;
+  const engineLocked = props.s.firstCollectionAt !== null;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const apiErr = error instanceof ApiError ? error : undefined;
+  const id = (n: string) => `${n}-${i.id}`;
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const interval = String(f.get('interval') ?? '').trim();
+    const body: Record<string, unknown> = {
+      name: String(f.get('name') ?? ''),
+      environment: String(f.get('environment')),
+      collectionIntervalSeconds: interval === '' ? null : Number(interval),
+    };
+    if (!engineLocked) body.engine = String(f.get('engine'));
+    setBusy(true);
+    setError(null);
+    try {
+      await api.patch(`${props.base}/instances/${encodeURIComponent(i.id)}`, body);
+      props.onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error(String(err)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={(e) => void submit(e)}
+      className="row"
+      noValidate
+      aria-label={`Editar ${i.name}`}
+    >
+      <Field
+        label="Nome"
+        name="name"
+        id={id('nome')}
+        required
+        defaultValue={i.name}
+        error={apiErr?.fieldError('name')}
+      />
+      <div className="field">
+        <label htmlFor={id('engine')}>Engine</label>
+        <select id={id('engine')} name="engine" defaultValue={i.engine} disabled={engineLocked}>
+          {ENGINE_OPTIONS.map((o) => (
+            <option key={o.engine} value={o.engine} disabled={o.disabled && o.engine !== i.engine}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        {engineLocked && (
+          <span className="muted">
+            Já houve coleta: para trocar a engine, remova e cadastre de novo.
+          </span>
+        )}
+      </div>
+      <div className="field">
+        <label htmlFor={id('ambiente')}>Ambiente</label>
+        <select id={id('ambiente')} name="environment" defaultValue={i.environment}>
+          {(Object.keys(ENVIRONMENT_LABELS) as (keyof typeof ENVIRONMENT_LABELS)[]).map((k) => (
+            <option key={k} value={k}>
+              {ENVIRONMENT_LABELS[k]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Field
+        label="Intervalo de coleta (s)"
+        name="interval"
+        id={id('intervalo')}
+        type="number"
+        min={15}
+        max={3600}
+        placeholder="padrão da organização"
+        defaultValue={i.collectionIntervalSeconds ?? ''}
+        hint="15 a 3600; vazio = padrão. O plano pode impor um mínimo."
+        error={apiErr?.fieldError('collectionIntervalSeconds')}
+      />
+      <div className="field">
+        <button type="submit" disabled={busy}>
+          Salvar
+        </button>
+      </div>
+      {error && !apiErr?.fieldError('name') && !apiErr?.fieldError('collectionIntervalSeconds') && (
+        <Notice kind="error">{errorMessage(error)}</Notice>
+      )}
+    </form>
   );
 }
