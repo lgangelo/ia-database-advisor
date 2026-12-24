@@ -916,7 +916,9 @@ go_agent_setup() { # go_agent_setup <rótulo>: usuário verificado, organizaçã
   [[ -n "$GA_ORG" ]] || { echo "falha ao criar organização"; return 1; }
   GA_AGENT="$("${w[@]}" -X POST "$GA_BASE/orgs/$GA_ORG/agents" -d "{\"name\":\"Servidor VM ($label)\",\"os\":\"linux\"}" | json id)"
   [[ -n "$GA_AGENT" ]] || { echo "falha no pré-cadastro do agente"; return 1; }
-  GA_TOKEN="$("${w[@]}" -X POST "$GA_BASE/orgs/$GA_ORG/agents/$GA_AGENT/enrollments" | json enrollmentToken)"
+  # Resposta inteira em GA_ENROLL: o passo do comando do app confere installCommands e installer.
+  GA_ENROLL="$("${w[@]}" -X POST "$GA_BASE/orgs/$GA_ORG/agents/$GA_AGENT/enrollments")"
+  GA_TOKEN="$(printf '%s' "$GA_ENROLL" | json enrollmentToken)"
   [[ "$GA_TOKEN" == aet_* ]] || { echo "token de enrollment não gerado"; return 1; }
   GA_INST="$("${w[@]}" -X POST "$GA_BASE/orgs/$GA_ORG/agents/$GA_AGENT/instances" \
     -d '{"name":"Banco VM Go","engine":"postgresql","environment":"staging","collectionIntervalSeconds":15}' | json id)"
@@ -1002,6 +1004,85 @@ agent_go_e2e() {
   # último heartbeat aceito, então ele ainda aparece online.
   go_agent_online || return 1
   echo "agente Go online no app"
+}
+agent_install_app_command() {
+  # O comando de instalação que o app gera, no Linux, com uma release ASSINADA só Linux
+  # (ADVISOR_RELEASE_TARGETS=linux): chave OpenPGP descartável gerada no contêiner (nunca a de
+  # release), build → sign-release.sh (required) → layout sem --dev → publicação em ensaio. A api
+  # do compose passa a servir o install.sh desse layout (AGENT_INSTALLER_HOST_DIR, só leitura,
+  # AVAILABLE=true, TARGETS=linux); o app gera o comando, e ele roda num Rocky Linux 10 contra a
+  # mesma URL, como root e com o download local (file://, no lugar do GitHub Releases) e
+  # --no-start (sem systemd no contêiner). No fim a api volta à configuração do .env.
+  local rel rc=0; rel="$(mktemp -d)"; mkdir -p "$rel/dist" "$rel/out"; chmod 0755 "$rel" "$rel/out"
+  git archive --format=tar HEAD agent scripts/signing scripts/release | docker run --rm -i -v "$rel/dist:/dist" -v "$rel/out:/out" \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local -e VERSION=0.0.0-vm -e ADVISOR_RELEASE_TARGETS=linux \
+    -e ADVISOR_RELEASE_REPO=dono-teste/advisor-agent-releases "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x
+    bash agent/installer/build-release.sh build /dist
+    if ls /dist | grep -Eiq "\.(exe|ps1)$"; then echo "build só Linux gerou artefato Windows"; ls /dist; exit 1; fi
+    export GNUPGHOME; GNUPGHOME="$(mktemp -d)"
+    gpg --batch --pinentry-mode loopback --passphrase "" --quick-gen-key "Release descartavel VM <vm-release@exemplo.test>" ed25519 sign 1d 2>/dev/null
+    FPR="$(gpg --batch --with-colons --list-secret-keys | awk -F: "\$1==\"fpr\"{print \$10; exit}")"
+    ADVISOR_GPG_KEY_FPR="$FPR" bash scripts/signing/sign-release.sh /dist
+    bash agent/installer/build-release.sh layout /dist /out
+    grep -q "^ADVISOR_RELEASE_SIGNING=.required." /out/install.sh
+    test -f /out/install.sh.asc && test ! -e /out/install.ps1
+    ADVISOR_RELEASE=1 ADVISOR_PUBLISH_DRY_RUN=1 ADVISOR_GPG_KEY_FPR="$FPR" bash scripts/release/publish-github.sh /dist | grep "^gh release create" >/tmp/gh.txt
+    if grep -Eq "windows|\.exe|install\." /tmp/gh.txt; then echo "publicação só Linux levaria Windows ou instalador"; cat /tmp/gh.txt; exit 1; fi
+    echo "release só Linux assinada (chave descartável) e conferida; publicação em ensaio sem Windows"
+    gpgconf --kill gpg-agent >/dev/null 2>&1 || true
+    chmod -R a+rX /out; chmod -R a+rwX /dist' || rc=1
+  local api_env=(AGENT_INSTALLER_HOST_DIR="$rel/out" AGENT_INSTALLER_AVAILABLE=true AGENT_INSTALLER_TARGETS=linux)
+  if [[ $rc -eq 0 ]]; then
+    env "${api_env[@]}" "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api >/dev/null 2>&1 ||
+      { echo "a api não subiu servindo a release só Linux"; rc=1; }
+  fi
+  if [[ $rc -eq 0 ]]; then
+    go_agent_setup comando || rc=1
+  fi
+  if [[ $rc -eq 0 ]]; then
+    local code cmd got re; got="$(mktemp)"
+    curl -fsS --resolve "app.localhost:${GA_PORT}:${GA_HOST}" -o "$got" "$GA_URL/agent/install.sh" || true
+    cmp -s "$got" "$rel/out/install.sh" || { echo "GET /agent/install.sh não devolveu o install.sh da release"; rc=1; }
+    rm -f "$got"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --resolve "app.localhost:${GA_PORT}:${GA_HOST}" "$GA_URL/agent/install.ps1")"
+    [[ "$code" == 404 ]] || { echo "release só Linux: /agent/install.ps1 → $code (esperado 404)"; rc=1; }
+    # Disponibilidade por sistema (sem imprimir a resposta, que tem o token).
+    [[ "$GA_ENROLL" == *'"linux":{"available":true'* && "$GA_ENROLL" == *'"windows":{"available":false'* ]] ||
+      { echo "installer.platforms não diz Linux disponível e Windows ainda não publicado"; rc=1; }
+    cmd="$(printf '%s' "$GA_ENROLL" | grep -o '"linux":"[^"]*"' | head -n1 | cut -d'"' -f4)"
+    re='^curl -fsSL https?://[^ ]+/agent/install\.sh \| sudo bash -s -- --token aet_[A-Za-z0-9_-]+ --url https?://[^ ]+$'
+    [[ "$cmd" =~ $re ]] ||
+      { echo "comando Linux do app fora do formato esperado"; rc=1; }
+    [[ $rc -eq 0 ]] && echo "app: comando Linux no formato final; installer.platforms: Linux disponível, Windows ainda não publicado; /agent/install.ps1 → 404"
+  fi
+  if [[ $rc -eq 0 ]]; then
+    ADVISOR_AGENT_ENROLLMENT_TOKEN="$GA_TOKEN" docker run --rm -i --network host --add-host "app.localhost:${GA_IP}" \
+      -v "$rel/out:/release:ro" -e ADVISOR_AGENT_ENROLLMENT_TOKEN -e URL="$GA_URL" "$AGENT_INSTALL_IMAGE" bash -euo pipefail -c '
+      T="$ADVISOR_AGENT_ENROLLMENT_TOKEN"; unset ADVISOR_AGENT_ENROLLMENT_TOKEN
+      fail() { echo "FALHOU: $1"; shift; for f in "$@"; do echo "--- $f:"; cat "$f" 2>/dev/null || true; done; exit 1; }
+      trap "echo \"FALHOU (linha \$LINENO): \$BASH_COMMAND\"" ERR
+      command -v useradd >/dev/null && command -v runuser >/dev/null || dnf -y -q install shadow-utils util-linux >/dev/null
+      command -v gpgv >/dev/null || dnf -y -q install gnupg2 >/dev/null
+      # O comando do app (sem sudo: já é root), com o download local e --no-start.
+      curl -fsSL "$URL/agent/install.sh" | bash -s -- --token "$T" --url "$URL" --download-url file:///release/releases --no-start >/tmp/inst.log 2>&1 ||
+        fail "instalação pelo comando do app" /tmp/inst.log
+      if grep -q "MODO DE DESENVOLVIMENTO" /tmp/inst.log; then fail "release assinada mostrou a faixa de desenvolvimento" /tmp/inst.log; fi
+      if grep -qF "$T" /tmp/inst.log; then echo "token apareceu na saída do instalador"; exit 1; fi
+      runuser -u advisor-agent -- /opt/advisor-agent/bin/advisor-agent -config /etc/advisor-agent/agent.json >/tmp/agent.log 2>&1 &
+      pid=$!
+      for _ in $(seq 1 60); do grep -q "config remota recebida" /tmp/agent.log && break; sleep 1; done
+      kill -TERM "$pid"; rc_agent=0; wait "$pid" || rc_agent=$?
+      [[ $rc_agent -eq 0 || $rc_agent -eq 143 ]] || fail "agente saiu com código $rc_agent" /tmp/agent.log
+      grep -q "config remota recebida" /tmp/agent.log || fail "agente não recebeu a config remota em 60 s" /tmp/agent.log
+      echo "comando do app: install.sh servido pela api, assinatura OpenPGP conferida, agente conectado"' || rc=1
+  fi
+  # A api volta à configuração do .env, mesmo se algo falhou.
+  "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api >/dev/null 2>&1 || { echo "a api não voltou à configuração do .env"; rc=1; }
+  docker run --rm -v "$rel:/r" "$GO_IMAGE" rm -rf /r/dist /r/out >/dev/null 2>&1; rm -rf "$rel"
+  [[ $rc -eq 0 ]] || return 1
+  go_agent_online || return 1
+  echo "agente instalado pelo comando do app online no app"
 }
 agent_installer_linux() {
   # install.sh (E09-19) num contêiner Rocky Linux 10, contra a plataforma subida no compose. A árvore
@@ -1381,6 +1462,7 @@ step "agent gateway: revogação (credencial recusada na hora, ausente dos logs)
 step "expurgo D-12: séries de uma organização apagadas do VictoriaMetrics (delete_series)" vm_delete_series
 step "agente Go real: enroll → heartbeat → config → telemetria do buffer → VictoriaMetrics → SIGTERM (contêiner ${GO_IMAGE})" agent_go_e2e
 step "install.sh (E09-19) em Rocky Linux 10: falha fechado sem verificação, checksum, usuário de sistema, enroll, agente online, desinstalação (contêiner ${AGENT_INSTALL_IMAGE})" agent_installer_linux
+step "comando do app no Linux: release só Linux assinada (chave descartável), install.sh servido pela api, Windows ainda não publicado (contêiner ${AGENT_INSTALL_IMAGE})" agent_install_app_command
 step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics
 step "imagens de produção do commit (api, worker, app, marketing: rótulos, usuário, staging sem build)" staging_images
 if [[ -f "$STAGING_ENV" ]]; then
