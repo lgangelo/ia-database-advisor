@@ -8,11 +8,15 @@ import {
   type FindingStatus,
   type FindingSummary,
   type ListFindingsQuery,
+  REPORT_MAX_EVIDENCE,
+  REPORT_MAX_FINDINGS,
+  type ReportFinding,
   type UpdateFindingStatusRequest,
 } from '@advisor/contracts';
 import { AppError, isUuid } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type pg from 'pg';
+import type { ReportFindings } from './report/build';
 
 interface FindingRow {
   id: string;
@@ -239,6 +243,99 @@ export class FindingsService {
         bySeverity,
         lastSeenAt: last[0]?.at?.toISOString() ?? null,
       };
+    });
+  }
+
+  /**
+   * Achados de um banco para o laudo técnico (T-114): os não resolvidos e os resolvidos desde
+   * `sinceMs`, com as evidências mais recentes sem os pontos. Lista no máximo
+   * `REPORT_MAX_FINDINGS` (não resolvidos primeiro); os totais por grupo vêm sempre inteiros.
+   */
+  async forReport(orgId: string, instanceId: string, sinceMs: number): Promise<ReportFindings> {
+    const empty: ReportFindings = {
+      open: [],
+      acknowledged: [],
+      suppressed: [],
+      resolved: [],
+      totals: { open: 0, acknowledged: 0, suppressed: 0, resolved: 0 },
+      truncated: false,
+    };
+    if (!isUuid(instanceId)) return empty;
+    const since = new Date(sinceMs);
+    const inScope = `f.instance_id = $2 AND (f.status <> 'RESOLVED' OR f.resolved_at >= $3)`;
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows: counts } = await client.query<{ status: FindingStatus; n: string }>(
+        `SELECT f.status, count(*) AS n FROM findings f
+          WHERE f.organization_id = $1 AND ${inScope} GROUP BY f.status`,
+        [orgId, instanceId, since],
+      );
+      const n = (s: FindingStatus) => Number(counts.find((c) => c.status === s)?.n ?? 0);
+      const totals = {
+        open: n('NEW') + n('OPEN'),
+        acknowledged: n('ACKNOWLEDGED'),
+        suppressed: n('SUPPRESSED'),
+        resolved: n('RESOLVED'),
+      };
+      const { rows } = await client.query<FindingRow>(
+        `${SELECT} AND ${inScope}
+          ORDER BY CASE f.status WHEN 'RESOLVED' THEN 3 WHEN 'SUPPRESSED' THEN 2
+                   WHEN 'ACKNOWLEDGED' THEN 1 ELSE 0 END,
+                   ${ORDER.replace('ORDER BY ', '')}
+          LIMIT $4`,
+        [orgId, instanceId, since, REPORT_MAX_FINDINGS],
+      );
+      const { rows: ev } = rows.length
+        ? await client.query<EvidenceRow & { finding_id: string; total: string }>(
+            `SELECT * FROM (
+               SELECT finding_id, ref, role, kind, description, metric, labels, evidence_values,
+                      truncated, window_start, window_end,
+                      row_number() OVER (PARTITION BY finding_id ORDER BY window_end DESC, ref) AS rn,
+                      count(*) OVER (PARTITION BY finding_id) AS total
+                 FROM finding_evidences
+                WHERE organization_id = $1 AND finding_id = ANY($2::uuid[])) e
+              WHERE rn <= $3
+              ORDER BY finding_id, window_end, length(ref), ref`,
+            [orgId, rows.map((r) => r.id), REPORT_MAX_EVIDENCE],
+          )
+        : { rows: [] };
+      const byFinding = new Map<string, typeof ev>();
+      for (const e of ev) byFinding.set(e.finding_id, [...(byFinding.get(e.finding_id) ?? []), e]);
+      const out: ReportFindings = {
+        open: [],
+        acknowledged: [],
+        suppressed: [],
+        resolved: [],
+        totals,
+        truncated: false,
+      };
+      for (const r of rows) {
+        const evs = byFinding.get(r.id) ?? [];
+        const item: ReportFinding = {
+          ...toSummary(r),
+          recommendation: r.recommendation,
+          ruleSetVersion: r.rule_set_version,
+          evidence: evs.map((e) => ({
+            ref: e.ref,
+            role: e.role,
+            kind: e.kind,
+            description: e.description,
+            metric: e.metric,
+            labels: e.labels,
+            values: e.evidence_values,
+            truncated: e.truncated,
+            windowStart: e.window_start.toISOString(),
+            windowEnd: e.window_end.toISOString(),
+          })),
+          evidenceTruncated: evs.length > 0 && Number(evs[0]!.total) > evs.length,
+        };
+        if (r.status === 'RESOLVED') out.resolved.push(item);
+        else if (r.status === 'SUPPRESSED') out.suppressed.push(item);
+        else if (r.status === 'ACKNOWLEDGED') out.acknowledged.push(item);
+        else out.open.push(item);
+      }
+      out.truncated =
+        rows.length < totals.open + totals.acknowledged + totals.suppressed + totals.resolved;
+      return out;
     });
   }
 

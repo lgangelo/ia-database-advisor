@@ -2,13 +2,14 @@
  * Telemetria → achado → resolução, com PostgreSQL real (papel advisor_app, RLS FORCE) e um
  * VictoriaMetrics em memória atrás do MetricsQueryService. Roda na VM (pnpm test:integration).
  */
-import { createLogger, newId } from '@advisor/core';
+import { AppError, createLogger, newId } from '@advisor/core';
 import { purgeClosedOrganizations, runMigrations, withTenant } from '@advisor/database';
 import { resetSchema, testPools } from '@advisor/database/testing';
 import { MemoryMetricsReader, MetricsQueryService, type VmExportLine } from '@advisor/telemetry';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DiagnosticsEvaluator } from './evaluator';
 import { FindingsService } from './findings.service';
+import { TechnicalReportService } from './report';
 import { DEFAULT_RULE_SET } from './rules';
 
 const { migrator, app } = testPools();
@@ -276,6 +277,61 @@ describe('avaliação com PostgreSQL real', () => {
       client.query("UPDATE findings SET status = 'SUPPRESSED' WHERE organization_id = $1", [orgA]),
     );
     expect(upd.rowCount).toBe(0);
+  });
+
+  it('laudo técnico (T-114): achados com evidência, auditoria e isolamento por RLS', async () => {
+    const instances = {
+      get: (orgId: string, id: string) =>
+        withTenant(app, { orgId }, async ({ client }) => {
+          const { rows } = await client.query<{ created_at: Date; engine: 'postgresql' }>(
+            'SELECT created_at, engine FROM database_instances WHERE id = $1 AND deleted_at IS NULL',
+            [id],
+          );
+          if (!rows[0]) throw new AppError('not_found', 'NOT_FOUND', 'Banco não encontrado.');
+          return {
+            id,
+            agentId: agentA,
+            name: 'Banco A',
+            engine: rows[0].engine,
+            environment: 'production' as const,
+            collectionIntervalSeconds: 60,
+            createdAt: rows[0].created_at.toISOString(),
+          };
+        }),
+    };
+    const reports = new TechnicalReportService({
+      pool: app,
+      instances,
+      metrics: new MetricsQueryService({ pool: app, reader }),
+      findings: findings(),
+      clock: { now: () => new Date(T0 + 2 * MIN) },
+    });
+    const r = await reports.generate({ orgId: orgA, userId: user }, instA, '24h', {
+      requestId: 'req-laudo',
+    });
+    const all = [...r.findings.open, ...r.findings.acknowledged, ...r.findings.resolved];
+    expect(all.some((f) => f.ruleId === 'DB-001' && f.evidence.length > 0)).toBe(true);
+    expect(all.every((f) => f.evidence.length <= 5)).toBe(true);
+    expect(r.organizationName).toBe('org-a');
+    expect(
+      await countAsOwner(
+        `SELECT count(*) AS n FROM advisor.audit_logs
+          WHERE action = 'report.generated' AND organization_id = $1 AND target_id = $2`,
+        [orgA, instA],
+      ),
+    ).toBe(1);
+    // Outra organização: 404 e nada lido nem auditado em nome dela.
+    await expect(
+      reports.generate({ orgId: orgB, userId: user }, instA, '24h'),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const other = await findings().forReport(orgB, instA, 0);
+    expect(other.totals).toEqual({ open: 0, acknowledged: 0, suppressed: 0, resolved: 0 });
+    expect(
+      await countAsOwner(
+        `SELECT count(*) AS n FROM advisor.audit_logs WHERE action = 'report.generated' AND organization_id = $1`,
+        [orgB],
+      ),
+    ).toBe(0);
   });
 
   it('expurgo: organização encerrada e vencida perde achados e evidências', async () => {

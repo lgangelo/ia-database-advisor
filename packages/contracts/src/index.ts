@@ -9,3 +9,4 @@ export * from './queues/diagnostics';
 export * from './queues/notifications';
 export * from './metrics';
 export * from './agent/index';
+export * from './http/reports';
