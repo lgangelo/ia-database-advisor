@@ -1,0 +1,254 @@
+import { z } from 'zod';
+
+/**
+ * Painéis (E10-07, E10-08). Um painel é uma grade de 12 colunas com widgets do catálogo abaixo;
+ * cada widget só mostra dados que a API já entrega lendo o VictoriaMetrics pelo
+ * `MetricsQueryService` (painel global e painel do banco) e os achados. O navegador nunca monta
+ * consulta: o widget escolhe um TIPO do catálogo, não uma métrica nem uma expressão.
+ */
+
+export const PANEL_GRID_COLUMNS = 12;
+/** Linhas da grade: teto técnico para o layout não crescer sem fim. */
+export const PANEL_GRID_MAX_ROWS = 200;
+export const PANEL_WIDGET_MAX_HEIGHT = 12;
+
+/** `org`: dados de todos os bancos (filtrados). `instance`: dados de um banco. */
+export type WidgetScope = 'org' | 'instance';
+
+export interface WidgetCatalogEntry {
+  scope: WidgetScope;
+  title: string;
+  /** Para quem escolhe o widget ao montar o painel. */
+  description: string;
+  w: number;
+  h: number;
+  minW: number;
+  minH: number;
+}
+
+export const WIDGET_CATALOG = {
+  'org.status': {
+    scope: 'org',
+    title: 'Bancos por estado',
+    description: 'Quantos bancos estão no ar, fora do ar ou sem dado.',
+    w: 4,
+    h: 2,
+    minW: 3,
+    minH: 2,
+  },
+  'org.findings': {
+    scope: 'org',
+    title: 'Achados abertos por severidade',
+    description: 'Achados abertos de todos os bancos filtrados.',
+    w: 4,
+    h: 3,
+    minW: 3,
+    minH: 2,
+  },
+  'org.capacity': {
+    scope: 'org',
+    title: 'Uso de conexões',
+    description: 'Os 5 bancos mais perto do limite de conexões.',
+    w: 4,
+    h: 3,
+    minW: 3,
+    minH: 2,
+  },
+  'org.instances': {
+    scope: 'org',
+    title: 'Bancos',
+    description: 'Tabela com estado, sessões, conexões, achados e última amostra.',
+    w: 12,
+    h: 4,
+    minW: 6,
+    minH: 3,
+  },
+  'org.plain_summary': {
+    scope: 'org',
+    title: 'Resumo',
+    description: 'Em linguagem simples: funcionando, parados, problemas e capacidade.',
+    w: 6,
+    h: 3,
+    minW: 4,
+    minH: 2,
+  },
+  'org.plain_instances': {
+    scope: 'org',
+    title: 'Situação de cada banco',
+    description: 'Lista sem termos técnicos: situação, o que pede atenção e última notícia.',
+    w: 12,
+    h: 4,
+    minW: 6,
+    minH: 3,
+  },
+  'db.active_sessions': {
+    scope: 'instance',
+    title: 'Sessões ativas',
+    description: 'Número atual e tendência.',
+    w: 3,
+    h: 2,
+    minW: 2,
+    minH: 2,
+  },
+  'db.blocked_sessions': {
+    scope: 'instance',
+    title: 'Sessões bloqueadas',
+    description: 'Número atual, tendência e deadlocks no intervalo.',
+    w: 3,
+    h: 2,
+    minW: 2,
+    minH: 2,
+  },
+  'db.connection_usage': {
+    scope: 'instance',
+    title: 'Uso de conexões',
+    description: 'Conexões abertas sobre o limite utilizável.',
+    w: 3,
+    h: 2,
+    minW: 2,
+    minH: 2,
+  },
+  'db.cache_hit': {
+    scope: 'instance',
+    title: 'Acerto de cache',
+    description: 'Taxa de acerto do cache.',
+    w: 3,
+    h: 2,
+    minW: 2,
+    minH: 2,
+  },
+  'db.cpu': {
+    scope: 'instance',
+    title: 'Uso de CPU',
+    description: 'CPU do banco, quando a engine informa.',
+    w: 3,
+    h: 2,
+    minW: 2,
+    minH: 2,
+  },
+  'db.sessions_chart': {
+    scope: 'instance',
+    title: 'Sessões',
+    description: 'Gráfico de sessões ativas e bloqueadas.',
+    w: 6,
+    h: 4,
+    minW: 4,
+    minH: 3,
+  },
+  'db.connections_chart': {
+    scope: 'instance',
+    title: 'Capacidade: conexões',
+    description: 'Gráfico de conexões abertas e limite utilizável.',
+    w: 6,
+    h: 4,
+    minW: 4,
+    minH: 3,
+  },
+  'db.waits_heatmap': {
+    scope: 'instance',
+    title: 'Waits por classe',
+    description: 'Mapa de calor do tempo de espera.',
+    w: 6,
+    h: 4,
+    minW: 4,
+    minH: 3,
+  },
+  'db.top_waits': {
+    scope: 'instance',
+    title: 'Top waits no intervalo',
+    description: 'As classes com mais espera.',
+    w: 4,
+    h: 3,
+    minW: 3,
+    minH: 2,
+  },
+  'db.top_sizes': {
+    scope: 'instance',
+    title: 'Maiores bancos',
+    description: 'Tamanho por banco da instância.',
+    w: 4,
+    h: 3,
+    minW: 3,
+    minH: 2,
+  },
+  'db.collectors': {
+    scope: 'instance',
+    title: 'Coletores',
+    description: 'Estado de cada coletor do agente.',
+    w: 4,
+    h: 3,
+    minW: 3,
+    minH: 2,
+  },
+  'db.coverage': {
+    scope: 'instance',
+    title: 'Cobertura',
+    description: 'Quais métricas chegaram e quais faltam.',
+    w: 4,
+    h: 2,
+    minW: 3,
+    minH: 2,
+  },
+  'db.findings': {
+    scope: 'instance',
+    title: 'Achados abertos',
+    description: 'Achados abertos do banco.',
+    w: 6,
+    h: 3,
+    minW: 4,
+    minH: 2,
+  },
+} as const satisfies Record<string, WidgetCatalogEntry>;
+
+export type WidgetType = keyof typeof WIDGET_CATALOG;
+export const WIDGET_TYPES = Object.keys(WIDGET_CATALOG) as [WidgetType, ...WidgetType[]];
+export const widgetTypeSchema = z.enum(WIDGET_TYPES);
+
+/** Versão do formato do layout. Layout de outra versão é recusado (PANEL_LAYOUT_VERSION). */
+export const PANEL_LAYOUT_VERSION = 1;
+/** Teto técnico de widgets num layout (o limite por organização vem do EntitlementService). */
+export const PANEL_LAYOUT_MAX_WIDGETS = 60;
+
+export const panelWidgetSchema = z
+  .object({
+    /** Identificador do widget dentro do layout (chave da grade). */
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'id inválido'),
+    type: widgetTypeSchema,
+    x: z
+      .number()
+      .int()
+      .min(0)
+      .max(PANEL_GRID_COLUMNS - 1),
+    y: z
+      .number()
+      .int()
+      .min(0)
+      .max(PANEL_GRID_MAX_ROWS - 1),
+    w: z.number().int().min(1).max(PANEL_GRID_COLUMNS),
+    h: z.number().int().min(1).max(PANEL_WIDGET_MAX_HEIGHT),
+    /**
+     * Widget de banco fixo num banco; null = usa o banco escolhido no filtro do painel. A API
+     * confere que o banco é da organização (RLS) ao salvar.
+     */
+    instanceId: z.uuid().nullable().default(null),
+  })
+  .strict()
+  .refine((w) => w.x + w.w <= PANEL_GRID_COLUMNS, { message: 'widget passa da largura da grade' })
+  .refine((w) => w.y + w.h <= PANEL_GRID_MAX_ROWS, { message: 'widget passa da altura da grade' })
+  .refine((w) => WIDGET_CATALOG[w.type].scope === 'instance' || w.instanceId === null, {
+    message: 'widget da organização não fica preso a um banco',
+    path: ['instanceId'],
+  });
+export type PanelWidget = z.infer<typeof panelWidgetSchema>;
+
+export const panelLayoutSchema = z
+  .object({
+    version: z.literal(PANEL_LAYOUT_VERSION),
+    widgets: z.array(panelWidgetSchema).max(PANEL_LAYOUT_MAX_WIDGETS),
+  })
+  .strict()
+  .refine((l) => new Set(l.widgets.map((w) => w.id)).size === l.widgets.length, {
+    message: 'ids de widget repetidos',
+    path: ['widgets'],
+  });
+export type PanelLayout = z.infer<typeof panelLayoutSchema>;

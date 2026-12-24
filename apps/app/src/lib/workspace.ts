@@ -20,6 +20,7 @@ export type NavKey =
   | 'visao-geral'
   | 'primeiros-passos'
   | 'painel'
+  | 'paineis'
   | 'servidores'
   | 'diagnosticos'
   | 'membros'
@@ -40,6 +41,7 @@ export function orgNav(orgId: string, role: Role): NavItem[] {
     { key: 'visao-geral', label: 'Visão geral', href: base },
     { key: 'primeiros-passos', label: 'Primeiros passos', href: `${base}/primeiros-passos` },
     { key: 'painel', label: 'Painel', href: `${base}/painel` },
+    { key: 'paineis', label: 'Painéis', href: `${base}/paineis` },
     { key: 'servidores', label: 'Servidores e agentes', href: `${base}/servidores` },
     { key: 'diagnosticos', label: 'Diagnósticos', href: `${base}/diagnosticos` },
     { key: 'membros', label: 'Membros', href: `${base}/membros` },
@@ -59,6 +61,7 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
   const keys: NavKey[] = [
     'primeiros-passos',
     'painel',
+    'paineis',
     'servidores',
     'diagnosticos',
     'membros',

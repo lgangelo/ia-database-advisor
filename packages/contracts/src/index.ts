@@ -4,6 +4,7 @@ export * from './http/dashboard';
 export * from './http/onboarding';
 export * from './http/findings';
 export * from './http/organizations';
+export * from './http/panels';
 export * from './http/problem';
 export * from './queues/diagnostics';
 export * from './queues/notifications';

@@ -194,6 +194,19 @@ export function readTheme(el: Element | null): ChartTheme {
 const timeFmt = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 export const formatTime = (ms: number) => timeFmt.format(new Date(ms));
 
+/**
+ * Ponto com valor entre dois buracos: sem marcador, a linha não desenha nada (coleta a cada 60 s
+ * na janela de 15 min, com intervalos de 15 s, deixa 3 buracos para cada ponto).
+ */
+export function hasIsolatedPoints(points: readonly (readonly [number, number | null])[]): boolean {
+  return points.some(
+    (p, i) =>
+      p[1] !== null &&
+      (points[i - 1]?.[1] ?? null) === null &&
+      (points[i + 1]?.[1] ?? null) === null,
+  );
+}
+
 /** Opção do ECharts para série temporal (linhas). Buracos de coleta ficam como buracos. */
 export function timeSeriesOption(series: readonly DashboardSeries[], theme: ChartTheme) {
   const unit = series[0]?.unit ?? 'count';
@@ -225,7 +238,9 @@ export function timeSeriesOption(series: readonly DashboardSeries[], theme: Char
     series: series.map((s) => ({
       name: s.label,
       type: 'line',
-      showSymbol: false,
+      // Buraco continua buraco (sem ligar pontos); ponto isolado aparece como marcador.
+      showSymbol: hasIsolatedPoints(s.points),
+      symbolSize: 4,
       connectNulls: false,
       step: false,
       data: s.points,
