@@ -42,14 +42,19 @@ FAILED=0
 
 elapsed() { printf '%2dm%02ds' $(((SECONDS - $1) / 60)) $(((SECONDS - $1) % 60)); } # elapsed <início em SECONDS>
 
+# Andamento na tela: o que começou agora e o resultado de cada passo assim que sai (o resumo repete tudo).
+running() { echo "$(date +%H:%M:%S)  ...  ${1%% (*}"; }
+result() { RESULTS+=("$1"); echo "$(date +%H:%M:%S)  $1"; }
+
 step() { # step "<nome>" <comando...>
   local name="$1" t0=$SECONDS; shift
   STEP_RC=0
+  running "$name"
   echo "===== $name =====" >>"$LOG"
   if "$@" >>"$LOG" 2>&1; then
-    RESULTS+=("PASS  $(elapsed "$t0")  $name")
+    result "PASS  $(elapsed "$t0")  $name"
   else
-    RESULTS+=("FAIL  $(elapsed "$t0")  $name")
+    result "FAIL  $(elapsed "$t0")  $name"
     FAILED=1; STEP_RC=1
     echo "----- últimas linhas de: $name -----"
     tail -n 25 "$LOG"
@@ -61,7 +66,7 @@ reused() { # reused "<nome>" <função> "<auxiliares>" <caminhos...> — 0 se j�
   local name="$1" fn="$2" helpers="$3" hit; shift 3
   STEP_KEY="$(tc_key "$fn $helpers" "$@")" || { STEP_KEY=""; echo "aviso: sem chave para $fn; a etapa roda" >&2; }
   hit="$(tc_passed "$fn" "$STEP_KEY")" || return 1
-  RESULTS+=("JA-OK         $name (passou em ${hit% *}, há $((${hit#* } / 3600)) h, com as mesmas entradas)")
+  result "JA-OK         $name (passou em ${hit% *}, há $((${hit#* } / 3600)) h, com as mesmas entradas)"
   TC_REUSED=$((TC_REUSED + 1))
 }
 step_once() { # step_once "<nome>" <função> "<auxiliares>" <caminhos...> — pula se já passou igual
@@ -71,7 +76,7 @@ step_once() { # step_once "<nome>" <função> "<auxiliares>" <caminhos...> — p
 }
 
 skip() { # skip "<nome>" "<motivo>" — aparece no resumo; não conta como falha nem como sucesso
-  RESULTS+=("SKIP  $1 ($2)")
+  result "SKIP  $1 ($2)"
 }
 
 # --- verificações individuais ---
@@ -1469,6 +1474,7 @@ postgres_checks() {
 }
 
 # --- execução ---
+echo "Log em tempo real, noutro terminal: tail -f $LOG"
 # Entradas das etapas isoladas (caminhos no git). Na dúvida, inclua: caminho a mais só faz rodar de novo.
 IN_AGENT=(agent packages/contracts/fixtures/agent packages/contracts/src/metrics/catalog.ts)
 IN_NODE=(apps packages package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json scripts/turbo.mjs)
@@ -1481,10 +1487,11 @@ step_once "assinatura: build reprodutível do agente e pipeline em modo dev (sem
 step_once "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector "sqlserver_collector_one" "${IN_AGENT[@]}"
 ORA_STEP="coletor Oracle: GRANT por script, db add e coleta real (contêiner oficial Oracle AI Database 26ai Free, CDB com FREEPDB1)"
 ora_t0=$SECONDS
+running "$ORA_STEP"
 if reused "$ORA_STEP" oracle_collector oracle_prepare "${IN_AGENT[@]}"; then
   :
 elif ora_reason="$(oracle_prepare)"; then
-  RESULTS+=("INFO  $(elapsed "$ora_t0")  Oracle: baixar a imagem e subir o contêiner")
+  result "INFO  $(elapsed "$ora_t0")  Oracle: baixar a imagem e subir o contêiner"
   step "$ORA_STEP" oracle_collector
   tc_record oracle_collector "$STEP_KEY" "$STEP_RC"
 else
