@@ -79,6 +79,8 @@ const apiEnvObject = baseEnvSchema.extend({
   /** Sistemas da release publicada (ADVISOR_RELEASE_TARGETS do build). `linux`: só install.sh;
    * o comando Windows aparece como ainda não publicado e /agent/install.ps1 responde 404. */
   AGENT_INSTALLER_TARGETS: z.enum(['all', 'linux']).default('all'),
+  /** GET /api/v1/openapi.json (T-116). Sem valor: ligado fora de produção, desligado em produção. */
+  OPENAPI_ENABLED: z.enum(['true', 'false']).optional(),
   /** VictoriaMetrics interno para a telemetria dos agentes (ex.: http://victoriametrics:8428). Sem ele, a ingestão responde 503. */
   VICTORIAMETRICS_URL: z.string().url().optional(),
   /** Sobrescritas da política piloto de entitlements (JSON; ver packages/entitlements). */
@@ -137,6 +139,13 @@ export const apiEnvSchema = apiEnvObject.superRefine((env, ctx) => {
 });
 
 export type ApiConfig = z.infer<typeof apiEnvSchema>;
+
+/** Documento OpenAPI publicado? Em produção só com OPENAPI_ENABLED=true explícito. */
+export function openApiEnabled(config: Pick<ApiConfig, 'OPENAPI_ENABLED' | 'NODE_ENV'>): boolean {
+  return config.OPENAPI_ENABLED
+    ? config.OPENAPI_ENABLED === 'true'
+    : config.NODE_ENV !== 'production';
+}
 
 export function loadApiConfig(env: Record<string, string | undefined> = process.env): ApiConfig {
   return loadConfig(apiEnvSchema, env);

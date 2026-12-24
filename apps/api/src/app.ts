@@ -32,13 +32,14 @@ import type { Clock, Logger } from '@advisor/core';
 import { FindingsService, TechnicalReportService } from '@advisor/diagnostics';
 import { OnboardingService } from '@advisor/onboarding';
 import type { HttpMetrics } from '@advisor/monitoring';
-import { type DynamicModule, Module } from '@nestjs/common';
+import { type DynamicModule, Module, type Type } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import type pg from 'pg';
-import { agentCredentialKeys, type ApiConfig } from './config';
+import { agentCredentialKeys, type ApiConfig, openApiEnabled } from './config';
+import { openApiController } from './openapi/openapi.controller';
 import { AgentEnrollController, AgentGatewayController } from './agents/agent-gateway.controller';
 import {
   AgentInstallerController,
@@ -209,6 +210,25 @@ function agentGatewayServices(deps: AppDeps) {
   };
 }
 
+/** Controllers da API (o gerador do OpenAPI lê os mesmos, T-116). */
+export const API_CONTROLLERS: readonly Type[] = [
+  HealthController,
+  AuthController,
+  MeController,
+  OrgsRootController,
+  ClosedOrgsController,
+  OrgController,
+  InvitationsController,
+  AgentsController,
+  AgentEnrollController,
+  AgentGatewayController,
+  AgentInstallerController,
+  FindingsController,
+  InstancesController,
+  OrgOverviewController,
+  ReportController,
+];
+
 @Module({})
 export class AppModule {
   static forRoot(deps: AppDeps): DynamicModule {
@@ -218,21 +238,8 @@ export class AppModule {
       global: true,
       imports: deps.extraModules ?? [],
       controllers: [
-        HealthController,
-        AuthController,
-        MeController,
-        OrgsRootController,
-        ClosedOrgsController,
-        OrgController,
-        InvitationsController,
-        AgentsController,
-        AgentEnrollController,
-        AgentGatewayController,
-        AgentInstallerController,
-        FindingsController,
-        InstancesController,
-        OrgOverviewController,
-        ReportController,
+        ...API_CONTROLLERS,
+        ...(openApiEnabled(deps.config) ? [openApiController(API_CONTROLLERS, deps.config)] : []),
       ],
       providers: [
         { provide: CONFIG, useValue: deps.config },

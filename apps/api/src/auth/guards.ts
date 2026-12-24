@@ -37,8 +37,8 @@ declare global {
   }
 }
 
-const PUBLIC_KEY = 'advisor:public';
-const SKIP_CSRF_KEY = 'advisor:skip-csrf';
+export const PUBLIC_KEY = 'advisor:public';
+export const SKIP_CSRF_KEY = 'advisor:skip-csrf';
 
 /** Rota acessível sem sessão. Tudo o que não tem @Public exige login (seguro por padrão). */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);

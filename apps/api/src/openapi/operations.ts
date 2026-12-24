@@ -1,0 +1,362 @@
+import {
+  agentConfigResponseSchema,
+  agentEnrollmentResponseSchema,
+  agentEnrollRequestSchema,
+  agentEnrollResponseSchema,
+  agentHeartbeatRequestSchema,
+  agentHeartbeatResponseSchema,
+  agentSummarySchema,
+  auditLogEntrySchema,
+  closedOrganizationSchema,
+  databaseInstanceSchema,
+  findingDetailSchema,
+  findingsCountsSchema,
+  findingSummarySchema,
+  globalDashboardSchema,
+  instanceDashboardSchema,
+  invitationSchema,
+  listClosedOrganizationsResponseSchema,
+  listInstancesResponseSchema,
+  listSessionsResponseSchema,
+  memberSchema,
+  meResponseSchema,
+  onboardingResponseSchema,
+  organizationSchema,
+  organizationWithRoleSchema,
+  revokeOtherSessionsResponseSchema,
+  telemetryAcceptedResponseSchema,
+  telemetryBatchSchema,
+  userSchema,
+} from '@advisor/contracts';
+import { z } from 'zod';
+
+/**
+ * O que o OpenAPI não consegue ler dos controllers (T-116): resumo, grupo e o schema da resposta.
+ * Corpo e query vêm dos `ZodPipe` das próprias rotas; método, caminho, status, autenticação,
+ * permissão e limite de taxa vêm dos decorators. Todos os schemas são os de `@advisor/contracts`:
+ * nada aqui é uma segunda definição de formato (as listas só embrulham o schema do item).
+ *
+ * Chave: `MÉTODO /caminho/:param`, como o Express registra. Rota nova sem entrada aqui faz o teste
+ * `openapi.http.test.ts` falhar.
+ */
+export interface OperationDoc {
+  summary: string;
+  tag: string;
+  /** Schema da resposta de sucesso; `null` = sem corpo (204) ou corpo que não é JSON. */
+  response: z.ZodType | null;
+  /** Rotas que não usam ZodPipe (o agente lê o corpo cru para o HMAC, T-35). */
+  body?: z.ZodType;
+  /** Corpo de resposta que não é JSON (ex.: script do instalador). */
+  responseContentType?: string;
+  /** Respostas além do sucesso e do problem+json padrão (ex.: 304). */
+  extraResponses?: Record<string, string>;
+}
+
+const items = (schema: z.ZodType) => z.object({ items: z.array(schema) });
+const page = (schema: z.ZodType) =>
+  z.object({ items: z.array(schema), nextCursor: z.string().nullable() });
+const status = <T extends string>(value: T) => z.object({ status: z.literal(value) });
+
+const AUTH = 'Autenticação';
+const ME = 'Conta';
+const ORGS = 'Organizações';
+const MEMBERS = 'Membros e convites';
+const AGENTS = 'Servidores e agentes';
+const INSTANCES = 'Bancos e painéis';
+const FINDINGS = 'Achados';
+const GATEWAY = 'Agent Gateway (/agent/v1)';
+const PLATFORM = 'Plataforma';
+
+export const OPERATION_DOCS: Record<string, OperationDoc> = {
+  // Plataforma
+  'GET /health/live': {
+    summary: 'Liveness',
+    tag: PLATFORM,
+    response: status('ok'),
+  },
+  'GET /health/ready': {
+    summary: 'Readiness (PostgreSQL e Redis)',
+    tag: PLATFORM,
+    response: z.object({ status: z.literal('ok'), checks: z.record(z.string(), z.literal('ok')) }),
+  },
+  'GET /api/v1/openapi.json': {
+    summary: 'Este documento (só em desenvolvimento; desligado em produção por padrão)',
+    tag: PLATFORM,
+    response: z.record(z.string(), z.unknown()),
+  },
+
+  // Autenticação
+  'POST /api/v1/auth/register': {
+    summary: 'Cadastro (sempre 202, não revela se o e-mail existe)',
+    tag: AUTH,
+    response: status('pending_verification'),
+  },
+  'POST /api/v1/auth/verify-email/resend': {
+    summary: 'Reenviar e-mail de verificação (sempre 202)',
+    tag: AUTH,
+    response: status('verification_resent'),
+  },
+  'POST /api/v1/auth/password/forgot': {
+    summary: 'Pedir redefinição de senha (sempre 202)',
+    tag: AUTH,
+    response: status('reset_requested'),
+  },
+  'POST /api/v1/auth/password/reset': {
+    summary: 'Redefinir senha com o token do e-mail',
+    tag: AUTH,
+    response: null,
+  },
+  'POST /api/v1/auth/verify-email': {
+    summary: 'Confirmar e-mail com o token',
+    tag: AUTH,
+    response: null,
+  },
+  'POST /api/v1/auth/login': {
+    summary: 'Entrar (cookies de sessão HttpOnly)',
+    tag: AUTH,
+    response: z.object({ user: userSchema }),
+  },
+  'POST /api/v1/auth/refresh': {
+    summary: 'Renovar a sessão (refresh rotativo)',
+    tag: AUTH,
+    response: null,
+  },
+  'POST /api/v1/auth/logout': { summary: 'Sair', tag: AUTH, response: null },
+
+  // Conta
+  'GET /api/v1/me': { summary: 'Usuário e organizações', tag: ME, response: meResponseSchema },
+  'GET /api/v1/me/sessions': {
+    summary: 'Sessões abertas (uma por aparelho)',
+    tag: ME,
+    response: listSessionsResponseSchema,
+  },
+  'POST /api/v1/me/sessions/revoke-others': {
+    summary: 'Sair dos outros aparelhos',
+    tag: ME,
+    response: revokeOtherSessionsResponseSchema,
+  },
+  'DELETE /api/v1/me/sessions/:sessionId': {
+    summary: 'Encerrar uma sessão',
+    tag: ME,
+    response: null,
+  },
+
+  // Organizações
+  'GET /api/v1/orgs': {
+    summary: 'Organizações do usuário',
+    tag: ORGS,
+    response: items(organizationWithRoleSchema),
+  },
+  'POST /api/v1/orgs': {
+    summary: 'Criar organização (criador vira owner)',
+    tag: ORGS,
+    response: organizationWithRoleSchema,
+  },
+  'GET /api/v1/closed-orgs': {
+    summary: 'Organizações encerradas ainda reabríveis',
+    tag: ORGS,
+    response: listClosedOrganizationsResponseSchema,
+  },
+  'POST /api/v1/closed-orgs/:orgId/reopen': {
+    summary: 'Reabrir organização encerrada',
+    tag: ORGS,
+    response: organizationWithRoleSchema,
+  },
+  'GET /api/v1/orgs/:orgId': {
+    summary: 'Organização e papel do usuário',
+    tag: ORGS,
+    response: organizationWithRoleSchema,
+  },
+  'PATCH /api/v1/orgs/:orgId': {
+    summary: 'Renomear organização',
+    tag: ORGS,
+    response: z.object({ organization: organizationSchema }),
+  },
+  'POST /api/v1/orgs/:orgId/close': {
+    summary: 'Encerrar organização (dados apagados após 30 dias)',
+    tag: ORGS,
+    response: closedOrganizationSchema,
+  },
+  'GET /api/v1/orgs/:orgId/audit-logs': {
+    summary: 'Auditoria da organização',
+    tag: ORGS,
+    response: page(auditLogEntrySchema),
+  },
+
+  // Membros e convites
+  'GET /api/v1/orgs/:orgId/members': {
+    summary: 'Membros',
+    tag: MEMBERS,
+    response: page(memberSchema),
+  },
+  'PATCH /api/v1/orgs/:orgId/members/:membershipId': {
+    summary: 'Mudar papel de um membro',
+    tag: MEMBERS,
+    response: z.object({ member: memberSchema }),
+  },
+  'DELETE /api/v1/orgs/:orgId/members/:membershipId': {
+    summary: 'Remover membro',
+    tag: MEMBERS,
+    response: null,
+  },
+  'GET /api/v1/orgs/:orgId/invitations': {
+    summary: 'Convites pendentes',
+    tag: MEMBERS,
+    response: items(invitationSchema),
+  },
+  'POST /api/v1/orgs/:orgId/invitations': {
+    summary: 'Convidar por e-mail',
+    tag: MEMBERS,
+    response: z.object({ invitation: invitationSchema }),
+  },
+  'DELETE /api/v1/orgs/:orgId/invitations/:invitationId': {
+    summary: 'Revogar convite',
+    tag: MEMBERS,
+    response: null,
+  },
+  'POST /api/v1/invitations/accept': {
+    summary: 'Aceitar convite (só o e-mail convidado)',
+    tag: MEMBERS,
+    response: organizationWithRoleSchema,
+  },
+
+  // Servidores e agentes
+  'GET /api/v1/orgs/:orgId/agents': {
+    summary: 'Agentes da organização',
+    tag: AGENTS,
+    response: items(agentSummarySchema),
+  },
+  'POST /api/v1/orgs/:orgId/agents': {
+    summary: 'Pré-cadastrar servidor',
+    tag: AGENTS,
+    response: agentSummarySchema,
+  },
+  'GET /api/v1/orgs/:orgId/agents/:agentId': {
+    summary: 'Um agente',
+    tag: AGENTS,
+    response: agentSummarySchema,
+  },
+  'POST /api/v1/orgs/:orgId/agents/:agentId/enrollments': {
+    summary: 'Gerar comando de instalação (token de uso único, revoga o anterior)',
+    tag: AGENTS,
+    response: agentEnrollmentResponseSchema,
+  },
+  'POST /api/v1/orgs/:orgId/agents/:agentId/revoke': {
+    summary: 'Revogar agente (credencial para de valer na hora)',
+    tag: AGENTS,
+    response: agentSummarySchema,
+  },
+  'GET /api/v1/orgs/:orgId/agents/:agentId/instances': {
+    summary: 'Bancos de um agente',
+    tag: AGENTS,
+    response: items(databaseInstanceSchema),
+  },
+  'POST /api/v1/orgs/:orgId/agents/:agentId/instances': {
+    summary: 'Cadastrar banco (sem credencial do banco)',
+    tag: AGENTS,
+    response: databaseInstanceSchema,
+  },
+
+  // Bancos e painéis
+  'GET /api/v1/orgs/:orgId/instances': {
+    summary: 'Bancos da organização',
+    tag: INSTANCES,
+    response: listInstancesResponseSchema,
+  },
+  'GET /api/v1/orgs/:orgId/instances/:instanceId': {
+    summary: 'Um banco',
+    tag: INSTANCES,
+    response: databaseInstanceSchema,
+  },
+  'PATCH /api/v1/orgs/:orgId/instances/:instanceId': {
+    summary: 'Editar banco (engine só antes da primeira coleta)',
+    tag: INSTANCES,
+    response: databaseInstanceSchema,
+  },
+  'DELETE /api/v1/orgs/:orgId/instances/:instanceId': {
+    summary: 'Remover banco (séries já gravadas ficam)',
+    tag: INSTANCES,
+    response: null,
+  },
+  'GET /api/v1/orgs/:orgId/instances/:instanceId/dashboard': {
+    summary: 'Painel do banco',
+    tag: INSTANCES,
+    response: instanceDashboardSchema,
+  },
+  'GET /api/v1/orgs/:orgId/dashboard': {
+    summary: 'Painel global (todos os bancos)',
+    tag: INSTANCES,
+    response: globalDashboardSchema,
+  },
+  'GET /api/v1/orgs/:orgId/onboarding': {
+    summary: 'Onboarding derivado do estado real',
+    tag: INSTANCES,
+    response: onboardingResponseSchema,
+  },
+
+  // Achados
+  'GET /api/v1/orgs/:orgId/findings': {
+    summary: 'Achados de diagnóstico',
+    tag: FINDINGS,
+    response: z.object({ items: z.array(findingSummarySchema), total: z.number().int() }),
+  },
+  'GET /api/v1/orgs/:orgId/findings/counts': {
+    summary: 'Contagem de achados abertos',
+    tag: FINDINGS,
+    response: findingsCountsSchema,
+  },
+  'GET /api/v1/orgs/:orgId/findings/:findingId': {
+    summary: 'Um achado com evidências',
+    tag: FINDINGS,
+    response: findingDetailSchema,
+  },
+  'POST /api/v1/orgs/:orgId/findings/:findingId/status': {
+    summary: 'Reconhecer, suprimir ou reabrir achado',
+    tag: FINDINGS,
+    response: findingSummarySchema,
+  },
+
+  // Agent Gateway
+  'POST /agent/v1/enroll': {
+    summary: 'Trocar token de uso único pela credencial (única rota sem assinatura)',
+    tag: GATEWAY,
+    body: agentEnrollRequestSchema,
+    response: agentEnrollResponseSchema,
+  },
+  'POST /agent/v1/heartbeat': {
+    summary: 'Heartbeat assinado',
+    tag: GATEWAY,
+    body: agentHeartbeatRequestSchema,
+    response: agentHeartbeatResponseSchema,
+  },
+  'GET /agent/v1/config': {
+    summary: 'Config remota (ETag = configVersion)',
+    tag: GATEWAY,
+    response: agentConfigResponseSchema,
+    extraResponses: { '304': 'If-None-Match igual ao configVersion atual' },
+  },
+  'POST /agent/v1/telemetry': {
+    summary: 'Lote de telemetria (gzip aceito; lote repetido → duplicate: true)',
+    tag: GATEWAY,
+    body: telemetryBatchSchema,
+    response: telemetryAcceptedResponseSchema,
+  },
+  'GET /agent/install.sh': {
+    summary: 'Instalador Linux da release publicada',
+    tag: GATEWAY,
+    response: null,
+    responseContentType: 'text/plain',
+  },
+  'GET /agent/install.ps1': {
+    summary: 'Instalador Windows da release publicada',
+    tag: GATEWAY,
+    response: null,
+    responseContentType: 'text/plain',
+  },
+  'GET /agent/install.sh.asc': {
+    summary: 'Assinatura OpenPGP do install.sh',
+    tag: GATEWAY,
+    response: null,
+    responseContentType: 'text/plain',
+  },
+};

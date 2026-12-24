@@ -28,7 +28,7 @@ declare global {
   }
 }
 
-const CAN_KEY = 'advisor:can';
+export const CAN_KEY = 'advisor:can';
 
 /** Permissão exigida na organização da URL (matriz em @advisor/organizations). */
 export const Can = (permission: Permission) => SetMetadata(CAN_KEY, permission);

@@ -15,6 +15,13 @@ Mudanças incompatíveis exigem nova versão (`/api/v2`, `schemaVersion: 2`). Mu
 
 ## 1. Frontend ↔ API (`/api/v1`)
 
+### 1.0 Documento OpenAPI (T-116)
+
+Em desenvolvimento, `GET /api/v1/openapi.json` devolve o OpenAPI 3.1 de **todas** as rotas (usuário e
+agente), gerado dos schemas zod de `@advisor/contracts` e dos decorators dos controllers. Em produção
+fica desligado (`OPENAPI_ENABLED=true` liga). As tabelas abaixo continuam sendo o resumo para leitura;
+em divergência de formato, vale o schema zod (e portanto o OpenAPI).
+
 ### 1.1 Convenções
 
 | Tema | Regra |

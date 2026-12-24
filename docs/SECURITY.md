@@ -39,6 +39,15 @@ Pendências conhecidas (mudam o comportamento do produto; aguardam decisão do r
   cadastro.
 - **CAPTCHA** no login e no cadastro: fora por ora, porque exige escolher um fornecedor externo.
 
+Recomendação da segunda revisão (2026-12-24), para decisão do responsável:
+
+| Tema | Recomendação |
+|---|---|
+| CAPTCHA | Ainda não. O bloqueio progressivo por conta e por IP (migration `0008`) e o rate limit cobrem o piloto. Ligar só se aparecer abuso de cadastro, e então um desafio sem rastreamento (ex.: Cloudflare Turnstile, já que a borda é Cloudflare), só depois de N falhas. |
+| Login antes de confirmar o e-mail | Exigir a confirmação no login (`403 AUTH_EMAIL_NOT_VERIFIED` com reenvio na tela). A conta não verificada já não cria organização nem aceita convite, então hoje o ganho de entrar sem confirmar é quase nenhum, e a mudança fecha o uso de e-mails alheios. |
+| MFA | TOTP opcional por usuário, obrigatório para owner e admin quando a organização quiser, antes do primeiro cliente pagante. Códigos de recuperação de uso único com hash. WebAuthn depois. |
+| Enumeração por tempo | Enfileirar o e-mail e o trabalho caro nos dois caminhos (conta existe ou não), em vez de igualar tempo com espera. |
+
 ## 2. Sessões e cookies
 
 - **Access token:** JWT HS256 (`jose`), 10 min, no cookie `__Host-adv_access` (`HttpOnly; Secure; SameSite=Lax; Path=/`).
@@ -192,6 +201,40 @@ mudar organização, papel, e-mail, hash ou validade do convite é recusado por 
 - **Limites** (política piloto, T-33): corpo ≤ 1 MiB (≤ 8 MiB descomprimido), lotes por minuto por agente,
   amostras por lote e séries por banco; limite por IP nas rotas do agente.
 - A rota `/agent/` é servida pelo Traefik na mesma origem do app; não há cookie nem CSRF nesse namespace.
+
+## 11. Segunda revisão de segurança (2026-12-24)
+
+Escopo: código que entrou depois da primeira revisão (gestão de bancos `cb7fc5f`, onboarding e
+painel global com a migration `0009`, config remota com intervalo de coleta, instalador servido pela
+API, rotas novas), limites e custo, dependências. Sem achado crítico ou alto.
+
+| Gravidade | Achado | Situação |
+|---|---|---|
+| Média | **Custo do painel global.** `GET /orgs/:orgId/dashboard?range=24h` faz um `/api/v1/export` de 24 h de amostras cruas para cada banco da organização, sem cache; o único freio é 60 req/min por IP. Qualquer papel com leitura (inclusive `viewer`) consegue gerar carga proporcional ao número de bancos no VictoriaMetrics e na API. | Repassado à sessão de Observabilidade (dona dos painéis): cache curto por (organização, janela), janela menor ou consulta agregada no painel global e limite por usuário. |
+| Baixa | **Banco em agente revogado por corrida.** O cadastro conferia "agente ativo" fora da transação; uma revogação no meio deixava um banco novo pendurado no agente revogado. Sem impacto de acesso (o agente revogado não autentica), mas o banco aparecia nos painéis e no onboarding. | Corrigido: `InstancesService.create` confere o agente com `FOR SHARE` na mesma transação (a revogação espera ou vence antes); teste em `agent-gateway.int.test.ts`. |
+| Baixa | **Intervalo de heartbeat sem limite no agente.** O agente Go aceita qualquer `heartbeatIntervalSeconds > 0` do servidor; o intervalo de coleta já é limitado a 15 s..1 h. | Repassado à sessão do Agente Go: limitar a 15..3600 s como o contrato. |
+| Baixa | **Rate limit só por IP.** Usuários atrás do mesmo NAT dividem a cota e um usuário com vários IPs a multiplica. Aceitável no piloto. | Registrado; acompanha a correção do painel global (limite por usuário nas rotas caras). |
+| Info | **Token de instalação vazado e reusado.** O segundo uso revoga a credencial do primeiro (decisão de projeto): quem tem o token vazado consegue derrubar a instalação legítima, que é reinstalada com um comando novo. A troca é consciente (a alternativa deixaria o invasor conectado). | Sem mudança. |
+
+Conferido sem achado: todo controller de organização usa `TenantGuard` com `@Can` (falha fechado
+sem o decorator); IDs são validados como UUID antes do banco; editar ou remover banco de outra
+organização dá 404 pelo RLS; ingestão descarta banco removido só do próprio agente; a config remota
+limita o intervalo ao mínimo da política e ao máximo do contrato, e o agente repete o limite;
+instalador servido com nomes fixos (nada da requisição entra no caminho), diretório só leitura,
+`install.ps1` em 404 numa release só Linux e URL do comando só https (http apenas em localhost);
+tokens de uso único (verificação, redefinição, convite, enrollment) consumidos com `UPDATE ... WHERE
+used_at IS NULL` ou `FOR UPDATE`; listas de achados e auditoria com limite máximo de 100.
+
+**Dependências:** `pnpm audit` sem nenhuma vulnerabilidade conhecida (0 em todas as gravidades).
+Licenças de produção: MIT, ISC, Apache-2.0, BSD-2/3, 0BSD e CC-BY-4.0, mais OFL-1.1 (fontes Inter
+Tight e JetBrains Mono, permitida) e Apache-2.0 + LGPL-3.0 do binário do libvips em `sharp`
+(biblioteca carregada dinamicamente pelo Next.js; LGPL permite, desde que não seja modificada).
+MPL-2.0 só em ferramenta de build (`lightningcss`). Agente Go: pgx (MIT), go-mssqldb (BSD-3),
+go-ora (MIT), modernc sqlite (BSD-3), x/sys (BSD-3). Nenhuma GPL/AGPL.
+
+**OpenAPI (T-116):** `GET /api/v1/openapi.json` existe só com `OPENAPI_ENABLED=true` ou fora de
+produção; em produção, sem a variável, a rota nem é registrada (404). O documento não traz segredo,
+só a forma das rotas que o app já usa.
 
 ## 9. IA e bancos dos clientes (princípio, ainda não implementado)
 

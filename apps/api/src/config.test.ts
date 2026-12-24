@@ -1,6 +1,6 @@
 import { ConfigError } from '@advisor/config';
 import { describe, expect, it } from 'vitest';
-import { isSecureOrigin, loadApiConfig } from './config';
+import { isSecureOrigin, loadApiConfig, openApiEnabled } from './config';
 
 const base = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/advisor',
@@ -120,5 +120,17 @@ describe('config da API: scripts do instalador (D-15)', () => {
       }),
     ).toEqual([]);
     expect(problems(base)).toEqual([]);
+  });
+});
+
+describe('config da API: OpenAPI (T-116)', () => {
+  it('ligado fora de produção e desligado em produção quando não informado', () => {
+    expect(openApiEnabled({ NODE_ENV: 'development', OPENAPI_ENABLED: undefined })).toBe(true);
+    expect(openApiEnabled({ NODE_ENV: 'test', OPENAPI_ENABLED: undefined })).toBe(true);
+    expect(openApiEnabled({ NODE_ENV: 'production', OPENAPI_ENABLED: undefined })).toBe(false);
+  });
+  it('o valor explícito vence o padrão', () => {
+    expect(openApiEnabled({ NODE_ENV: 'production', OPENAPI_ENABLED: 'true' })).toBe(true);
+    expect(openApiEnabled({ NODE_ENV: 'development', OPENAPI_ENABLED: 'false' })).toBe(false);
   });
 });

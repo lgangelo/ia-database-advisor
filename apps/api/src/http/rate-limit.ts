@@ -61,7 +61,7 @@ export interface RateLimitRule {
   windowSec: number;
 }
 
-const RATE_LIMIT_KEY = 'advisor:rate-limit';
+export const RATE_LIMIT_KEY = 'advisor:rate-limit';
 export const RateLimit = (rule: RateLimitRule) => SetMetadata(RATE_LIMIT_KEY, rule);
 
 /** Limite padrão para qualquer rota sem regra própria. */
