@@ -22,6 +22,9 @@
 # install.sh/install.ps1 vão para o domínio da plataforma (AGENT_INSTALLER_DIR da API), não para
 # o servidor dos binários (P-31, requisito 1).
 #
+# ADVISOR_RELEASE_TARGETS=linux publica uma release só Linux (sem .exe nem install.ps1; recusa o
+# dist se houver qualquer artefato Windows). Padrão: all, que exige o Windows assinado.
+#
 # ADVISOR_PUBLISH_DRY_RUN=1 faz todas as conferências e só imprime o comando do gh (testes e
 # ensaio antes da primeira publicação).
 set -euo pipefail
@@ -30,6 +33,13 @@ die() {
   printf 'publish-github: %s\n' "$*" >&2
   exit 1
 }
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../signing/verify-release.sh
+. "$here/../signing/verify-release.sh"
+# shellcheck source=../../agent/installer/release-targets.sh
+. "$here/../../agent/installer/release-targets.sh"
+targets="$(advisor_release_targets)" || die 'nada foi publicado'
 
 [[ "${ADVISOR_RELEASE:-0}" == 1 ]] ||
   die 'publicação exige ADVISOR_RELEASE=1 (só o responsável pela release ou o CI); nada foi publicado'
@@ -61,39 +71,34 @@ fi
 grep -q "^ADVISOR_RELEASE_SIGNING='required'" "$dist/install.sh" 2>/dev/null ||
   die 'install.sh do dist não está em modo required (build de desenvolvimento ou dist incompleto)'
 
-assets=(
-  advisor-agent_linux_amd64
-  advisor-agent_linux_arm64
-  advisor-agent_windows_amd64.exe
-  SHA256SUMS
-  SHA256SUMS.asc
-  release-key.gpg.b64
-)
-for f in "${assets[@]}" install.sh install.ps1; do
+mapfile -t binaries < <(advisor_release_binaries "$targets")
+assets=("${binaries[@]}" SHA256SUMS SHA256SUMS.asc release-key.gpg.b64)
+for f in "${assets[@]}"; do
   [[ -f "$dist/$f" ]] || die "faltando no dist: $f"
 done
+advisor_release_check_dist "$targets" "$dist" || die "dist não confere com ADVISOR_RELEASE_TARGETS=$targets; nada foi publicado"
 
 # A URL gravada nos instaladores precisa ser a deste repositório.
 url="https://github.com/$repo/releases"
 grep -qxF "DEFAULT_DOWNLOAD_URL=\"$url\"" "$dist/install.sh" ||
   die "install.sh foi gerado para outra URL de download (esperado $url): refaça o build com ADVISOR_RELEASE_REPO=$repo"
-tr -d '\r' <"$dist/install.ps1" | grep -qxF "\$DefaultDownloadUrl = '$url'" ||
-  die "install.ps1 foi gerado para outra URL de download (esperado $url)"
+if [[ "$targets" == all ]]; then
+  tr -d '\r' <"$dist/install.ps1" | grep -qxF "\$DefaultDownloadUrl = '$url'" ||
+    die "install.ps1 foi gerado para outra URL de download (esperado $url)"
+fi
 
 # Assinatura e checksums: o mesmo código que roda dentro do install.sh, com o fingerprint
 # informado por quem publica (e não o que veio no dist).
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../signing/verify-release.sh
-. "$here/../signing/verify-release.sh"
 key_b64="$(tr -d '\r\n' <"$dist/release-key.gpg.b64")"
-advisor_verify_release required "$key_b64" "$fpr" "$dist" \
-  advisor-agent_linux_amd64 advisor-agent_linux_arm64 advisor-agent_windows_amd64.exe ||
+advisor_verify_release required "$key_b64" "$fpr" "$dist" "${binaries[@]}" ||
   die 'verificação da assinatura ou dos checksums falhou; nada foi publicado'
 
 # --- publicação ------------------------------------------------------------------------------
 tag="v$version"
+notes_os=""
+[[ "$targets" == linux ]] && notes_os=" Só Linux: o Windows ainda não foi publicado."
 args=(release create "$tag" --repo "$repo" --title "Agente $version"
-  --notes "Agente do AI Database Advisor $version. Confira o SHA256SUMS.asc com a chave de fingerprint $fpr (publicado fora deste repositório).")
+  --notes "Agente do AI Database Advisor $version.$notes_os Confira o SHA256SUMS.asc com a chave de fingerprint $fpr (publicado fora deste repositório).")
 if [[ "$version" == *-* ]]; then args+=(--prerelease --latest=false); else args+=(--latest); fi
 for f in "${assets[@]}"; do args+=("$dist/$f"); done
 

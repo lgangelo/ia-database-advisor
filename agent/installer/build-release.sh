@@ -23,6 +23,11 @@
 #
 #   4. publicação (só o responsável ou o CI): scripts/release/publish-github.sh <dist>
 #
+# Sistemas (agent/installer/release-targets.sh): ADVISOR_RELEASE_TARGETS=all (padrão) ou linux,
+# o MESMO valor nos quatro passos. Com linux, o build não gera o .exe nem o install.ps1, e
+# assinatura, layout e publicação recusam qualquer artefato Windows (release só Linux enquanto
+# não há certificado Authenticode, P-25). Com all, faltando o Windows, layout e publicação recusam.
+#
 # Hospedagem (D-15): binários no GitHub Releases de um repositório só de releases; os scripts no
 # domínio da plataforma. ADVISOR_RELEASE_REPO=<dono>/<repo> grava nos instaladores
 # https://github.com/<dono>/<repo>/releases; os instaladores baixam de
@@ -36,6 +41,9 @@ cmd="${1:-}"
 version="${VERSION:?informe VERSION (semver)}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || { echo "VERSION inválida: $version" >&2; exit 2; }
 agent_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=release-targets.sh
+. "$agent_dir/installer/release-targets.sh"
+targets="$(advisor_release_targets)" || exit 2
 
 # Base de download gravada nos instaladores (vazia: exigem --download-url). Vai para dentro dos
 # dois instaladores (sed e aspas de shell/PowerShell), por isso a forma estrita.
@@ -64,18 +72,17 @@ case "$cmd" in
     mkdir -p "$dist" && dist="$(cd "$dist" && pwd)"
     cd "$agent_dir"
     export CGO_ENABLED=0
-    for target in linux/amd64 linux/arm64 windows/amd64; do
-      os="${target%/*}" arch="${target#*/}" ext=""
-      [[ "$os" == windows ]] && ext=".exe"
-      GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-X main.version=$version" \
-        -o "$dist/advisor-agent_${os}_${arch}${ext}" ./cmd/advisor-agent
+    for bin in $(advisor_release_binaries "$targets"); do
+      target="${bin#advisor-agent_}" target="${target%.exe}"
+      GOOS="${target%_*}" GOARCH="${target#*_}" go build -trimpath -ldflags "-X main.version=$version" \
+        -o "$dist/$bin" ./cmd/advisor-agent
     done
-    for f in install.sh install.ps1; do
+    for f in $(advisor_release_installers "$targets"); do
       [[ -f "installer/$f" ]] || continue
       sed "s|__ADVISOR_DOWNLOAD_URL__|$download_url|" "installer/$f" >"$dist/$f"
     done
     chmod 0755 "$dist/install.sh"
-    echo "build pronto em $dist (versão $version); próximo passo: scripts/signing/sign-release.sh $dist" >&2
+    echo "build pronto em $dist (versão $version, sistemas: $targets); próximo passo: scripts/signing/sign-release.sh $dist" >&2
     ;;
   layout)
     dev=0
@@ -88,6 +95,7 @@ case "$cmd" in
       echo "$dist é um build de desenvolvimento (DEV-UNSIGNED.txt, sem assinatura): layout recusado; use --dev só na VM de testes" >&2
       exit 1
     fi
+    advisor_release_check_dist "$targets" "$dist" || exit 1
     # Assets do release: arquivos planos (o GitHub Releases não tem diretórios).
     if [[ -n "$(find "$dist" -mindepth 1 -not -type f -print -quit)" ]]; then
       echo "$dist tem subdiretórios ou links: os assets do release precisam ser arquivos planos" >&2
@@ -97,7 +105,10 @@ case "$cmd" in
     mkdir -p "$out/releases/download/v$version" "$out/releases/latest/download"
     cp "$dist"/* "$out/releases/download/v$version/"
     cp "$dist"/* "$out/releases/latest/download/"
-    for f in install.sh install.ps1 install.sh.asc; do
+    # Instaladores para o AGENT_INSTALLER_DIR da API. Numa release só Linux, um install.ps1 de uma
+    # versão anterior na saída é removido: a API não pode servir um Windows que não é desta versão.
+    if [[ "$targets" == linux ]]; then rm -f "$out/install.ps1"; fi
+    for f in $(advisor_release_installers "$targets") install.sh.asc; do
       if [[ -f "$dist/$f" ]]; then cp "$dist/$f" "$out/"; fi
     done
     echo "árvore de distribuição em $out:" >&2

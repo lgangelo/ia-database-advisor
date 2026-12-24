@@ -109,7 +109,7 @@ signing_pipeline() {
     cmp /out/1/advisor-agent_windows_amd64.exe /out/2/advisor-agent_windows_amd64.exe >&2
     echo "build reprodutível: os dois builds são idênticos" >&2
     tar -C /out/1 -cf - .' >"$tmp/dist.tar" || { rm -rf "$tmp"; return 1; }
-  git archive --format=tar HEAD scripts/signing | docker run --rm -i -v "$tmp/dist.tar:/dist.tar:ro" \
+  git archive --format=tar HEAD scripts/signing agent/installer/release-targets.sh | docker run --rm -i -v "$tmp/dist.tar:/dist.tar:ro" \
     "$NODE_IMAGE" bash -euo pipefail -c '
     mkdir /repo /dist && cd /repo && tar -x && tar -C /dist -xf /dist.tar
     node scripts/signing/artifact-check.mjs /dist/advisor-agent_windows_amd64.exe

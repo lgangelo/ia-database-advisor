@@ -1,7 +1,7 @@
 // Verificações do instalador Linux (E09-19) e do build-release.sh. O teste de verdade (instalar num
 // contêiner Rocky Linux, enroll e agente online) roda no scripts/vm-test.sh.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -240,6 +240,8 @@ describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
       for (const f of [
         'SHA256SUMS',
         'advisor-agent_linux_amd64',
+        'advisor-agent_linux_arm64',
+        'advisor-agent_windows_amd64.exe',
         'install.sh',
         'install.ps1',
         'install.sh.asc',
@@ -267,6 +269,39 @@ describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
     }
   });
 
+  it('layout: release só Linux exige os dois binários Linux e recusa artefato Windows', () => {
+    const base = mkdtempSync(join(tmpdir(), 'advisor-layout-'));
+    try {
+      const dist = join(base, 'dist');
+      const out = join(base, 'out');
+      mkdirSync(dist);
+      mkdirSync(out);
+      writeFileSync(join(out, 'install.ps1'), 'versão anterior');
+      for (const f of ['SHA256SUMS', 'advisor-agent_linux_amd64', 'install.sh', 'install.sh.asc'])
+        writeFileSync(join(dist, f), f);
+      const layout = (env) =>
+        runBash('bash "$@"', [buildScript, 'layout', dist, out], { VERSION: '1.2.3', ...env });
+      const linux = { ADVISOR_RELEASE_TARGETS: 'linux' };
+      const missing = layout(linux);
+      expect(missing.status).toBe(1);
+      expect(missing.stderr).toMatch(/faltando no dist .*advisor-agent_linux_arm64/);
+      writeFileSync(join(dist, 'advisor-agent_linux_arm64'), 'arm64');
+      // Sem o modo explícito, o padrão (tudo) exige o Windows.
+      expect(layout({}).stderr).toMatch(/faltando no dist .*advisor-agent_windows_amd64\.exe/);
+      const ok = layout(linux);
+      expect(ok.status, ok.stderr).toBe(0);
+      expect(readFileSync(join(out, 'install.sh'), 'utf8')).toBe('install.sh');
+      // A API não pode servir um install.ps1 de outra versão.
+      expect(existsSync(join(out, 'install.ps1'))).toBe(false);
+      writeFileSync(join(dist, 'install.ps1'), 'sem assinatura');
+      const win = layout(linux);
+      expect(win.status).toBe(1);
+      expect(win.stderr).toMatch(/release só Linux .*install\.ps1/);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('layout recusa dist de desenvolvimento sem --dev', () => {
     const base = mkdtempSync(join(tmpdir(), 'advisor-layout-'));
     try {
@@ -274,9 +309,14 @@ describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
       mkdirSync(dist);
       writeFileSync(join(dist, 'SHA256SUMS'), '');
       writeFileSync(join(dist, 'install.sh'), '#!/bin/sh\n');
+      for (const f of ['advisor-agent_linux_amd64', 'advisor-agent_linux_arm64'])
+        writeFileSync(join(dist, f), f);
       writeFileSync(join(dist, 'DEV-UNSIGNED.txt'), 'dev\n');
       const layout = (...args) =>
-        runBash('bash "$@"', [buildScript, 'layout', ...args], { VERSION: '0.0.1' });
+        runBash('bash "$@"', [buildScript, 'layout', ...args], {
+          VERSION: '0.0.1',
+          ADVISOR_RELEASE_TARGETS: 'linux',
+        });
       const r = layout(dist, join(base, 'out'));
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/build de desenvolvimento/);

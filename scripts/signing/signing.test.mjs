@@ -572,6 +572,84 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', { timeout: 30_
       expect(publish(signed, { VERSION: 'latest' }).err).toMatch(/VERSION inválida/);
       expect(publish(signed, { VERSION: '1.2.3+build.1' }).err).toMatch(/VERSION inválida/);
     }, 60_000);
+
+    // Release só Linux (ADVISOR_RELEASE_TARGETS=linux): sem certificado Authenticode (P-25), o
+    // Linux sai com a assinatura OpenPGP obrigatória e nada do Windows é publicado.
+    describe('release só Linux', () => {
+      const LINUX = { ADVISOR_RELEASE_TARGETS: 'linux' };
+      const openpgpOnly = () => ({
+        ADVISOR_SIGNING_MODE: 'required',
+        ADVISOR_GPG_KEY_FPR: fpr,
+        ...LINUX,
+      });
+      const linuxDist = () => {
+        const d = dist({ withWindows: false });
+        writeFileSync(join(d, 'advisor-agent_linux_arm64'), Buffer.from('\x7fELF arm64 de teste'));
+        writeFileSync(
+          join(d, 'install.sh'),
+          FAKE_INSTALL_SH.replace(
+            'set -euo pipefail\n',
+            `set -euo pipefail\nDEFAULT_DOWNLOAD_URL="https://github.com/${REPO}/releases"\n`,
+          ),
+        );
+        return d;
+      };
+      let linuxSigned;
+      beforeAll(() => {
+        linuxSigned = linuxDist();
+        const r = run(linuxSigned, openpgpOnly());
+        expect(r.status, r.err).toBe(0);
+      }, 60_000);
+
+      it('assina só com OpenPGP, sem configuração Authenticode', () => {
+        expect(readFileSync(join(linuxSigned, 'SHA256SUMS'), 'utf8')).not.toMatch(/\.exe|\.ps1/);
+        expect(existsSync(join(linuxSigned, 'SHA256SUMS.asc'))).toBe(true);
+        expect(existsSync(join(linuxSigned, 'install.sh.asc'))).toBe(true);
+      });
+
+      it('sign-release recusa artefato Windows no dist, antes de alterar qualquer arquivo', () => {
+        const d = dist();
+        const before = readFileSync(join(d, 'install.sh'), 'utf8');
+        const r = run(d, { ...requiredEnv(), ...LINUX });
+        expect(r.status).toBe(1);
+        expect(r.err).toMatch(
+          /release só Linux.*artefato Windows: advisor-agent_windows_amd64\.exe/,
+        );
+        expect(readFileSync(join(d, 'install.sh'), 'utf8')).toBe(before);
+        expect(existsSync(join(d, 'SHA256SUMS'))).toBe(false);
+      });
+
+      it('publica só os binários Linux, avisando que o Windows não saiu', () => {
+        const r = publish(linuxSigned, LINUX);
+        expect(r.status, r.err).toBe(0);
+        const cmd = r.out.split('\n').find((l) => l.startsWith('gh ')) ?? '';
+        for (const f of [
+          'advisor-agent_linux_amd64',
+          'advisor-agent_linux_arm64',
+          'SHA256SUMS.asc',
+        ]) {
+          expect(cmd).toContain(f);
+        }
+        expect(cmd).not.toMatch(/windows|\.exe|install\./);
+        // nota da release (o %q do bash escapa espaços e acentos)
+        expect(cmd).toMatch(/Windows.{0,4}ainda/);
+      });
+
+      it('sem o modo explícito, o padrão (tudo) recusa o dist sem Windows', () => {
+        const r = publish(linuxSigned);
+        expect(r.status).toBe(1);
+        expect(r.err).toMatch(/faltando no dist: advisor-agent_windows_amd64\.exe/);
+      });
+
+      it('modo só Linux recusa um dist com Windows; valor desconhecido também', () => {
+        const full = publish(signed, LINUX);
+        expect(full.status).toBe(1);
+        expect(full.err).toMatch(/artefato Windows/);
+        const bad = publish(signed, { ADVISOR_RELEASE_TARGETS: 'windows' });
+        expect(bad.status).toBe(1);
+        expect(bad.err).toMatch(/ADVISOR_RELEASE_TARGETS inválido/);
+      });
+    });
   });
 
   describe('modo de desenvolvimento (explícito e visível)', () => {

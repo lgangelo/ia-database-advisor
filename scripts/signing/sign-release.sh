@@ -38,6 +38,11 @@
 #
 #   ADVISOR_REQUIRE_VERSION_INFO      1 = falha se o .exe não tiver recurso de versão (VERSIONINFO)
 #
+#   ADVISOR_RELEASE_TARGETS           all (padrão) | linux (agent/installer/release-targets.sh).
+#                                     linux: recusa qualquer artefato Windows no dist, antes de
+#                                     tocar em arquivos (release só Linux sem certificado, P-25).
+#                                     A assinatura OpenPGP continua obrigatória.
+#
 # Saída no dist: SHA256SUMS (+ .asc), install.sh.asc, release-key.gpg.b64 (chave pública
 # embutida no install.sh), artefatos Windows assinados. O resultado é conferido com o MESMO código
 # de verificação que vai dentro do install.sh (verify-release.sh) antes de terminar.
@@ -46,6 +51,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=verify-release.sh
 . "$HERE/verify-release.sh"
+# shellcheck source=../../agent/installer/release-targets.sh
+. "$HERE/../../agent/installer/release-targets.sh"
 
 die() { printf 'sign-release: ERRO: %s\n' "$*" >&2; exit 1; }
 log() { printf 'sign-release: %s\n' "$*" >&2; }
@@ -53,6 +60,7 @@ log() { printf 'sign-release: %s\n' "$*" >&2; }
 [[ $# -eq 1 ]] || die 'uso: sign-release.sh <diretório-dist>'
 DIST="$(cd "$1" && pwd)" || die "diretório inexistente: $1"
 MODE="${ADVISOR_SIGNING_MODE:-required}"
+TARGETS="$(advisor_release_targets)" || die "ADVISOR_RELEASE_TARGETS inválido"
 
 case "$MODE" in
   required) ;;
@@ -66,6 +74,10 @@ case "$MODE" in
 esac
 
 shopt -s nullglob
+if [[ "$TARGETS" == linux ]]; then
+  advisor_release_no_windows "$DIST" || die "release só Linux: tire os artefatos Windows do dist (nada foi alterado)"
+  [[ -f "$DIST/install.sh" ]] || die "release só Linux sem install.sh"
+fi
 cd "$DIST"
 # Arquivos de assinatura/listas de uma execução anterior não entram de novo.
 rm -f SHA256SUMS SHA256SUMS.asc install.sh.asc release-key.gpg.b64 DEV-UNSIGNED.txt
