@@ -55,3 +55,27 @@ func TestCollectionInterval(t *testing.T) {
 		t.Errorf("mudança não registrada no log:\n%s", logs.String())
 	}
 }
+
+func TestHeartbeatIntervalLimits(t *testing.T) {
+	var logs bytes.Buffer
+	s := &Session{Log: logging.New(&logs, slog.LevelDebug, "1.0.0")}
+	if got := s.HeartbeatInterval(); got != DefaultHeartbeatInterval {
+		t.Fatalf("padrão = %s, esperado %s", got, DefaultHeartbeatInterval)
+	}
+	s.SetHeartbeatInterval(20 * time.Second)
+	for _, bad := range []time.Duration{time.Second, 14 * time.Second, time.Hour + time.Second, 24 * time.Hour} {
+		s.SetHeartbeatInterval(bad)
+		if got := s.HeartbeatInterval(); got != 20*time.Second {
+			t.Fatalf("SetHeartbeatInterval(%s): intervalo = %s, esperado manter 20s", bad, got)
+		}
+	}
+	if !strings.Contains(logs.String(), "intervalo de heartbeat fora dos limites ignorado") {
+		t.Fatalf("valor fora da faixa sem aviso no log: %s", logs.String())
+	}
+	for _, ok := range []time.Duration{MinHeartbeatInterval, MaxHeartbeatInterval} {
+		s.SetHeartbeatInterval(ok)
+		if got := s.HeartbeatInterval(); got != ok {
+			t.Fatalf("SetHeartbeatInterval(%s) nos limites: intervalo = %s", ok, got)
+		}
+	}
+}

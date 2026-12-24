@@ -173,6 +173,8 @@ Versões: 2017–2025 (D-17). Detalhes de permissões e do `db add` em
 | `sqlserver.missing_indexes`                      | `missing_indexes.sql` (top 20 por banco)                                    | `db_table_missing_index_uses_total`, `db_table_missing_index_impact_ratio` (T-100)                                                                             | lento  |
 | `sqlserver.table_stats`, `sqlserver.index_usage` | —                                                                           | nenhuma: sempre `disabled` com `PERMISSION_NOT_GRANTED` (cobertura parcial de DB-009 e DB-008; exige visibilidade de metadados que o GRANT não dá, P-33/T-102) | —      |
 
+Intervalo de heartbeat vindo da plataforma (enroll, heartbeat ou config remota): só vale entre 15 s e 1 h (`AGENT_LIMITS`); fora disso é ignorado com aviso no log, e o agente segue no intervalo atual (padrão 30 s).
+
 Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco (o da config remota, limitado a 15 s–1 h; sem ela, o `-interval` do `db add`, T-95); lento = `max(intervalo, 5 min)`.
 
 ## Coletor PostgreSQL

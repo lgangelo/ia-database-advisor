@@ -83,7 +83,12 @@ func Enroll(ctx context.Context, client *transport.Client, token, version string
 	if err := id.Validate(); err != nil {
 		return identity.Identity{}, 0, err
 	}
-	return id, time.Duration(er.HeartbeatIntervalSeconds) * time.Second, nil
+	// Fora dos limites do contrato vale o padrão (o heartbeat seguinte pode trazer outro).
+	interval := time.Duration(er.HeartbeatIntervalSeconds) * time.Second
+	if !ValidHeartbeatInterval(interval) {
+		interval = DefaultHeartbeatInterval
+	}
+	return id, interval, nil
 }
 
 // Session mantém o estado da conversa com a plataforma: heartbeat e config remota.
@@ -142,10 +147,23 @@ func (s *Session) HeartbeatInterval() time.Duration {
 	return s.interval
 }
 
-// SetHeartbeatInterval ajusta o intervalo (ex.: valor do enrollment).
+// SetHeartbeatInterval ajusta o intervalo (ex.: valor do enrollment). Fora dos limites do
+// contrato (15 s a 1 h), o valor é ignorado e o intervalo atual continua valendo.
 func (s *Session) SetHeartbeatInterval(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.setHeartbeatLocked(d, "plataforma")
+}
+
+// setHeartbeatLocked aplica o intervalo se estiver na faixa do contrato; s.mu já está travado.
+func (s *Session) setHeartbeatLocked(d time.Duration, source string) {
+	if !ValidHeartbeatInterval(d) {
+		if s.Log != nil {
+			s.Log.Warn("intervalo de heartbeat fora dos limites ignorado", "source", source,
+				"got_s", int64(d/time.Second), "min_s", int64(MinHeartbeatInterval/time.Second), "max_s", int64(MaxHeartbeatInterval/time.Second))
+		}
+		return
+	}
 	s.interval = d
 }
 
@@ -308,7 +326,7 @@ func (s *Session) FetchConfig(ctx context.Context) error {
 	s.mu.Lock()
 	s.config = &cfg
 	if cfg.HeartbeatIntervalSeconds > 0 {
-		s.interval = time.Duration(cfg.HeartbeatIntervalSeconds) * time.Second
+		s.setHeartbeatLocked(time.Duration(cfg.HeartbeatIntervalSeconds)*time.Second, "config remota")
 	}
 	s.mu.Unlock()
 	engines := make([]string, 0, len(cfg.Instances))

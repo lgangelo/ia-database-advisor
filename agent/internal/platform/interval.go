@@ -49,3 +49,17 @@ func (s *Session) noteInterval(instanceRef string, d time.Duration, source strin
 		s.Log.Info("intervalo de coleta alterado", "instance_ref", instanceRef, "from", prev.String(), "to", d.String(), "source", source)
 	}
 }
+
+// Limites do intervalo de heartbeat (AGENT_LIMITS.min/maxHeartbeatIntervalSeconds). Um valor fora
+// da faixa vindo da plataforma (bug de config ou proxy adulterado) é ignorado, com aviso no log:
+// 1 s faria todos os agentes martelarem o heartbeat, e um valor enorme deixaria o agente
+// "offline" no app.
+const (
+	MinHeartbeatInterval = 15 * time.Second
+	MaxHeartbeatInterval = time.Hour
+)
+
+// ValidHeartbeatInterval diz se d está dentro dos limites do contrato.
+func ValidHeartbeatInterval(d time.Duration) bool {
+	return d >= MinHeartbeatInterval && d <= MaxHeartbeatInterval
+}
