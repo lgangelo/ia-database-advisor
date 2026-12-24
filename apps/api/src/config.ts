@@ -76,6 +76,9 @@ const apiEnvObject = baseEnvSchema.extend({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /** Sistemas da release publicada (ADVISOR_RELEASE_TARGETS do build). `linux`: só install.sh;
+   * o comando Windows aparece como ainda não publicado e /agent/install.ps1 responde 404. */
+  AGENT_INSTALLER_TARGETS: z.enum(['all', 'linux']).default('all'),
   /** VictoriaMetrics interno para a telemetria dos agentes (ex.: http://victoriametrics:8428). Sem ele, a ingestão responde 503. */
   VICTORIAMETRICS_URL: z.string().url().optional(),
   /** Sobrescritas da política piloto de entitlements (JSON; ver packages/entitlements). */

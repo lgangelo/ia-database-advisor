@@ -16,16 +16,21 @@ const PS1 = Buffer.from(
 
 let served: Harness;
 let empty: Harness;
+let linuxOnly: Harness;
 
 beforeAll(async () => {
   writeFileSync(join(dir, 'install.sh'), SH);
   writeFileSync(join(dir, 'install.ps1'), PS1);
   served = await startTestApp({ env: { AGENT_INSTALLER_DIR: dir } });
   empty = await startTestApp();
+  linuxOnly = await startTestApp({
+    env: { AGENT_INSTALLER_DIR: dir, AGENT_INSTALLER_TARGETS: 'linux' },
+  });
 });
 afterAll(async () => {
   await served.app.close();
   await empty.app.close();
+  await linuxOnly.app.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -64,6 +69,12 @@ describe('GET /agent/install.sh e /agent/install.ps1 (D-15)', () => {
     expect(res.headers['content-type']).toContain('application/problem+json');
   });
 
+  it('release só Linux: install.sh servido; install.ps1 → 404 mesmo com arquivo antigo', async () => {
+    await request(linuxOnly.app.getHttpServer()).get('/agent/install.sh').expect(200);
+    const res = await request(linuxOnly.app.getHttpServer()).get('/agent/install.ps1').expect(404);
+    expect(res.body.code).toBe('NOT_FOUND');
+  });
+
   it('só os dois nomes fixos: nada da requisição vira caminho', async () => {
     const http = () => request(served.app.getHttpServer());
     await http().get('/agent/..%2Finstall.sh').expect(404);
@@ -97,6 +108,18 @@ describe('AGENT_INSTALLER_AVAILABLE=true exige os scripts', () => {
       ).toThrow(/install\.sh, install\.ps1/);
     } finally {
       rmSync(vazio, { recursive: true, force: true });
+    }
+  });
+
+  it('release só Linux exige só o install.sh', () => {
+    const linux = mkdtempSync(join(tmpdir(), 'advisor-installers-linux-'));
+    try {
+      const cfg = { ...base, AGENT_INSTALLER_DIR: linux, AGENT_INSTALLER_TARGETS: 'linux' };
+      expect(() => assertInstallersPresent(loadApiConfig(cfg))).toThrow(/faltam install\.sh em/);
+      writeFileSync(join(linux, 'install.sh'), SH);
+      expect(() => assertInstallersPresent(loadApiConfig(cfg))).not.toThrow();
+    } finally {
+      rmSync(linux, { recursive: true, force: true });
     }
   });
 

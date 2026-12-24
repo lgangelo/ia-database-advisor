@@ -151,10 +151,22 @@ services:
       AGENT_CREDENTIAL_KEY: ${AGENT_CREDENTIAL_KEY:?defina AGENT_CREDENTIAL_KEY no .env (openssl rand -base64 32)}
       # Telemetria dos agentes vai para o mesmo VictoriaMetrics, com organization_id injetado (T-36).
       VICTORIAMETRICS_URL: http://victoriametrics:8428
-      # Instalador real chega na Sprint 4; até lá a tela avisa que ainda não está disponível.
+      # Instaladores (D-15): install.sh/install.ps1 da versão publicada, montados só leitura em
+      # /srv/agent-installer (AGENT_INSTALLER_HOST_DIR; padrão: infrastructure/docker/agent-installer,
+      # vazio no repositório). Com AVAILABLE=false o diretório pode ficar vazio; true só depois da
+      # primeira release assinada (docs/RELEASE_AGENT.md). TARGETS=linux: só o install.sh publicado.
       AGENT_INSTALLER_AVAILABLE: ${AGENT_INSTALLER_AVAILABLE:-false}
+      AGENT_INSTALLER_TARGETS: ${AGENT_INSTALLER_TARGETS:-all}
+      AGENT_INSTALLER_DIR: /srv/agent-installer
     extra_hosts: ['host.docker.internal:host-gateway']
     networks: [edge, backend, backend-egress]
+    # Só leitura: a API só lê os scripts; criar um diretório que falta seria o Docker como root.
+    volumes:
+      - type: bind
+        source: ${AGENT_INSTALLER_HOST_DIR:-./agent-installer}
+        target: /srv/agent-installer
+        read_only: true
+        bind: { create_host_path: false }
     depends_on:
       redis:
         condition: service_healthy

@@ -108,3 +108,27 @@ describe('compose de staging', () => {
     );
   });
 });
+
+describe('instaladores do agente servidos pela api (D-15)', () => {
+  for (const file of ['compose.dev.yml', 'compose.staging.yml']) {
+    it(`${file}: diretório montado só leitura, variáveis repassadas, padrão desligado`, () => {
+      const compose = read(`infrastructure/docker/${file}`);
+      const start = compose.indexOf('\n  api:\n');
+      const end = compose.indexOf('\n  worker:\n', start);
+      const api = compose.slice(start, end > start ? end : undefined);
+      expect(api).toContain('AGENT_INSTALLER_AVAILABLE: ${AGENT_INSTALLER_AVAILABLE:-false}');
+      expect(api).toContain('AGENT_INSTALLER_TARGETS: ${AGENT_INSTALLER_TARGETS:-all}');
+      expect(api).toContain('AGENT_INSTALLER_DIR: /srv/agent-installer');
+      expect(api).toMatch(
+        / {6}- type: bind\n {8}source: \$\{AGENT_INSTALLER_HOST_DIR:-\.\/agent-installer\}\n {8}target: \/srv\/agent-installer\n {8}read_only: true\n {8}bind: \{ create_host_path: false \}\n/,
+      );
+    });
+  }
+
+  it('o diretório padrão existe no repositório e nunca versiona os scripts', () => {
+    expect(read('infrastructure/docker/agent-installer/README.md')).toContain('só leitura');
+    expect(read('infrastructure/docker/agent-installer/.gitignore').split('\n')).toEqual(
+      expect.arrayContaining(['install.sh', 'install.sh.asc', 'install.ps1']),
+    );
+  });
+});
