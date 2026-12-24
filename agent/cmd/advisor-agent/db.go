@@ -325,6 +325,7 @@ func dbGrants(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	engine := fs.String("engine", "sqlserver", "sqlserver, postgresql ou oracle")
 	version := fs.Int("version", 0, "SQL Server: 2017, 2019, 2022 ou 2025 (padrão 2022); PostgreSQL: 15 a 19 (padrão 17); Oracle: 19, 21 ou 26 (padrão 19)")
+	out := fs.String("out", "", "grava o script neste arquivo, byte a byte (no Windows, o > do PowerShell 5.1 gravaria UTF-16, que o psql e o sqlplus não leem)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -370,6 +371,14 @@ func dbGrants(args []string, stdout, stderr io.Writer) int {
 	default:
 		fmt.Fprintln(stderr, "engine desconhecida; use sqlserver, postgresql ou oracle")
 		return exitUsage
+	}
+	if *out != "" {
+		if err := os.WriteFile(*out, []byte(text), 0o644); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailure
+		}
+		fmt.Fprintf(stdout, "script gravado em %s\n", *out)
+		return exitOK
 	}
 	fmt.Fprint(stdout, text)
 	return exitOK

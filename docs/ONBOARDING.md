@@ -160,11 +160,11 @@ Permissões (as mesmas nas três versões; script em `agent/scripts/grants/oracl
 
 Passo a passo no servidor do agente:
 
-1. Mostrar o script da versão: `advisor-agent db grants -engine oracle -version 19` (ou `21`, `26`).
+1. Gravar o script da versão: `advisor-agent db grants -engine oracle -version 19 -out advisor-grants.sql` (ou `21`, `26`). O `-out` grava o arquivo byte a byte; no Windows, o `>` do PowerShell 5.1 gravaria UTF-16.
 2. O DBA executa conectado como SYSDBA no `CDB$ROOT` (ou na instância, se não for CDB):
-   `sqlplus / as sysdba @oracle-19.sql C##ADVISOR_MONITOR "<senha forte>"`
-   O script cria o usuário (ou troca a senha e reaplica os privilégios) e recusa mexer num usuário que tenha o papel DBA. A senha não pode ter aspas duplas.
-3. Cadastrar o banco (senha sem eco; em automação, `-password-stdin`):
+   `sqlplus / as sysdba @advisor-grants.sql C##ADVISOR_MONITOR` (no servidor do banco) ou `sqlplus "sys@//<servidor>:1521/<serviço do CDB> as sysdba" @advisor-grants.sql C##ADVISOR_MONITOR` (de outra máquina).
+   A senha do usuário novo é pedida sem eco pelo próprio script (`ACCEPT … HIDE`), nunca na linha de comando; em automação, vai como primeira linha da entrada padrão. O script cria o usuário (ou troca a senha e reaplica os privilégios) e recusa mexer num usuário que tenha o papel DBA. A senha não pode ter aspas duplas.
+3. Cadastrar o banco (senha sem eco; em automação, `-password-stdin`, que é o que a tela do app mostra, com a senha lida sem eco pelo shell):
    `advisor-agent db add -engine oracle -instance-ref <id do banco no app> -name ERP -host ora01 -service ORCLCDB -user C##ADVISOR_MONITOR`
    Opções: `-port` (padrão 1521), `-service` (obrigatório: o service name do CDB$ROOT para coletar todas as PDBs, ou o de uma PDB para só ela; o SID não é aceito), `-tls disable|require|verify-full` (padrão `disable`; `require` não confere o certificado), `-interval`.
 4. O `db add` conecta, mostra versão, edição, CDB/PDB e os contêineres que serão coletados, confere cada permissão e roda uma coleta de teste. Se faltar, mostra os comandos exatos (ex.: `GRANT SELECT ON SYS.V_$LOCK TO "C##ADVISOR_MONITOR" CONTAINER=ALL;`) e **não grava nada** (código de saída 3). RAC ou versão fora da lista também saem com 3.

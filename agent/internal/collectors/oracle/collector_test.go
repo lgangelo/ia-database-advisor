@@ -203,6 +203,10 @@ func TestMissingGrantsPerCollector(t *testing.T) {
 			t.Errorf("%s: %+v (consultas %d)", id, st[id], r.Calls(id))
 		}
 	}
+	// A tela do app mostra a mensagem como veio: ela traz o GRANT exato.
+	if m := st["oracle.locks"].ErrorMessage; m != "faltam permissões; rode como SYSDBA no CDB$ROOT: GRANT SELECT ON SYS.V_$LOCK TO \"ADVISOR\" CONTAINER=ALL;" {
+		t.Errorf("mensagem: %q", m)
+	}
 	if st["oracle.sessions"].State != oracle.StateOK {
 		t.Errorf("sessions: %+v", st["oracle.sessions"])
 	}

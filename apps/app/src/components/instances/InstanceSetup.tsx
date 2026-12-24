@@ -6,6 +6,7 @@ import {
   type DatabaseEngine,
   type DatabaseInstance,
   grantInstructions,
+  oracleServiceNameSchema,
   supportedEngine,
 } from '@advisor/contracts';
 import { type FormEvent, useEffect, useState } from 'react';
@@ -158,9 +159,17 @@ export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: A
     setVersion(pickVersion(instance.engine, localStorage.getItem(versionKey(instance.id))));
   }, [instance.engine, instance.id]);
 
-  const g = grantInstructions(instance.engine, version, instance, os);
+  // Oracle: o service name só preenche o comando, no navegador; não vai para a plataforma (como o
+  // endereço, o usuário e a senha, fica no servidor do agente).
+  const [service, setService] = useState('');
+  const serviceCheck = oracleServiceNameSchema.safeParse(service);
+  const serviceError =
+    service.trim() && !serviceCheck.success ? serviceCheck.error.issues[0]?.message : undefined;
+  const g = grantInstructions(instance.engine, version, instance, os, { service });
   const selectId = `versao-${instance.id}`;
+  const serviceId = `servico-${instance.id}`;
   const shell = os === 'windows' ? 'PowerShell como administrador' : 'terminal';
+  const oracle = instance.engine === 'oracle';
   return (
     <div className="grant-steps">
       <h3>
@@ -183,6 +192,33 @@ export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: A
           ))}
         </select>
       </div>
+      {oracle && (
+        <div className="field">
+          <label htmlFor={serviceId}>Service name (só para montar o comando; não é gravado)</label>
+          <input
+            id={serviceId}
+            value={service}
+            placeholder="ex.: ORCLCDB"
+            aria-invalid={serviceError ? true : undefined}
+            aria-describedby={serviceError ? `${serviceId}-erro` : undefined}
+            onChange={(e) => setService(e.target.value)}
+          />
+          {serviceError && (
+            <span id={`${serviceId}-erro`} className="field-error">
+              {serviceError}
+            </span>
+          )}
+        </div>
+      )}
+      {engine.notices.length > 0 && (
+        <Notice kind="warning">
+          <ul className="plain-list">
+            {engine.notices.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </Notice>
+      )}
       {!g ? (
         <Notice kind="warning">
           A tela ainda não mostra os passos de {engine.label}. Veja o guia de onboarding (
@@ -191,8 +227,8 @@ export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: A
       ) : (
         <>
           <p className="muted">
-            Permissões que o script concede ao login <code>advisor_monitor</code> (só leitura de
-            visões de desempenho, nenhum dado de tabela):
+            Permissões que o script concede ao login <code>{g.login}</code> (só leitura de visões de
+            desempenho, nenhum dado de tabela):
           </p>
           <pre className="command">
             <code>{g.grants.join('\n')}</code>
@@ -203,12 +239,15 @@ export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: A
               <CommandBlock text={g.scriptCommand} />
             </li>
             <li>
-              Rode o script como administrador do banco:
+              {oracle
+                ? 'Rode o script como SYSDBA no CDB$ROOT (ou na instância, se não for CDB); o SQL*Plus pede a senha do SYS e a do usuário novo sem eco:'
+                : 'Rode o script como administrador do banco:'}
               <CommandBlock text={g.runCommand} />
             </li>
             <li>
-              Cadastre o banco no agente (testa conexão, permissões e uma coleta real; a senha é
-              pedida sem eco e fica só no servidor):
+              {oracle
+                ? 'Cadastre o banco no agente (testa conexão, permissões e uma coleta real). O terminal pede a senha sem eco e a entrega ao agente pela entrada padrão; ela fica só no servidor. Se faltar permissão, o agente mostra o GRANT exato:'
+                : 'Cadastre o banco no agente (testa conexão, permissões e uma coleta real; a senha é pedida sem eco e fica só no servidor):'}
               <CommandBlock text={g.addCommand} />
             </li>
             <li>

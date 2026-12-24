@@ -140,3 +140,15 @@ func TestDBGrantsOracle(t *testing.T) {
 		t.Errorf("grants 23 (23ai fora do suporte): %d", code)
 	}
 }
+
+func TestDBGrantsOut(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "advisor-grants.sql")
+	var out, errb bytes.Buffer
+	if code := run([]string{"db", "grants", "-engine", "oracle", "-version", "26", "-out", path}, &out, &errb); code != exitOK {
+		t.Fatalf("código %d: %s", code, errb.String())
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.HasPrefix(string(b), "-- Usuário de monitoramento") || strings.Contains(out.String(), "GRANT") {
+		t.Fatalf("arquivo %q (%v), saída %q", b[:min(len(b), 60)], err, out.String())
+	}
+}

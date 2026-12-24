@@ -56,10 +56,14 @@ export function stepState(
   return o.current === key ? 'current' : 'pending';
 }
 
-/** Engines que o formulário oferece: só as com coletor no agente (Oracle aparece desabilitado). */
+/** Engines que o formulário oferece: sem coletor aparece desabilitada; coletor em prévia, marcado. */
 export const ENGINE_OPTIONS = SUPPORTED_ENGINES.map((e) => ({
   engine: e.engine,
-  label: e.collectorAvailable ? e.label : `${e.label} (coletor ainda não disponível)`,
+  label: !e.collectorAvailable
+    ? `${e.label} (coletor ainda não disponível)`
+    : e.preview
+      ? `${e.label} (prévia)`
+      : e.label,
   disabled: !e.collectorAvailable,
 }));
 

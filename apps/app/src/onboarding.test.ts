@@ -64,8 +64,13 @@ describe('primeiros passos (E08)', () => {
     expect(stepState(o, 'first_collection')).toBe('pending');
   });
 
-  it('Oracle aparece, mas desabilitado: o coletor ainda não existe', () => {
-    expect(ENGINE_OPTIONS.find((e) => e.engine === 'oracle')).toMatchObject({ disabled: true });
+  it('Oracle habilitado e marcado como prévia; versão antiga (19c) volta à padrão', () => {
+    expect(ENGINE_OPTIONS.find((e) => e.engine === 'oracle')).toMatchObject({
+      disabled: false,
+      label: 'Oracle (prévia)',
+    });
+    expect(pickVersion('oracle', '19c')).toBe('19');
+    expect(pickVersion('oracle', '26')).toBe('26');
     expect(ENGINE_OPTIONS.find((e) => e.engine === 'sqlserver')?.disabled).toBe(false);
   });
 

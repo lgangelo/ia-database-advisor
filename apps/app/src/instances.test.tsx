@@ -128,3 +128,21 @@ describe('bancos monitorados em Servidores', () => {
     expect(html).not.toContain('Adicionar banco');
   });
 });
+
+describe('passos de permissão do Oracle', () => {
+  const ora = { ...inst, engine: 'oracle' as const, name: 'ERP Oracle' };
+  it('avisos de prévia, RAC e packs; campo do serviço; senha pela entrada padrão', () => {
+    const html = renderToStaticMarkup(<GrantSteps instance={ora} os="linux" />);
+    expect(html).toContain('Prévia');
+    expect(html).toContain('RAC é recusado');
+    expect(html).toContain('Diagnostics Pack e Tuning Pack');
+    expect(html).toContain('Service name (só para montar o comando; não é gravado)');
+    expect(html).toContain('db grants -engine oracle -version 19 -out advisor-grants.sql');
+    expect(html).toContain(
+      '-port 1521 -service &lt;serviço&gt; -user C##ADVISOR_MONITOR -password-stdin',
+    );
+    expect(html).toContain('GRANT SELECT ON SYS.V_$SESSION TO C##ADVISOR_MONITOR CONTAINER=ALL;');
+    expect(html).toContain('como SYSDBA no CDB$ROOT');
+    expect(html).not.toContain('A tela ainda não mostra');
+  });
+});

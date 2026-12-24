@@ -4,7 +4,11 @@
 -- Rodar uma vez com SQL*Plus ou SQLcl, conectado como SYS AS SYSDBA no CDB$ROOT (ou na instância,
 -- se o banco não for CDB):
 --
---   sqlplus / as sysdba @oracle-23.sql C##ADVISOR_MONITOR "<senha forte>"
+--   sqlplus / as sysdba @oracle-23.sql C##ADVISOR_MONITOR
+--   sqlplus "sys@//<servidor>:1521/<serviço do CDB> as sysdba" @oracle-23.sql C##ADVISOR_MONITOR
+--
+-- A senha do usuário novo é pedida sem eco (ACCEPT … HIDE): nunca vai na linha de comando.
+-- Em automação, mande a senha como primeira linha da entrada padrão.
 --
 -- O agente só lê: CREATE SESSION e SELECT nas views do dicionário listadas abaixo. Nada de DBA,
 -- SELECT ANY DICTIONARY, SELECT_CATALOG_ROLE ou acesso às tabelas da aplicação. Nenhuma view dos
@@ -29,7 +33,7 @@ SET SERVEROUTPUT ON
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 
 DEFINE ADVISOR_LOGIN = '&1'
-DEFINE ADVISOR_PASSWORD = '&2'
+ACCEPT ADVISOR_PASSWORD CHAR PROMPT 'Senha do usuário de monitoramento (sem eco): ' HIDE
 
 DECLARE
   v_login    VARCHAR2(128)  := UPPER(q'~&&ADVISOR_LOGIN~');
@@ -88,4 +92,3 @@ END;
 UNDEFINE ADVISOR_PASSWORD
 UNDEFINE ADVISOR_LOGIN
 UNDEFINE 1
-UNDEFINE 2

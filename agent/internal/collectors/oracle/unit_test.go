@@ -150,7 +150,11 @@ func TestGrantScriptsMatchRequired(t *testing.T) {
 				t.Errorf("%s: falta %q", g.File, must)
 			}
 		}
-		if strings.Contains(body, "&") && !regexp.MustCompile(`^(?s)[^&]*(DEFINE ADVISOR_LOGIN = '&1'\s*DEFINE ADVISOR_PASSWORD = '&2'[^&]*q'~&&ADVISOR_LOGIN~'[^&]*q'~&&ADVISOR_PASSWORD~'[^&]*)$`).MatchString(body) {
+		// A senha nunca vem pela linha de comando (&2): o script a pede sem eco.
+		if strings.Contains(body, "&2") || !strings.Contains(body, "HIDE") {
+			t.Errorf("%s: a senha precisa vir do ACCEPT … HIDE, não de argumento", g.File)
+		}
+		if strings.Contains(body, "&") && !regexp.MustCompile(`^(?s)[^&]*(DEFINE ADVISOR_LOGIN = '&1'\s*ACCEPT ADVISOR_PASSWORD CHAR PROMPT '[^'&]*' HIDE[^&]*q'~&&ADVISOR_LOGIN~'[^&]*q'~&&ADVISOR_PASSWORD~'[^&]*)$`).MatchString(body) {
 			t.Errorf("%s: & fora das variáveis de substituição esperadas", g.File)
 		}
 	}

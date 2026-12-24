@@ -311,7 +311,8 @@ oracle_collector() {
   local mon_pw; mon_pw="Mon1x$(openssl rand -hex 12)"
   git show "HEAD:agent/scripts/grants/oracle/oracle-23.sql" | docker exec -i "$ORA_NAME" bash -c "cat > /tmp/grant.sql" || return 1
   # Sem acento na conferência: o SQL*Plus do contêiner troca "á" por "??" conforme o NLS_LANG.
-  local grant_out; grant_out="$(docker exec -e NLS_LANG=.AL32UTF8 "$ORA_NAME" bash -c 'sqlplus -S -L "/ as sysdba" @/tmp/grant.sql C##ADVISOR_MONITOR "$1" </dev/null' _ "$mon_pw")"
+  # A senha vai pela entrada padrão (o script a pede com ACCEPT … HIDE), nunca na linha de comando.
+  local grant_out; grant_out="$(printf '%s\n' "$mon_pw" | docker exec -i -e NLS_LANG=.AL32UTF8 "$ORA_NAME" sqlplus -S -L "/ as sysdba" @/tmp/grant.sql C##ADVISOR_MONITOR)"
   echo "$grant_out"
   [[ "$grant_out" == *"C##ADVISOR_MONITOR pronto"* ]] || { echo "o script de GRANT não terminou com OK"; return 1; }
   docker exec -i "$ORA_NAME" sqlplus -S -L "/ as sysdba" >/dev/null <<SQL || return 1

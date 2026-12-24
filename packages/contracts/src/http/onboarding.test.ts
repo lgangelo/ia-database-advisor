@@ -3,12 +3,40 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   MONITOR_LOGIN,
+  ORACLE_MONITOR_LOGIN,
+  ORACLE_VIEWS,
   SUPPORTED_ENGINES,
   grantInstructions,
   onboardingResponseSchema,
+  oracleServiceNameSchema,
 } from '../index';
 
-const GRANTS_DIR = join(__dirname, '..', '..', '..', '..', 'agent', 'scripts', 'grants');
+const AGENT_DIR = join(__dirname, '..', '..', '..', '..', 'agent');
+const GRANTS_DIR = join(AGENT_DIR, 'scripts', 'grants');
+const DB_GO = readFileSync(join(AGENT_DIR, 'cmd', 'advisor-agent', 'db.go'), 'utf8');
+
+/** Flags que um subcomando do `advisor-agent db` aceita, lidas do código Go (fs.String("x", ...)). */
+function goFlags(fn: string): Set<string> {
+  const start = DB_GO.indexOf(`func ${fn}(`);
+  const end = DB_GO.indexOf('\nfunc ', start + 1);
+  const body = DB_GO.slice(start, end);
+  const flags = [...body.matchAll(/fs\.(?:String|Bool|Int|Duration)\("([a-z-]+)"/g)].map(
+    (m) => m[1]!,
+  );
+  if (body.includes('newFlags(')) flags.push('config');
+  return new Set(flags);
+}
+
+/** Flags (-x) de um comando do agente na tela, só o trecho a partir do binário. */
+function usedFlags(command: string, sub: string): string[] {
+  const at = command.indexOf(` db ${sub} `);
+  const tail = command.slice(at).split(/[;|>]/)[0]!;
+  return [...tail.matchAll(/\s-([a-z][a-z-]*)/g)].map((m) => m[1]!);
+}
+
+/** Arquivo do script da versão (Oracle 26ai usa oracle-23.sql). */
+const scriptFile = (engine: string, v: { version: string; scriptVersion?: string }) =>
+  join(GRANTS_DIR, engine, `${engine}-${v.scriptVersion ?? v.version}.sql`);
 
 /** Comandos de permissão do script, como estão no arquivo (GRANT e ALTER ROLE ... SET). */
 function grantLines(file: string): string[] {
@@ -21,25 +49,62 @@ describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {
   it('cada versão com coletor tem o script do agente, e os GRANTs batem com ele', () => {
     for (const e of SUPPORTED_ENGINES.filter((x) => x.collectorAvailable)) {
       const files = readdirSync(join(GRANTS_DIR, e.engine)).sort();
-      expect(files).toEqual(e.versions.map((v) => `${e.engine}-${v.version}.sql`).sort());
+      expect(files).toEqual(
+        e.versions.map((v) => scriptFile(e.engine, v).split(/[\\/]/).pop()).sort(),
+      );
       for (const v of e.versions) {
-        expect(grantLines(join(GRANTS_DIR, e.engine, `${e.engine}-${v.version}.sql`))).toEqual(
-          v.grants,
-        );
+        if (e.engine === 'oracle') {
+          // Bloco PL/SQL: as views da lista do script, na ordem, e os comandos que ele monta.
+          const sql = readFileSync(scriptFile(e.engine, v), 'utf8');
+          const list = sql.match(/ODCIVARCHAR2LIST\(([\s\S]*?)\);/)![1]!;
+          expect([...list.matchAll(/'([A-Z_$]+)'/g)].map((m) => m[1])).toEqual([...ORACLE_VIEWS]);
+          expect(sql).toContain("run('GRANT CREATE SESSION TO ' || v_login || v_scope);");
+          expect(sql).toContain(
+            "run('GRANT SELECT ON SYS.' || v_views(i) || ' TO ' || v_login || v_scope);",
+          );
+          expect(sql).toContain(
+            "run('ALTER USER ' || v_login || ' SET CONTAINER_DATA = ALL CONTAINER = CURRENT');",
+          );
+          expect(sql).toContain("v_scope := ' CONTAINER=ALL';");
+          expect(v.grants).toEqual([
+            'GRANT CREATE SESSION TO &&ADVISOR_LOGIN CONTAINER=ALL;',
+            ...ORACLE_VIEWS.map(
+              (x) => `GRANT SELECT ON SYS.${x} TO &&ADVISOR_LOGIN CONTAINER=ALL;`,
+            ),
+            'ALTER USER &&ADVISOR_LOGIN SET CONTAINER_DATA = ALL CONTAINER = CURRENT;',
+          ]);
+          // A senha do usuário novo é pedida sem eco; nunca é argumento (&2).
+          expect(sql).toContain('ACCEPT ADVISOR_PASSWORD CHAR PROMPT');
+          expect(sql).toMatch(/ HIDE\r?\n/);
+          expect(sql).not.toContain('&2');
+          continue;
+        }
+        expect(grantLines(scriptFile(e.engine, v))).toEqual(v.grants);
       }
       expect(e.versions.some((v) => v.version === e.defaultVersion)).toBe(true);
     }
   });
 
-  it('lista da D-17: SQL Server 2017 a 2025, PostgreSQL 15 a 19, Oracle sem coletor ainda', () => {
+  it('lista da D-17: SQL Server 2017 a 2025, PostgreSQL 15 a 19, Oracle 19c, 21c e 26ai em prévia', () => {
     const by = Object.fromEntries(SUPPORTED_ENGINES.map((e) => [e.engine, e]));
     expect(by.sqlserver!.versions.map((v) => v.version)).toEqual(['2017', '2019', '2022', '2025']);
     expect(by.postgresql!.versions.map((v) => v.version)).toEqual(['15', '16', '17', '18', '19']);
-    expect(by.oracle!.versions.map((v) => v.version)).toEqual(['19c', '21c', '26ai']);
-    expect(by.oracle!.collectorAvailable).toBe(false);
+    expect(by.oracle!.versions.map((v) => v.label)).toEqual([
+      'Oracle 19c',
+      'Oracle 21c',
+      'Oracle 26ai',
+    ]);
+    expect(by.oracle!.collectorAvailable).toBe(true);
+    expect(by.oracle!.preview).toBe(true);
+    const notes = by.oracle!.notices.join(' ');
+    expect(notes).toContain('Prévia');
+    expect(notes).toContain('RAC é recusado');
+    expect(notes).toContain('P-12');
+    expect(notes).toMatch(/Diagnostics Pack e Tuning Pack/);
+    expect(by.sqlserver!.preview || by.postgresql!.preview).toBe(false);
   });
 
-  it('instruções com o login de monitoramento e o id do banco; nada para Oracle ou versão fora', () => {
+  it('instruções com o login de monitoramento e o id do banco; nada para versão fora', () => {
     const inst = { id: '0193f6a0-1111-7222-8333-444455556666', name: 'ERP "prod"' };
     const ss = grantInstructions('sqlserver', '2025', inst)!;
     expect(ss.grants[0]).toBe(`GRANT VIEW SERVER PERFORMANCE STATE TO [${MONITOR_LOGIN}];`);
@@ -51,6 +116,7 @@ describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {
     expect(pg.grants).toContain(`GRANT CONNECT ON DATABASE postgres TO ${MONITOR_LOGIN};`);
     expect(pg.addCommand).toContain('-engine postgresql');
     expect(grantInstructions('oracle', '19c', inst)).toBeNull();
+    expect(grantInstructions('oracle', '23', inst)).toBeNull();
     // Linux (padrão): caminho completo do instalador com sudo e reinício do serviço.
     expect(ss.scriptCommand.startsWith('sudo /opt/advisor-agent/bin/advisor-agent db grants')).toBe(
       true,
@@ -68,6 +134,79 @@ describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {
     expect(win.restartCommand).toBe('Restart-Service AdvisorAgent');
     expect(grantInstructions('sqlserver', '2016', inst)).toBeNull();
     expect(grantInstructions('postgresql', '14', inst)).toBeNull();
+  });
+  it('Oracle: serviço, porta 1521, usuário C## e senha pela entrada padrão, lida sem eco', () => {
+    const inst = { id: '0193f6a0-1111-7222-8333-444455556666', name: 'ERP' };
+    for (const os of ['linux', 'windows'] as const) {
+      const g = grantInstructions('oracle', '26', inst, os)!;
+      expect(g.login).toBe(ORACLE_MONITOR_LOGIN);
+      expect(g.grants[1]).toBe(
+        `GRANT SELECT ON SYS.V_$INSTANCE TO ${ORACLE_MONITOR_LOGIN} CONTAINER=ALL;`,
+      );
+      expect(g.scriptCommand).toContain(
+        'db grants -engine oracle -version 26 -out advisor-grants.sql',
+      );
+      expect(g.runCommand).toContain('as sysdba" @advisor-grants.sql C##ADVISOR_MONITOR');
+      expect(g.runCommand).not.toMatch(/senha/i);
+      expect(g.addCommand).toContain(
+        `db add -engine oracle -instance-ref ${inst.id} -name "ERP" -host <servidor> -port 1521 -service <serviço> -user C##ADVISOR_MONITOR -password-stdin`,
+      );
+      expect(g.addCommand).toMatch(os === 'windows' ? /Read-Host -AsSecureString/ : /read -rsp /);
+      expect(g.addCommand).toMatch(os === 'windows' ? /Remove-Variable pw$/ : /unset ADVISOR_PW$/);
+      expect(
+        g.addCommand.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)?.[0],
+      ).toBe(inst.id);
+    }
+    const filled = grantInstructions('oracle', '19', inst, 'linux', { service: ' ORCLCDB ' })!;
+    expect(filled.addCommand).toContain('-service ORCLCDB -user');
+    expect(
+      grantInstructions('oracle', '19', inst, 'linux', { service: 'x; rm -rf /' })!.addCommand,
+    ).toContain('-service <serviço>');
+    for (const bad of ['', 'a b', 'FREE$', 'C##X', 'host/svc', "o'x", '1abc'])
+      expect(oracleServiceNameSchema.safeParse(bad).success, bad).toBe(false);
+    for (const ok of ['FREE', 'FREEPDB1', 'vendas.empresa.com', 'ORCL_CDB-1'])
+      expect(oracleServiceNameSchema.safeParse(ok).success, ok).toBe(true);
+  });
+
+  it('cada comando da tela usa só flags e versões que o agente aceita', () => {
+    const add = goFlags('dbAdd');
+    const grants = goFlags('dbGrants');
+    expect([
+      add.has('service'),
+      add.has('password-stdin'),
+      grants.has('out'),
+      add.has('nao-existe'),
+    ]).toEqual([true, true, true, false]);
+    const versionHelp = DB_GO.match(/version := fs\.Int\("version", 0, "([^"]+)"\)/)![1]!;
+    const inst = { id: '0193f6a0-1111-7222-8333-444455556666', name: 'X' };
+    for (const e of SUPPORTED_ENGINES.filter((x) => x.collectorAvailable)) {
+      for (const v of e.versions) {
+        expect(versionHelp, `${e.engine} ${v.version}`).toMatch(
+          e.engine === 'postgresql' ? /PostgreSQL: 15 a 19/ : new RegExp(`\\b${v.version}\\b`),
+        );
+        for (const os of ['linux', 'windows'] as const) {
+          const g = grantInstructions(e.engine, v.version, inst, os)!;
+          for (const f of usedFlags(g.addCommand, 'add'))
+            expect(add.has(f), `db add -${f}`).toBe(true);
+          for (const f of usedFlags(g.scriptCommand, 'grants'))
+            expect(grants.has(f), `db grants -${f}`).toBe(true);
+          expect(g.addCommand).toContain(`-engine ${e.engine}`);
+          // Nunca o > do shell (UTF-16 no PowerShell 5.1) e nunca senha do db add na linha de comando.
+          expect(g.scriptCommand).not.toContain('>');
+          expect(g.addCommand).not.toMatch(/-password\s|-password=|senha forte/);
+          expect(g.restartCommand).toBe(
+            os === 'windows'
+              ? 'Restart-Service AdvisorAgent'
+              : 'sudo systemctl restart advisor-agent',
+          );
+          expect(g.addCommand).toContain(
+            os === 'windows'
+              ? '& "$env:ProgramFiles\\AdvisorAgent\\advisor-agent.exe" db add'
+              : 'sudo /opt/advisor-agent/bin/advisor-agent db add',
+          );
+        }
+      }
+    }
   });
 
   it('resposta do onboarding valida no schema', () => {

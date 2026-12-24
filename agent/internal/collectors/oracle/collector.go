@@ -211,8 +211,7 @@ func (c *Collector) runScript(ctx context.Context, id string, caps Capabilities,
 	}
 	at := c.now()
 	if miss := caps.missingFor(id); len(miss) > 0 {
-		c.status.Set(id, StateError, CodePermissionDenied, "sem SELECT em "+strings.Join(miss, ", ")+
-			"; rode o script de usuário de monitoramento (advisor-agent db grants -engine oracle)", time.Time{})
+		c.status.Set(id, StateError, CodePermissionDenied, permissionMessage(caps, miss), time.Time{})
 		it := c.item(id, at, sample("db_collector_up", 0, nil))
 		return &it
 	}
@@ -318,4 +317,29 @@ func (c *Collector) emit(ctx context.Context, sink Sink, agentVersion string, it
 		c.log.Warn("buffer cheio: lotes antigos descartados para caber a coleta nova", "dropped", dropped)
 	}
 	return nil
+}
+
+// permissionMessage traz o GRANT exato de cada view que falta (a tela do app mostra a mensagem como
+// veio); o contrato limita a 500 caracteres, então o texto corta no último GRANT inteiro.
+func permissionMessage(caps Capabilities, views []string) string {
+	login := caps.Login
+	if login == "" {
+		login = "<usuário de monitoramento>"
+	}
+	var perms []Permission
+	for _, v := range views {
+		perms = append(perms, Permission{View: strings.TrimPrefix(v, "SYS.")})
+	}
+	msg := "faltam permissões; rode como SYSDBA"
+	if caps.CDB {
+		msg += " no CDB$ROOT"
+	}
+	msg += ":"
+	for _, g := range GrantStatements(login, perms, caps.CDB) {
+		if len(msg)+1+len(g) > collect.MaxErrorMessage-2 {
+			return msg + " …"
+		}
+		msg += " " + g
+	}
+	return msg
 }

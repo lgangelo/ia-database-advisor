@@ -24,8 +24,11 @@ export interface EngineVersion {
   /**
    * Comandos de permissão do script `agent/scripts/grants/<engine>/<engine>-<versão>.sql`,
    * como estão no arquivo (com as variáveis do sqlcmd/psql). Um teste confere com os scripts.
+   * Oracle: o script é um bloco PL/SQL; aqui ficam os comandos que ele executa num CDB.
    */
   readonly grants: readonly string[];
+  /** Versão no nome do arquivo do script, quando difere (Oracle 26ai usa oracle-23.sql). */
+  readonly scriptVersion?: string;
 }
 
 export interface SupportedEngine {
@@ -33,6 +36,10 @@ export interface SupportedEngine {
   readonly label: string;
   /** false = versão suportada pela política (D-17), mas o coletor do agente ainda não existe. */
   readonly collectorAvailable: boolean;
+  /** true = coletor em prévia: ainda não passou na VM de testes com o banco real. */
+  readonly preview: boolean;
+  /** Avisos que a tela mostra junto dos passos (limites honestos do coletor). */
+  readonly notices: readonly string[];
   readonly versions: readonly EngineVersion[];
   /** Versão sugerida quando o usuário ainda não escolheu (a mesma do padrão do agente). */
   readonly defaultVersion: string;
@@ -56,12 +63,41 @@ const POSTGRESQL_GRANTS = [
   'ALTER ROLE :"ADVISOR_LOGIN" SET lock_timeout = \'1s\';',
 ] as const;
 
+/** Views que o script Oracle libera (agent/scripts/grants/oracle; um teste confere com os três). */
+export const ORACLE_VIEWS = [
+  'V_$INSTANCE',
+  'V_$DATABASE',
+  'V_$PARAMETER',
+  'V_$CONTAINERS',
+  'V_$SESSION',
+  'V_$LOCK',
+  'V_$SYSTEM_EVENT',
+  'V_$SYSSTAT',
+  'V_$CON_SYSSTAT',
+  'V_$OSSTAT',
+  'V_$SQLSTATS',
+  'V_$DATAFILE',
+  'V_$TEMPFILE',
+  'CDB_TABLESPACE_USAGE_METRICS',
+  'CDB_TABLESPACES',
+] as const;
+/** Usuário comum de CDB (C##); num banco não-CDB (19c/21c) também serve. */
+export const ORACLE_MONITOR_LOGIN = 'C##ADVISOR_MONITOR';
+const ORACLE_GRANTS = [
+  'GRANT CREATE SESSION TO &&ADVISOR_LOGIN CONTAINER=ALL;',
+  ...ORACLE_VIEWS.map((v) => `GRANT SELECT ON SYS.${v} TO &&ADVISOR_LOGIN CONTAINER=ALL;`),
+  'ALTER USER &&ADVISOR_LOGIN SET CONTAINER_DATA = ALL CONTAINER = CURRENT;',
+];
+export const ORACLE_PORT = 1521;
+
 /** D-17 (2026-12-21): só versões com suporte vigente do fornecedor. */
 export const SUPPORTED_ENGINES: readonly SupportedEngine[] = [
   {
     engine: 'sqlserver',
     label: 'SQL Server',
     collectorAvailable: true,
+    preview: false,
+    notices: [],
     defaultVersion: '2022',
     versions: [
       { version: '2017', label: 'SQL Server 2017 (14.x)', grants: SQLSERVER_GRANTS_STATE },
@@ -74,6 +110,8 @@ export const SUPPORTED_ENGINES: readonly SupportedEngine[] = [
     engine: 'postgresql',
     label: 'PostgreSQL',
     collectorAvailable: true,
+    preview: false,
+    notices: [],
     defaultVersion: '17',
     versions: ['15', '16', '17', '18', '19'].map((v) => ({
       version: v,
@@ -84,12 +122,20 @@ export const SUPPORTED_ENGINES: readonly SupportedEngine[] = [
   {
     engine: 'oracle',
     label: 'Oracle',
-    collectorAvailable: false,
-    defaultVersion: '19c',
+    collectorAvailable: true,
+    preview: true,
+    notices: [
+      'Prévia: o coletor Oracle passou nos testes com respostas gravadas de 19c, 21c e 26ai, mas ainda não rodou na VM de testes contra o contêiner 26ai Free. Confira a primeira coleta com atenção.',
+      'Só instância única: RAC é recusado pelo agente até a política de suporte a RAC (P-12).',
+      'Nenhum recurso dos Diagnostics Pack e Tuning Pack (AWR, ASH, SQL Monitor) é usado: só views V$ e CDB_ gratuitas. O histórico de sessões é amostragem do próprio agente.',
+      'CDB: rode o script e cadastre o banco no CDB$ROOT, com o usuário comum C##…; o agente coleta o root e as PDBs abertas. Cadastrado com o serviço de uma PDB, coleta só ela. Banco não-CDB (19c e 21c): qualquer nome de usuário serve.',
+    ],
+    defaultVersion: '19',
+    // version = o -version do "db grants -engine oracle" (19, 21 ou 26).
     versions: [
-      { version: '19c', label: 'Oracle 19c', grants: [] },
-      { version: '21c', label: 'Oracle 21c', grants: [] },
-      { version: '26ai', label: 'Oracle 26ai', grants: [] },
+      { version: '19', label: 'Oracle 19c', grants: ORACLE_GRANTS },
+      { version: '21', label: 'Oracle 21c', grants: ORACLE_GRANTS },
+      { version: '26', label: 'Oracle 26ai', grants: ORACLE_GRANTS, scriptVersion: '23' },
     ],
   },
 ];
@@ -100,6 +146,18 @@ export function supportedEngine(engine: DatabaseEngine): SupportedEngine {
 
 export const MONITOR_LOGIN = 'advisor_monitor';
 
+/**
+ * Service name do Oracle para preencher o `db add -service` (o SID não é aceito): letras, números,
+ * ponto, sublinhado e hífen (ex.: ORCLCDB, FREEPDB1, vendas.empresa.com). Mais estrito que o agente:
+ * sem `$` nem `#`, que o PowerShell e o bash interpretariam no comando copiado.
+ */
+export const oracleServiceNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'informe o service name')
+  .max(128, 'máximo de 128 caracteres')
+  .regex(/^[A-Za-z][A-Za-z0-9_.-]*$/, 'use letras, números, ponto, _ ou -');
+
 export interface GrantInstructions {
   readonly engine: DatabaseEngine;
   readonly version: EngineVersion;
@@ -108,6 +166,8 @@ export interface GrantInstructions {
   readonly grants: readonly string[];
   /** 1) gera o script da versão com o próprio agente (embutido no binário assinado). */
   readonly scriptCommand: string;
+  /** Usuário de monitoramento que o script cria (advisor_monitor; Oracle: C##ADVISOR_MONITOR). */
+  readonly login: string;
   /** 2) roda o script como administrador do banco. */
   readonly runCommand: string;
   /** 3) cadastra o banco no agente (testa conexão, permissões e uma coleta real). */
@@ -138,36 +198,56 @@ function quoteName(name: string): string {
  * Instruções da versão escolhida (E08-02), para o sistema do servidor do agente. null para engine
  * sem coletor na tela ou versão fora da D-17: a tela diz isso em vez de mostrar comando que não
  * funcionaria. O `-instance-ref <uuid>` é o único UUID do `db add` (scripts/vm/agent.sh o procura).
+ * Senha nunca na linha de comando: o `db add` pede sem eco (ou lê da entrada padrão, no Oracle).
  */
 export function grantInstructions(
   engine: DatabaseEngine,
   version: string,
   instance: { id: string; name: string },
   os: AgentOs = 'linux',
+  opts: { service?: string } = {},
 ): GrantInstructions | null {
   const e = supportedEngine(engine);
   const v = e.versions.find((x) => x.version === version);
   if (!e.collectorAvailable || !v) return null;
+  const login = engine === 'oracle' ? ORACLE_MONITOR_LOGIN : MONITOR_LOGIN;
   const grants = v.grants.map((g) =>
     g
-      .replaceAll('$(ADVISOR_LOGIN)', MONITOR_LOGIN)
-      .replaceAll(':"ADVISOR_LOGIN"', MONITOR_LOGIN)
+      .replaceAll('$(ADVISOR_LOGIN)', login)
+      .replaceAll(':"ADVISOR_LOGIN"', login)
+      .replaceAll('&&ADVISOR_LOGIN', login)
       .replaceAll(':"ADVISOR_DATABASE"', 'postgres'),
   );
   const bin = AGENT_BINARY[os];
   const name = quoteName(instance.name);
-  const common = { engine, version: v, os, grants, restartCommand: AGENT_RESTART[os] };
+  const common = { engine, version: v, os, grants, login, restartCommand: AGENT_RESTART[os] };
   if (engine === 'sqlserver') {
     return {
       ...common,
-      scriptCommand: `${bin} db grants -engine sqlserver -version ${v.version} > advisor-grants.sql`,
+      scriptCommand: `${bin} db grants -engine sqlserver -version ${v.version} -out advisor-grants.sql`,
       runCommand: `sqlcmd -S <servidor> -E -b -i advisor-grants.sql -v ADVISOR_LOGIN="${MONITOR_LOGIN}" ADVISOR_PASSWORD="<senha forte>"`,
-      addCommand: `${bin} db add -instance-ref ${instance.id} -name ${name} -host <servidor> -user ${MONITOR_LOGIN}`,
+      addCommand: `${bin} db add -engine sqlserver -instance-ref ${instance.id} -name ${name} -host <servidor> -user ${MONITOR_LOGIN}`,
+    };
+  }
+  if (engine === 'oracle') {
+    const parsed = oracleServiceNameSchema.safeParse(opts.service ?? '');
+    const service = parsed.success ? parsed.data : '<serviço>';
+    const add = `${bin} db add -engine oracle -instance-ref ${instance.id} -name ${name} -host <servidor> -port ${ORACLE_PORT} -service ${service} -user ${login} -password-stdin`;
+    return {
+      ...common,
+      scriptCommand: `${bin} db grants -engine oracle -version ${v.version} -out advisor-grants.sql`,
+      // A senha do SYS e a do usuário novo são pedidas sem eco pelo próprio SQL*Plus.
+      runCommand: `sqlplus -L "sys@//<servidor>:${ORACLE_PORT}/<serviço do CDB> as sysdba" @advisor-grants.sql ${login}`,
+      // A senha é lida sem eco pelo shell e entregue pela entrada padrão (-password-stdin).
+      addCommand:
+        os === 'windows'
+          ? `$pw = Read-Host -AsSecureString 'Senha do ${login}'; $OutputEncoding = [Text.UTF8Encoding]::new($false); [Net.NetworkCredential]::new('', $pw).Password | ${add}; Remove-Variable pw`
+          : `read -rsp 'Senha do ${login}: ' ADVISOR_PW; echo; printf '%s\\n' "$ADVISOR_PW" | ${add}; unset ADVISOR_PW`,
     };
   }
   return {
     ...common,
-    scriptCommand: `${bin} db grants -engine postgresql -version ${v.version} > advisor-grants.sql`,
+    scriptCommand: `${bin} db grants -engine postgresql -version ${v.version} -out advisor-grants.sql`,
     runCommand: `psql -v ON_ERROR_STOP=1 -v ADVISOR_LOGIN=${MONITOR_LOGIN} -v ADVISOR_PASSWORD='<senha forte>' -v ADVISOR_DATABASE=postgres -f advisor-grants.sql`,
     addCommand: `${bin} db add -engine postgresql -instance-ref ${instance.id} -name ${name} -host <servidor> -database postgres -user ${MONITOR_LOGIN}`,
   };
