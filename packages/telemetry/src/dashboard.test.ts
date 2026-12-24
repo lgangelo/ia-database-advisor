@@ -281,7 +281,7 @@ describe('GlobalDashboardService (E10-04)', () => {
   const INST_A2 = '0193f6a0-1111-7222-8333-0000000000a2';
   const owner: Record<string, string> = { [INST_A]: ORG_A, [INST_A2]: ORG_A, [INST_B]: ORG_B };
   const byOrg: Record<string, DatabaseInstance[]> = {
-    [ORG_A]: [instance(INST_A), instance(INST_A2)],
+    [ORG_A]: [instance(INST_A), { ...instance(INST_A2), name: 'erp-hml', environment: 'staging' }],
     [ORG_B]: [instance(INST_B)],
   };
 
@@ -360,6 +360,27 @@ describe('GlobalDashboardService (E10-04)', () => {
     expect(g.instances.every((r) => r.health === 'unknown')).toBe(true);
     expect(g.instances[0]!.stats.activeSessions.current).toBeNull();
     expect(g.totals.findingsOpen).toBe(2);
+  });
+
+  it('filtros (E10-09): banco e ambiente no servidor, totais batem; opções com todos', async () => {
+    const reader = new MemoryMetricsReader([line(ORG_A, INST_A, 'db_up', NOW - 60_000, 1)]);
+    const { service } = setup(reader);
+    const byEnv = await service.get(ORG_A, '15m', { environment: 'staging' });
+    expect(byEnv.instances.map((r) => r.instance.id)).toEqual([INST_A2]);
+    expect(byEnv.totals.instances).toBe(1);
+    expect(byEnv.totals.findingsOpen).toBe(0);
+    expect(byEnv.filters).toEqual({ instanceId: null, environment: 'staging' });
+    expect(byEnv.options.map((o) => o.id)).toEqual([INST_A, INST_A2]);
+
+    const byId = await service.get(ORG_A, '15m', { instanceId: INST_A });
+    expect(byId.instances.map((r) => r.instance.id)).toEqual([INST_A]);
+    expect(byId.totals.findingsOpen).toBe(2);
+
+    // Banco de outra organização no link: não casa com nada da organização A.
+    const foreign = await service.get(ORG_A, '15m', { instanceId: INST_B });
+    expect(foreign.instances).toEqual([]);
+    expect(foreign.options.some((o) => o.id === INST_B)).toBe(false);
+    for (const sel of reader.selectors) expect(sel).not.toContain(INST_B);
   });
 
   it('organização sem bancos: lista vazia', async () => {

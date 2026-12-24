@@ -1,0 +1,112 @@
+'use client';
+
+import type { DashboardFilterOption } from '@advisor/contracts';
+import { useState } from 'react';
+import { RANGE_OPTIONS } from '@/lib/dashboard';
+import type { DashboardFilters } from '@/lib/filters';
+import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
+
+/**
+ * Barra de filtros globais (E10-09). Cada mudança vai para a URL; "Copiar link" copia a URL
+ * atual, que só abre para membros da organização.
+ */
+export function FilterBar(props: {
+  filters: DashboardFilters;
+  onChange: (f: Partial<DashboardFilters>) => void;
+  /** Bancos para o seletor; omitido = sem filtro de banco (ex.: página de um banco). */
+  instances?: readonly DashboardFilterOption[] | undefined;
+  /** Sem filtro de ambiente (ex.: página de um banco). */
+  hideEnvironment?: boolean;
+}) {
+  const { filters, onChange, instances } = props;
+  const [copied, setCopied] = useState(false);
+  const visible = instances?.filter(
+    (i) => !filters.environment || i.environment === filters.environment,
+  );
+  return (
+    <div className="filter-bar" role="group" aria-label="Filtros do painel">
+      {visible && (
+        <div className="field">
+          <label htmlFor="filtro-banco">Banco</label>
+          <select
+            id="filtro-banco"
+            value={filters.instanceId ?? ''}
+            onChange={(e) => onChange({ instanceId: e.target.value || null })}
+          >
+            <option value="">Todos</option>
+            {filters.instanceId && !visible.some((i) => i.id === filters.instanceId) && (
+              <option value={filters.instanceId}>Banco não encontrado</option>
+            )}
+            {visible.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {!props.hideEnvironment && (
+        <div className="field">
+          <label htmlFor="filtro-ambiente">Ambiente</label>
+          <select
+            id="filtro-ambiente"
+            value={filters.environment ?? ''}
+            onChange={(e) =>
+              onChange({
+                environment: (e.target.value || null) as DashboardFilters['environment'],
+                // Banco escolhido de outro ambiente sairia vazio: limpa junto.
+                ...(filters.instanceId &&
+                e.target.value &&
+                instances?.find((i) => i.id === filters.instanceId)?.environment !== e.target.value
+                  ? { instanceId: null }
+                  : {}),
+              })
+            }
+          >
+            <option value="">Todos</option>
+            {(Object.keys(ENVIRONMENT_LABELS) as (keyof typeof ENVIRONMENT_LABELS)[]).map((k) => (
+              <option key={k} value={k}>
+                {ENVIRONMENT_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className="field">
+        <span className="field-label" id="filtro-intervalo">
+          Intervalo
+        </span>
+        <div className="segmented" role="group" aria-labelledby="filtro-intervalo">
+          {RANGE_OPTIONS.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              aria-pressed={filters.range === r.key}
+              className={filters.range === r.key ? 'is-active' : 'secondary'}
+              onClick={() => onChange({ range: r.key })}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            navigator.clipboard.writeText(window.location.href).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? 'Link copiado' : 'Copiar link'}
+        </button>
+        <span className="muted" role="status">
+          {copied ? 'Só abre para membros desta organização.' : ''}
+        </span>
+      </div>
+    </div>
+  );
+}

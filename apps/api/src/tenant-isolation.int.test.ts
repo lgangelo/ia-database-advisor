@@ -154,6 +154,11 @@ describe('isolamento entre organizações', () => {
     ['get', `/api/v1/orgs/${orgId}/instances`],
     ['get', `/api/v1/orgs/${orgId}/onboarding`],
     ['get', `/api/v1/orgs/${orgId}/dashboard`],
+    // E10-09: o link com filtros não abre para quem não é membro.
+    [
+      'get',
+      `/api/v1/orgs/${orgId}/dashboard?range=24h&environment=production&instanceId=0193f6c2-0000-7000-8000-000000000001`,
+    ],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/dashboard`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/report`],
@@ -557,6 +562,39 @@ describe('dashboard por banco (E10-03)', () => {
     const ob = await http().get(`/api/v1/orgs/${orgB}/onboarding`).set(headers(ownerB)).expect(200);
     expect(ob.body.completed).toBe(true);
     expect(ob.body.current).toBeNull();
+  });
+});
+
+describe('filtros globais do painel (E10-09)', () => {
+  it('banco de outra organização no filtro: nada dele aparece; filtro inválido → 400', async () => {
+    const agentB = newId();
+    const instB = newId();
+    await withTenant(appPool, { orgId: orgB, userId: ownerB.userId }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
+         VALUES ($1, $2, $3, 'linux', $4, now())`,
+        [agentB, orgB, `Servidor ${agentB}`, ownerB.userId],
+      );
+      await client.query(
+        `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+         VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
+        [instB, orgB, agentB, `Banco Filtro ${instB}`, ownerB.userId],
+      );
+    });
+    const res = await http()
+      .get(`/api/v1/orgs/${orgA}/dashboard?instanceId=${instB}`)
+      .set(headers(viewerA))
+      .expect(200);
+    expect(res.body.instances).toEqual([]);
+    expect(JSON.stringify(res.body)).not.toContain(instB);
+    await http()
+      .get(`/api/v1/orgs/${orgA}/dashboard?environment=prod`)
+      .set(headers(viewerA))
+      .expect(400);
+    await http()
+      .get(`/api/v1/orgs/${orgA}/dashboard?instanceId=1%20OR%201%3D1`)
+      .set(headers(viewerA))
+      .expect(400);
   });
 });
 

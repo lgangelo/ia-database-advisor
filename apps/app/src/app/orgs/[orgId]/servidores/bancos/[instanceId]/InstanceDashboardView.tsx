@@ -1,9 +1,10 @@
 'use client';
 
-import type { DashboardRange, FindingSummary, InstanceDashboard } from '@advisor/contracts';
+import type { FindingSummary, InstanceDashboard } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import { FilterBar } from '@/components/dashboards/FilterBar';
 import { Notice } from '@/components/ui';
 import { EChart } from '@/components/widgets/EChart';
 import { FindingsListWidget, StatWidget, TopNWidget, Widget } from '@/components/widgets/Widgets';
@@ -16,11 +17,12 @@ import {
   formatBytes,
   formatDurationMs,
   METRIC_LABELS,
-  RANGE_OPTIONS,
   seriesSummary,
   timeSeriesOption,
   waitHeatmapOption,
 } from '@/lib/dashboard';
+import { useDashboardFilters } from '@/lib/filters';
+import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
 
 /** O agente coleta a cada 15–60 s; o painel acompanha sem recarregar a página. */
 const POLL_MS = 30_000;
@@ -42,7 +44,9 @@ export function InstanceDashboardView() {
   const orgId = ws.org?.id ?? '';
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   const instanceUrl = `${base}/instances/${encodeURIComponent(params.instanceId)}`;
-  const [range, setRange] = useState<DashboardRange>('1h');
+  // E10-09: o intervalo vem da URL (?intervalo=), para o link do banco abrir na mesma janela.
+  const [filters, setFilters] = useDashboardFilters('1h');
+  const range = filters.range;
   const [data, setData] = useState<InstanceDashboard | null>(null);
   const [findings, setFindings] = useState<FindingSummary[] | null>(null);
   const [findingsError, setFindingsError] = useState<string | null>(null);
@@ -111,7 +115,7 @@ export function InstanceDashboardView() {
         <div>
           <p className="eyebrow">
             <a href={`${base}/servidores`}>Servidores e agentes</a> ·{' '}
-            {ENGINE_LABELS[instance.engine]} · {instance.environment} ·{' '}
+            {ENGINE_LABELS[instance.engine]} · {ENVIRONMENT_LABELS[instance.environment]} ·{' '}
             <a href={`${base}/servidores/bancos/${encodeURIComponent(instance.id)}/laudo`}>
               Laudo técnico
             </a>
@@ -134,20 +138,8 @@ export function InstanceDashboardView() {
             )}
           </p>
         </div>
-        <div className="segmented" role="group" aria-label="Intervalo do painel">
-          {RANGE_OPTIONS.map((r) => (
-            <button
-              key={r.key}
-              type="button"
-              aria-pressed={range === r.key}
-              className={range === r.key ? 'is-active' : 'secondary'}
-              onClick={() => setRange(r.key)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
       </div>
+      <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
       {error && <Notice kind="error">{error}</Notice>}
 
       {!data.hasData ? (

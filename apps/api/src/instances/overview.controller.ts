@@ -34,6 +34,9 @@ export class OrgOverviewController {
     @CurrentTenant() t: TenantContextHttp,
     @Query(new ZodPipe(globalDashboardQuerySchema)) query: GlobalDashboardQuery,
   ) {
-    return this.global.get(t.orgId, query.range);
+    return this.global.get(t.orgId, query.range, {
+      instanceId: query.instanceId,
+      environment: query.environment,
+    });
   }
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { metricNameSchema, metricUnitSchema } from '../metrics/catalog';
-import { databaseInstanceSchema } from './agents';
+import { databaseInstanceSchema, instanceEnvironmentSchema } from './agents';
 
 /**
  * Dashboard por banco (E10-03) com widgets padronizados (E10-06). A API agrega as séries cruas do
@@ -123,8 +123,15 @@ export type InstanceDashboard = z.infer<typeof instanceDashboardSchema>;
 // Painel global (E10-04): todos os bancos da organização, pelos mesmos números do painel do banco.
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Filtros globais (E10-09): os mesmos da URL do app (`?banco=&ambiente=&intervalo=`). Filtram no
+ * servidor, para os totais baterem com a tabela. Um id de outra organização não acha nada (RLS):
+ * o link compartilhado não dá acesso a quem não é membro.
+ */
 export const globalDashboardQuerySchema = z.object({
   range: dashboardRangeSchema.default('15m'),
+  instanceId: z.uuid().optional(),
+  environment: instanceEnvironmentSchema.optional(),
 });
 export type GlobalDashboardQuery = z.infer<typeof globalDashboardQuerySchema>;
 
@@ -160,8 +167,23 @@ export const globalDashboardInstanceSchema = z.object({
 });
 export type GlobalDashboardInstance = z.infer<typeof globalDashboardInstanceSchema>;
 
+export const dashboardFilterOptionSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  engine: databaseInstanceSchema.shape.engine,
+  environment: instanceEnvironmentSchema,
+});
+export type DashboardFilterOption = z.infer<typeof dashboardFilterOptionSchema>;
+
 export const globalDashboardSchema = z.object({
   range: dashboardRangeSchema,
+  /** Filtros aplicados (E10-09). */
+  filters: z.object({
+    instanceId: z.uuid().nullable(),
+    environment: instanceEnvironmentSchema.nullable(),
+  }),
+  /** Todos os bancos da organização, para o seletor de filtro (sem métricas). */
+  options: z.array(dashboardFilterOptionSchema),
   generatedAt: z.string(),
   /** false = o VictoriaMetrics não respondeu para algum banco (os achados continuam valendo). */
   metricsAvailable: z.boolean(),

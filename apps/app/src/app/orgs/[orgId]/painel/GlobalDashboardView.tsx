@@ -1,13 +1,15 @@
 'use client';
 
-import type { DashboardRange, GlobalDashboard } from '@advisor/contracts';
+import type { GlobalDashboard } from '@advisor/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import { FilterBar } from '@/components/dashboards/FilterBar';
 import { Notice } from '@/components/ui';
 import { TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, errorMessage } from '@/lib/api';
-import { formatValue, NO_DATA, RANGE_OPTIONS } from '@/lib/dashboard';
+import { formatValue, NO_DATA } from '@/lib/dashboard';
+import { globalDashboardQuery, useDashboardFilters } from '@/lib/filters';
 import { SEVERITY_LABELS, SEVERITY_ORDER } from '@/lib/findings';
 import { capacityRows, HEALTH_LABELS, severityRows } from '@/lib/onboarding';
 
@@ -20,7 +22,8 @@ const POLL_MS = 30_000;
  */
 export function GlobalDashboardView() {
   const { org } = useWorkspace();
-  const [range, setRange] = useState<DashboardRange>('15m');
+  const [filters, setFilters] = useDashboardFilters('15m');
+  const query = globalDashboardQuery(filters);
   const [data, setData] = useState<GlobalDashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const base = org ? `/orgs/${encodeURIComponent(org.id)}` : '';
@@ -28,12 +31,12 @@ export function GlobalDashboardView() {
   const load = useCallback(async () => {
     if (!base) return;
     try {
-      setData(await api.get<GlobalDashboard>(`${base}/dashboard?range=${range}`));
+      setData(await api.get<GlobalDashboard>(`${base}/dashboard?${query}`));
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [base, range]);
+  }, [base, query]);
 
   useEffect(() => {
     void load();
@@ -50,24 +53,12 @@ export function GlobalDashboardView() {
           <h1>Painel</h1>
           <p className="muted">Todos os bancos da organização, numa tela.</p>
         </div>
-        <div className="row" role="group" aria-label="Intervalo">
-          {RANGE_OPTIONS.filter((o) => o.key === '15m' || o.key === '1h').map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              className={o.key === range ? undefined : 'secondary'}
-              aria-pressed={o.key === range}
-              onClick={() => setRange(o.key)}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
       </div>
+      <FilterBar filters={filters} onChange={setFilters} instances={data?.options} />
       {error && <Notice kind="error">{error}</Notice>}
       {!data ? (
         !error && <p className="loading">Carregando…</p>
-      ) : data.instances.length === 0 ? (
+      ) : data.options.length === 0 ? (
         <section className="panel">
           <p className="muted empty">
             Nenhum banco cadastrado ainda. Siga os{' '}
@@ -80,6 +71,18 @@ export function GlobalDashboardView() {
           {!data.metricsAvailable && (
             <Notice kind="warning">
               As métricas estão indisponíveis no momento. Os achados abaixo continuam valendo.
+            </Notice>
+          )}
+          {data.instances.length === 0 && (
+            <Notice kind="info">
+              Nenhum banco desta organização corresponde aos filtros.{' '}
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => setFilters({ instanceId: null, environment: null })}
+              >
+                Limpar filtros
+              </button>
             </Notice>
           )}
           <div className="widget-grid">
@@ -128,7 +131,9 @@ export function GlobalDashboardView() {
                   {data.instances.map((r) => (
                     <tr key={r.instance.id}>
                       <td>
-                        <a href={`${base}/servidores/bancos/${r.instance.id}`}>
+                        <a
+                          href={`${base}/servidores/bancos/${r.instance.id}?intervalo=${filters.range}`}
+                        >
                           <strong>{r.instance.name}</strong>
                         </a>
                         <br />

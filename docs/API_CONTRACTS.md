@@ -119,7 +119,7 @@ Schemas em `packages/contracts/src/http/onboarding.ts` e `dashboard.ts`. Ver: `o
 | Rota | Quem | Contrato |
 |---|---|---|
 | `GET /orgs/:orgId/onboarding` | org.read | `OnboardingResponse`: `steps[]` (`organization`, `server_registered`, `agent_installed`, `agent_online`, `instance_added`, `first_collection`; cada um `{ key, done, at }`), `current` (primeiro não cumprido; `null` quando concluído), `completed` só com a primeira coleta válida, `agents[]` e `instances[]` com status ao vivo (`connection`, `permissionErrors`, `partialCoverage`, `firstCollectionAt`, `lastCollectionAt`) |
-| `GET /orgs/:orgId/dashboard` | org.read; 60 req/min por IP | query `range` (`15m` padrão, `1h`, `6h`, `24h`) → `GlobalDashboard`: um item por banco (`health` = `up`/`down`/`no_data`/`unknown`, números com tendência, coletores com falha, achados não resolvidos por severidade) e `totals`; `metricsAvailable: false` quando o VictoriaMetrics não respondeu (não é 503) |
+| `GET /orgs/:orgId/dashboard` | org.read; 60 req/min por IP | Filtros globais (E10-09, T-115): `instanceId` (uuid) e `environment` opcionais, aplicados no servidor (totais batem com a lista); a resposta traz `filters` (aplicados) e `options` (todos os bancos, para o seletor). Banco de outra organização não casa com nada (RLS); valor inválido → `400`. query `range` (`15m` padrão, `1h`, `6h`, `24h`) → `GlobalDashboard`: um item por banco (`health` = `up`/`down`/`no_data`/`unknown`, números com tendência, coletores com falha, achados não resolvidos por severidade) e `totals`; `metricsAvailable: false` quando o VictoriaMetrics não respondeu (não é 503) |
 
 ### 1.3 Mapeamento das rotas do documento mestre (§19) para o padrão proposto
 

@@ -9,6 +9,7 @@ import {
   ErrorCodes,
   type GlobalDashboard,
   type GlobalDashboardInstance,
+  type InstanceEnvironment,
   type InstanceHealth,
   type InstanceDashboard,
   METRIC_CATALOG,
@@ -398,11 +399,21 @@ export function globalRow(
 export class GlobalDashboardService {
   constructor(private readonly deps: GlobalDashboardServiceDeps) {}
 
-  async get(orgId: string, range: DashboardRange): Promise<GlobalDashboard> {
-    const [instances, findings] = await Promise.all([
+  async get(
+    orgId: string,
+    range: DashboardRange,
+    filter: { instanceId?: string | undefined; environment?: InstanceEnvironment | undefined } = {},
+  ): Promise<GlobalDashboard> {
+    const [all, findings] = await Promise.all([
       this.deps.instances.listForOrg(orgId),
       this.deps.findingsByInstance(orgId),
     ]);
+    // Filtro sobre a lista da própria organização (RLS): id de fora simplesmente não casa.
+    const instances = all.filter(
+      (i) =>
+        (!filter.instanceId || i.id === filter.instanceId) &&
+        (!filter.environment || i.environment === filter.environment),
+    );
     let metricsAvailable = true;
     const rows: GlobalDashboardInstance[] = new Array(instances.length);
     const limit = Math.max(1, this.deps.concurrency ?? 4);
@@ -435,6 +446,16 @@ export class GlobalDashboardService {
     }
     return {
       range,
+      filters: {
+        instanceId: filter.instanceId ?? null,
+        environment: filter.environment ?? null,
+      },
+      options: all.map((i) => ({
+        id: i.id,
+        name: i.name,
+        engine: i.engine,
+        environment: i.environment,
+      })),
       generatedAt: this.deps.clock.now().toISOString(),
       metricsAvailable,
       totals: { instances: rows.length, byHealth, findingsOpen, findingsBySeverity: bySeverity },
