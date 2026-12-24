@@ -19,7 +19,7 @@ var/
 
 # Pesquisas e estratégia de negócio: fora do repositório enquanto ele for público
 # (contém nomes de marca e domínios ainda não registrados)
-reports/
+/reports/
 research_notes/
 
 # Sistema/editor
