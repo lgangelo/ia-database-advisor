@@ -15,8 +15,15 @@ afterAll(async () => {
 });
 
 describe('/api/v1/orgs/:orgId/instances — sem sessão (E10-03)', () => {
-  it('lista, detalhe e dashboard exigem autenticação (401 problem+json)', async () => {
-    for (const path of ['', `/${INST}`, `/${INST}/dashboard`, `/${INST}/dashboard?range=24h`]) {
+  it('lista, detalhe, dashboard e laudo exigem autenticação (401 problem+json)', async () => {
+    for (const path of [
+      '',
+      `/${INST}`,
+      `/${INST}/dashboard`,
+      `/${INST}/dashboard?range=24h`,
+      `/${INST}/report`,
+      `/${INST}/report?range=30d`,
+    ]) {
       const res = await http().get(`/api/v1/orgs/${ORG}/instances${path}`).expect(401);
       expect(res.headers['content-type']).toContain('application/problem+json');
     }

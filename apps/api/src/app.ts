@@ -29,7 +29,7 @@ import {
 } from '@advisor/telemetry';
 import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
-import { FindingsService } from '@advisor/diagnostics';
+import { FindingsService, TechnicalReportService } from '@advisor/diagnostics';
 import { OnboardingService } from '@advisor/onboarding';
 import type { HttpMetrics } from '@advisor/monitoring';
 import { type DynamicModule, Module } from '@nestjs/common';
@@ -48,6 +48,7 @@ import { AgentsController } from './agents/agents.controller';
 import { FindingsController } from './findings/findings.controller';
 import { InstancesController } from './instances/instances.controller';
 import { OrgOverviewController } from './instances/overview.controller';
+import { ReportController } from './reports/report.controller';
 import { agentRawBody } from './agents/raw-body';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
@@ -70,6 +71,7 @@ import {
   DASHBOARD_SERVICE,
   GLOBAL_DASHBOARD_SERVICE,
   ONBOARDING_SERVICE,
+  REPORT_SERVICE,
   FINDINGS_SERVICE,
   AUTH_SERVICE,
   INGESTION_SERVICE,
@@ -167,19 +169,16 @@ function agentGatewayServices(deps: AppDeps) {
     series: deps.seriesLimiter ?? new MemorySeriesLimiter(),
   });
   // Dashboard por banco (E10-03): só pelo MetricsQueryService (escopo de tenant, E10-02).
-  const dashboard = new InstanceDashboardService({
-    instances,
-    metrics: new MetricsQueryService({
-      pool: deps.pool,
-      reader:
-        deps.metricsReader ??
-        (config.VICTORIAMETRICS_URL
-          ? new VictoriaMetricsReader(config.VICTORIAMETRICS_URL)
-          : unavailableReader),
-      maxRangeMs: DASHBOARD_QUERY_MAX_RANGE_MS,
-    }),
-    clock: deps.clock,
+  const metrics = new MetricsQueryService({
+    pool: deps.pool,
+    reader:
+      deps.metricsReader ??
+      (config.VICTORIAMETRICS_URL
+        ? new VictoriaMetricsReader(config.VICTORIAMETRICS_URL)
+        : unavailableReader),
+    maxRangeMs: DASHBOARD_QUERY_MAX_RANGE_MS,
   });
+  const dashboard = new InstanceDashboardService({ instances, metrics, clock: deps.clock });
   const findings = new FindingsService({ pool: deps.pool });
   // Painel global (E10-04): os mesmos números do painel do banco, banco a banco, mais os achados.
   const globalDashboard = new GlobalDashboardService({
@@ -190,7 +189,24 @@ function agentGatewayServices(deps: AppDeps) {
   });
   // Onboarding (E08): derivado de agentes, bancos, heartbeat e primeira coleta válida.
   const onboarding = new OnboardingService({ pool: deps.pool, agents });
-  return { agents, instances, ingestion, dashboard, findings, globalDashboard, onboarding };
+  // Laudo técnico (D-06, T-114): mesmas métricas (fatias de 24 h) e os achados do banco.
+  const reports = new TechnicalReportService({
+    pool: deps.pool,
+    instances,
+    metrics,
+    findings,
+    clock: deps.clock,
+  });
+  return {
+    agents,
+    instances,
+    ingestion,
+    dashboard,
+    findings,
+    globalDashboard,
+    onboarding,
+    reports,
+  };
 }
 
 @Module({})
@@ -216,6 +232,7 @@ export class AppModule {
         FindingsController,
         InstancesController,
         OrgOverviewController,
+        ReportController,
       ],
       providers: [
         { provide: CONFIG, useValue: deps.config },
@@ -256,6 +273,7 @@ export class AppModule {
         { provide: FINDINGS_SERVICE, useValue: gateway.findings },
         { provide: GLOBAL_DASHBOARD_SERVICE, useValue: gateway.globalDashboard },
         { provide: ONBOARDING_SERVICE, useValue: gateway.onboarding },
+        { provide: REPORT_SERVICE, useValue: gateway.reports },
         TenantGuard,
         // Ordem importa: limite de taxa → CSRF → autenticação.
         { provide: APP_GUARD, useClass: RateLimitGuard },

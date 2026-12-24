@@ -88,6 +88,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'instance.updated': 'Banco alterado',
   'instance.removed': 'Banco removido',
   'finding.status_changed': 'Situação de achado alterada',
+  'report.generated': 'Laudo técnico gerado',
 };
 
 export function auditActionLabel(action: string): string {

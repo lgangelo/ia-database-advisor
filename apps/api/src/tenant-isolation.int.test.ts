@@ -156,6 +156,7 @@ describe('isolamento entre organizações', () => {
     ['get', `/api/v1/orgs/${orgId}/dashboard`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/dashboard`],
+    ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/report`],
     // Gestão de bancos: editar e remover.
     [
       'patch',
@@ -358,6 +359,52 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       .expect(200);
     expect(countsB.body.open).toBe(0);
     await http().get(`/api/v1/orgs/${orgB}/findings/${findingId}`).set(headers(ownerB)).expect(404);
+  });
+
+  it('laudo técnico (T-114): papéis com leitura geram, billing não; auditado; achado com evidência', async () => {
+    const findingId = await seedFinding(orgA, ownerA.userId);
+    const rows = await withTenant(appPool, { orgId: orgA }, async ({ client }) => {
+      const r = await client.query<{ instance_id: string }>(
+        'SELECT instance_id FROM findings WHERE id = $1',
+        [findingId],
+      );
+      return r.rows[0]!.instance_id;
+    });
+    const url = `/api/v1/orgs/${orgA}/instances/${rows}/report?range=24h`;
+    for (const s of [ownerA, adminA, memberA, viewerA]) {
+      const res = await http().get(url).set(headers(s)).expect(200);
+      expect(res.body.reportVersion).toBe(1);
+      expect(res.body.findings.open.map((f: { id: string }) => f.id)).toContain(findingId);
+    }
+    const r = await http().get(url).set(headers(viewerA)).expect(200);
+    const f = r.body.findings.open.find((x: { id: string }) => x.id === findingId);
+    expect(f.evidence[0]).toMatchObject({
+      ref: 'E1',
+      description: 'db_up = 0 nas últimas amostras',
+    });
+    expect(f.evidence[0]).not.toHaveProperty('points');
+    // Sem telemetria no período: o laudo não conclui nada sobre a saúde.
+    expect(r.body.coverage.level).toBe('none');
+    expect(r.body.summary.conclusive).toBe(false);
+
+    const billing = await signUp('billing-laudo-a@exemplo.test', 'Billing Laudo A');
+    await invite(ownerA, orgA, 'billing-laudo-a@exemplo.test', 'billing', billing);
+    const denied = await http().get(url).set(headers(billing)).expect(403);
+    expect(denied.body.code).toBe('ORG_FORBIDDEN');
+    await http()
+      .get(`/api/v1/orgs/${orgA}/instances/${rows}/report?range=1h`)
+      .set(headers(ownerA))
+      .expect(400);
+
+    const audit = await http()
+      .get(`/api/v1/orgs/${orgA}/audit-logs?limit=100`)
+      .set(headers(ownerA))
+      .expect(200);
+    const generated = audit.body.items.filter(
+      (e: { action: string; targetId: string }) =>
+        e.action === 'report.generated' && e.targetId === rows,
+    );
+    expect(generated.length).toBeGreaterThanOrEqual(5);
   });
 
   it('viewer não muda status; member reconhece; RESOLVED manual é recusado; filtro inválido 400', async () => {
