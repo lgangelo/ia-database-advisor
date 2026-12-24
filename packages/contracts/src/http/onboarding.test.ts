@@ -9,6 +9,8 @@ import {
   grantInstructions,
   onboardingResponseSchema,
   oracleServiceNameSchema,
+  ORACLE_SERVICE_NAME_PATTERN,
+  ORACLE_SERVICE_PLACEHOLDER,
 } from '../index';
 
 const AGENT_DIR = join(__dirname, '..', '..', '..', '..', 'agent');
@@ -33,6 +35,38 @@ function usedFlags(command: string, sub: string): string[] {
   const tail = command.slice(at).split(/[;|>]/)[0]!;
   return [...tail.matchAll(/\s-([a-z][a-z-]*)/g)].map((m) => m[1]!);
 }
+
+/** Service names válidos e recusados (os mesmos do TestServiceNameAllowList do agente). */
+const SERVICE_OK = ['FREE', 'FREEPDB1', 'vendas.empresa.com', 'ORCL_CDB-1', 'a'];
+const SERVICE_BAD = [
+  '',
+  ' FREE',
+  'FREE ',
+  'a b',
+  'FREE$',
+  'C##X',
+  'host/svc',
+  "o'x",
+  'o"x',
+  '1abc',
+  'x;id',
+  'x|id',
+  'x&id',
+  'x`id`',
+  '$(id)',
+  'x\nid',
+  'x\rid',
+  'x$env:PATH',
+  'x@y',
+  'x(1)',
+  'x>y',
+  'x<y',
+  'x,y',
+  'x\\y',
+  '-x',
+  '.x',
+  'a'.repeat(129),
+];
 
 /** Arquivo do script da versão (Oracle 26ai usa oracle-23.sql). */
 const scriptFile = (engine: string, v: { version: string; scriptVersion?: string }) =>
@@ -149,23 +183,63 @@ describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {
       expect(g.runCommand).toContain('as sysdba" @advisor-grants.sql C##ADVISOR_MONITOR');
       expect(g.runCommand).not.toMatch(/senha/i);
       expect(g.addCommand).toContain(
-        `db add -engine oracle -instance-ref ${inst.id} -name "ERP" -host <servidor> -port 1521 -service <serviço> -user C##ADVISOR_MONITOR -password-stdin`,
+        `db add -engine oracle -instance-ref ${inst.id} -name "ERP" -host <servidor> -port 1521 -service ${ORACLE_SERVICE_PLACEHOLDER} -user C##ADVISOR_MONITOR -password-stdin`,
       );
+      // Sem serviço: marcador evidente, e a tela não oferece copiar.
+      expect([g.addReady, g.addProblem]).toEqual([
+        false,
+        'Preencha o service name acima para montar o comando.',
+      ]);
       expect(g.addCommand).toMatch(os === 'windows' ? /Read-Host -AsSecureString/ : /read -rsp /);
       expect(g.addCommand).toMatch(os === 'windows' ? /Remove-Variable pw$/ : /unset ADVISOR_PW$/);
       expect(
         g.addCommand.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)?.[0],
       ).toBe(inst.id);
     }
-    const filled = grantInstructions('oracle', '19', inst, 'linux', { service: ' ORCLCDB ' })!;
+    const filled = grantInstructions('oracle', '19', inst, 'linux', { service: 'ORCLCDB' })!;
     expect(filled.addCommand).toContain('-service ORCLCDB -user');
-    expect(
-      grantInstructions('oracle', '19', inst, 'linux', { service: 'x; rm -rf /' })!.addCommand,
-    ).toContain('-service <serviço>');
-    for (const bad of ['', 'a b', 'FREE$', 'C##X', 'host/svc', "o'x", '1abc'])
-      expect(oracleServiceNameSchema.safeParse(bad).success, bad).toBe(false);
-    for (const ok of ['FREE', 'FREEPDB1', 'vendas.empresa.com', 'ORCL_CDB-1'])
+    expect([filled.addReady, filled.addProblem]).toEqual([true, null]);
+    for (const ok of SERVICE_OK)
       expect(oracleServiceNameSchema.safeParse(ok).success, ok).toBe(true);
+    // Injeção para bash e PowerShell: o valor é recusado com o motivo e nunca entra no comando.
+    for (const bad of SERVICE_BAD) {
+      expect(oracleServiceNameSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+      for (const os of ['linux', 'windows'] as const) {
+        const g = grantInstructions('oracle', '19', inst, os, { service: bad })!;
+        expect(g.addReady, JSON.stringify(bad)).toBe(false);
+        expect(g.addCommand).toContain(`-service ${ORACLE_SERVICE_PLACEHOLDER} -user`);
+        if (bad !== '') {
+          expect(g.addCommand.includes(bad), JSON.stringify(bad)).toBe(false);
+          expect(g.addProblem).toMatch(/^Service name inválido: /);
+        }
+      }
+    }
+  });
+
+  it('o service name segue a mesma lista permitida do agente', () => {
+    const conn = readFileSync(
+      join(AGENT_DIR, 'internal', 'collectors', 'oracle', 'conn.go'),
+      'utf8',
+    );
+    const goPattern = conn.match(/const ServiceNamePattern = `([^`]+)`/)![1];
+    expect(ORACLE_SERVICE_NAME_PATTERN.source).toBe(goPattern);
+    expect(ORACLE_SERVICE_NAME_PATTERN.flags).toBe('');
+    // Os mesmos casos do TestServiceNameAllowList do agente.
+    const goTest = readFileSync(
+      join(AGENT_DIR, 'internal', 'collectors', 'oracle', 'unit_test.go'),
+      'utf8',
+    );
+    for (const v of [
+      '"x;id"',
+      '"x|id"',
+      '"x&id"',
+      '"$(id)"',
+      '"x\\nid"',
+      '"x$env:PATH"',
+      '"FREE$"',
+      '"a b"',
+    ])
+      expect(goTest, v).toContain(v);
   });
 
   it('cada comando da tela usa só flags e versões que o agente aceita', () => {

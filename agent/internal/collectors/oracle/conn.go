@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,14 @@ type Target struct {
 }
 
 // Validate confere os campos (mensagens em pt-BR).
+// ServiceNamePattern é a lista permitida do service name: letras, números, ponto, sublinhado e
+// hífen, começando por letra. A tela do app usa a mesma regra (oracleServiceNameSchema; um teste
+// compara as duas): o valor entra num comando colado como root ou administrador, então nada de
+// espaço, aspas, $, crase, ;, |, &, barra ou quebra de linha.
+const ServiceNamePattern = `^[A-Za-z][A-Za-z0-9_.-]{0,127}$`
+
+var serviceNameRe = regexp.MustCompile(ServiceNamePattern)
+
 func (t Target) Validate() error {
 	switch {
 	case strings.TrimSpace(t.Host) == "":
@@ -40,8 +49,8 @@ func (t Target) Validate() error {
 		return errors.New("host inválido")
 	case t.Port < 0 || t.Port > 65535:
 		return errors.New("porta inválida")
-	case strings.TrimSpace(t.Service) == "" || strings.ContainsAny(t.Service, " /\\'\"=@?#()"):
-		return errors.New("informe o service name do Oracle em -service (ex.: ORCLPDB1); o SID não é aceito")
+	case !serviceNameRe.MatchString(t.Service):
+		return errors.New("informe o service name do Oracle em -service (ex.: ORCLPDB1): letras, números, ponto, _ ou -, começando por letra; o SID não é aceito")
 	case strings.TrimSpace(t.User) == "":
 		return errors.New("informe o usuário de monitoramento")
 	case t.Password.Reveal() == "":

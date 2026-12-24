@@ -128,7 +128,7 @@ export const SUPPORTED_ENGINES: readonly SupportedEngine[] = [
       'Prévia: o coletor Oracle passou nos testes com respostas gravadas de 19c, 21c e 26ai, mas ainda não rodou na VM de testes contra o contêiner 26ai Free. Confira a primeira coleta com atenção.',
       'Só instância única: RAC é recusado pelo agente até a política de suporte a RAC (P-12).',
       'Nenhum recurso dos Diagnostics Pack e Tuning Pack (AWR, ASH, SQL Monitor) é usado: só views V$ e CDB_ gratuitas. O histórico de sessões é amostragem do próprio agente.',
-      'CDB: rode o script e cadastre o banco no CDB$ROOT, com o usuário comum C##…; o agente coleta o root e as PDBs abertas. Cadastrado com o serviço de uma PDB, coleta só ela. Banco não-CDB (19c e 21c): qualquer nome de usuário serve.',
+      'Qual serviço usar: o do CDB$ROOT (ex.: ORCLCDB; no Oracle Free, FREE) faz o agente coletar o root e todas as PDBs abertas, uma série por contêiner; o de uma PDB (ex.: FREEPDB1) limita a coleta a ela. Nos dois casos o script roda no CDB$ROOT e o usuário é o comum C##ADVISOR_MONITOR. Banco não-CDB (19c e 21c): o serviço do banco, e qualquer nome de usuário serve.',
     ],
     defaultVersion: '19',
     // version = o -version do "db grants -engine oracle" (19, 21 ou 26).
@@ -147,16 +147,23 @@ export function supportedEngine(engine: DatabaseEngine): SupportedEngine {
 export const MONITOR_LOGIN = 'advisor_monitor';
 
 /**
- * Service name do Oracle para preencher o `db add -service` (o SID não é aceito): letras, números,
- * ponto, sublinhado e hífen (ex.: ORCLCDB, FREEPDB1, vendas.empresa.com). Mais estrito que o agente:
- * sem `$` nem `#`, que o PowerShell e o bash interpretariam no comando copiado.
+ * Service name do Oracle para preencher o `db add -service` (o SID não é aceito). Lista permitida
+ * estrita, a MESMA do agente (`ServiceNamePattern` em agent/internal/collectors/oracle/conn.go; um
+ * teste compara): o valor entra num comando colado como root ou administrador, então nada de
+ * espaço, aspas, `$`, crase, `;`, `|`, `&`, barra ou quebra de linha. Sem trim: o que não casa é
+ * recusado com o motivo, nunca ajustado em silêncio.
  */
+export const ORACLE_SERVICE_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
 export const oracleServiceNameSchema = z
   .string()
-  .trim()
   .min(1, 'informe o service name')
   .max(128, 'máximo de 128 caracteres')
-  .regex(/^[A-Za-z][A-Za-z0-9_.-]*$/, 'use letras, números, ponto, _ ou -');
+  .regex(
+    ORACLE_SERVICE_NAME_PATTERN,
+    'use só letras, números, ponto, _ ou -, começando por letra (sem espaço, aspas ou símbolos)',
+  );
+/** Marcador do comando enquanto o serviço não foi preenchido (a tela não oferece copiar). */
+export const ORACLE_SERVICE_PLACEHOLDER = '<PREENCHA-O-SERVIÇO>';
 
 export interface GrantInstructions {
   readonly engine: DatabaseEngine;
@@ -172,6 +179,12 @@ export interface GrantInstructions {
   readonly runCommand: string;
   /** 3) cadastra o banco no agente (testa conexão, permissões e uma coleta real). */
   readonly addCommand: string;
+  /**
+   * false = o comando ainda tem um marcador (Oracle sem serviço válido): a tela mostra, mas não
+   * oferece copiar. `addProblem` diz por quê.
+   */
+  readonly addReady: boolean;
+  readonly addProblem: string | null;
   /** 4) reinicia o serviço para o agente começar a coletar o banco novo. */
   readonly restartCommand: string;
 }
@@ -220,7 +233,16 @@ export function grantInstructions(
   );
   const bin = AGENT_BINARY[os];
   const name = quoteName(instance.name);
-  const common = { engine, version: v, os, grants, login, restartCommand: AGENT_RESTART[os] };
+  const common = {
+    engine,
+    version: v,
+    os,
+    grants,
+    login,
+    restartCommand: AGENT_RESTART[os],
+    addReady: true,
+    addProblem: null,
+  };
   if (engine === 'sqlserver') {
     return {
       ...common,
@@ -230,11 +252,20 @@ export function grantInstructions(
     };
   }
   if (engine === 'oracle') {
-    const parsed = oracleServiceNameSchema.safeParse(opts.service ?? '');
-    const service = parsed.success ? parsed.data : '<serviço>';
+    // Valor inválido nunca entra no comando: fica o marcador, e a tela explica o motivo.
+    const raw = opts.service ?? '';
+    const parsed = oracleServiceNameSchema.safeParse(raw);
+    const service = parsed.success ? parsed.data : ORACLE_SERVICE_PLACEHOLDER;
+    const addProblem = parsed.success
+      ? null
+      : raw === ''
+        ? 'Preencha o service name acima para montar o comando.'
+        : `Service name inválido: ${parsed.error.issues[0]?.message ?? 'formato não aceito'}.`;
     const add = `${bin} db add -engine oracle -instance-ref ${instance.id} -name ${name} -host <servidor> -port ${ORACLE_PORT} -service ${service} -user ${login} -password-stdin`;
     return {
       ...common,
+      addReady: parsed.success,
+      addProblem,
       scriptCommand: `${bin} db grants -engine oracle -version ${v.version} -out advisor-grants.sql`,
       // A senha do SYS e a do usuário novo são pedidas sem eco pelo próprio SQL*Plus.
       runCommand: `sqlplus -L "sys@//<servidor>:${ORACLE_PORT}/<serviço do CDB> as sysdba" @advisor-grants.sql ${login}`,

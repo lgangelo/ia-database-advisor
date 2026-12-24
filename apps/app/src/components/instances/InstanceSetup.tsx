@@ -6,7 +6,6 @@ import {
   type DatabaseEngine,
   type DatabaseInstance,
   grantInstructions,
-  oracleServiceNameSchema,
   supportedEngine,
 } from '@advisor/contracts';
 import { type FormEvent, useEffect, useState } from 'react';
@@ -159,15 +158,13 @@ export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: A
     setVersion(pickVersion(instance.engine, localStorage.getItem(versionKey(instance.id))));
   }, [instance.engine, instance.id]);
 
-  // Oracle: o service name só preenche o comando, no navegador; não vai para a plataforma (como o
-  // endereço, o usuário e a senha, fica no servidor do agente).
+  // Oracle: o service name só preenche o comando, no navegador (estado do componente): não vai para
+  // a plataforma, para a URL, para o log nem para o localStorage (D-08, T-117).
   const [service, setService] = useState('');
-  const serviceCheck = oracleServiceNameSchema.safeParse(service);
-  const serviceError =
-    service.trim() && !serviceCheck.success ? serviceCheck.error.issues[0]?.message : undefined;
   const g = grantInstructions(instance.engine, version, instance, os, { service });
   const selectId = `versao-${instance.id}`;
   const serviceId = `servico-${instance.id}`;
+  const serviceError = service !== '' && g && !g.addReady ? (g.addProblem ?? undefined) : undefined;
   const shell = os === 'windows' ? 'PowerShell como administrador' : 'terminal';
   const oracle = instance.engine === 'oracle';
   return (
@@ -194,15 +191,21 @@ export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: A
       </div>
       {oracle && (
         <div className="field">
-          <label htmlFor={serviceId}>Service name (só para montar o comando; não é gravado)</label>
+          <label htmlFor={serviceId}>Service name do Oracle</label>
           <input
             id={serviceId}
             value={service}
             placeholder="ex.: ORCLCDB"
+            autoComplete="off"
+            spellCheck={false}
             aria-invalid={serviceError ? true : undefined}
-            aria-describedby={serviceError ? `${serviceId}-erro` : undefined}
+            aria-describedby={`${serviceId}-ajuda${serviceError ? ` ${serviceId}-erro` : ''}`}
             onChange={(e) => setService(e.target.value)}
           />
+          <span id={`${serviceId}-ajuda`} className="muted">
+            Só monta o comando abaixo, aqui no navegador: o serviço não é enviado nem guardado pela
+            plataforma.
+          </span>
           {serviceError && (
             <span id={`${serviceId}-erro`} className="field-error">
               {serviceError}
@@ -248,7 +251,10 @@ export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: A
               {oracle
                 ? 'Cadastre o banco no agente (testa conexão, permissões e uma coleta real). O terminal pede a senha sem eco e a entrega ao agente pela entrada padrão; ela fica só no servidor. Se faltar permissão, o agente mostra o GRANT exato:'
                 : 'Cadastre o banco no agente (testa conexão, permissões e uma coleta real; a senha é pedida sem eco e fica só no servidor):'}
-              <CommandBlock text={g.addCommand} />
+              <CommandBlock text={g.addCommand} copyable={g.addReady} />
+              {!g.addReady && g.addProblem && !serviceError && (
+                <p className="muted">{g.addProblem}</p>
+              )}
             </li>
             <li>
               Reinicie o serviço para o agente começar a coletar este banco:
@@ -264,25 +270,27 @@ export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: A
   );
 }
 
-function CommandBlock({ text }: { text: string }) {
+function CommandBlock({ text, copyable = true }: { text: string; copyable?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="command-block">
       <pre className="command">
         <code>{text}</code>
       </pre>
-      <button
-        type="button"
-        className="secondary"
-        onClick={() => {
-          navigator.clipboard.writeText(text).then(
-            () => setCopied(true),
-            () => setCopied(false),
-          );
-        }}
-      >
-        {copied ? 'Copiado' : 'Copiar'}
-      </button>
+      {copyable && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            navigator.clipboard.writeText(text).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? 'Copiado' : 'Copiar'}
+        </button>
+      )}
     </div>
   );
 }

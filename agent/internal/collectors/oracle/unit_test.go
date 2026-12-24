@@ -216,3 +216,22 @@ func TestTablespacesOnlyPermanent(t *testing.T) {
 		t.Fatal("tablespaces.sql precisa filtrar PERMANENT antes do ROW_NUMBER (sem TEMP e UNDO)")
 	}
 }
+
+// Os mesmos casos do teste do contrato (packages/contracts/src/http/onboarding.test.ts): o service
+// name entra num comando colado como root ou administrador.
+func TestServiceNameAllowList(t *testing.T) {
+	ok := []string{"FREE", "FREEPDB1", "vendas.empresa.com", "ORCL_CDB-1", "a"}
+	bad := []string{"", " FREE", "FREE ", "a b", "FREE$", "C##X", "host/svc", "o'x", `o"x`, "1abc",
+		"x;id", "x|id", "x&id", "x`id`", "$(id)", "x\nid", "x\rid", "x$env:PATH", "x@y", "x(1)", "x>y",
+		"x<y", "x,y", "x\\y", "-x", ".x", strings.Repeat("a", 129)}
+	for _, s := range ok {
+		if tg := (Target{Host: "h", Service: s, User: "u", Password: logging.NewSecret("p")}); tg.Validate() != nil {
+			t.Errorf("%q deveria valer", s)
+		}
+	}
+	for _, s := range bad {
+		if tg := (Target{Host: "h", Service: s, User: "u", Password: logging.NewSecret("p")}); tg.Validate() == nil {
+			t.Errorf("%q deveria ser recusado", s)
+		}
+	}
+}

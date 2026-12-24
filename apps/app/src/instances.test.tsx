@@ -56,6 +56,11 @@ describe('passos de permissão do banco', () => {
     expect(html).toContain('sudo systemctl restart advisor-agent');
   });
 
+  it('PostgreSQL: os quatro comandos podem ser copiados', () => {
+    const html = renderToStaticMarkup(<GrantSteps instance={inst} os="linux" />);
+    expect(html.match(/>Copiar</g)).toHaveLength(4);
+  });
+
   it('Windows: executável em Program Files e Restart-Service', () => {
     const html = renderToStaticMarkup(<GrantSteps instance={inst} os="windows" />);
     expect(html).toContain('AdvisorAgent\\advisor-agent.exe');
@@ -136,11 +141,17 @@ describe('passos de permissão do Oracle', () => {
     expect(html).toContain('Prévia');
     expect(html).toContain('RAC é recusado');
     expect(html).toContain('Diagnostics Pack e Tuning Pack');
-    expect(html).toContain('Service name (só para montar o comando; não é gravado)');
+    expect(html).toContain('Service name do Oracle');
     expect(html).toContain('db grants -engine oracle -version 19 -out advisor-grants.sql');
     expect(html).toContain(
-      '-port 1521 -service &lt;serviço&gt; -user C##ADVISOR_MONITOR -password-stdin',
+      '-port 1521 -service &lt;PREENCHA-O-SERVIÇO&gt; -user C##ADVISOR_MONITOR -password-stdin',
     );
+    // Sem serviço, o db add não tem botão de copiar (só o script, o SQL*Plus e o reinício têm).
+    expect(html.match(/>Copiar</g)).toHaveLength(3);
+    expect(html).toContain('Preencha o service name acima para montar o comando.');
+    expect(html).toContain('o serviço não é enviado nem guardado pela plataforma');
+    expect(html).toContain('autoComplete="off"');
+    expect(html).toContain('FREEPDB1');
     expect(html).toContain('GRANT SELECT ON SYS.V_$SESSION TO C##ADVISOR_MONITOR CONTAINER=ALL;');
     expect(html).toContain('como SYSDBA no CDB$ROOT');
     expect(html).not.toContain('A tela ainda não mostra');
