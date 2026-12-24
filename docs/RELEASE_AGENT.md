@@ -99,10 +99,12 @@ Uma versão com sufixo (`0.2.0-rc.1`) vira pré-release e não passa a ser a "la
 Depois de publicar:
 
 1. Copie `saida/install.sh`, `saida/install.ps1` e `saida/install.sh.asc` para o diretório do
-   servidor da plataforma montado **só leitura** na API, por exemplo `/srv/agent-installer`.
-   Configure `AGENT_INSTALLER_DIR=/srv/agent-installer`.
-2. **Somente na primeira release assinada**, ligue `AGENT_INSTALLER_AVAILABLE=true` e reinicie a
-   API. Sem os dois scripts no diretório, a API não sobe com essa opção.
+   servidor da plataforma que o compose monta **só leitura** na API (`AGENT_INSTALLER_HOST_DIR`
+   no `.env`, por exemplo `/srv/advisor/agent-installer`; dentro do contêiner ele aparece em
+   `/srv/agent-installer`). O usuário `node` do contêiner precisa ler: diretório `0755`,
+   arquivos `0644`.
+2. **Somente na primeira release assinada**, ligue `AGENT_INSTALLER_AVAILABLE=true` e recrie a
+   API. Sem os scripts no diretório, a API não sobe com essa opção.
 3. Confira, de uma máquina fora da rede da plataforma:
 
    ```bash
@@ -118,7 +120,90 @@ estiver comprometido:
 
 - marque-o como pré-release;
 - publique uma versão nova;
-- troque os scripts no `AGENT_INSTALLER_DIR`.
+- troque os scripts no diretório montado na API (`AGENT_INSTALLER_HOST_DIR`).
+
+## Primeira release, só Linux
+
+**Pendente de aprovação do responsável:** publicar só o Linux antes do certificado Authenticode
+muda o que está em P-25 ("nenhuma versão publicada"). Ver T-109 em [DECISIONS.md](DECISIONS.md).
+
+Sem o certificado, o Linux pode sair sozinho com `ADVISOR_RELEASE_TARGETS=linux`. A assinatura
+OpenPGP continua obrigatória, e nada do Windows é gerado nem publicado: o app mostra o comando
+Windows como "ainda não publicado". Use o **mesmo** valor em todos os passos (por isso o `export`).
+
+1. **Repositório de releases:** seção 1 acima (uma vez). Anote `<dono>/<repo>`.
+2. **Chave OpenPGP:** [signing/chave-openpgp.md](signing/chave-openpgp.md) (uma vez). No
+   `GNUPGHOME` de assinatura fica só a subchave. Publique o fingerprint da primária (seção 3).
+3. **Variáveis da versão:**
+
+   ```bash
+   export VERSION=0.1.0 ADVISOR_RELEASE_REPO=<dono>/<repo> ADVISOR_RELEASE_TARGETS=linux
+   export ADVISOR_GPG_KEY_FPR=<fingerprint da primária> ADVISOR_GPG_SIGNING_SUBKEY=<fingerprint da subchave>
+   bash agent/installer/build-release.sh download-url   # confira as URLs
+   ```
+
+4. **Build** (Go 1.27; sem Go na máquina, use o contêiner):
+
+   ```bash
+   docker run --rm -v "$PWD:/repo" -w /repo -u "$(id -u):$(id -g)" -e HOME=/tmp \
+     -e VERSION -e ADVISOR_RELEASE_REPO -e ADVISOR_RELEASE_TARGETS -e CGO_ENABLED=0 \
+     golang:1.27.5-bookworm bash agent/installer/build-release.sh build dist
+   ls dist   # advisor-agent_linux_amd64, advisor-agent_linux_arm64, install.sh (nada .exe nem .ps1)
+   ```
+
+5. **Assinatura** (modo required, sem nenhuma variável Authenticode):
+
+   ```bash
+   ADVISOR_RELEASE=1 bash scripts/signing/sign-release.sh dist
+   ```
+
+6. **Ensaio** (nada é enviado; confira que o comando do gh não tem `.exe`):
+
+   ```bash
+   ADVISOR_RELEASE=1 ADVISOR_PUBLISH_DRY_RUN=1 bash scripts/release/publish-github.sh dist
+   ```
+
+7. **Publicação** (gh com a conta de 2FA):
+
+   ```bash
+   ADVISOR_RELEASE=1 bash scripts/release/publish-github.sh dist
+   ```
+
+8. **Scripts para a plataforma** (no servidor da plataforma):
+
+   ```bash
+   bash agent/installer/build-release.sh layout dist saida
+   sudo install -d -m 0755 /srv/advisor/agent-installer
+   sudo install -m 0644 saida/install.sh saida/install.sh.asc /srv/advisor/agent-installer/
+   ```
+
+9. **`.env` da plataforma** (`infrastructure/docker/.env` ou `.env.staging`) e recriação da API:
+
+   ```bash
+   AGENT_INSTALLER_HOST_DIR=/srv/advisor/agent-installer
+   AGENT_INSTALLER_AVAILABLE=true
+   AGENT_INSTALLER_TARGETS=linux
+   ```
+
+   ```bash
+   docker compose -f infrastructure/docker/compose.dev.yml --env-file infrastructure/docker/.env up -d --no-deps --wait api
+   ```
+
+10. **Teste:**
+
+    ```bash
+    curl -fsSL https://<app>/agent/install.sh -o install.sh
+    curl -fsSL https://<app>/agent/install.sh.asc -o install.sh.asc
+    gpg --verify install.sh.asc install.sh   # fingerprint igual ao publicado
+    curl -s -o /dev/null -w "%{http_code}\n" https://<app>/agent/install.ps1   # 404: Windows não publicado
+    ```
+
+    No app, gere o comando de um servidor Linux de teste e rode-o lá. Na aba Windows, a tela deve
+    avisar "Instalador para Windows ainda não publicado".
+
+Quando o certificado chegar, a versão seguinte sai com `ADVISOR_RELEASE_TARGETS=all` (seção 4,
+com as variáveis Authenticode), e o `.env` passa a `AGENT_INSTALLER_TARGETS=all` com o
+`install.ps1` no diretório.
 
 ## Pendente (P-31, requisito 3)
 

@@ -23,6 +23,9 @@ App ─ Agentes ─ [ Novo agente ]
 > que o comando ainda não instala nada (`AGENT_INSTALLER_AVAILABLE=false`, T-37).
 > Hospedagem (D-15): os scripts saem do domínio da plataforma (`/agent/install.sh`), os binários do
 > GitHub Releases; a opção só é ligada depois da primeira release assinada (`docs/RELEASE_AGENT.md`).
+> A disponibilidade é por sistema (`installer.platforms`, T-109): uma release só Linux
+> (`AGENT_INSTALLER_TARGETS=linux`) libera o comando Linux, e a aba Windows avisa que o instalador
+> para Windows ainda não foi publicado (falta o certificado Authenticode, P-25).
 
 **Linux** (systemd; x86_64 e arm64):
 
