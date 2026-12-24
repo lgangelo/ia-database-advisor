@@ -137,13 +137,20 @@ describe('release-agent.yml', () => {
     expect(p).toContain("'ensaio-nao-instalar'");
   });
 
-  it('só Linux até haver certificado Authenticode (P-25), igual em todos os jobs', () => {
-    expect(semComentarios.match(/ADVISOR_RELEASE_TARGETS: .*/g)).toEqual([
-      'ADVISOR_RELEASE_TARGETS: linux',
-    ]);
-    expect(semComentarios.indexOf('ADVISOR_RELEASE_TARGETS')).toBeLessThan(
-      semComentarios.indexOf('\njobs:'),
-    );
+  it('só Linux até haver certificado Authenticode (P-25), igual em todos os jobs que usam', () => {
+    for (const nome of ['preparo', 'build', 'assinar']) {
+      expect(jobs[nome], nome).toMatch(/^ {6}ADVISOR_RELEASE_TARGETS: linux$/m);
+      expect(jobs[nome], nome).toMatch(
+        /^ {6}ADVISOR_RELEASE_REPO: lgangelo\/agent-advisor-releases$/m,
+      );
+      expect(jobs[nome], nome).toMatch(/^ {6}VERSION: \$\{\{ inputs\.versao \}\}$/m);
+    }
+    expect(semComentarios.match(/ADVISOR_RELEASE_TARGETS: .*/g)).toHaveLength(3);
+  });
+
+  it('variáveis da release não chegam ao job de testes', () => {
+    expect(jobs.testes).not.toMatch(/ADVISOR_|VERSION:|^ {4}env:/m);
+    expect(semComentarios).not.toMatch(/^env:/m);
   });
 
   it('mesma versão do Go do CI', () => {

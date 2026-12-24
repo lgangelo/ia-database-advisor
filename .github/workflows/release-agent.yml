@@ -34,12 +34,9 @@ defaults:
   run:
     shell: bash
 
-env:
-  VERSION: ${{ inputs.versao }}
-  ADVISOR_RELEASE_REPO: lgangelo/agent-advisor-releases
-  # Primeira release só para Linux; o Windows espera o certificado Authenticode (P-25).
-  ADVISOR_RELEASE_TARGETS: linux
-
+# As variáveis da release ficam em cada job que as usa, nunca no topo: no job de testes elas mudariam o
+# comportamento dos scripts testados (os testes cobrem também Windows e outras URLs).
+# ADVISOR_RELEASE_TARGETS=linux: o Windows espera o certificado Authenticode (P-25).
 jobs:
   preparo:
     name: Conferir pedido
@@ -48,6 +45,10 @@ jobs:
     permissions:
       contents: read
       actions: read
+    env:
+      VERSION: ${{ inputs.versao }}
+      ADVISOR_RELEASE_REPO: lgangelo/agent-advisor-releases
+      ADVISOR_RELEASE_TARGETS: linux
     steps:
       - name: Só na main
         run: |
@@ -99,6 +100,10 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      VERSION: ${{ inputs.versao }}
+      ADVISOR_RELEASE_REPO: lgangelo/agent-advisor-releases
+      ADVISOR_RELEASE_TARGETS: linux
     outputs:
       lista_sha256: ${{ steps.selo.outputs.lista_sha256 }}
     steps:
@@ -139,6 +144,9 @@ jobs:
     permissions:
       contents: read
     env:
+      VERSION: ${{ inputs.versao }}
+      ADVISOR_RELEASE_REPO: lgangelo/agent-advisor-releases
+      ADVISOR_RELEASE_TARGETS: linux
       ADVISOR_RELEASE: '1'
       ADVISOR_GPG_KEY_FPR: ${{ vars.ADVISOR_GPG_KEY_FPR }}
       ADVISOR_GPG_SIGNING_SUBKEY: ${{ vars.ADVISOR_GPG_SIGNING_SUBKEY }}
