@@ -117,4 +117,62 @@ function Test-AdvisorRelease {
     }
 }
 
+# Versao minima (P-31, requisito 3). No Windows a assinatura Authenticode cobre o .exe, nao o
+# SHA256SUMS; a versao confiavel e a que o proprio .exe assinado informa ("advisor-agent -version").
+# Recusa versao mais antiga que a do instalador (gravada no build) e, com -Version, diferente da pedida.
+function Compare-AdvisorSemver([string]$A, [string]$B) {
+    # Nomes de variavel do PowerShell nao distinguem maiusculas: nada de $a ao lado de $A.
+    # -1 se A < B, 0 se iguais, 1 se A > B (SemVer 2.0; metadados +... nao contam).
+    $va = $A.Split('+')[0]; $vb = $B.Split('+')[0]
+    $ai = $va.IndexOf('-'); $bi = $vb.IndexOf('-')
+    if ($ai -ge 0) { $ac = $va.Substring(0, $ai); $ap = $va.Substring($ai + 1) } else { $ac = $va; $ap = '' }
+    if ($bi -ge 0) { $bc = $vb.Substring(0, $bi); $bp = $vb.Substring($bi + 1) } else { $bc = $vb; $bp = '' }
+    $x = $ac.Split('.'); $y = $bc.Split('.')
+    for ($i = 0; $i -lt 3; $i++) {
+        $p = $x[$i].TrimStart('0'); $q = $y[$i].TrimStart('0')
+        if ($p.Length -ne $q.Length) { if ($p.Length -lt $q.Length) { return -1 } else { return 1 } }
+        $c = [string]::CompareOrdinal($p, $q)
+        if ($c -ne 0) { if ($c -lt 0) { return -1 } else { return 1 } }
+    }
+    if ($ap -eq $bp) { return 0 }
+    if (-not $ap) { return 1 }
+    if (-not $bp) { return -1 }
+    $preA = $ap.Split('.'); $preB = $bp.Split('.')
+    for ($i = 0; $i -lt [Math]::Max($preA.Count, $preB.Count); $i++) {
+        if ($i -ge $preA.Count) { return -1 }
+        if ($i -ge $preB.Count) { return 1 }
+        $p = $preA[$i]; $q = $preB[$i]
+        if ($p -ceq $q) { continue }
+        $pn = $p -match '^[0-9]+$'; $qn = $q -match '^[0-9]+$'
+        if ($pn -and $qn) {
+            if ($p.Length -ne $q.Length) { if ($p.Length -lt $q.Length) { return -1 } else { return 1 } }
+        } elseif ($pn) { return -1 } elseif ($qn) { return 1 }
+        if ([string]::CompareOrdinal($p, $q) -lt 0) { return -1 } else { return 1 }
+    }
+    return 0
+}
+
+function Test-AdvisorMinVersion {
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()][string]$Version = '',
+        [AllowEmptyString()][string]$Minimum = '',
+        [string]$Wanted = 'latest'
+    )
+    $re = '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+    if ($Minimum -notmatch $re) {
+        throw "Este instalador nao tem a versao minima gravada pelo build ('$Minimum'). Nada foi instalado."
+    }
+    if ($Version -notmatch $re) {
+        throw "O agente baixado nao informou uma versao valida ('$Version'). Nada foi instalado."
+    }
+    if ($Wanted -ne 'latest' -and $Version -ne $Wanted) {
+        throw "Foi pedida a versao $Wanted, mas o agente baixado e da $Version. Nada foi instalado."
+    }
+    if ((Compare-AdvisorSemver $Version $Minimum) -lt 0) {
+        throw "A versao baixada ($Version) e mais antiga que a deste instalador ($Minimum): o servidor de download pode estar servindo uma versao antiga. Nada foi instalado."
+    }
+    Write-Host "Versao $Version confirmada (minima $Minimum)."
+}
+
 # @fim-embutivel@ — o sign-release.sh embute no install.ps1 só o que vem ANTES desta linha.

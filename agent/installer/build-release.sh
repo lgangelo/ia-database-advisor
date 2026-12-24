@@ -4,8 +4,9 @@
 #   1. build   (precisa de Go 1.27)
 #        VERSION=0.1.0 ADVISOR_RELEASE_REPO=<dono>/<repo> bash agent/installer/build-release.sh build <dist>
 #      <dist>/advisor-agent_linux_amd64, advisor-agent_linux_arm64, advisor-agent_windows_amd64.exe,
-#      install.sh e install.ps1 (com a URL de download gravada), tudo num diretório plano: são os
-#      assets do release, e o GitHub Releases não tem subpastas.
+#      install.sh e install.ps1 (com a URL de download e a versão gravadas) e RELEASE
+#      ("version=<semver>", P-31), tudo num diretório plano: são os assets do release, e o GitHub
+#      Releases não tem subpastas.
 #
 #   2. assinatura (precisa de Node e gpg; ver scripts/signing/sign-release.sh e ADR-0006)
 #        bash scripts/signing/sign-release.sh <dist>
@@ -79,8 +80,11 @@ case "$cmd" in
     done
     for f in $(advisor_release_installers "$targets"); do
       [[ -f "installer/$f" ]] || continue
-      sed "s|__ADVISOR_DOWNLOAD_URL__|$download_url|" "installer/$f" >"$dist/$f"
+      sed -e "s|__ADVISOR_DOWNLOAD_URL__|$download_url|" -e "s|__ADVISOR_RELEASE_VERSION__|$version|" "installer/$f" >"$dist/$f"
     done
+    # Versão desta release (P-31, requisito 3): coberta pelo SHA256SUMS assinado; os instaladores
+    # recusam um RELEASE mais antigo que a versão embutida neles acima.
+    printf 'version=%s\n' "$version" >"$dist/RELEASE"
     chmod 0755 "$dist/install.sh"
     echo "build pronto em $dist (versão $version, sistemas: $targets); próximo passo: scripts/signing/sign-release.sh $dist" >&2
     ;;

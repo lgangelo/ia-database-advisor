@@ -14,6 +14,8 @@
        e recusa instalar. Build de desenvolvimento (ADVISOR_SIGNING_MODE=dev com
        ADVISOR_ALLOW_DEV_SIGNING=1 no build E na instalacao) confere so o checksum, mostra a
        faixa "MODO DE DESENVOLVIMENTO" e so instala de file:, localhost ou *.localhost;
+       depois confere a versao que o proprio .exe verificado informa (-version): recusa versao
+       mais antiga que a deste instalador ou, com -Version, diferente da pedida (P-31);
     3. instala em "%ProgramFiles%\AdvisorAgent" e cria o servico AdvisorAgent com a conta
        virtual "NT SERVICE\AdvisorAgent" (sem senha, sem privilegio de administrador);
     4. restringe "%ProgramData%\AdvisorAgent" (configuracao, credencial, buffer e logs) a SYSTEM,
@@ -64,6 +66,8 @@ $ProgressPreference = 'SilentlyContinue'
 
 # Trocado pelo build do pacote (agent/installer/build-release.sh); vazio = exige -DownloadUrl.
 $DefaultDownloadUrl = '__ADVISOR_DOWNLOAD_URL__'
+# Versao com que este instalador foi gerado (build-release.sh): a minima aceita (P-31, requisito 3).
+$AdvisorReleaseVersion = '__ADVISOR_RELEASE_VERSION__'
 
 # Verificacao de assinatura (ADR-0006 secao 4): o scripts/signing/sign-release.sh troca as linhas
 # de constantes e poe o codigo de verificacao no lugar do marcador. Nao ha parametro para
@@ -336,6 +340,14 @@ try {
     Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Thumbprint $AdvisorPublisherThumbprint -Issuer $AdvisorPublisherIssuer -Directory $tmp -Files @($name)
   } catch {
     Stop-Install "verificacao de integridade falhou: $($_.Exception.Message)"
+  }
+  # Versao informada pelo proprio .exe, ja verificado acima (P-31, requisito 3).
+  try {
+    $reported = (& (Join-Path $tmp $name) -version 2>$null | Select-Object -First 1)
+    $reported = ([string]$reported).Trim() -replace '^advisor-agent\s+', ''
+    Test-AdvisorMinVersion -Version $reported -Minimum $AdvisorReleaseVersion -Wanted $Version
+  } catch {
+    Stop-Install "versao recusada: $($_.Exception.Message)"
   }
 
   # --- binario, servico e permissoes ----------------------------------------------------------

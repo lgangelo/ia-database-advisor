@@ -188,9 +188,12 @@ describe.skipIf(!haveBash)('ci-release.sh', { timeout: 60_000 }, () => {
     mkdirSync(join(d, 'dist'));
     writeFileSync(join(d, 'dist/advisor-agent_linux_amd64'), 'amd64');
     writeFileSync(join(d, 'dist/advisor-agent_linux_arm64'), 'arm64');
+    // Versão (P-31, requisito 3): RELEASE e a mesma versão embutida no install.sh, como o build grava.
+    writeFileSync(join(d, 'dist/RELEASE'), 'version=0.1.0\n');
     writeFileSync(
       join(d, 'dist/install.sh'),
       `#!/usr/bin/env bash
+ADVISOR_RELEASE_VERSION='0.1.0'
 ADVISOR_RELEASE_SIGNING=''  # @advisor-signing-mode@
 ADVISOR_RELEASE_KEY_B64=''  # @advisor-release-key@
 ADVISOR_RELEASE_FPR=''  # @advisor-release-fpr@

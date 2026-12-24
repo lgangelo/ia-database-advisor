@@ -146,16 +146,21 @@ function bash(script, args = [], env = {}) {
 }
 
 // install.sh mínimo que segue o contrato do sign-release.sh (marcadores) e verifica o binário.
+// Versão de todos os dists de teste: no RELEASE e embutida nos instaladores (P-31, requisito 3).
+const REL = '1.2.3';
 const FAKE_INSTALL_SH = `#!/usr/bin/env bash
 set -euo pipefail
+ADVISOR_RELEASE_VERSION='${REL}'
 ADVISOR_RELEASE_SIGNING='required'  # @advisor-signing-mode@
 ADVISOR_RELEASE_KEY_B64=''  # @advisor-release-key@
 ADVISOR_RELEASE_FPR=''  # @advisor-release-fpr@
 # @advisor-verify-release@
-advisor_verify_release "$ADVISOR_RELEASE_SIGNING" "$ADVISOR_RELEASE_KEY_B64" "$ADVISOR_RELEASE_FPR" "$1" advisor-agent_linux_amd64
+advisor_verify_release "$ADVISOR_RELEASE_SIGNING" "$ADVISOR_RELEASE_KEY_B64" "$ADVISOR_RELEASE_FPR" "$1" advisor-agent_linux_amd64 RELEASE
+advisor_verify_min_version "$1" "$ADVISOR_RELEASE_VERSION" "\${2:-latest}"
 echo INSTALADO
 `;
 const FAKE_INSTALL_PS1 = `param([string]$Dir)
+$AdvisorReleaseVersion = '${REL}'
 $AdvisorReleaseSigning = 'required'  # @advisor-signing-mode@
 $AdvisorPublisher = ''  # @advisor-authenticode-publisher@
 $AdvisorPublisherThumbprint = ''  # @advisor-authenticode-thumbprint@
@@ -165,17 +170,21 @@ Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -T
 Write-Host INSTALADO
 `;
 
-function makeDist({ withWindows = true, packed = false } = {}) {
+// Instaladores de teste gerados para outra versão (troca a versão embutida).
+const forVersion = (text, version) => text.replaceAll(`'${REL}'`, `'${version}'`);
+
+function makeDist({ withWindows = true, packed = false, version = REL } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'advisor-dist-'));
   writeFileSync(join(dir, 'advisor-agent_linux_amd64'), Buffer.from('\x7fELF binário de teste'));
-  writeFileSync(join(dir, 'install.sh'), FAKE_INSTALL_SH);
+  writeFileSync(join(dir, 'RELEASE'), `version=${version}\n`);
+  writeFileSync(join(dir, 'install.sh'), forVersion(FAKE_INSTALL_SH, version));
   chmodSync(join(dir, 'install.sh'), 0o755);
   if (withWindows) {
     writeFileSync(
       join(dir, 'advisor-agent_windows_amd64.exe'),
       makePe(packed ? { extraSections: ['UPX0'] } : {}),
     );
-    writeFileSync(join(dir, 'install.ps1'), FAKE_INSTALL_PS1);
+    writeFileSync(join(dir, 'install.ps1'), forVersion(FAKE_INSTALL_PS1, version));
   }
   return dir;
 }
@@ -262,7 +271,10 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', { timeout: 30_
 
     it('instalador sem o marcador de verificação: falha', () => {
       const d = dist({ withWindows: false });
-      writeFileSync(join(d, 'install.sh'), '#!/usr/bin/env bash\necho sem verificação\n');
+      writeFileSync(
+        join(d, 'install.sh'),
+        `#!/usr/bin/env bash\nADVISOR_RELEASE_VERSION='${REL}'\necho sem verificação\n`,
+      );
       const r = run(d, requiredEnv());
       expect(r.status).not.toBe(0);
       expect(r.err).toMatch(/@advisor-verify-release@/);
@@ -465,24 +477,122 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', { timeout: 30_
     });
   });
 
+  // P-31, requisito 3: RELEASE coberto pela assinatura e versão mínima embutida no instalador.
+  // Cenário do ataque: o servidor de download serve, no lugar da atual, uma versão ANTIGA que
+  // também está assinada com a chave de release.
+  describe('versão mínima assinada (P-31)', () => {
+    const openpgpOnly = () => ({ ADVISOR_SIGNING_MODE: 'required', ADVISOR_GPG_KEY_FPR: fpr });
+    const signedDist = (version) => {
+      const d = dist({ withWindows: false, version });
+      const r = run(d, openpgpOnly());
+      expect(r.status, r.err).toBe(0);
+      return d;
+    };
+    // install.sh <dir do download> [<versão pedida>]
+    const install = (installer, from, wanted = 'latest') =>
+      bash('bash "$1/install.sh" "$2" "$3"', [fwd(installer), fwd(from), wanted]);
+    let atual;
+    let antiga;
+    beforeAll(() => {
+      atual = signedDist(REL);
+      antiga = signedDist('1.2.0');
+    }, 60_000);
+
+    it('RELEASE entra no SHA256SUMS assinado', () => {
+      expect(readFileSync(join(atual, 'SHA256SUMS'), 'utf8')).toMatch(/^[0-9a-f]{64} {2}RELEASE$/m);
+    });
+
+    it('instala a versão do próprio instalador e uma mais nova', () => {
+      const r = install(atual, atual);
+      expect(r.status, r.err).toBe(0);
+      expect(r.err).toContain(`versão ${REL} confirmada`);
+      expect(install(antiga, atual).status).toBe(0);
+    });
+
+    it('recusa versão antiga, mesmo assinada com a chave de release', () => {
+      const r = install(atual, antiga);
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(
+        /versão baixada \(1\.2\.0\) é mais antiga que a deste instalador \(1\.2\.3\)/,
+      );
+      expect(r.out).not.toContain('INSTALADO');
+    });
+
+    it('com --version, recusa RELEASE de outra versão', () => {
+      const r = install(atual, atual, '1.2.4');
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/foi pedida a versão 1\.2\.4, mas o RELEASE baixado é da 1\.2\.3/);
+    });
+
+    it('RELEASE trocado depois da assinatura: o checksum recusa antes da versão', () => {
+      const t = mkdtempSync(join(tmpdir(), 'advisor-rel-'));
+      dirs.push(t);
+      cpSync(atual, t, { recursive: true });
+      writeFileSync(join(t, 'RELEASE'), 'version=9.9.9\n');
+      const r = install(atual, t);
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/checksum de RELEASE não confere/);
+    });
+
+    it('sign-release recusa dist sem RELEASE, com RELEASE inválido ou com versão diferente da do instalador', () => {
+      const semRelease = dist({ withWindows: false });
+      rmSync(join(semRelease, 'RELEASE'));
+      let r = run(semRelease, openpgpOnly());
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/RELEASE ausente ou inválido/);
+      expect(existsSync(join(semRelease, 'SHA256SUMS'))).toBe(false);
+
+      const invalido = dist({ withWindows: false });
+      writeFileSync(join(invalido, 'RELEASE'), 'version=1.2\n');
+      expect(run(invalido, openpgpOnly()).err).toMatch(/RELEASE ausente ou inválido/);
+
+      const outra = dist({ withWindows: false });
+      writeFileSync(join(outra, 'RELEASE'), 'version=1.2.4\n');
+      r = run(outra, openpgpOnly());
+      expect(r.status).not.toBe(0);
+      expect(r.err).toMatch(/install\.sh não tem embutida a versão do RELEASE \(1\.2\.4\)/);
+      expect(existsSync(join(outra, 'SHA256SUMS'))).toBe(false);
+    });
+
+    it('ordem do SemVer 2.0 (pré-release, números longos, metadados)', () => {
+      const pares = [
+        ['0.9.0', '0.10.0'],
+        ['1.0.0-rc.1', '1.0.0'],
+        ['1.0.0-alpha', '1.0.0-alpha.1'],
+        ['1.0.0-alpha.1', '1.0.0-alpha.beta'],
+        ['1.0.0-beta.2', '1.0.0-beta.11'],
+        ['99999999999999999999.0.0', '100000000000000000000.0.0'],
+      ];
+      const script = `. "$1"; shift
+        while [ $# -gt 0 ]; do
+          advisor_semver_lt "$1" "$2" || { echo "falhou: $1 < $2"; exit 1; }
+          ! advisor_semver_lt "$2" "$1" || { echo "falhou: não $2 < $1"; exit 1; }
+          shift 2
+        done
+        ! advisor_semver_lt 1.0.0+build 1.0.0 && ! advisor_semver_lt 1.0.0 1.0.0+build`;
+      const r = bash(script, [fwd(VERIFY), ...pares.flat()]);
+      expect(r.status, r.out + r.err).toBe(0);
+    });
+  });
+
   // scripts/release/publish-github.sh (D-15), sempre em ensaio (ADVISOR_PUBLISH_DRY_RUN=1): nada
   // vai para o GitHub. Confere as recusas e o comando que seria executado.
   describe('publish-github.sh (ensaio)', () => {
     const REPO = 'dono-teste/advisor-agent-releases';
-    const releaseDist = (env = requiredEnv(), repo = REPO) => {
-      const d = dist();
+    const releaseDist = (env = requiredEnv(), repo = REPO, version = REL) => {
+      const d = dist({ version });
       writeFileSync(join(d, 'advisor-agent_linux_arm64'), Buffer.from('\x7fELF arm64 de teste'));
       const url = `https://github.com/${repo}/releases`;
       writeFileSync(
         join(d, 'install.sh'),
-        FAKE_INSTALL_SH.replace(
+        forVersion(FAKE_INSTALL_SH, version).replace(
           'set -euo pipefail\n',
           `set -euo pipefail\nDEFAULT_DOWNLOAD_URL="${url}"\n`,
         ),
       );
       writeFileSync(
         join(d, 'install.ps1'),
-        FAKE_INSTALL_PS1.replace(
+        forVersion(FAKE_INSTALL_PS1, version).replace(
           'param([string]$Dir)\n',
           `param([string]$Dir)\r\n$DefaultDownloadUrl = '${url}'\r\n`,
         ),
@@ -527,9 +637,21 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', { timeout: 30_
     });
 
     it('versão com sufixo vira pré-release, sem tomar o lugar da última', () => {
-      const r = publish(signed, { VERSION: '1.2.3-rc.1' });
+      const rc = releaseDist(requiredEnv(), REPO, '1.2.3-rc.1');
+      const r = publish(rc, { VERSION: '1.2.3-rc.1' });
       expect(r.status, r.err).toBe(0);
       expect(r.out).toContain('--prerelease --latest=false');
+    }, 60_000);
+
+    it('publica o RELEASE; VERSION diferente da do RELEASE assinado → recusa (P-31)', () => {
+      const cmd =
+        publish(signed)
+          .out.split('\n')
+          .find((l) => l.startsWith('gh ')) ?? '';
+      expect(cmd).toMatch(/\/RELEASE( |$)/);
+      const r = publish(signed, { VERSION: '1.2.4' });
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/RELEASE do dist não é da versão 1\.2\.4/);
     });
 
     it('sem ADVISOR_RELEASE=1 → recusa', () => {
@@ -790,6 +912,37 @@ describe.skipIf(!isWindows)('verify-release.ps1 (Windows PowerShell)', { timeout
     const r = ps('required', 'CN=Empresa Teste Ltda', undefined, { args: "-Thumbprint 'xyz'" });
     expect(r.status).toBe(1);
     expect(r.err).toMatch(/Thumbprint fixado invalido/);
+  }, 30_000);
+
+  it('versão mínima (P-31): recusa versão antiga e versão diferente da pedida', () => {
+    const run = (args) =>
+      spawnSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-Command',
+          `. '${VERIFY_PS1}'; try { Test-AdvisorMinVersion ${args}; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`,
+        ],
+        { encoding: 'utf8' },
+      );
+    expect(run("-Version '1.2.3' -Minimum '1.2.3'").status).toBe(0);
+    expect(run("-Version '1.10.0' -Minimum '1.9.0'").status).toBe(0);
+    let r = run("-Version '1.2.0' -Minimum '1.2.3'");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/mais antiga que a deste instalador/);
+    r = run("-Version '1.2.3-rc.1' -Minimum '1.2.3'");
+    expect(r.status).toBe(1);
+    r = run("-Version '1.2.3' -Minimum '1.2.3' -Wanted '1.2.4'");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/Foi pedida a versao 1\.2\.4/);
+    r = run("-Version '' -Minimum '1.2.3'");
+    expect(r.status).toBe(1);
+    r = run("-Version '1.2.3' -Minimum '__ADVISOR_RELEASE_VERSION__'");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/nao tem a versao minima/);
   }, 30_000);
 
   it('arquivo fora do SHA256SUMS é recusado', () => {

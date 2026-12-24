@@ -5,9 +5,11 @@
 #   curl -fsSL <base>/install.sh | sudo bash -s -- --token aet_… --url https://app.exemplo.com.br
 #
 # O que faz, nesta ordem:
-#   1. baixa o binário da arquitetura da máquina, o SHA256SUMS e a assinatura SHA256SUMS.asc;
+#   1. baixa o binário da arquitetura da máquina, o RELEASE (versão), o SHA256SUMS e a assinatura
+#      SHA256SUMS.asc;
 #   2. confere a assinatura OpenPGP com a chave de release EMBUTIDA neste script e o SHA-256 do
-#      binário (P-26, ADR-0006). Falha fechado: o install.sh do repositório não tem a chave nem o
+#      binário e do RELEASE (P-26, ADR-0006); recusa um RELEASE mais antigo que a versão com que
+#      este script foi gerado (P-31, requisito 3) ou, com --version, diferente da pedida. Falha fechado: o install.sh do repositório não tem a chave nem o
 #      código de verificação (o build os embute com scripts/signing/sign-release.sh) e recusa
 #      instalar. Build de desenvolvimento (ADVISOR_SIGNING_MODE=dev) confere só o checksum,
 #      mostra a faixa "MODO DE DESENVOLVIMENTO", só instala de file://, localhost ou
@@ -44,6 +46,9 @@ umask 077
 
 # Trocado pelo build do pacote (agent/installer/build-release.sh); vazio = exige --download-url.
 DEFAULT_DOWNLOAD_URL="__ADVISOR_DOWNLOAD_URL__"
+# Versão com que este instalador foi gerado (build-release.sh): a mínima aceita (P-31, requisito 3).
+# O RELEASE baixado, coberto pela assinatura, não pode ser mais antigo que ela.
+ADVISOR_RELEASE_VERSION='__ADVISOR_RELEASE_VERSION__'
 
 # Verificação de assinatura (ADR-0006 §4): o scripts/signing/sign-release.sh troca as três linhas
 # de constantes e põe o código de verificação no lugar do marcador. Não há opção para desligar:
@@ -89,7 +94,7 @@ while [[ $# -gt 0 ]]; do
     --uninstall) uninstall=1; shift ;;
     --purge) purge=1; shift ;;
     -h | --help)
-      sed -n '2,41p' "$0" 2>/dev/null || echo "veja o cabeçalho de install.sh"
+      sed -n '2,43p' "$0" 2>/dev/null || echo "veja o cabeçalho de install.sh"
       exit 0
       ;;
     *) die "opção desconhecida: $1" ;;
@@ -196,14 +201,17 @@ name="advisor-agent_linux_${arch}"
 say "baixando o agente ($version, linux/$arch)"
 fetch SHA256SUMS "$tmp/SHA256SUMS" || die "não foi possível baixar SHA256SUMS de $download_url"
 fetch "$name" "$tmp/$name" || die "não foi possível baixar $name"
+fetch RELEASE "$tmp/RELEASE" || die "não foi possível baixar RELEASE (versão assinada) de $download_url"
 
 # Em modo required a falta do .asc é detectada pela verificação, com mensagem própria.
 fetch SHA256SUMS.asc "$tmp/SHA256SUMS.asc" 2>/dev/null || rm -f "$tmp/SHA256SUMS.asc"
 
 declare -F advisor_verify_release >/dev/null ||
   die "este install.sh não passou pelo build de distribuição (sem chave nem verificação de assinatura); nada foi instalado. Use o comando gerado no app"
-advisor_verify_release "$ADVISOR_RELEASE_SIGNING" "$ADVISOR_RELEASE_KEY_B64" "$ADVISOR_RELEASE_FPR" "$tmp" "$name" ||
+advisor_verify_release "$ADVISOR_RELEASE_SIGNING" "$ADVISOR_RELEASE_KEY_B64" "$ADVISOR_RELEASE_FPR" "$tmp" "$name" RELEASE ||
   die "verificação de integridade falhou; nada foi instalado"
+advisor_verify_min_version "$tmp" "$ADVISOR_RELEASE_VERSION" "$version" ||
+  die "versão recusada; nada foi instalado"
 
 # --- usuário, arquivos e configuração --------------------------------------------------------
 if ! id "$SVC_USER" >/dev/null 2>&1; then

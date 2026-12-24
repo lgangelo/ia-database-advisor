@@ -218,18 +218,30 @@ Quando o certificado chegar, a versão seguinte sai com `ADVISOR_RELEASE_TARGETS
 com as variáveis Authenticode), e o `.env` passa a `AGENT_INSTALLER_TARGETS=all` com o
 `install.ps1` no diretório.
 
-## Pendente (P-31, requisito 3)
+## Versão mínima assinada (P-31, requisito 3; T-119)
 
-**Manifesto assinado com a versão mínima aceita.** Hoje a assinatura cobre os arquivos, mas não
-amarra a versão. Quem controlar o repositório de releases pode servir em `latest/download` uma
-versão antiga que ainda está assinada.
+A assinatura cobre os arquivos, mas sozinha não amarra a versão: quem controlasse o repositório de
+releases poderia servir em `latest/download` uma versão antiga que também está assinada. Por isso:
 
-Caminho previsto:
+- O `build-release.sh build` grava no dist o arquivo `RELEASE` (uma linha `version=<semver>`) e
+  embute a mesma versão nos instaladores (`ADVISOR_RELEASE_VERSION` / `$AdvisorReleaseVersion`).
+- O `sign-release.sh` recusa, antes de tocar em arquivos, dist sem `RELEASE`, com `RELEASE`
+  inválido ou com instalador de outra versão. O `RELEASE` entra no `SHA256SUMS` assinado.
+- O `publish-github.sh` publica o `RELEASE` e recusa `VERSION` diferente da do `RELEASE` ou da
+  embutida no `install.sh`.
+- **Linux:** o `install.sh` baixa o `RELEASE`, confere o checksum (pela assinatura OpenPGP) e
+  recusa versão **mais antiga que a dele** ou, com `--version`, diferente da pedida.
+- **Windows:** a Authenticode cobre o `.exe`, não o `SHA256SUMS`. Por isso o `install.ps1`
+  confere a versão que o próprio `.exe`, já verificado, informa (`-version`), com as mesmas regras.
 
-- O `sign-release.sh` inclui no `SHA256SUMS` um arquivo `RELEASE` com a versão, coberto pela
-  assinatura.
-- O instalador, que vem da plataforma, ou seja, de outro servidor, traz embutida a versão com que
-  foi gerado e recusa um `RELEASE` mais antigo.
+Consequências:
 
-Isso não entrou nesta etapa: mexe na verificação dos dois instaladores, no `verify-release.ps1` e
-no formato da assinatura, e precisa ser validado na VM e num Windows Server.
+- O instalador servido pela plataforma é sempre o da última versão publicada. Instalar uma versão
+  **anterior** a ela com `--version` passa a ser recusado. É o comportamento pretendido: é
+  justamente o rebaixamento que se quer impedir.
+- Trocar os scripts no diretório da API (passo 8 do roteiro) faz parte de toda publicação. Sem
+  isso, a versão mínima fica parada na versão anterior.
+- Ordem de versões: SemVer 2.0. Um pré-release (`0.2.0-rc.1`) vem antes da versão final
+  (`0.2.0`), e metadados `+…` não contam.
+
+Validado com testes (bash, gpg e Windows PowerShell 5.1). Falta rodar na VM e num Windows Server.

@@ -43,6 +43,9 @@
 #                                     tocar em arquivos (release só Linux sem certificado, P-25).
 #                                     A assinatura OpenPGP continua obrigatória.
 #
+# Entrada obrigatória: RELEASE ("version=<semver>", do build-release.sh), com a mesma versão
+# embutida nos instaladores (P-31, requisito 3); ele entra no SHA256SUMS assinado.
+#
 # Saída no dist: SHA256SUMS (+ .asc), install.sh.asc, release-key.gpg.b64 (chave pública
 # embutida no install.sh), artefatos Windows assinados. O resultado é conferido com o MESMO código
 # de verificação que vai dentro do install.sh (verify-release.sh) antes de terminar.
@@ -77,6 +80,16 @@ shopt -s nullglob
 if [[ "$TARGETS" == linux ]]; then
   advisor_release_no_windows "$DIST" || die "release só Linux: tire os artefatos Windows do dist (nada foi alterado)"
   [[ -f "$DIST/install.sh" ]] || die "release só Linux sem install.sh"
+fi
+# Versão (P-31, requisito 3): o RELEASE do build entra no SHA256SUMS assinado, e os instaladores
+# precisam ter embutida a MESMA versão (é a mínima que eles aceitam). Antes de tocar em arquivos.
+RELEASE_VERSION="$(advisor_release_file_version "$DIST/RELEASE")" ||
+  die "RELEASE ausente ou inválido no dist (uma linha version=<semver>, gravada pelo build-release.sh); nada foi alterado"
+if [[ -f "$DIST/install.sh" ]] && ! grep -qxF "ADVISOR_RELEASE_VERSION='$RELEASE_VERSION'" "$DIST/install.sh"; then
+  die "install.sh não tem embutida a versão do RELEASE ($RELEASE_VERSION): refaça o build; nada foi alterado"
+fi
+if [[ -f "$DIST/install.ps1" ]] && ! tr -d '\r' <"$DIST/install.ps1" | grep -qxF "\$AdvisorReleaseVersion = '$RELEASE_VERSION'"; then
+  die "install.ps1 não tem embutida a versão do RELEASE ($RELEASE_VERSION): refaça o build; nada foi alterado"
 fi
 cd "$DIST"
 # Arquivos de assinatura/listas de uma execução anterior não entram de novo.
@@ -221,7 +234,7 @@ if [[ "$MODE" == required && -f install.sh ]]; then
 fi
 
 if [[ "$MODE" == required ]]; then
-  log "pronto: ${#ARTIFACTS[@]} artefato(s) assinados e verificados (OpenPGP $FPR)"
+  log "pronto: versão $RELEASE_VERSION, ${#ARTIFACTS[@]} artefato(s) assinados e verificados (OpenPGP $FPR)"
 else
   log "pronto (MODO DE DESENVOLVIMENTO): ${#ARTIFACTS[@]} artefato(s) SEM assinatura"
 fi

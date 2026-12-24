@@ -72,7 +72,7 @@ grep -q "^ADVISOR_RELEASE_SIGNING='required'" "$dist/install.sh" 2>/dev/null ||
   die 'install.sh do dist não está em modo required (build de desenvolvimento ou dist incompleto)'
 
 mapfile -t binaries < <(advisor_release_binaries "$targets")
-assets=("${binaries[@]}" SHA256SUMS SHA256SUMS.asc release-key.gpg.b64)
+assets=("${binaries[@]}" RELEASE SHA256SUMS SHA256SUMS.asc release-key.gpg.b64)
 for f in "${assets[@]}"; do
   [[ -f "$dist/$f" ]] || die "faltando no dist: $f"
 done
@@ -90,8 +90,13 @@ fi
 # Assinatura e checksums: o mesmo código que roda dentro do install.sh, com o fingerprint
 # informado por quem publica (e não o que veio no dist).
 key_b64="$(tr -d '\r\n' <"$dist/release-key.gpg.b64")"
-advisor_verify_release required "$key_b64" "$fpr" "$dist" "${binaries[@]}" ||
+advisor_verify_release required "$key_b64" "$fpr" "$dist" "${binaries[@]}" RELEASE ||
   die 'verificação da assinatura ou dos checksums falhou; nada foi publicado'
+# A versão assinada (RELEASE) e a embutida no install.sh são as desta tag (P-31, requisito 3).
+[[ "$(advisor_release_file_version "$dist/RELEASE")" == "$version" ]] ||
+  die "RELEASE do dist não é da versão $version: refaça o build com VERSION=$version; nada foi publicado"
+grep -qxF "ADVISOR_RELEASE_VERSION='$version'" "$dist/install.sh" ||
+  die "install.sh do dist não foi gerado para a versão $version; nada foi publicado"
 
 # --- publicação ------------------------------------------------------------------------------
 tag="v$version"

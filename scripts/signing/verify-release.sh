@@ -128,6 +128,97 @@ advisor_verify_release() {
   fi
 }
 
+# --- Versão mínima (P-31, requisito 3) -------------------------------------------------------
+# A assinatura cobre os arquivos, mas sozinha não impede que o servidor de download sirva em
+# latest/download uma versão ANTIGA que também está assinada. O build grava RELEASE
+# ("version=<semver>", coberto pelo SHA256SUMS assinado) e embute a mesma versão no instalador,
+# que vem de outro servidor (a plataforma, D-15). O instalador recusa um RELEASE mais antigo que a
+# versão com que foi gerado e, com --version, um RELEASE diferente do pedido.
+
+ADVISOR_SEMVER_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+
+# advisor_release_file_version <arquivo>: imprime a versão de um RELEASE (uma linha
+# "version=<semver>"); falha em qualquer outro formato.
+advisor_release_file_version() {
+  local line v
+  [[ -f "$1" ]] || return 1
+  [[ "$(wc -l <"$1" | tr -d ' ')" -le 1 ]] || return 1
+  line="$(cat -- "$1")"
+  v="${line#version=}"
+  [[ "$line" == version=* && "$v" =~ $ADVISOR_SEMVER_RE && ${#v} -le 64 ]] || return 1
+  printf '%s' "$v"
+}
+
+# advisor_prerelease_lt <a> <b>: 0 se o pré-release a vem antes de b (regras do SemVer 2.0 §11).
+advisor_prerelease_lt() {
+  local LC_ALL=C i p q
+  local -a P Q
+  IFS=. read -r -a P <<<"$1"
+  IFS=. read -r -a Q <<<"$2"
+  for ((i = 0; ; i++)); do
+    if ((i >= ${#P[@]})); then
+      if ((i < ${#Q[@]})); then return 0; else return 1; fi
+    fi
+    if ((i >= ${#Q[@]})); then return 1; fi
+    p="${P[i]}" q="${Q[i]}"
+    [[ "$p" != "$q" ]] || continue
+    if [[ "$p" =~ ^[0-9]+$ && "$q" =~ ^[0-9]+$ ]]; then
+      if ((${#p} != ${#q})); then if ((${#p} < ${#q})); then return 0; else return 1; fi; fi
+      if [[ "$p" < "$q" ]]; then return 0; else return 1; fi
+    fi
+    if [[ "$p" =~ ^[0-9]+$ ]]; then return 0; fi
+    if [[ "$q" =~ ^[0-9]+$ ]]; then return 1; fi
+    if [[ "$p" < "$q" ]]; then return 0; else return 1; fi
+  done
+}
+
+# advisor_semver_lt <a> <b>: 0 se a < b. Metadados de build (+…) não contam; número com qualquer
+# quantidade de dígitos (comparação por tamanho e depois texto, sem aritmética que estoure).
+advisor_semver_lt() {
+  local LC_ALL=C a="${1%%+*}" b="${2%%+*}" ac bc ap='' bp='' i x y
+  local -a A B
+  ac="${a%%-*}" bc="${b%%-*}"
+  [[ "$a" != *-* ]] || ap="${a#*-}"
+  [[ "$b" != *-* ]] || bp="${b#*-}"
+  IFS=. read -r -a A <<<"$ac"
+  IFS=. read -r -a B <<<"$bc"
+  for i in 0 1 2; do
+    x="${A[i]}" y="${B[i]}"
+    x="${x#"${x%%[!0]*}"}" y="${y#"${y%%[!0]*}"}"
+    [[ "$x" != "$y" ]] || continue
+    if ((${#x} != ${#y})); then if ((${#x} < ${#y})); then return 0; else return 1; fi; fi
+    if [[ "$x" < "$y" ]]; then return 0; else return 1; fi
+  done
+  # Mesmo núcleo: um pré-release vem antes da versão final.
+  if [[ -n "$ap" && -z "$bp" ]]; then return 0; fi
+  if [[ -z "$ap" ]]; then return 1; fi
+  advisor_prerelease_lt "$ap" "$bp"
+}
+
+# advisor_verify_min_version <dir> <mínima> [<pedida>|latest]: confere <dir>/RELEASE, que já
+# precisa ter passado pela verificação de checksum (advisor_verify_release com "RELEASE").
+advisor_verify_min_version() {
+  local dir="$1" min="$2" want="${3:-latest}" got
+  [[ "$min" =~ $ADVISOR_SEMVER_RE ]] || {
+    advisor_verify_die "este instalador não tem a versão mínima gravada pelo build ('$min'); nada foi instalado"
+    return 1
+  }
+  [[ -f "$dir/RELEASE" ]] || { advisor_verify_die 'RELEASE ausente: a versão baixada não pode ser confirmada; nada foi instalado'; return 1; }
+  got="$(advisor_release_file_version "$dir/RELEASE")" || {
+    advisor_verify_die 'RELEASE em formato inválido (esperado uma linha version=<semver>); nada foi instalado'
+    return 1
+  }
+  if [[ "$want" != latest && "$got" != "$want" ]]; then
+    advisor_verify_die "foi pedida a versão $want, mas o RELEASE baixado é da $got; nada foi instalado"
+    return 1
+  fi
+  if advisor_semver_lt "$got" "$min"; then
+    advisor_verify_die "a versão baixada ($got) é mais antiga que a deste instalador ($min): o servidor de download pode estar servindo uma versão antiga; nada foi instalado"
+    return 1
+  fi
+  echo "versão $got confirmada (mínima $min)" >&2
+}
+
 # @fim-embutivel@ — o sign-release.sh embute no install.sh só o que vem ANTES desta linha.
 
 # Execução direta (testes e verificação manual):

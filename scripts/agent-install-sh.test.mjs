@@ -28,6 +28,12 @@ describe('agent/installer/install.sh', () => {
       'advisor_verify_release "$ADVISOR_RELEASE_SIGNING" "$ADVISOR_RELEASE_KEY_B64" "$ADVISOR_RELEASE_FPR" "$tmp" "$name"',
     );
     expect(sh).toContain('declare -F advisor_verify_release');
+    // P-31, requisito 3: RELEASE no checksum assinado e versão mínima gravada pelo build.
+    expect(sh).toMatch(/^ADVISOR_RELEASE_VERSION='__ADVISOR_RELEASE_VERSION__'$/m);
+    expect(sh).toContain('"$tmp" "$name" RELEASE ||');
+    expect(sh).toContain(
+      'advisor_verify_min_version "$tmp" "$ADVISOR_RELEASE_VERSION" "$version" ||',
+    );
     expect(sh).toContain('SHA256SUMS.asc');
     // Nada de desligar a verificação por opção ou ambiente.
     expect(sh).not.toMatch(/--signature-verifier|--require-signature|--insecure/);
@@ -126,6 +132,34 @@ function runBash(script, args = [], env = {}) {
 describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
   const urlFns = sh.match(/^url_host\(\) \{[\s\S]*?^\}\nurl_ok\(\) \{[\s\S]*?^\}$/m)?.[0] ?? '';
   const urlOk = (u) => runBash(urlFns + '\nurl_ok "$1"', [u]).status === 0;
+
+  it('build grava RELEASE e a mesma versão nos instaladores (P-31; go falso no PATH)', () => {
+    const base = mkdtempSync(join(tmpdir(), 'advisor-build-'));
+    try {
+      const bin = join(base, 'bin');
+      mkdirSync(bin);
+      // "go build ... -o <arquivo> ./cmd/advisor-agent": só cria o arquivo pedido.
+      writeFileSync(
+        join(bin, 'go'),
+        '#!/usr/bin/env bash\nwhile [[ $# -gt 0 ]]; do [[ $1 == -o ]] && { echo bin >"$2"; shift; }; shift; done\n',
+        { mode: 0o755 },
+      );
+      const dist = join(base, 'dist');
+      const r = runBash('PATH="$1:$PATH" bash "$2" build "$3"', [bin, buildScript, dist], {
+        VERSION: '1.2.3',
+        ADVISOR_RELEASE_REPO: 'dono/repo',
+        ADVISOR_RELEASE_TARGETS: 'linux',
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(readFileSync(join(dist, 'RELEASE'), 'utf8')).toBe('version=1.2.3\n');
+      const built = readFileSync(join(dist, 'install.sh'), 'utf8');
+      expect(built).toMatch(/^ADVISOR_RELEASE_VERSION='1\.2\.3'$/m);
+      expect(built).toContain('DEFAULT_DOWNLOAD_URL="https://github.com/dono/repo/releases"');
+      expect(built).not.toContain('__ADVISOR_');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
 
   it('url_ok: https sempre; http só local; nada de usuário, query ou fragmento no host', () => {
     expect(urlFns).not.toBe('');
@@ -239,6 +273,7 @@ describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
       mkdirSync(dist);
       for (const f of [
         'SHA256SUMS',
+        'RELEASE',
         'advisor-agent_linux_amd64',
         'advisor-agent_linux_arm64',
         'advisor-agent_windows_amd64.exe',
@@ -277,7 +312,13 @@ describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
       mkdirSync(dist);
       mkdirSync(out);
       writeFileSync(join(out, 'install.ps1'), 'versão anterior');
-      for (const f of ['SHA256SUMS', 'advisor-agent_linux_amd64', 'install.sh', 'install.sh.asc'])
+      for (const f of [
+        'SHA256SUMS',
+        'RELEASE',
+        'advisor-agent_linux_amd64',
+        'install.sh',
+        'install.sh.asc',
+      ])
         writeFileSync(join(dist, f), f);
       const layout = (env) =>
         runBash('bash "$@"', [buildScript, 'layout', dist, out], { VERSION: '1.2.3', ...env });
@@ -309,7 +350,7 @@ describe.skipIf(!hasBash)('install.sh e build-release.sh (bash)', () => {
       mkdirSync(dist);
       writeFileSync(join(dist, 'SHA256SUMS'), '');
       writeFileSync(join(dist, 'install.sh'), '#!/bin/sh\n');
-      for (const f of ['advisor-agent_linux_amd64', 'advisor-agent_linux_arm64'])
+      for (const f of ['advisor-agent_linux_amd64', 'advisor-agent_linux_arm64', 'RELEASE'])
         writeFileSync(join(dist, f), f);
       writeFileSync(join(dist, 'DEV-UNSIGNED.txt'), 'dev\n');
       const layout = (...args) =>

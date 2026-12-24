@@ -156,6 +156,7 @@ signing_pipeline() {
   git archive --format=tar HEAD scripts/signing agent/installer/release-targets.sh | docker run --rm -i -v "$tmp/dist.tar:/dist.tar:ro" \
     "$NODE_IMAGE" bash -euo pipefail -c '
     mkdir /repo /dist && cd /repo && tar -x && tar -C /dist -xf /dist.tar
+    printf "version=0.0.0-vm\n" >/dist/RELEASE  # versão assinada (P-31), como o build-release.sh grava
     node scripts/signing/artifact-check.mjs /dist/advisor-agent_windows_amd64.exe
     if ADVISOR_SIGNING_MODE=dev bash scripts/signing/sign-release.sh /dist 2>/dev/null; then
       echo "ERRO: modo dev passou sem ADVISOR_ALLOW_DEV_SIGNING=1"; exit 1

@@ -45,10 +45,10 @@ advisor_release_no_windows() {
 }
 
 # advisor_release_check_dist <targets> <dist>: o dist tem os binários e instaladores dos sistemas
-# pedidos e, numa release só Linux, nenhum artefato Windows.
+# pedidos, o RELEASE (versão, P-31) e, numa release só Linux, nenhum artefato Windows.
 advisor_release_check_dist() {
   local targets="$1" dist="$2" f
-  for f in $(advisor_release_binaries "$targets") $(advisor_release_installers "$targets"); do
+  for f in $(advisor_release_binaries "$targets") $(advisor_release_installers "$targets") RELEASE; do
     [[ -f "$dist/$f" ]] || {
       printf 'faltando no dist (ADVISOR_RELEASE_TARGETS=%s): %s\n' "$targets" "$f" >&2
       return 1

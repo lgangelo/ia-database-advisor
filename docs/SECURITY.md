@@ -283,9 +283,10 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
   `scripts/release/publish-github.sh`, que recusa build sem assinatura e confere o fingerprint);
   `install.sh`/`install.ps1` servidos pela plataforma (`GET /agent/install.sh`), outro servidor.
   Os instaladores só seguem redirecionamentos para https. Passo a passo: `docs/RELEASE_AGENT.md`.
-- **Limite conhecido (P-31, requisito 3)**: a assinatura protege os arquivos, não amarra a versão;
-  quem controlar o repositório de releases pode servir em `latest` uma versão antiga ainda
-  assinada. Manifesto com versão mínima: pendente.
+- **Versão mínima (P-31, requisito 3; T-119)**: o `RELEASE` (versão) entra no `SHA256SUMS`
+  assinado, e o instalador, servido pela plataforma, traz embutida a versão com que foi gerado.
+  O `install.sh` recusa um `RELEASE` mais antigo; o `install.ps1` recusa um `.exe` assinado que
+  informe versão mais antiga. Uma versão antiga, ainda assinada, servida em `latest` não instala.
 - **Sem recursos pagos das engines (D-02)**: guarda de licenciamento no `go test` (T-43).
 - **Coletor SQL Server só lê** (E09-10): scripts próprios, cada um uma única consulta `SELECT`/`WITH`
   (teste que recusa INSERT/UPDATE/DELETE/DDL/EXEC/USE/SET…); login de monitoramento com o mínimo
