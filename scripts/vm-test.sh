@@ -292,11 +292,17 @@ oracle_prepare() { # imprime no stdout só o motivo do SKIP; o resto vai para o 
     return 1
   fi
   local health=""
-  for _ in $(seq 1 120); do # até 10 min: a primeira subida abre o CDB e a PDB FREEPDB1
+  # Até 10 min: a primeira subida abre o CDB e a PDB FREEPDB1. Pronto = FREEPDB1 em READ WRITE,
+  # consultado direto a cada 2 s (o healthcheck da imagem só atualiza no intervalo dele). O texto
+  # vem concatenado para que o eco do comando numa mensagem de erro não conte como pronto.
+  for _ in $(seq 1 300); do
     health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$ORA_NAME" 2>/dev/null)"
     [[ $health == healthy ]] && return 0
     [[ $health == exited || $health == dead ]] && break
-    sleep 5
+    if docker exec "$ORA_NAME" bash -c "echo \"SELECT 'PDB' || '_OK' FROM v\\\$pdbs WHERE name = 'FREEPDB1' AND open_mode = 'READ WRITE';\" | sqlplus -S -L '/ as sysdba'" 2>/dev/null | grep PDB_OK >/dev/null; then
+      return 0
+    fi
+    sleep 2
   done
   docker logs "$ORA_NAME" 2>&1 | tail -n 25 >>"$LOG"
   echo "o Oracle Free não ficou saudável em 10 min (estado: ${health:-?}; memória disponível: $(free -m | awk '/^Mem:/ {print $7}') MB; logs no log completo)"

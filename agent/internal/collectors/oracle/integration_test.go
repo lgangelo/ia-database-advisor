@@ -124,7 +124,7 @@ func TestIntegrationRealCollection(t *testing.T) {
 			}
 		}
 	}
-	time.Sleep(2 * time.Second)
+	// Sem espera fixa: a coleta lenta entre as duas rápidas já move os contadores (leituras lógicas).
 	fast2 := c.CollectFast(ctx)
 	if v := find(t, fast2, "oracle.sysstat", "db_cache_hit_ratio", nil); v <= 0 || v > 1 {
 		t.Errorf("cache hit ratio: %v", v)
