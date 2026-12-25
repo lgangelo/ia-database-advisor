@@ -162,6 +162,7 @@ Sprint 1 acima. Sprint 2:
 - E09-22 `advisor-agent db add` (credencial local, DPAPI no Windows) + teste de conexão e de permissões com o GRANT faltante exato. Código pronto para SQL Server (T-63), ✔ validado na VM (07c2764).
 - E09-23 Scripts de usuário de monitoramento por engine/versão em `agent/scripts/grants/`, testados contra contêineres. SQL Server: código pronto (T-65), ✔ validado na VM (07c2764).
 - E09-24 Guarda de licenciamento: teste em CI que falha se qualquer script do agente referenciar objeto de pack pago (lista negada em `agent/scripts/licensing/denylist.txt`).
+- E09-25 Métricas do sistema operacional do servidor (D-22, T-121): CPU, carga, memória, swap, sistemas de arquivos, disco e rede. Linux primeiro, Windows depois → visíveis na página do servidor, sem privilégio novo para o agente.
 
 ### Épico 10 — Métricas e Dashboard
 - E10-01 Catálogo de métricas normalizadas (nome, tipo, unidade, labels permitidos, engines). ✔ código pronto (T-50).
@@ -174,6 +175,7 @@ Sprint 1 acima. Sprint 2:
 - E10-08 **Painéis personalizáveis**: arrastar, redimensionar, adicionar e remover widgets numa grade; salvar por usuário e compartilhar na organização → layout salvo como JSON versionado e validado por schema; teclado e leitor de tela conseguem mover os widgets. ⛔ bibliotecas (P-30).
 - E10-09 Filtros globais do painel (instância, intervalo, ambiente) e link compartilhável do painel. Código pronto (T-115), Aguardando VM: `?banco=&ambiente=&intervalo=` no painel global e `?intervalo=` na página do banco; filtro aplicado no servidor.
 - E10-10 Limite de widgets e painéis por organização via Entitlements (sem nome de plano no código).
+- E10-11 Tela "Últimas coletas" (D-22): cada métrica com último valor, horário, coletor, situação e motivo da falta, com busca e histórico → responde "coletou ou não, e por quê" sem abrir log.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.
