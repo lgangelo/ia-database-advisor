@@ -162,6 +162,12 @@ describe('isolamento entre organizações', () => {
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/dashboard`],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/report`],
+    // E10-11 — últimas coletas e histórico de uma série.
+    ['get', `/api/v1/orgs/${orgId}/latest-data?targetId=0193f6c2-0000-7000-8000-000000000001`],
+    [
+      'get',
+      `/api/v1/orgs/${orgId}/latest-data/history?targetId=0193f6c2-0000-7000-8000-000000000001&metric=db_up`,
+    ],
     // Gestão de bancos: editar e remover.
     [
       'patch',
@@ -757,6 +763,91 @@ describe('painéis personalizáveis (E10-08, E10-10)', () => {
       client.query(`UPDATE panels SET deleted_at = now() WHERE organization_id = $1`, [orgB]),
     );
     await create(ownerB, orgB, { name: 'Depois de remover' }).expect(201);
+  });
+});
+
+describe('últimas coletas (E10-11)', () => {
+  it('cada organização vê só as próprias séries; billing não lê; banco de B pela org A → 404', async () => {
+    const agentA = newId();
+    const instA = newId();
+    const agentB = newId();
+    const instB = newId();
+    for (const [org, user, agentId, instId] of [
+      [orgA, ownerA.userId, agentA, instA],
+      [orgB, ownerB.userId, agentB, instB],
+    ] as const) {
+      await withTenant(appPool, { orgId: org, userId: user }, async ({ client }) => {
+        await client.query(
+          `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
+           VALUES ($1, $2, $3, 'linux', $4, now())`,
+          [agentId, org, `Servidor ${agentId}`, user],
+        );
+        await client.query(
+          `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+           VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
+          [instId, org, agentId, `Banco Coletas ${instId}`, user],
+        );
+      });
+    }
+    const line = (org: string, inst: string, value: number) => ({
+      metric: {
+        __name__: 'db_active_sessions',
+        organization_id: org,
+        agent_id: 'x',
+        instance_id: inst,
+        collector: 'postgresql.sessions',
+        database: 'erp',
+      },
+      timestamps: [Date.now() - 30_000],
+      values: [value],
+    });
+    metricsReader.lines.push(line(orgA, instA, 5), line(orgB, instB, 77));
+
+    for (const s of [ownerA, adminA, memberA, viewerA]) {
+      const res = await http()
+        .get(`/api/v1/orgs/${orgA}/latest-data?targetId=${instA}&q=erp`)
+        .set(headers(s))
+        .expect(200);
+      expect(res.body.target.id).toBe(instA);
+      const values = res.body.items.map((i: { value: number | null }) => i.value);
+      expect(values).toContain(5);
+      expect(values).not.toContain(77);
+    }
+    await http()
+      .get(`/api/v1/orgs/${orgA}/latest-data?targetId=${instA}`)
+      .set(headers(billingA))
+      .expect(403);
+    await http()
+      .get(`/api/v1/orgs/${orgA}/latest-data?targetId=${instB}`)
+      .set(headers(ownerA))
+      .expect(404);
+    await http()
+      .get(`/api/v1/orgs/${orgA}/latest-data/history?targetId=${instB}&metric=db_active_sessions`)
+      .set(headers(ownerA))
+      .expect(404);
+    expect(
+      metricsReader.selectors.some((x) =>
+        x.includes(`organization_id="${orgA}",instance_id="${instB}"`),
+      ),
+    ).toBe(false);
+    const hist = await http()
+      .get(
+        `/api/v1/orgs/${orgA}/latest-data/history?targetId=${instA}&metric=db_active_sessions&labels=${encodeURIComponent('{"database":"erp"}')}&range=15m`,
+      )
+      .set(headers(viewerA))
+      .expect(200);
+    expect(hist.body.series.points.some((p: [number, number | null]) => p[1] === 5)).toBe(true);
+    // Rótulo fora da lista permitida, métrica fora do catálogo e limite acima do teto → 400.
+    for (const bad of [
+      `history?targetId=${instA}&metric=db_up&labels=${encodeURIComponent('{"organization_id":"x"}')}`,
+      `history?targetId=${instA}&metric=nao_existe`,
+      `?targetId=${instA}&limit=1000`,
+    ]) {
+      await http()
+        .get(`/api/v1/orgs/${orgA}/latest-data${bad.startsWith('?') ? '' : '/'}${bad}`)
+        .set(headers(ownerA))
+        .expect(400);
+    }
   });
 });
 

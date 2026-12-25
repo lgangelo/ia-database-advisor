@@ -16,6 +16,8 @@ import {
   instanceDashboardSchema,
   invitationSchema,
   listPanelsResponseSchema,
+  latestDataHistorySchema,
+  latestDataResponseSchema,
   listClosedOrganizationsResponseSchema,
   listInstancesResponseSchema,
   listSessionsResponseSchema,
@@ -315,6 +317,16 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Laudo técnico do banco (auditado)',
     tag: INSTANCES,
     response: technicalReportSchema,
+  },
+  'GET /api/v1/orgs/:orgId/latest-data': {
+    summary: 'Últimas coletas de um banco: último valor, situação e motivo da falta',
+    tag: INSTANCES,
+    response: latestDataResponseSchema,
+  },
+  'GET /api/v1/orgs/:orgId/latest-data/history': {
+    summary: 'Histórico de uma série das últimas coletas (15 min a 24 h)',
+    tag: INSTANCES,
+    response: latestDataHistorySchema,
   },
   'GET /api/v1/orgs/:orgId/dashboard': {
     summary: 'Painel global (todos os bancos)',

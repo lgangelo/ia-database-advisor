@@ -12,3 +12,4 @@ export * from './queues/notifications';
 export * from './metrics';
 export * from './agent/index';
 export * from './http/reports';
+export * from './http/latest-data';

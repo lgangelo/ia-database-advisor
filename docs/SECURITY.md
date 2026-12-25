@@ -232,6 +232,8 @@ Tight e JetBrains Mono, permitida) e Apache-2.0 + LGPL-3.0 do binário do libvip
 MPL-2.0 só em ferramenta de build (`lightningcss`). Agente Go: pgx (MIT), go-mssqldb (BSD-3),
 go-ora (MIT), modernc sqlite (BSD-3), x/sys (BSD-3). Nenhuma GPL/AGPL.
 
+**Últimas coletas (T-120):** rotas novas com `org.read`, banco lido sob RLS antes de qualquer consulta ao VictoriaMetrics, rótulos do histórico restritos à lista do catálogo (nenhum rótulo reservado como `organization_id` passa) e custo limitado (uma leitura por chamada, janela curta para o último valor, 30 req/min por IP). Na suíte de isolamento e no OpenAPI. Nada de texto de SQL: só o `query_id`.
+
 **OpenAPI (T-116):** `GET /api/v1/openapi.json` existe só com `OPENAPI_ENABLED=true` ou fora de
 produção; em produção, sem a variável, a rota nem é registrada (404). O documento não traz segredo,
 só a forma das rotas que o app já usa.

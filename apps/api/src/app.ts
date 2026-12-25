@@ -18,6 +18,7 @@ import {
   IngestionService,
   GlobalDashboardService,
   InstanceDashboardService,
+  LatestDataService,
   MemoryCounterStore,
   MemorySeriesLimiter,
   MetricsQueryService,
@@ -52,6 +53,7 @@ import { InstancesController } from './instances/instances.controller';
 import { OrgOverviewController } from './instances/overview.controller';
 import { PanelsController } from './panels/panels.controller';
 import { ReportController } from './reports/report.controller';
+import { LatestDataController } from './latest-data/latest-data.controller';
 import { agentRawBody } from './agents/raw-body';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
@@ -76,6 +78,7 @@ import {
   ONBOARDING_SERVICE,
   REPORT_SERVICE,
   PANELS_SERVICE,
+  LATEST_DATA_SERVICE,
   FINDINGS_SERVICE,
   AUTH_SERVICE,
   INGESTION_SERVICE,
@@ -194,6 +197,8 @@ function agentGatewayServices(deps: AppDeps) {
   // Onboarding (E08): derivado de agentes, bancos, heartbeat e primeira coleta válida.
   const onboarding = new OnboardingService({ pool: deps.pool, agents });
   // Laudo técnico (D-06, T-114): mesmas métricas (fatias de 24 h) e os achados do banco.
+  // Últimas coletas (E10-11): só pelo MetricsQueryService, banco e agente lidos sob RLS.
+  const latestData = new LatestDataService({ instances, agents, metrics, clock: deps.clock });
   const reports = new TechnicalReportService({
     pool: deps.pool,
     instances,
@@ -213,6 +218,7 @@ function agentGatewayServices(deps: AppDeps) {
     globalDashboard,
     onboarding,
     reports,
+    latestData,
   };
 }
 
@@ -234,6 +240,7 @@ export const API_CONTROLLERS: readonly Type[] = [
   OrgOverviewController,
   ReportController,
   PanelsController,
+  LatestDataController,
 ];
 
 @Module({})
@@ -289,6 +296,7 @@ export class AppModule {
         { provide: ONBOARDING_SERVICE, useValue: gateway.onboarding },
         { provide: REPORT_SERVICE, useValue: gateway.reports },
         { provide: PANELS_SERVICE, useValue: gateway.panels },
+        { provide: LATEST_DATA_SERVICE, useValue: gateway.latestData },
         TenantGuard,
         // Ordem importa: limite de taxa → CSRF → autenticação.
         { provide: APP_GUARD, useClass: RateLimitGuard },
