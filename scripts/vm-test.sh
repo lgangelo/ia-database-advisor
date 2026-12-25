@@ -1067,6 +1067,19 @@ agent_revoke() {
   if "${COMPOSE[@]}" logs api 2>&1 | grep -F "$secret" >/dev/null; then echo "credencial apareceu no log da api"; return 1; fi
   echo "credencial ausente dos logs da api"
 }
+test_rate_keys() { # filtra da entrada só os contadores que este script gasta, e só de endereço interno
+  grep -E '^adv:rl:(orgs-create|agents-create|agents-enrollment):(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$' || true
+}
+reset_test_rate_limits() {
+  # Cada rodada cria 7 organizações e o limite da api é 10 por hora por endereço: a segunda rodada
+  # na mesma hora recebia 429. Zera só os contadores do endereço de onde o teste chama (rede do
+  # Docker); quem entra pelo túnel conta pelo IP público e não é afetado. O limite não muda.
+  local keys
+  keys="$("${COMPOSE[@]}" exec -T redis redis-cli --scan --pattern 'adv:rl:*' | tr -d '\r' | test_rate_keys)" || return 1
+  [[ -n "$keys" ]] || { echo "nenhum contador de rodada anterior"; return 0; }
+  printf '%s\n' "$keys" | "${COMPOSE[@]}" exec -T redis xargs redis-cli del >/dev/null || return 1
+  echo "contadores zerados: $(printf '%s' "$keys" | tr '\n' ' ')"
+}
 go_agent_setup() { # go_agent_setup <rótulo>: usuário verificado, organização, agente pré-cadastrado,
   # token de enrollment e banco cadastrado, pela API do app. Preenche GA_* (usado pelos passos do
   # agente Go: ponta a ponta e instalador).
@@ -1734,6 +1747,7 @@ step "worker: fila de e-mail e expurgo de organizações iniciados" worker_runni
 step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
+step "limite de tentativas: contadores da rodada anterior do teste zerados" reset_test_rate_limits
 step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → sessões → redefinir senha" app_flow
 step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics" agent_flow
 step "diagnósticos: telemetria db_up = 0 → worker → achado DB-001 com evidências na API → reconhecer" diagnostics_flow

@@ -121,3 +121,23 @@ describe('vm-test: etapas já aprovadas', () => {
     for (const fn of always) expect(vmTest).toMatch(new RegExp(`^step ".*" ${fn}$`, 'm'));
   });
 });
+
+describe('limite de tentativas entre rodadas do vm-test', () => {
+  it.skipIf(!hasBash)('zera só os contadores do teste, nunca os de um visitante', () => {
+    const fn = /^test_rate_keys\(\) \{[\s\S]*?^\}/m.exec(vmTest)?.[0];
+    const mine = ['adv:rl:orgs-create:172.18.0.1', 'adv:rl:agents-create:127.0.0.1'];
+    const others = [
+      'adv:rl:orgs-create:172.32.0.1',
+      'adv:rl:orgs-create:203.0.113.7',
+      'adv:rl:auth-login:172.18.0.1',
+      'bull:notifications.email:1',
+      'x adv:rl:orgs-create:10.0.0.1',
+    ];
+    const out = spawnSync(bash, ['-c', `set -euo pipefail\n${fn}\ntest_rate_keys`], {
+      input: [...mine, ...others].join('\n') + '\n',
+      encoding: 'utf8',
+    });
+    expect(out.status).toBe(0);
+    expect(out.stdout.trim().split('\n')).toEqual(mine);
+  });
+});
