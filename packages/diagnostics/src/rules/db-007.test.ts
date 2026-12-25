@@ -68,10 +68,16 @@ describe('DB-007 — regressão SQL', () => {
     expect(run([dur([...repeat(10, 6), 40, 40]), execs(repeat(300, 8))]).status).toBe('ok');
   });
 
-  it('borda: exatamente 2× e 50 ms disparam; 10 execuções sim, 9 não', () => {
-    expect(run([dur([...repeat(50, 6), 100, 100]), execs(repeat(10, 8))]).status).toBe('triggered');
-    expect(run([dur([...repeat(50, 6), 99, 100]), execs(repeat(10, 8))]).status).toBe('ok');
-    expect(run([dur([...repeat(50, 6), 100, 100]), execs([...repeat(10, 7), 9])]).status).toBe(
+  it('borda: exatamente 2×, 50 ms, 10 execuções e 10 s a mais no total disparam', () => {
+    // 2 coletas × 100 execuções × 50 ms = 10 s.
+    expect(run([dur([...repeat(50, 6), 100, 100]), execs(repeat(100, 8))]).status).toBe(
+      'triggered',
+    );
+    expect(run([dur([...repeat(50, 6), 99, 100]), execs(repeat(200, 8))]).status).toBe('ok');
+    expect(run([dur([...repeat(50, 6), 100, 100]), execs(repeat(99, 8))]).status).toBe('ok');
+    // 10 execuções lentas: 2 × 10 × 500 ms = 10 s.
+    expect(run([dur([...repeat(50, 6), 550, 550]), execs(repeat(10, 8))]).status).toBe('triggered');
+    expect(run([dur([...repeat(50, 6), 5_000, 5_000]), execs([...repeat(10, 7), 9])]).status).toBe(
       'ok',
     );
   });

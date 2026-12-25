@@ -1,7 +1,7 @@
 import { ENGINES } from '@advisor/contracts';
 import { defineRule } from '../engine';
 import { collectionIntervalMs, formatDuration, isoUtc, runs } from '../series';
-import type { FindingDraft, Point, RuleContext } from '../types';
+import type { ClearedSubject, FindingDraft, Point, RuleContext } from '../types';
 
 // Fontes dos valores: docs/DIAGNOSTICS.md §3 e docs/pesquisas/limiares-e-ciclo-de-vida.md A.4.
 // minSilenceMs (piso de 5 min) é convenção nossa (provisório).
@@ -83,7 +83,9 @@ function lastSeen(ctx: RuleContext<K>, collector: string): number | null {
  */
 export const db010 = defineRule({
   id: 'DB-010',
-  version: 3,
+  version: 4,
+  // Um dado que volta e some de novo não fecha e reabre o achado (T-126).
+  resolveAfter: { ms: 5 * 60_000, cycle: 'fast' },
   title: 'Falha de coleta',
   dimension: 'saude_operacional',
   engines: ENGINES,
@@ -113,12 +115,14 @@ export const db010 = defineRule({
     }
 
     const findings: FindingDraft[] = [];
+    const cleared: ClearedSubject[] = [];
     const databaseDown = ctx.isActive('DB-001');
     let suppressed = 0;
     let inTransit = 0;
     for (const collector of collectors) {
       const exp = expected.get(collector);
       const intervalMs = exp?.intervalMs;
+      let delayedNow = false;
       if (exp !== undefined && intervalMs !== undefined) {
         const seen = lastSeen(ctx, collector);
         const from = Math.max(seen ?? ctx.windowStart, exp.since ?? Number.NEGATIVE_INFINITY);
@@ -126,7 +130,10 @@ export const db010 = defineRule({
         const limitMs = Math.max(intervalMs * ctx.params.missedIntervals, ctx.params.minSilenceMs);
         const backlog = ctx.agentBacklogFrom;
         const delayed = silenceMs > limitMs && backlog !== null && backlog <= from + limitMs;
-        if (delayed) inTransit++;
+        if (delayed) {
+          inTransit++;
+          delayedNow = true;
+        }
         if (silenceMs > limitMs && !delayed) {
           findings.push({
             subject: collector,
@@ -188,6 +195,9 @@ export const db010 = defineRule({
         (a, r) => (!a || r.points.length >= a.points.length ? r : a),
         undefined,
       );
+      if (!worst && !delayedNow) {
+        cleared.push({ subject: collector, reason: `${collector} enviando dados sem falha` });
+      }
       if (worst && databaseDown) {
         suppressed++;
       } else if (worst) {
@@ -230,7 +240,7 @@ export const db010 = defineRule({
       }
     }
 
-    if (findings.length) return { status: 'triggered', findings };
+    if (findings.length) return { status: 'triggered', findings, cleared };
     // Não resolve achado aberto: a falha existe, só não é atribuída a esta regra.
     if (suppressed) {
       return {

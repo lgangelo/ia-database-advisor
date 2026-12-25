@@ -2,7 +2,7 @@ import { ENGINES } from '@advisor/contracts';
 import { baselineEvidence, baselineThreshold } from '../baseline';
 import { defineRule } from '../engine';
 import { combineByTime, formatBytes, formatDuration, formatPercent, isoUtc } from '../series';
-import type { FindingDraft, RuleEvaluation, Series } from '../types';
+import type { ClearedSubject, FindingDraft, RuleEvaluation, Series } from '../types';
 
 const GIB = 1024 ** 3;
 const DAY_MS = 24 * 60 * 60_000;
@@ -13,7 +13,7 @@ const params = {
   windowMs: {
     value: 6 * 60 * 60_000,
     unit: 'ms',
-    provisional: true,
+    provisional: false,
     description: 'Janela olhada para trás a partir do fim da avaliação.',
   },
   minCoverageMs: {
@@ -33,13 +33,13 @@ const params = {
     value: 0.1,
     unit: 'ratio',
     provisional: true,
-    description: 'Crescimento mínimo em relação ao tamanho no início do período (MEDIUM).',
+    description: 'Crescimento mínimo em relação ao tamanho no início do período (LOW).',
   },
   highGrowthRatio: {
     value: 0.5,
     unit: 'ratio',
     provisional: true,
-    description: 'Crescimento em relação ao tamanho inicial que eleva a severidade para HIGH.',
+    description: 'Crescimento em relação ao tamanho inicial que eleva a severidade para MEDIUM.',
   },
   baselineFactor: {
     value: 1.5,
@@ -79,7 +79,9 @@ function sizesByDatabase(series: readonly Series[]) {
  */
 export const db005 = defineRule({
   id: 'DB-005',
-  version: 2,
+  version: 3,
+  // Ciclo lento: 3 coletas normais antes de resolver (T-126).
+  resolveAfter: { ms: 15 * 60_000, cycle: 'slow' },
   title: 'Crescimento acelerado',
   dimension: 'capacidade',
   engines: ENGINES,
@@ -87,7 +89,7 @@ export const db005 = defineRule({
   requiredCapabilities: [],
   metrics: ['db_database_size_bytes'],
   params,
-  defaultSeverity: 'MEDIUM',
+  defaultSeverity: 'LOW',
   severityProvisional: true,
   findingTemplate:
     'O banco {database} cresceu {growth} ({ratio}) em {span}, de {sizeFrom} para {sizeTo}; nesse ritmo, {perDay} por dia.',
@@ -109,6 +111,7 @@ export const db005 = defineRule({
   },
   evaluate(ctx): RuleEvaluation {
     const findings: FindingDraft[] = [];
+    const cleared: ClearedSubject[] = [];
     let measured = 0;
     for (const { database, points } of sizesByDatabase(ctx.series('db_database_size_bytes'))) {
       const first = points[0];
@@ -124,12 +127,18 @@ export const db005 = defineRule({
         ctx.params.baselineFactor,
         ctx.params.maxBaselineRaise,
       );
-      if (growth < minBytes || ratio < ctx.params.minGrowthRatio) continue;
+      if (growth < minBytes || ratio < ctx.params.minGrowthRatio) {
+        cleared.push({
+          subject: database,
+          reason: `${database} sem crescimento acelerado na janela (${formatBytes(Math.max(growth, 0))})`,
+        });
+        continue;
+      }
       const spanMs = last.t - first.t;
       const perDay = (growth / spanMs) * DAY_MS;
       findings.push({
         subject: database,
-        severity: ratio >= ctx.params.highGrowthRatio ? 'HIGH' : 'MEDIUM',
+        severity: ratio >= ctx.params.highGrowthRatio ? 'MEDIUM' : 'LOW',
         vars: {
           database,
           growth: formatBytes(growth),
@@ -171,7 +180,7 @@ export const db005 = defineRule({
         ],
       });
     }
-    if (findings.length) return { status: 'triggered', findings };
+    if (findings.length) return { status: 'triggered', findings, cleared };
     if (measured === 0) {
       return {
         status: 'insufficient_data',

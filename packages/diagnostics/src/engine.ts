@@ -4,6 +4,7 @@ import {
   normalizePoints,
   sliceSeries,
   type EvaluationInput,
+  slowIntervalMs,
 } from './series';
 import type {
   Evidence,
@@ -247,12 +248,23 @@ export function evaluate(
     };
 
     const outcome = def.evaluate(ctx);
-    const ran = { ...base, windowStart };
+    const hold = def.resolveAfter;
+    const ran = {
+      ...base,
+      windowStart,
+      ...(hold && {
+        resolveAfterMs:
+          hold.cycle === 'slow'
+            ? Math.max(hold.ms, 3 * slowIntervalMs(parsed.expectedCollectors))
+            : hold.ms,
+      }),
+    };
     if (outcome.status === 'triggered') {
       const overridden = new Set(Object.keys(overrides));
       results.push({
         ...ran,
         status: 'triggered',
+        ...(outcome.cleared?.length && { cleared: outcome.cleared }),
         findings: outcome.findings.map((d) => buildFinding(def, ctx, d, overridden)),
       });
     } else {

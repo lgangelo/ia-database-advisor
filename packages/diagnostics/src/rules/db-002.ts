@@ -51,7 +51,7 @@ const params = {
   highDurationMs: {
     value: 10 * 60_000,
     unit: 'ms',
-    provisional: true,
+    provisional: false,
     description:
       'Duração do trecho que, sozinha, eleva a severidade para HIGH (bloqueio muito longo).',
   },

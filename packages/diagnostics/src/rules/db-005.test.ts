@@ -17,12 +17,12 @@ function run(...args: Parameters<typeof input>) {
 }
 
 describe('DB-005 — crescimento acelerado', () => {
-  it('positivo: 10 GiB → 12 GiB em 6 h (20%) → MEDIUM', () => {
+  it('positivo: 10 GiB → 12 GiB em 6 h (20%) → LOW', () => {
     const r = run({ series: [size('erp', ramp(10 * GIB, 12 * GIB))] });
     expect(r.status).toBe('triggered');
     const f = r.findings[0]!;
     expect(f).toMatchObject({
-      severity: 'MEDIUM',
+      severity: 'LOW',
       dimension: 'capacidade',
       dedupKey: 'DB-005:inst-1:erp',
     });
@@ -32,13 +32,13 @@ describe('DB-005 — crescimento acelerado', () => {
     expect(f.evidence[0]?.values).toMatchObject({ growthBytes: 2 * GIB, bytesPerDay: 8 * GIB });
   });
 
-  it('positivo: crescimento de 50% ou mais → HIGH; um achado por banco', () => {
+  it('positivo: crescimento de 50% ou mais → MEDIUM; um achado por banco', () => {
     const r = run({
       series: [size('erp', ramp(4 * GIB, 6 * GIB)), size('fiscal', ramp(10 * GIB, 12 * GIB))],
     });
     expect(r.findings.map((f) => [f.subject, f.severity])).toEqual([
-      ['erp', 'HIGH'],
-      ['fiscal', 'MEDIUM'],
+      ['erp', 'MEDIUM'],
+      ['fiscal', 'LOW'],
     ]);
   });
 

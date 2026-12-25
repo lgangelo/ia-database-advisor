@@ -7,7 +7,7 @@ import {
   isoUtc,
   slowIntervalMs,
 } from '../series';
-import type { FindingDraft, Point, RuleEvaluation, Series } from '../types';
+import type { ClearedSubject, FindingDraft, Point, RuleEvaluation, Series } from '../types';
 
 const DAY_MS = 24 * 60 * 60_000;
 const maxOf = (vs: number[]): number => Math.max(...vs);
@@ -19,7 +19,7 @@ const params = {
   windowMs: {
     value: 6 * 60 * 60_000,
     unit: 'ms',
-    provisional: true,
+    provisional: false,
     description: 'Janela olhada para trás (a projeção usa o crescimento dentro dela).',
   },
   minUsedRatio: {
@@ -63,7 +63,7 @@ const params = {
   highIfFullWithinMs: {
     value: DAY_MS,
     unit: 'ms',
-    provisional: true,
+    provisional: false,
     description: 'Acima de minUsedRatio e com projeção de encher antes deste prazo → HIGH.',
   },
 } as const;
@@ -122,7 +122,9 @@ function projection(bytes: readonly Point[], usedRatio: number, minCoverageMs: n
  */
 export const db012 = defineRule({
   id: 'DB-012',
-  version: 2,
+  version: 3,
+  // Ciclo lento: 3 coletas normais antes de resolver (T-126).
+  resolveAfter: { ms: 15 * 60_000, cycle: 'slow' },
   title: 'Tablespace quase cheia',
   dimension: 'capacidade',
   engines: ['oracle'],
@@ -153,6 +155,7 @@ export const db012 = defineRule({
       };
     }
     const findings: FindingDraft[] = [];
+    const cleared: ClearedSubject[] = [];
     let measured = 0;
     for (const t of list) {
       const last = t.ratio[t.ratio.length - 1];
@@ -168,7 +171,13 @@ export const db012 = defineRule({
       const sustained =
         tail.length === ctx.params.minSamples && tail.every((p) => p.v >= ctx.params.minUsedRatio);
       const held = ctx.isOpen(subject) && last.v >= ctx.params.resolveBelowRatio;
-      if (!sustained && !held) continue;
+      if (!sustained && !held) {
+        cleared.push({
+          subject,
+          reason: `${t.tablespace} com ${formatPercent(last.v)} do tamanho máximo`,
+        });
+        continue;
+      }
       const proj = projection(t.bytes, last.v, ctx.params.minCoverageMs);
       const soon = proj?.fullInMs != null && proj.fullInMs < ctx.params.highIfFullWithinMs;
       const high = (sustained && last.v >= ctx.params.highUsedRatio) || (sustained && soon);
@@ -235,7 +244,7 @@ export const db012 = defineRule({
         ],
       });
     }
-    if (findings.length) return { status: 'triggered', findings };
+    if (findings.length) return { status: 'triggered', findings, cleared };
     if (measured === 0) {
       return {
         status: 'insufficient_data',

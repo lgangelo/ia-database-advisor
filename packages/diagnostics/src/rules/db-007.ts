@@ -1,7 +1,7 @@
 import { baselineEvidence, median } from '../baseline';
 import { defineRule } from '../engine';
 import { combineByTime, formatDuration, isoUtc, slowIntervalMs } from '../series';
-import type { FindingDraft, Point, RuleEvaluation, Series } from '../types';
+import type { ClearedSubject, FindingDraft, Point, RuleEvaluation, Series } from '../types';
 
 const maxOf = (vs: number[]): number => Math.max(...vs);
 
@@ -49,6 +49,13 @@ const params = {
     unit: 'count',
     provisional: true,
     description: 'Execuções mínimas em cada coleta recente (consulta rara não conta).',
+  },
+  minTotalDelayMs: {
+    value: 10_000,
+    unit: 'ms',
+    provisional: false,
+    description:
+      'Tempo total a mais nas coletas recentes (piora × execuções): abaixo disso ninguém percebe. É o ganho mínimo da correção automática de planos da Microsoft.',
   },
   minHistorySamples: {
     value: 2,
@@ -106,7 +113,9 @@ function compare(points: readonly Point[], recentN: number, recentTimes: readonl
  */
 export const db007 = defineRule({
   id: 'DB-007',
-  version: 4,
+  version: 5,
+  // Ciclo lento: 3 coletas normais antes de resolver (T-126).
+  resolveAfter: { ms: 15 * 60_000, cycle: 'slow' },
   title: 'Regressão SQL',
   dimension: 'performance',
   engines: ['sqlserver', 'postgresql', 'oracle'],
@@ -151,6 +160,7 @@ export const db007 = defineRule({
     const cpu = group(ctx.series('db_statement_cpu_ms'));
     const n = ctx.params.recentSamples;
     const findings: FindingDraft[] = [];
+    const cleared: ClearedSubject[] = [];
     let measured = 0;
     for (const [key, list] of [...durations].sort((a, b) => a[0].localeCompare(b[0]))) {
       const [database, query] = key.split('\u0000') as [string, string];
@@ -186,12 +196,21 @@ export const db007 = defineRule({
         recentTimes.includes(p.t),
       );
       const fewExecutions = execs.length !== n || execs.some((p) => p.v < ctx.params.minExecutions);
+      const totalDelayMs = points
+        .slice(-n)
+        .reduce((a, p) => a + (p.v - baseline) * (execs.find((e) => e.t === p.t)?.v ?? 0), 0);
       if (
         fewExecutions ||
         d.ratio < ctx.params.minSlowdownRatio ||
-        d.now - d.baseline < ctx.params.minDeltaMs
-      )
+        d.now - d.baseline < ctx.params.minDeltaMs ||
+        totalDelayMs < ctx.params.minTotalDelayMs
+      ) {
+        cleared.push({
+          subject: `${database}:${query}`,
+          reason: `consulta ${query} sem regressão relevante nas últimas ${n} coletas`,
+        });
         continue;
+      }
       const r = compare(combineByTime(reads.get(key) ?? [], maxOf), n, recentTimes);
       const c = compare(combineByTime(cpu.get(key) ?? [], maxOf), n, recentTimes);
       const grew = (x: typeof r) =>
@@ -227,6 +246,7 @@ export const db007 = defineRule({
               windowMedianMs: inWindow,
               recentMs: d.now,
               ratio: d.ratio,
+              totalDelayMs: Math.round(totalDelayMs),
               recentFrom: isoUtc(recentTimes[0]!),
               baselineSamples: before.length,
             },
@@ -253,6 +273,7 @@ export const db007 = defineRule({
               highSlowdownRatio: ctx.params.highSlowdownRatio,
               minDeltaMs: ctx.params.minDeltaMs,
               minExecutions: ctx.params.minExecutions,
+              minTotalDelayMs: ctx.params.minTotalDelayMs,
             },
           },
           baselineEvidence(history, d.baseline, inWindow, {
@@ -262,7 +283,7 @@ export const db007 = defineRule({
         ],
       });
     }
-    if (findings.length) return { status: 'triggered', findings };
+    if (findings.length) return { status: 'triggered', findings, cleared };
     if (measured === 0) {
       return {
         status: 'insufficient_data',

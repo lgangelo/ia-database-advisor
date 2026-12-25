@@ -57,11 +57,74 @@ describe('ciclo de vida (E11-11)', () => {
         type: 'resolve',
         id: 'f-1',
         ruleId: 'DB-001',
-        ruleVersion: 2,
+        ruleVersion: 3,
         reason: 'db_up = 1 em todas as amostras',
         window: { start: END - 15 * MIN, end: END },
       },
     ]);
+  });
+
+  describe('fechamento (T-126)', () => {
+    const GIB = 1024 ** 3;
+    const size = (database: string, from: number, to: number) =>
+      series(
+        'db_database_size_bytes',
+        Array.from({ length: 13 }, (_, i) => from + ((to - from) * i) / 12),
+        { labels: { database }, stepMs: 30 * MIN },
+      );
+    const growth = (database: string, lastSeenAt: number) =>
+      active({
+        id: database,
+        ruleId: 'DB-005',
+        severity: 'LOW',
+        dedupKey: `DB-005:inst-1:${database}`,
+        lastSeenAt,
+      });
+    const resolved = (actions: ReturnType<typeof planLifecycle>) =>
+      actions.flatMap((a) => (a.type === 'resolve' ? [a.id] : []));
+
+    it('ciclo lento: só fecha depois de 15 min normais (3 coletas)', () => {
+      const calm = report(input({ series: [size('erp', 10 * GIB, 10 * GIB)] }));
+      expect(resolved(planLifecycle([growth('erp', END - 14 * MIN)], calm))).toEqual([]);
+      expect(resolved(planLifecycle([growth('erp', END - 15 * MIN)], calm))).toEqual(['erp']);
+    });
+
+    it('intervalo de coleta maior estica o tempo: 3 intervalos', () => {
+      const calm = report(
+        input({
+          series: [size('erp', 10 * GIB, 10 * GIB)],
+          expectedCollectors: [
+            { collector: 'postgresql.database_size', intervalMs: 20 * MIN, cycle: 'slow' },
+          ],
+        }),
+      );
+      expect(resolved(planLifecycle([growth('erp', END - 59 * MIN)], calm))).toEqual([]);
+      expect(resolved(planLifecycle([growth('erp', END - 60 * MIN)], calm))).toEqual(['erp']);
+    });
+
+    it('cada assunto fecha sozinho; o que não foi medido continua aberto', () => {
+      const r = report(
+        input({ series: [size('erp', 10 * GIB, 12 * GIB), size('fiscal', GIB, GIB)] }),
+      );
+      const old = END - 30 * MIN;
+      const actions = planLifecycle(
+        [growth('erp', old), growth('fiscal', old), growth('sumiu', old)],
+        r,
+      );
+      expect(resolved(actions)).toEqual(['fiscal']);
+      expect(actions.find((a) => a.type === 'resolve')).toMatchObject({
+        reason: 'fiscal sem crescimento acelerado na janela (0 B)',
+      });
+      expect(actions.filter((a) => a.type === 'touch').map((a) => a.id)).toEqual(['erp']);
+    });
+
+    it('oscilação em curso não segura a queda antiga, mas queda nova ainda curta segura', () => {
+      const old = active({ lastSeenAt: END - 5 * MIN });
+      const flap = (last: number) =>
+        report(input({ series: [series('db_up', [1, 0, 1, 0, 1, last], { stepMs: MIN })] }));
+      expect(resolved(planLifecycle([old], flap(1)))).toEqual(['f-1']);
+      expect(resolved(planLifecycle([old], flap(0)))).toEqual([]);
+    });
   });
 
   it('sem dados (insufficient_data) nunca resolve', () => {

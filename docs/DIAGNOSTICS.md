@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v18, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v19, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -80,7 +80,7 @@ Evidências: a soma em cada coleta do trecho (com o motivo do HIGH), a distribui
 | `minDurationMs` | 5 min | não | Zabbix MSSQL e Oracle (5 min) |
 | `highBlockedSessions` | 10 | **sim** | convenção nossa: fica entre os 3 do Zabbix Oracle e os 50 do Datadog |
 | `highMinSamples` | 2 | **sim** | convenção nossa (sustentado, não pico) |
-| `highDurationMs` | 10 min | **sim** | convenção nossa, inspirada nos 600 s do Zabbix Oracle |
+| `highDurationMs` | 10 min | não | Zabbix Oracle (`SESSION.LOCK.MAX.TIME` = 600 s) |
 | `maxGapMs` | 3 min (efetivo: max(3 min, 2 × intervalo)) | não | pesquisa A.2 |
 
 Bordas: exatamente 5 min dispara e 4 min não. Exatamente 10 min eleva e 9 min não. 10 sessões em uma coleta só não elevam; em 2 seguidas, elevam. A soma por instante pressupõe que os bancos da instância são coletados juntos (mesmo `collectedAt`). Limitação: `db_blocked_sessions` é uma foto por coleta, então 5 fotos seguidas podem ser bloqueios curtos e diferentes. A evolução prevista (v2 da pesquisa) é a métrica de maior espera.
@@ -127,9 +127,9 @@ Bordas: exatamente 85% por exatamente 5 min dispara. 83 de 100 brutos não satur
 
 **Oracle:** o coletor (T-107) não envia `db_connections_usable_max`, então o denominador é `db_connections_max` (parâmetro `sessions`). O maior entre sessions% e processes% de `V$RESOURCE_LIMIT` fica para depois, com métrica própria (nota no catálogo).
 
-### DB-005 — Crescimento acelerado (v2) · dimensão: capacidade
+### DB-005 — Crescimento acelerado (v3) · dimensão: capacidade
 
-Por banco (label `database`), compara a última e a primeira amostra de `db_database_size_bytes` (dados + log) na janela de 6 h. Há um finding por banco (assunto = nome do banco) quando o crescimento é de pelo menos `minGrowthBytes` **e** de pelo menos `minGrowthRatio` do tamanho inicial. A severidade é **MEDIUM**, ou **HIGH** a partir de `highGrowthRatio`. O texto traz a projeção por dia no ritmo medido. Banco com menos de `minCoverageMs` entre a primeira e a última amostra não é medido. Se nenhum banco tiver essa cobertura → `insufficient_data`. Banco encolhendo não dispara.
+Por banco (label `database`), compara a última e a primeira amostra de `db_database_size_bytes` (dados + log) na janela de 6 h. Há um finding por banco (assunto = nome do banco) quando o crescimento é de pelo menos `minGrowthBytes` **e** de pelo menos `minGrowthRatio` do tamanho inicial. A severidade é **LOW**, ou **MEDIUM** a partir de `highGrowthRatio` (v3): crescer não é parar, e nenhuma ferramenta pesquisada trata o crescimento sozinho como urgente, só a projeção de encher. O texto traz a projeção por dia no ritmo medido. Banco com menos de `minCoverageMs` entre a primeira e a última amostra não é medido. Se nenhum banco tiver essa cobertura → `insufficient_data`. Banco encolhendo não dispara.
 
 A janela é maior que a das outras regras. O worker lê cada métrica pela maior janela entre as regras que a declaram (`DiagnosticsEvaluator.metricLookbacks`): 6 h só de `db_database_size_bytes`. O tamanho é coletado no ciclo lento do agente (SQL Server: nunca abaixo de 5 min).
 
@@ -165,11 +165,11 @@ Bordas: exatamente 2 por exatamente 5 min dispara e 4 min não. Um pico curto, m
 
 **Linha de base (v3, §5a):** o nível habitual é o quantil `baselineQuantile` (0,95) das tarefas em espera na mesma hora das semanas (ou dias) anteriores; a janela comparável só conta com `minBaselineSamples` (10) intervalos. Os dois limiares sobem para `baselineFactor` (1,5) × o habitual, nunca abaixo do fixo e no máximo `maxBaselineRaise` (4) × o fixo. Todos provisórios. Exemplo: habitual 3 → MEDIUM a partir de 4,5; habitual 20 → MEDIUM a partir de 8 e HIGH a partir de 30.
 
-### DB-007 — Regressão SQL (v3) · dimensão: performance
+### DB-007 — Regressão SQL (v5) · dimensão: performance
 
 Por consulta (`query_id`: `query_hash` no SQL Server, `queryid` no PostgreSQL, SQL_ID no Oracle desde a v3; nunca o texto), a regra compara a duração média por execução (`db_statement_duration_ms`) das últimas `recentSamples` coletas com a **linha de base da própria consulta**: a mediana das coletas anteriores na janela de 6 h.
 
-Há finding quando **todas** as coletas recentes atendem às três condições:
+Há finding quando **todas** as coletas recentes atendem às três condições e a piora somada (ms a mais × execuções) chega a `minTotalDelayMs`:
 - duração ≥ `minSlowdownRatio` × a linha de base;
 - piora de pelo menos `minDeltaMs` por execução;
 - pelo menos `minExecutions` execuções.
@@ -187,11 +187,12 @@ Há um finding por consulta (assunto `banco:query_id`). O agente envia, por banc
 | `highSlowdownRatio` | 5 | **sim** | convenção nossa |
 | `minDeltaMs` | 50 ms | **sim** | convenção nossa |
 | `minExecutions` | 10 | **sim** | convenção nossa |
+| `minTotalDelayMs` | 10 s | não | ganho mínimo da correção automática de planos do SQL Server (adendo 2 da pesquisa) |
 | `maxRecentAgeMs` | 15 min | **sim** | convenção nossa (2 a 3 intervalos lentos) |
 
-Bordas: exatamente 2× com 50 ms a mais dispara; 99 ms contra 50 ms não. 10 execuções disparam e 9 não. **Linha de base histórica (v2, §5a):** a duração habitual da consulta é a mediana na mesma hora das semanas (ou dias) anteriores, contando a janela com pelo menos `minHistorySamples` (2, provisório) coletas. A comparação usa a **maior** entre a mediana da janela e a habitual: consulta que sempre fica lenta nesse horário não vira regressão. Com histórico, a consulta é avaliada mesmo sem `minBaselineSamples` coletas anteriores na janela (acabou de entrar no top 20). Sem histórico, vale só a janela, como na v1. Limitação: uma regressão que já dura mais de 4 semanas vira o habitual.
+Bordas: exatamente 2×, com 50 ms a mais e 10 s no total, dispara; 99 ms contra 50 ms não. 10 execuções disparam e 9 não. **Linha de base histórica (v2, §5a):** a duração habitual da consulta é a mediana na mesma hora das semanas (ou dias) anteriores, contando a janela com pelo menos `minHistorySamples` (2, provisório) coletas. A comparação usa a **maior** entre a mediana da janela e a habitual: consulta que sempre fica lenta nesse horário não vira regressão. Com histórico, a consulta é avaliada mesmo sem `minBaselineSamples` coletas anteriores na janela (acabou de entrar no top 20). Sem histórico, vale só a janela, como na v1. Limitação: uma regressão que já dura mais de 4 semanas vira o habitual.
 
-### DB-008 — Possível problema de índice (v2) · dimensão: performance
+### DB-008 — Possível problema de índice (v3) · dimensão: performance
 
 Por tabela, com base no **uso real na janela** (aumento dos contadores), nunca só porque há varredura (PRODUCT §10.5). Na mesma coleta, o reset das estatísticas conta o valor novo.
 - **PostgreSQL** (`db_table_seq_scans_total`, `db_table_seq_rows_read_total`, `db_table_index_scans_total`): **LOW** quando há varreduras sequenciais frequentes (`minSeqScans`), que leem muitas linhas cada (`minRowsPerScan` = Δlinhas ÷ Δvarreduras) e são a maior parte do acesso à tabela (`minSeqShare` = sequenciais ÷ (sequenciais + buscas por índice)). Tabela pequena e tabela já acessada sobretudo por índice ficam de fora.
@@ -205,15 +206,15 @@ Há um finding por banco (assunto = nome do banco), com até 5 tabelas no texto 
 | `windowMs` | 1 h | **sim** | convenção nossa |
 | `minUnusedDays` | 7 | não | decisão do responsável (T-124) |
 | `minSeqScans` | 60 | **sim** | convenção nossa (cerca de uma por minuto) |
-| `minRowsPerScan` | 10.000 | **sim** | convenção nossa |
+| `minRowsPerScan` | 10.000 | não | corte do PgHero para índice faltando (10.000 linhas) |
 | `minSeqShare` | 0,5 | **sim** | convenção nossa |
-| `minMissingIndexUses` | 100 | **sim** | convenção nossa |
+| `minMissingIndexUses` | 100 | não | Microsoft Tiger Toolbox descarta sugestão com menos de 99 usos |
 | `minImpactRatio` | 0,5 | **sim** | convenção nossa |
 | `highImpactRatio` | 0,8 | **sim** | convenção nossa |
 
 Bordas: exatamente 60 varreduras, 10 mil linhas por varredura e 50% dos acessos disparam; 9.999 linhas ou 49% não. 100 usos e 50% de ganho exatos disparam LOW.
 
-### DB-009 — Estatísticas potencialmente desatualizadas (v1) · dimensão: performance
+### DB-009 — Estatísticas potencialmente desatualizadas (v2) · dimensão: performance
 
 Só **PostgreSQL**. No SQL Server, ler `sys.stats` depende da decisão sobre permissão de metadados. Por tabela, a regra divide as linhas modificadas desde a última atualização das estatísticas (`db_table_stats_modified_rows`, de `n_mod_since_analyze`) pelas linhas da tabela (`db_table_live_rows`). A tabela conta quando passa de `minModifiedRatio` **e** de `minModifiedRows` por pelo menos `minPersistMs` até a última coleta. Uma carga grande que o autoanalyze logo resolve não conta.
 
@@ -223,13 +224,13 @@ Há um finding por banco (assunto = nome do banco), com até 5 tabelas no texto 
 |---|---|---|---|
 | `windowMs` | 1 h | **sim** | convenção nossa |
 | `minModifiedRatio` | 0,20 | **sim** | 2 × o gatilho padrão do autoanalyze (`autovacuum_analyze_scale_factor` = 0,1, documentação do PostgreSQL): o autoanalyze já deveria ter rodado |
-| `minModifiedRows` | 10.000 | **sim** | convenção nossa (tabela pequena não importa) |
+| `minModifiedRows` | 10.000 | não | mesmo corte de tabela relevante do PgHero |
 | `minPersistMs` | 30 min | **sim** | convenção nossa (o autovacuum acorda a cada 1 min por padrão) |
 | `highModifiedRatio` | 1,0 | **sim** | convenção nossa |
 
 Bordas: exatamente 30 min acima dos limiares dispara e 25 min não. Quando a tabela é analisada (modificadas voltam a 0), o finding resolve.
 
-### DB-010 — Falha de coleta (v3) · dimensão: saúde operacional
+### DB-010 — Falha de coleta (v4) · dimensão: saúde operacional
 
 Por coletor (label reservado `collector`):
 1. **Silêncio** (**HIGH**): coletor esperado (`expectedCollectors`) sem nenhuma amostra de `db_collector_up` (todo item do agente traz essa métrica) há mais de `max(intervalo × missedIntervals, minSilenceMs)`. O **intervalo é o efetivo do coletor** (T-110): o da instância no ciclo rápido e max(instância, 5 min) no lento, pelo mapa `COLLECTOR_CYCLES` dos contratos, conferido contra o agente. Coletor fora do mapa conta como lento.
@@ -270,14 +271,14 @@ Tablespace cuja última coleta é mais velha que `maxRecentAgeMs` não é avalia
 
 | Parâmetro | Padrão | Provisório | Fonte |
 |---|---|---|---|
-| `windowMs` | 6 h | **sim** | convenção nossa (igual à DB-005, para a projeção) |
+| `windowMs` | 6 h | não | node-mixin do Prometheus: projeção sobre 6 h |
 | `minUsedRatio` | 0,85 | não | limiar de aviso padrão do próprio Oracle para tablespace (Oracle Database Administrator's Guide, "Managing Tablespace Alerts"); o template Oracle do Zabbix usa 80% |
 | `highUsedRatio` | 0,97 | não | limiar crítico padrão do Oracle (mesma fonte); o Zabbix usa 90% |
 | `resolveBelowRatio` | 0,80 | **sim** | convenção nossa (histerese de 5 pontos, como a DB-004) |
 | `minSamples` | 2 | **sim** | convenção nossa (uma leitura isolada não abre) |
 | `maxRecentAgeMs` | 30 min | **sim** | convenção nossa (ciclo lento do agente) |
 | `minCoverageMs` | 3 h | **sim** | igual à DB-005 |
-| `highIfFullWithinMs` | 24 h | **sim** | convenção nossa |
+| `highIfFullWithinMs` | 24 h | não | node-mixin do Prometheus: projeção de encher em 24 h |
 
 As severidades são provisórias. Bordas: exatamente 85% nas 2 últimas coletas dispara e uma coleta só não dispara. Com achado aberto, 82% mantém e 79% resolve; sem achado aberto, 82% não abre.
 
@@ -289,13 +290,34 @@ Tabelas `findings` e `finding_evidences` (migration 0005, [DATABASE_MODEL.md](DA
 |---|---|
 | Regra dispara e não há achado não resolvido com a mesma `dedupKey` | achado novo, status **NEW**, evidências `detected` |
 | Regra dispara de novo numa janela posterior | `last_seen_at` e `occurrences` atualizados; **NEW → OPEN**; ACKNOWLEDGED e SUPPRESSED ficam; severidade só sobe (com evidências `escalated`) |
+| Regra dispara por outro assunto e mediu este como normal (`cleared`) | só este achado → **RESOLVED** |
 | Regra roda com dados e devolve `ok` | achados não resolvidos daquela regra no banco → **RESOLVED**, com evidência `resolved` (motivo objetivo da regra e janela) |
 | `insufficient_data` ou `not_applicable` | nada muda: sem dados não há resolução |
 | Mesma janela avaliada de novo (retry do job) | nada muda |
 
 Status manual (API, permissão `findings.update`): ACKNOWLEDGED, SUPPRESSED e de volta a OPEN, com auditoria `finding.status_changed`. RESOLVED nunca é manual: se o problema voltar depois de resolvido, abre-se um achado novo.
 
-Limitação conhecida (v1): numa regra com vários assuntos (DB-010, por coletor; DB-001, queda e oscilação), um assunto que volta ao normal só tem o achado resolvido quando a regra inteira devolve `ok` para o banco. É conservador: nunca resolve sem evidência, mas pode manter aberto por mais tempo.
+### 4a. Padrão comum das regras (T-126)
+
+Vale para toda regra, atual e nova. As fontes estão na [pesquisa](pesquisas/limiares-e-ciclo-de-vida.md) (A.0 e adendo 2).
+
+| Etapa | Padrão |
+|---|---|
+| **Abrir** | só com problema sustentado: 1 min para banco fora do ar, 5 min no ciclo rápido, 2 coletas seguidas ou mais no ciclo lento. Uma leitura isolada não abre. Exceção: a DB-005 compara as pontas de uma janela de 6 h, e os contadores (DB-003, DB-008) já somam a janela |
+| **Fechar** | sozinho, só com medida normal e sustentada. Regra que procura um trecho na janela (DB-001 a DB-004 e DB-006) segura até o trecho sair dela. Regra que olha as últimas coletas declara `resolveAfter`: 5 min (DB-010) ou 15 min, no mínimo 3 coletas do ciclo lento (DB-005, DB-007, DB-008, DB-009, DB-012) |
+| **Um por problema** | cada banco, tabela, consulta, coletor ou tablespace abre e fecha por conta própria |
+| **Sem dado** | nunca vira "tudo certo": não abre nem fecha |
+| **Linha de base** | onde "alto" depende do cliente, o limite sobe com o habitual daquele horário, com teto |
+
+| Severidade | Quando usar |
+|---|---|
+| CRITICAL | o banco parou ou vai recusar conexão agora |
+| HIGH | usuários já sentem, ou falta menos de 1 dia para parar |
+| MEDIUM | degradação que merece ação nesta semana |
+| LOW | melhoria; ninguém está parado |
+| INFO | bom saber |
+
+Um assunto que não foi medido (consulta que saiu do top 20, por exemplo) só fecha quando a regra inteira devolve `ok`.
 
 ## 5. Avaliação no worker (T-80)
 

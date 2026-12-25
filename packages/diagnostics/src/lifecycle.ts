@@ -8,7 +8,10 @@ import type { EpochMs, EvaluationReport, Finding, RuleId, Severity } from './typ
  * - Detectado de novo numa avaliação posterior → `touch`: NEW vira OPEN, ACKNOWLEDGED e
  *   SUPPRESSED ficam como estão; a severidade só sobe (nunca desce sozinha).
  * - Resolução automática só com evidência objetiva: a regra rodou com dados e devolveu `ok`
- *   para a instância inteira. `insufficient_data` e `not_applicable` nunca resolvem.
+ *   para a instância inteira, ou disparou por outro assunto e mediu este como normal
+ *   (`cleared`). `insufficient_data` e `not_applicable` nunca resolvem.
+ * - Fechamento sustentado (T-126): a regra pode exigir um tempo desde a última detecção
+ *   (`resolveAfterMs`), para uma coleta boa isolada não fechar e reabrir o mesmo problema.
  * - Avaliação repetida da mesma janela (retry do job) não conta de novo nem resolve.
  */
 
@@ -76,15 +79,25 @@ export function planLifecycle(
   }
 
   for (const result of report.results) {
-    if (result.status !== 'ok') continue;
+    if (result.status !== 'ok' && result.status !== 'triggered') continue;
+    const cleared =
+      result.status === 'triggered'
+        ? new Map((result.cleared ?? []).map((c) => [c.subject, c.reason]))
+        : null;
     for (const f of unresolved) {
       if (f.ruleId !== result.ruleId || report.windowEnd <= f.lastSeenAt) continue;
+      if (report.windowEnd - f.lastSeenAt < (result.resolveAfterMs ?? 0)) continue;
+      const reason =
+        result.status === 'ok'
+          ? result.reason
+          : cleared?.get(f.dedupKey.slice(`${f.ruleId}:${report.instanceId}:`.length));
+      if (reason === undefined) continue;
       actions.push({
         type: 'resolve',
         id: f.id,
         ruleId: result.ruleId,
         ruleVersion: result.ruleVersion,
-        reason: result.reason,
+        reason,
         window: { start: result.windowStart, end: report.windowEnd },
       });
     }

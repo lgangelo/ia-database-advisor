@@ -8,7 +8,7 @@ import {
   isoUtc,
   runs,
 } from '../series';
-import type { FindingDraft, Point, RuleEvaluation, Series } from '../types';
+import type { ClearedSubject, FindingDraft, Point, RuleEvaluation, Series } from '../types';
 
 const maxOf = (vs: number[]): number => Math.max(...vs);
 
@@ -32,7 +32,7 @@ const params = {
   minModifiedRows: {
     value: 10_000,
     unit: 'count',
-    provisional: true,
+    provisional: false,
     description: 'Linhas modificadas mínimas (tabela pequena não conta).',
   },
   minPersistMs: {
@@ -83,7 +83,9 @@ function byTable(list: readonly Series[]): Map<string, Map<string, Series[]>> {
  */
 export const db009 = defineRule({
   id: 'DB-009',
-  version: 1,
+  version: 2,
+  // Ciclo lento: 3 coletas normais antes de resolver (T-126).
+  resolveAfter: { ms: 15 * 60_000, cycle: 'slow' },
   title: 'Estatísticas potencialmente desatualizadas',
   dimension: 'performance',
   engines: ['postgresql'],
@@ -108,9 +110,11 @@ export const db009 = defineRule({
       };
     }
     const findings: FindingDraft[] = [];
+    const cleared: ClearedSubject[] = [];
     let measured = 0;
     for (const [database, tables] of [...modified].sort((a, b) => a[0].localeCompare(b[0]))) {
       const stale: StaleTable[] = [];
+      const measuredBefore = measured;
       for (const [table, list] of tables) {
         const mod = combineByTime(list, maxOf);
         const rows = combineByTime(live.get(database)?.get(table) ?? [], maxOf);
@@ -145,7 +149,15 @@ export const db009 = defineRule({
           points: run.points,
         });
       }
-      if (!stale.length) continue;
+      if (!stale.length) {
+        if (measured > measuredBefore) {
+          cleared.push({
+            subject: database,
+            reason: `${measured - measuredBefore} tabela(s) de ${database} com estatísticas em dia`,
+          });
+        }
+        continue;
+      }
       stale.sort((a, b) => b.ratio - a.ratio);
       const describe = (s: StaleTable) =>
         `${s.table} (${formatPercent(s.ratio)} modificadas, ${
@@ -197,7 +209,7 @@ export const db009 = defineRule({
         ],
       });
     }
-    if (findings.length) return { status: 'triggered', findings };
+    if (findings.length) return { status: 'triggered', findings, cleared };
     if (measured === 0) {
       return {
         status: 'insufficient_data',

@@ -1,6 +1,13 @@
 import { defineRule } from '../engine';
 import { combineByTime, counterSteps, formatPercent } from '../series';
-import type { FindingDraft, HistoryPoint, RuleEvaluation, Series, Severity } from '../types';
+import type {
+  ClearedSubject,
+  FindingDraft,
+  HistoryPoint,
+  RuleEvaluation,
+  Series,
+  Severity,
+} from '../types';
 
 const maxOf = (vs: number[]): number => Math.max(...vs);
 
@@ -28,7 +35,7 @@ const params = {
   minRowsPerScan: {
     value: 10_000,
     unit: 'count',
-    provisional: true,
+    provisional: false,
     description: 'PostgreSQL: linhas lidas por varredura sequencial, em média, na janela.',
   },
   minSeqShare: {
@@ -41,7 +48,7 @@ const params = {
   minMissingIndexUses: {
     value: 100,
     unit: 'count',
-    provisional: true,
+    provisional: false,
     description:
       'SQL Server: buscas e varreduras que usariam o índice sugerido, na janela (uso real, não acumulado desde o início).',
   },
@@ -127,7 +134,9 @@ interface Hit {
  */
 export const db008 = defineRule({
   id: 'DB-008',
-  version: 2,
+  version: 3,
+  // Ciclo lento: 3 coletas normais antes de resolver (T-126).
+  resolveAfter: { ms: 15 * 60_000, cycle: 'slow' },
   title: 'Possível problema de índice',
   dimension: 'performance',
   engines: ['sqlserver', 'postgresql'],
@@ -177,9 +186,11 @@ export const db008 = defineRule({
     }
 
     const findings: FindingDraft[] = [];
+    const cleared: ClearedSubject[] = [];
     let measured = 0;
     for (const database of [...databases].sort()) {
       const hits: Hit[] = [];
+      const measuredBefore = measured;
       for (const [table, list] of scans.get(database) ?? []) {
         const seq = increase(list);
         const read = increase(rows.get(database)?.get(table));
@@ -259,6 +270,12 @@ export const db008 = defineRule({
           ],
         });
       }
+      if (!hits.length && measured > measuredBefore) {
+        cleared.push({
+          subject: database,
+          reason: `${measured - measuredBefore} tabela(s) de ${database} sem sinal de índice faltando`,
+        });
+      }
       const idleOpen = ctx.isOpen(`${database}:indices-sem-uso`);
       const idle = [...(unused.get(database) ?? [])]
         .map(([table, list]) => {
@@ -271,6 +288,12 @@ export const db008 = defineRule({
         .filter(([, n]) => n > 0)
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
       if (unused.has(database)) measured++;
+      if (unused.has(database) && !idle.length) {
+        cleared.push({
+          subject: `${database}:indices-sem-uso`,
+          reason: `nenhum índice de ${database} sem uso há ${ctx.params.minUnusedDays} dias ou mais`,
+        });
+      }
       if (idle.length) {
         findings.push({
           subject: `${database}:indices-sem-uso`,
@@ -297,7 +320,7 @@ export const db008 = defineRule({
         });
       }
     }
-    if (findings.length) return { status: 'triggered', findings };
+    if (findings.length) return { status: 'triggered', findings, cleared };
     if (measured === 0) {
       return {
         status: 'insufficient_data',

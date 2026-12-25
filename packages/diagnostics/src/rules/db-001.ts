@@ -1,6 +1,6 @@
 import { ENGINES } from '@advisor/contracts';
 import { defineRule } from '../engine';
-import type { FindingDraft, Point, RuleEvaluation } from '../types';
+import type { ClearedSubject, FindingDraft, Point, RuleEvaluation } from '../types';
 import {
   collectionIntervalMs,
   combineByTime,
@@ -77,7 +77,7 @@ function transitions(points: readonly Point[], from: number): Point[] {
  */
 export const db001 = defineRule({
   id: 'DB-001',
-  version: 2,
+  version: 3,
   title: 'Banco indisponível',
   dimension: 'disponibilidade',
   engines: ENGINES,
@@ -98,6 +98,7 @@ export const db001 = defineRule({
     const intervalMs = collectionIntervalMs(ctx.expectedCollectors, points);
     const maxGapMs = effectiveMaxGapMs(ctx.params.maxGapMs, intervalMs);
     const findings: FindingDraft[] = [];
+    const cleared: ClearedSubject[] = [];
 
     const down = runs(points, (p) => p.v === 0, maxGapMs);
     const worst = longestRun(
@@ -184,7 +185,17 @@ export const db001 = defineRule({
       });
     }
 
-    if (findings.length) return { status: 'triggered', findings };
+    // No meio de uma queda nova, ainda curta, não fecha a anterior.
+    if (!worst && points[points.length - 1]!.v !== 0) {
+      cleared.push({ subject: 'instance', reason: 'nenhuma queda sustentada na janela' });
+    }
+    if (changes.length < ctx.params.flapMinTransitions) {
+      cleared.push({
+        subject: 'flapping',
+        reason: `${changes.length} transição(ões) em ${formatDuration(ctx.params.flapWindowMs)}`,
+      });
+    }
+    if (findings.length) return { status: 'triggered', findings, cleared };
     return {
       status: 'ok',
       reason: down.length

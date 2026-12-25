@@ -99,12 +99,24 @@ export interface FindingDraft {
   readonly evidence: readonly EvidenceInput[];
 }
 
+/** Assunto medido nesta avaliação e normal, numa regra que disparou por outro assunto. */
+export interface ClearedSubject {
+  readonly subject: string;
+  /** Motivo objetivo, com o que foi medido (vira a evidência de resolução). */
+  readonly reason: string;
+}
+
 export type RuleEvaluation =
   | { readonly status: 'ok'; readonly reason: string }
   | { readonly status: 'insufficient_data'; readonly reason: string }
   /** A regra rodou mas o sinal não informa nada nesta instância (ex.: SQL Server sem limite de conexões). */
   | { readonly status: 'not_applicable'; readonly reason: string }
-  | { readonly status: 'triggered'; readonly findings: readonly FindingDraft[] };
+  | {
+      readonly status: 'triggered';
+      readonly findings: readonly FindingDraft[];
+      /** Só assuntos com dado e normais; o que não foi medido fica de fora e não resolve. */
+      readonly cleared?: readonly ClearedSubject[];
+    };
 
 /** Nível habitual de um assunto nas janelas comparáveis (E11-12). */
 export interface BaselineValue {
@@ -212,6 +224,12 @@ export interface RuleDefinition<P extends ParamSpecs = ParamSpecs> {
   readonly recommendationTemplate: string;
   /** Linha de base histórica que a regra usa (E11-12); sem ela, só limiares fixos. */
   readonly baseline?: BaselineSpec;
+  /**
+   * Tempo normal exigido antes de resolver (T-126), contado da última detecção. Só para regra
+   * que olha as coletas mais recentes; as que procuram um trecho na janela já seguram o achado
+   * até o trecho sair dela. No ciclo lento vale o maior entre este valor e 3 intervalos.
+   */
+  readonly resolveAfter?: { readonly ms: number; readonly cycle: 'fast' | 'slow' };
   evaluate(ctx: RuleContext<Extract<keyof P, string>>): RuleEvaluation;
 }
 
@@ -242,6 +260,7 @@ export type RuleResult =
       readonly ruleVersion: number;
       /** Início da janela usada pela regra (= windowEnd quando a regra não rodou). */
       readonly windowStart: EpochMs;
+      readonly resolveAfterMs?: number;
       readonly status: 'not_applicable' | 'ok' | 'insufficient_data';
       readonly reason: string;
       readonly findings: readonly [];
@@ -250,7 +269,9 @@ export type RuleResult =
       readonly ruleId: RuleId;
       readonly ruleVersion: number;
       readonly windowStart: EpochMs;
+      readonly resolveAfterMs?: number;
       readonly status: 'triggered';
+      readonly cleared?: readonly ClearedSubject[];
       readonly findings: readonly Finding[];
     };
 

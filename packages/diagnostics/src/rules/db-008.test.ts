@@ -161,6 +161,17 @@ describe('DB-008 — possível problema de índice', () => {
     expect(ss.findings[0]?.severity).toBe('LOW');
   });
 
+  it('índice faltando num banco não segura o aviso de índice sem uso já resolvido', () => {
+    const r = run('postgresql', [
+      ...pgScans('public.pedidos'),
+      gauge('db_table_unused_indexes', 'public.log', 0),
+    ]);
+    expect(r).toMatchObject({
+      status: 'triggered',
+      cleared: [{ subject: 'erp:indices-sem-uso' }],
+    });
+  });
+
   it('reset das estatísticas conta o valor novo, sem aumento negativo', () => {
     const reset = series('db_table_seq_scans_total', [900, 950, 10, 60, 120], lbl('public.a'));
     const read = series('db_table_seq_rows_read_total', [0, 1e6, 2e6, 3e6, 4e6], lbl('public.a'));

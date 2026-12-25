@@ -176,6 +176,10 @@ describe('scripts/vm/lab.sh', () => {
     );
     expect(SLOW_CYCLE_MS / 3000).toBeGreaterThanOrEqual(param('db-007', 'minExecutions'));
     expect(300).toBeGreaterThanOrEqual(param('db-007', 'minDeltaMs')); // pg_sleep(0.3)
+    // 2 coletas × 100 execuções × 300 ms = 60 s a mais.
+    expect(param('db-007', 'recentSamples') * (SLOW_CYCLE_MS / 3000) * 300).toBeGreaterThanOrEqual(
+      param('db-007', 'minTotalDelayMs'),
+    );
     expect(lab).toContain('PERFORM pg_sleep(0.3);');
   });
 
