@@ -1642,7 +1642,6 @@ button.text-link:hover:not(:disabled) {
 }
 
 .params dt {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
@@ -2248,4 +2247,10 @@ td.actions > * + * {
     align-items: flex-start;
     gap: var(--space-3);
   }
+}
+
+/* Achado: parte técnica recolhida */
+.technical > summary {
+  cursor: pointer;
+  font-weight: 600;
 }

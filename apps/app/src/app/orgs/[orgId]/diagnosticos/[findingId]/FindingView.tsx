@@ -1,8 +1,8 @@
 'use client';
 
-import type { FindingDetail, FindingEvidence } from '@advisor/contracts';
+import type { FindingDetail, FindingEvidence, FindingSummary } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
@@ -11,11 +11,12 @@ import {
   DIMENSION_LABELS,
   EVIDENCE_ROLE_LABELS,
   formatEvidenceValue,
-  formatParam,
   SEVERITY_LABELS,
   STATUS_LABELS,
   statusActions,
 } from '@/lib/findings';
+import { blockingCause, readableText, readableValue, valueLabel } from '@/lib/finding-text';
+import { plainFinding } from '@/lib/summary';
 
 const dateTime = (iso: string) => new Date(iso).toLocaleString('pt-BR');
 
@@ -27,6 +28,7 @@ export function FindingView() {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   const url = `${base}/findings/${encodeURIComponent(params.findingId)}`;
   const [finding, setFinding] = useState<FindingDetail | null>(null);
+  const [cause, setCause] = useState<FindingSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,7 +36,16 @@ export function FindingView() {
   const load = useCallback(async () => {
     if (!orgId) return;
     try {
-      setFinding(await api.get<FindingDetail>(url));
+      const detail = await api.get<FindingDetail>(url);
+      setFinding(detail);
+      if (detail.ruleId !== 'DB-006') return;
+      // Complemento: se a lista falhar, o achado continua na tela sem a ligação.
+      const open = await api
+        .get<{ items: FindingSummary[] }>(
+          `${base}/findings?state=open&limit=100&instanceId=${encodeURIComponent(detail.instanceId)}`,
+        )
+        .catch(() => null);
+      setCause(blockingCause(detail, open?.items ?? []));
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 404
@@ -42,7 +53,7 @@ export function FindingView() {
           : errorMessage(err),
       );
     }
-  }, [orgId, url]);
+  }, [orgId, url, base]);
 
   useEffect(() => {
     void load();
@@ -66,8 +77,41 @@ export function FindingView() {
   if (error && !finding) return <Notice kind="error">{error}</Notice>;
   if (!finding || !ws.org) return <p className="loading">Carregando…</p>;
   const actions = canUpdateFindings(ws.org.role) ? statusActions(finding.status) : [];
-  const provisional = Object.values(finding.params).some((p) => p.provisional);
 
+  return (
+    <FindingContent finding={finding} cause={cause} base={base}>
+      {actions.length > 0 && (
+        <div className="row">
+          {actions.map((a) => (
+            <button
+              key={a.to}
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void changeStatus(a.to, a.label)}
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {notice && <Notice>{notice}</Notice>}
+      {error && <Notice kind="error">{error}</Notice>}
+    </FindingContent>
+  );
+}
+
+/** Primeiro o que significa e o que fazer, em linguagem comum; a parte técnica fica recolhida. */
+export function FindingContent(props: {
+  finding: FindingDetail;
+  cause: FindingSummary | null;
+  base: string;
+  children?: ReactNode;
+}) {
+  const { finding, cause, base } = props;
+  const plain = plainFinding(finding);
+  const resolved = finding.status === 'RESOLVED';
+  const provisional = Object.values(finding.params).some((p) => p.provisional);
   return (
     <>
       <p>
@@ -76,9 +120,10 @@ export function FindingView() {
       <div className="page-head">
         <div>
           <p className="eyebrow">
-            {finding.instanceName} · {DIMENSION_LABELS[finding.dimension]} · {finding.ruleId}
+            {finding.instanceName} · {DIMENSION_LABELS[finding.dimension]} · {finding.ruleId}{' '}
+            {finding.title}
           </p>
-          <h1>{finding.title}</h1>
+          <h1>{plain.title}</h1>
           <p className="muted">
             <span className={`severity severity-${finding.severity.toLowerCase()}`}>
               {SEVERITY_LABELS[finding.severity]}
@@ -89,73 +134,75 @@ export function FindingView() {
               : ` · visto por último em ${dateTime(finding.lastSeenAt)}`}
           </p>
         </div>
-        {actions.length > 0 && (
-          <div className="row">
-            {actions.map((a) => (
-              <button
-                key={a.to}
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => void changeStatus(a.to, a.label)}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
-      {notice && <Notice>{notice}</Notice>}
-      {error && <Notice kind="error">{error}</Notice>}
+      {props.children}
 
       <section className="panel" aria-labelledby="o-que">
-        <h2 id="o-que">O que foi visto</h2>
-        <p>{finding.summary}</p>
-        <h2>Recomendação</h2>
+        <h2 id="o-que">{resolved ? 'O que aconteceu' : 'O que está acontecendo'}</h2>
+        {plain.meaning !== finding.summary && <p>{plain.meaning}</p>}
+        <p className="muted">{readableText(finding.summary)}</p>
+        {cause && (
+          <p>
+            <strong>Comece por outro achado:</strong> a maior parte dessa espera vem de bloqueio.
+            Resolvendo <a href={`${base}/diagnosticos/${cause.id}`}>{plainFinding(cause).title}</a>,
+            este deve passar também.
+          </p>
+        )}
+        <h2>O que fazer</h2>
         <p>{finding.recommendation}</p>
-        {finding.status !== 'RESOLVED' && (
+        <p>
+          <a href={`${base}/servidores/bancos/${finding.instanceId}`}>
+            Ver o painel de {finding.instanceName} →
+          </a>
+        </p>
+        {!resolved && (
           <p className="muted">
-            Este achado é resolvido sozinho quando uma avaliação mostrar que o problema passou.
-            Reconhecer ou silenciar não o resolve.
+            Quando o problema passar, este achado se resolve sozinho. Reconhecer avisa a equipe que
+            alguém já viu; silenciar tira da lista de atenção.
           </p>
         )}
       </section>
 
-      <section className="panel" aria-labelledby="evidencias">
-        <h2 id="evidencias">Evidências</h2>
+      <details className="panel technical">
+        <summary>Detalhes técnicos: evidências e limites usados</summary>
+
+        <h2>Evidências</h2>
+        <p className="muted">
+          Medidas de quando o problema foi detectado ou mudou de gravidade. O texto acima é da
+          avaliação mais recente.
+        </p>
         <ol className="evidence-list">
           {finding.evidence.map((e) => (
             <EvidenceItem key={`${e.role}-${e.windowEnd}-${e.ref}`} e={e} />
           ))}
         </ol>
-      </section>
-
-      {Object.keys(finding.params).length > 0 && (
-        <section className="panel" aria-labelledby="parametros">
-          <h2 id="parametros">Parâmetros da regra</h2>
-          {provisional && (
+        {Object.keys(finding.params).length > 0 && (
+          <>
+            <h2>Limites da regra</h2>
+            {provisional && (
+              <p className="muted">
+                Os limites marcados como provisórios ainda não foram calibrados e podem mudar.
+              </p>
+            )}
+            <dl className="params">
+              {Object.entries(finding.params).map(([name, p]) => (
+                <div key={name}>
+                  <dt title={name}>{valueLabel(name)}</dt>
+                  <dd>
+                    {readableValue(name, p.value)}
+                    {p.provisional && <span className="muted"> (provisório)</span>}
+                  </dd>
+                </div>
+              ))}
+            </dl>
             <p className="muted">
-              Os limites marcados como provisórios ainda não foram calibrados e podem mudar.
+              Regra {finding.ruleId} v{finding.ruleVersion} · conjunto de regras v
+              {finding.ruleSetVersion} · {finding.occurrences}{' '}
+              {finding.occurrences === 1 ? 'avaliação' : 'avaliações'} com o problema
             </p>
-          )}
-          <dl className="params">
-            {Object.entries(finding.params).map(([name, p]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>
-                  {formatParam(name, p.value)}
-                  {p.provisional && <span className="muted"> (provisório)</span>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p className="muted">
-            Regra {finding.ruleId} v{finding.ruleVersion} · conjunto de regras v
-            {finding.ruleSetVersion} · {finding.occurrences}{' '}
-            {finding.occurrences === 1 ? 'avaliação' : 'avaliações'} com o problema
-          </p>
-        </section>
-      )}
+          </>
+        )}
+      </details>
     </>
   );
 }
@@ -173,7 +220,7 @@ function EvidenceItem({ e }: { e: FindingEvidence }) {
           janela {dateTime(e.windowStart)} – {dateTime(e.windowEnd)}
         </span>
       </p>
-      <p>{e.description}</p>
+      <p>{readableText(e.description)}</p>
       {e.metric && (
         <p className="muted">
           Métrica <code>{e.metric}</code>
@@ -200,8 +247,8 @@ function EvidenceItem({ e }: { e: FindingEvidence }) {
         <dl className="params">
           {values.map(([k, v]) => (
             <div key={k}>
-              <dt>{k}</dt>
-              <dd>{formatEvidenceValue(v)}</dd>
+              <dt title={k}>{valueLabel(k)}</dt>
+              <dd>{readableValue(k, v)}</dd>
             </div>
           ))}
         </dl>

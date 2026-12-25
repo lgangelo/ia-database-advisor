@@ -11,8 +11,8 @@ import {
   EVIDENCE_ROLE_LABELS,
   SEVERITY_LABELS,
   STATUS_LABELS,
-  formatEvidenceValue,
 } from '@/lib/findings';
+import { readableText, readableValue, valueLabel } from '@/lib/finding-text';
 
 /**
  * Apresentação do laudo técnico (T-114): só formata o objeto montado pela API. Feita para
@@ -74,7 +74,7 @@ function FindingItem({ f, date }: { f: ReportFinding; date: ReturnType<typeof da
         {f.occurrences} {f.occurrences === 1 ? 'ocorrência' : 'ocorrências'}
         {f.resolvedAt && <> · resolvido em {date(f.resolvedAt)}</>}
       </p>
-      <p>{f.summary}</p>
+      <p>{readableText(f.summary, date)}</p>
       <p>
         <span className="report-label">Recomendação:</span> {f.recommendation}
       </p>
@@ -90,13 +90,13 @@ function FindingItem({ f, date }: { f: ReportFinding; date: ReturnType<typeof da
                   {e.ref} · {EVIDENCE_ROLE_LABELS[e.role]} · {date(e.windowStart)} –{' '}
                   {date(e.windowEnd)}
                 </span>{' '}
-                {e.description}
+                {readableText(e.description, date)}
                 {e.values && Object.keys(e.values).length > 0 && (
                   <span className="report-values">
                     {' '}
                     (
                     {Object.entries(e.values)
-                      .map(([k, v]) => `${k}: ${formatEvidenceValue(v)}`)
+                      .map(([k, v]) => `${valueLabel(k)}: ${readableValue(k, v, date)}`)
                       .join('; ')}
                     )
                   </span>
