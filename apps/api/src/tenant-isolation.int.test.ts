@@ -178,6 +178,17 @@ describe('isolamento entre organizações', () => {
       { name: 'Outro' },
     ],
     ['delete', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
+    // Avisos de problema (E14).
+    ['get', `/api/v1/orgs/${orgId}/alerts`],
+    ['post', `/api/v1/orgs/${orgId}/alerts`, { channel: 'telegram', name: 'Invasor' }],
+    [
+      'patch',
+      `/api/v1/orgs/${orgId}/alerts/0193f6c2-0000-7000-8000-000000000001`,
+      { enabled: false },
+    ],
+    ['delete', `/api/v1/orgs/${orgId}/alerts/0193f6c2-0000-7000-8000-000000000001`],
+    ['post', `/api/v1/orgs/${orgId}/alerts/0193f6c2-0000-7000-8000-000000000001/link`],
+    ['post', `/api/v1/orgs/${orgId}/alerts/0193f6c2-0000-7000-8000-000000000001/test`],
     // Painéis personalizáveis (E10-08).
     ['get', `/api/v1/orgs/${orgId}/panels`],
     ['post', `/api/v1/orgs/${orgId}/panels`, { name: 'Invasor' }],
@@ -1139,6 +1150,9 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
         'agent_enrollment_tokens',
         'database_instances',
         'panels',
+        'alert_destinations',
+        'alert_events',
+        'alert_deliveries',
       ]) {
         await c.query(`ALTER TABLE advisor.${t} NO FORCE ROW LEVEL SECURITY`);
       }
@@ -1291,6 +1305,9 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       'agent_enrollment_tokens WHERE organization_id',
       'database_instances WHERE organization_id',
       'panels WHERE organization_id',
+      'alert_destinations WHERE organization_id',
+      'alert_events WHERE organization_id',
+      'alert_deliveries WHERE organization_id',
     ]) {
       expect(await countAsOwner(`SELECT count(*) AS n FROM advisor.${t} = $1`, [orgG])).toBe(0);
     }

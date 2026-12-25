@@ -14,6 +14,8 @@ export const PERMISSIONS = {
   'findings.update': ['owner', 'admin', 'member'],
   /** Compartilhar um painel próprio com a organização (E10-08); criar painel só para si é org.read. */
   'panels.share': ['owner', 'admin', 'member'],
+  /** Criar, alterar, testar e remover destinos de aviso (E14). */
+  'alerts.manage': ['owner', 'admin'],
   'billing.manage': ['owner', 'billing'],
   'audit.read': ['owner', 'admin'],
 } as const satisfies Record<string, readonly Role[]>;

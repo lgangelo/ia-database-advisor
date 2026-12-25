@@ -1,0 +1,263 @@
+import type { FindingSeverity } from '@advisor/contracts';
+import { AppError, type Logger, newId } from '@advisor/core';
+import { withTenant } from '@advisor/database';
+import type pg from 'pg';
+import type { EmailSender } from '../email-sender';
+import { type AlertEvent, type AlertMessage, planDeliveries } from './plan';
+import { renderAlertEmail, renderTelegram } from './render';
+import type { TelegramApi } from './telegram';
+
+/** Espera depois do primeiro evento, para problemas simultâneos virarem uma mensagem só. */
+export const ALERT_GROUP_SECONDS = 30;
+export const MAX_ATTEMPTS = 8;
+/** Prazo de uma entrega já pega: se o processo cair no envio, outro tenta de novo depois disso. */
+const LEASE_SECONDS = 120;
+const RETENTION_DAYS = 90;
+const BATCH = 200;
+
+export interface AlertDispatcherDeps {
+  pool: pg.Pool;
+  logger: Logger;
+  appUrl: string;
+  /** Ausente = canal não configurado: a entrega fica com erro visível, nunca some. */
+  email?: EmailSender | undefined;
+  telegram?: TelegramApi | undefined;
+}
+
+interface ClaimedDelivery {
+  id: string;
+  destination_id: string;
+  attempts: number;
+  message: AlertMessage;
+  kind: 'email' | 'telegram';
+  telegram_chat_id: string | null;
+  email: string | null;
+}
+
+/** 1, 2, 4… minutos, no máximo 1 h; o serviço pode pedir mais (Telegram: retry_after). */
+export function retryDelaySec(attempts: number, askedSec = 0): number {
+  return Math.min(3600, Math.max(askedSec, 60 * 2 ** Math.max(0, attempts - 1)));
+}
+
+/** Membro ativo, conta ativa e e-mail confirmado: só assim um destino de e-mail recebe. */
+export const EMAIL_RECIPIENT_SQL = `SELECT u.email::text FROM users u
+    JOIN memberships m ON m.user_id = u.id AND m.organization_id = d.organization_id
+   WHERE u.id = d.user_id AND m.status = 'active' AND m.role <> 'billing'
+     AND u.status = 'active' AND u.email_verified_at IS NOT NULL`;
+
+/**
+ * Envio dos avisos (E14, T-127). Duas etapas por organização: eventos → entregas (uma transação) e
+ * entregas → envio, fora de transação. Entrega "pelo menos uma vez": se o processo cair entre
+ * enviar e gravar, a mensagem pode repetir, mas não se perde.
+ */
+export class AlertDispatcher {
+  constructor(private readonly deps: AlertDispatcherDeps) {}
+
+  async runOnce(): Promise<{ planned: number; sent: number; failed: number }> {
+    const { rows } = await this.deps.pool.query<{ organization_id: string }>(
+      'SELECT organization_id FROM advisor.organizations_with_due_alerts($1)',
+      [ALERT_GROUP_SECONDS],
+    );
+    const total = { planned: 0, sent: 0, failed: 0 };
+    for (const { organization_id: orgId } of rows) {
+      try {
+        total.planned += await this.plan(orgId);
+        const r = await this.deliver(orgId);
+        total.sent += r.sent;
+        total.failed += r.failed;
+      } catch (err) {
+        // Uma organização com erro não segura os avisos das outras.
+        this.deps.logger.error(
+          { orgId, err: { message: err instanceof Error ? err.message : String(err) } },
+          'falha ao processar avisos da organização',
+        );
+      }
+    }
+    return total;
+  }
+
+  async plan(orgId: string): Promise<number> {
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows: events } = await client.query<{
+        id: string;
+        finding_id: string;
+        kind: AlertEvent['kind'];
+        severity: FindingSeverity;
+        rule_id: string;
+        subject: string;
+        instance_name: string;
+        first_seen_at: Date;
+        resolved_at: Date | null;
+        muted: boolean;
+      }>(
+        `SELECT e.id, e.finding_id, e.kind, e.severity, f.rule_id, f.subject,
+                i.name AS instance_name, f.first_seen_at, f.resolved_at,
+                (f.status = 'SUPPRESSED' OR i.deleted_at IS NOT NULL) AS muted
+           FROM alert_events e
+           JOIN findings f ON f.id = e.finding_id
+           JOIN database_instances i ON i.id = f.instance_id
+          WHERE e.processed_at IS NULL
+          ORDER BY e.created_at, e.id
+          LIMIT ${BATCH}
+            FOR UPDATE OF e SKIP LOCKED`,
+      );
+      if (!events.length) return 0;
+      const active = events.filter((e) => !e.muted);
+      const findingIds = [...new Set(active.map((e) => e.finding_id))];
+      const { rows: targets } = await client.query<{
+        id: string;
+        min_severity: FindingSeverity;
+        notify_resolved: boolean;
+        announced: string[];
+        organization_name: string;
+      }>(
+        `SELECT d.id, d.min_severity, d.notify_resolved, o.name AS organization_name,
+                ARRAY(SELECT DISTINCT a.id::text FROM alert_deliveries x, unnest(x.announced) AS a(id)
+                       WHERE x.destination_id = d.id AND x.status <> 'failed'
+                         AND a.id = ANY($1::uuid[])) AS announced
+           FROM alert_destinations d JOIN organizations o ON o.id = d.organization_id
+          WHERE d.enabled
+            AND (d.telegram_chat_id IS NOT NULL OR EXISTS (${EMAIL_RECIPIENT_SQL}))`,
+        [findingIds],
+      );
+      const planned = planDeliveries(
+        targets[0]?.organization_name ?? '',
+        active.map((e) => ({
+          findingId: e.finding_id,
+          kind: e.kind,
+          severity: e.severity,
+          ruleId: e.rule_id,
+          subject: e.subject,
+          instanceName: e.instance_name,
+          firstSeenAt: e.first_seen_at,
+          resolvedAt: e.resolved_at,
+        })),
+        targets.map((t) => ({
+          id: t.id,
+          minSeverity: t.min_severity,
+          notifyResolved: t.notify_resolved,
+          announced: new Set(t.announced),
+        })),
+      );
+      for (const p of planned) {
+        await client.query(
+          `INSERT INTO alert_deliveries (id, organization_id, destination_id, announced, message)
+           VALUES ($1, $2, $3, $4::uuid[], $5)`,
+          [newId(), orgId, p.destinationId, p.announced, JSON.stringify(p.message)],
+        );
+      }
+      await client.query(
+        'UPDATE alert_events SET processed_at = now() WHERE id = ANY($1::uuid[])',
+        [events.map((e) => e.id)],
+      );
+      await client.query(
+        `DELETE FROM alert_events WHERE processed_at < now() - interval '${RETENTION_DAYS} days'`,
+      );
+      await client.query(
+        `DELETE FROM alert_deliveries
+          WHERE status <> 'pending' AND created_at < now() - interval '${RETENTION_DAYS} days'`,
+      );
+      return planned.length;
+    });
+  }
+
+  private async deliver(orgId: string): Promise<{ sent: number; failed: number }> {
+    const claimed = await withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<ClaimedDelivery>(
+        `WITH due AS (
+           SELECT id FROM alert_deliveries WHERE status = 'pending' AND next_attempt_at <= now()
+            ORDER BY created_at, id LIMIT 50 FOR UPDATE SKIP LOCKED)
+         UPDATE alert_deliveries x
+            SET attempts = x.attempts + 1,
+                next_attempt_at = now() + interval '${LEASE_SECONDS} seconds'
+           FROM due, alert_destinations d
+          WHERE x.id = due.id AND d.id = x.destination_id
+         RETURNING x.id, x.destination_id, x.attempts, x.message, d.kind, d.telegram_chat_id,
+                   (${EMAIL_RECIPIENT_SQL}) AS email`,
+      );
+      return rows;
+    });
+    const out = { sent: 0, failed: 0 };
+    // Uma de cada vez: o Telegram limita o ritmo por conversa, e o prazo de posse cobre a fila.
+    const startedAt = Date.now();
+    for (const d of claimed) {
+      if (Date.now() - startedAt > (LEASE_SECONDS / 2) * 1000) break;
+      const error = await this.send(orgId, d);
+      await this.finish(orgId, d, error);
+      out[error ? 'failed' : 'sent'] += 1;
+    }
+    return out;
+  }
+
+  private async send(orgId: string, d: ClaimedDelivery): Promise<AppError | null> {
+    const ctx = { appUrl: this.deps.appUrl.replace(/\/+$/, ''), orgId };
+    try {
+      if (d.kind === 'telegram') {
+        if (!this.deps.telegram) throw unavailable();
+        if (!d.telegram_chat_id) throw notReady();
+        await this.deps.telegram.sendMessage(d.telegram_chat_id, renderTelegram(d.message, ctx));
+      } else {
+        if (!this.deps.email) throw unavailable();
+        if (!d.email) throw notReady();
+        await this.deps.email.send(renderAlertEmail(d.email, d.message, ctx));
+      }
+      return null;
+    } catch (err) {
+      return err instanceof AppError
+        ? err
+        : new AppError('unavailable', 'alert_send_failed', 'Falha ao enviar');
+    }
+  }
+
+  private async finish(orgId: string, d: ClaimedDelivery, error: AppError | null): Promise<void> {
+    await withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      if (!error) {
+        await client.query(
+          `UPDATE alert_deliveries SET status = 'sent', sent_at = now(), error = NULL WHERE id = $1`,
+          [d.id],
+        );
+        await client.query(
+          `UPDATE alert_destinations SET last_sent_at = now(), last_error = NULL, last_error_at = NULL
+            WHERE id = $1`,
+          [d.destination_id],
+        );
+        return;
+      }
+      if (error.code === 'telegram_chat_migrated' && typeof error.details?.chatId === 'string') {
+        await client.query(
+          `UPDATE alert_destinations SET telegram_chat_id = $2 WHERE id = $1
+              AND NOT EXISTS (SELECT 1 FROM alert_destinations o WHERE o.telegram_chat_id = $2)`,
+          [d.destination_id, error.details.chatId],
+        );
+      }
+      const permanent = error.kind === 'forbidden' || error.kind === 'validation';
+      const asked = Number(error.details?.retryAfterSec ?? 0);
+      await client.query(
+        `UPDATE alert_deliveries
+            SET status = $2, error = $3, next_attempt_at = now() + make_interval(secs => $4)
+          WHERE id = $1`,
+        [
+          d.id,
+          permanent || d.attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
+          error.code,
+          retryDelaySec(d.attempts, Number.isFinite(asked) ? asked : 0),
+        ],
+      );
+      await client.query(
+        'UPDATE alert_destinations SET last_error = $2, last_error_at = now() WHERE id = $1',
+        [d.destination_id, error.code],
+      );
+    });
+    if (error) {
+      this.deps.logger.warn(
+        { orgId, deliveryId: d.id, channel: d.kind, attempts: d.attempts, code: error.code },
+        'aviso não entregue',
+      );
+    }
+  }
+}
+
+const unavailable = () =>
+  new AppError('unavailable', 'alert_channel_unavailable', 'Canal não configurado');
+const notReady = () =>
+  new AppError('validation', 'alert_recipient_unavailable', 'Destino sem quem receber');

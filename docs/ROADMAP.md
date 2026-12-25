@@ -205,6 +205,12 @@ Sprint 1 acima. Sprint 2:
 - E12-05 Cota/custo por organização via entitlements; timeout; fallback para explicação determinística.
 - E12-06 Chat contextual.
 
+### Épico 14 — Avisos de problema (D-23)
+- E14-01 Avisos por e-mail e Telegram: abriu, agravou, resolveu; gravidade mínima por destino; agrupamento; teste e estado de entrega na tela. Código pronto (T-127), Aguardando VM. Configuração em [AVISOS.md](AVISOS.md).
+- E14-02 Microsoft Teams e webhook genérico → novos canais na mesma estrutura.
+- E14-03 WhatsApp → ⛔ custo por mensagem e provedor.
+- E14-04 Horário de silêncio, filtro por banco e lembrete de problema aberto há muito tempo.
+
 ### Épico 13 — Segurança, documentação e lançamento
 Documentação de instalação/permissões/segurança, termos e privacidade (⛔ jurídico), particionamento/retenção de auditoria, testes de carga, testes de segurança (OWASP ASVS nível 2 como referência **[APROVAR]**), observabilidade completa, piloto, correções, lançamento.
 

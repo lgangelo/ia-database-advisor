@@ -32,6 +32,8 @@ export const LIMIT_KEYS = [
   'panels.max',
   /** Widgets por painel personalizado (E10-10); o schema do layout tem teto técnico de 60. */
   'panels.max_widgets',
+  /** Destinos de aviso (e-mail e Telegram) por organização (E14). */
+  'alerts.max_destinations',
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 
@@ -68,6 +70,8 @@ export const DEFAULT_PILOT_POLICY: EntitlementPolicy = Object.freeze({
     // não decisão comercial.
     'panels.max': 200,
     'panels.max_widgets': 40,
+    // Teto técnico contra envio em massa, não decisão comercial.
+    'alerts.max_destinations': 50,
   }),
 });
 

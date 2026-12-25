@@ -1,0 +1,72 @@
+/**
+ * Texto dos achados em linguagem comum, usado pela tela e pelos avisos (e-mail, Telegram).
+ * Sem dependências: o app importa só este arquivo.
+ */
+
+/** O que cada regra significa para quem não é DBA. Regra sem texto aqui usa o texto do achado. */
+export const PLAIN_FINDINGS: Record<string, { title: string; meaning: string }> = {
+  'DB-001': {
+    title: 'O banco está fora do ar',
+    meaning: 'O agente não consegue conectar. Os sistemas que dependem dele podem ter parado.',
+  },
+  'DB-002': {
+    title: 'Consultas travadas',
+    meaning: 'Uma operação está segurando outras. Quem usa o sistema pode sentir telas congeladas.',
+  },
+  'DB-003': {
+    title: 'Operações canceladas por conflito',
+    meaning:
+      'Operações se travaram entre si e o banco cancelou uma delas. Alguém pode ter recebido um erro.',
+  },
+  'DB-004': {
+    title: 'Conexões quase esgotadas',
+    meaning: 'Se chegar ao limite, o banco passa a recusar novos acessos.',
+  },
+  'DB-005': {
+    title: 'O banco está crescendo rápido',
+    meaning: 'Vale descobrir o que está crescendo antes que falte espaço em disco.',
+  },
+  'DB-006': {
+    title: 'O banco está esperando demais',
+    meaning: 'As consultas passam muito tempo na fila. O sistema pode parecer lento.',
+  },
+  'DB-007': {
+    title: 'Uma consulta ficou mais lenta',
+    meaning: 'Ela está demorando bem mais do que costumava.',
+  },
+  'DB-008': {
+    title: 'Um índice pode acelerar o banco',
+    meaning: 'Tabelas estão sendo lidas por inteiro ou sem um índice que ajudaria as consultas.',
+  },
+  'DB-009': {
+    title: 'Estatísticas desatualizadas',
+    meaning: 'Com informação antiga sobre as tabelas, o banco pode escolher caminhos mais lentos.',
+  },
+  'DB-010': {
+    title: 'Parte dos dados não está chegando',
+    meaning: 'Enquanto a coleta falhar, outros problemas podem passar despercebidos.',
+  },
+  'DB-012': {
+    title: 'Espaço quase cheio',
+    meaning: 'Sem espaço, o banco pode parar de gravar.',
+  },
+};
+
+/** A DB-008 também avisa do contrário: índice que existe e ninguém usa (assunto próprio da regra). */
+const UNUSED_INDEX = {
+  title: 'Há índice que ninguém usa',
+  meaning: 'Ele ocupa espaço e deixa as gravações um pouco mais lentas, sem ajudar nas consultas.',
+};
+
+export function plainFinding(f: {
+  ruleId: string;
+  title: string;
+  summary: string;
+  subject: string;
+}): {
+  title: string;
+  meaning: string;
+} {
+  if (f.ruleId === 'DB-008' && f.subject.endsWith(':indices-sem-uso')) return UNUSED_INDEX;
+  return PLAIN_FINDINGS[f.ruleId] ?? { title: f.title, meaning: f.summary };
+}

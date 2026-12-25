@@ -1,0 +1,122 @@
+import type { FindingSeverity } from '@advisor/contracts';
+import type { EmailMessage } from '../email-sender';
+import { escapeHtml } from '../templates';
+import type { AlertItem, AlertMessage } from './plan';
+
+const LABEL: Record<FindingSeverity, string> = {
+  CRITICAL: 'Crítico',
+  HIGH: 'Alto',
+  MEDIUM: 'Médio',
+  LOW: 'Baixo',
+  INFO: 'Informativo',
+};
+const ICON: Record<FindingSeverity, string> = {
+  CRITICAL: '🔴',
+  HIGH: '🟠',
+  MEDIUM: '🟡',
+  LOW: '🔵',
+  INFO: '🔵',
+};
+
+/** Teto por seção: cabe no limite de 4096 caracteres do Telegram e ninguém lê mais que isso. */
+const MAX_ITEMS = 6;
+
+export interface RenderContext {
+  /** URL pública do app, sem barra no fim. */
+  appUrl: string;
+  orgId: string;
+}
+
+export function durationText(ms: number): string {
+  const min = Math.round(ms / 60_000);
+  if (min < 1) return 'menos de 1 min';
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
+}
+
+const listUrl = (c: RenderContext) => `${c.appUrl}/orgs/${c.orgId}/diagnosticos`;
+const itemUrl = (c: RenderContext, i: AlertItem) => `${listUrl(c)}/${i.findingId}`;
+const heading = (i: AlertItem) =>
+  `${LABEL[i.severity]}${i.escalated ? ' (ficou mais grave)' : ''}: ${i.title}`;
+const closedLine = (i: AlertItem) =>
+  `Resolvido: ${i.title}${i.durationMs === undefined ? '' : ` (durou ${durationText(i.durationMs)})`}`;
+const more = (n: number) => `E mais ${n}. Veja todos no Advisor.`;
+const TEST_TEXT = 'Teste do Advisor: os avisos estão chegando aqui.';
+
+export function renderTelegram(m: AlertMessage, c: RenderContext): string {
+  const org = escapeHtml(m.organizationName);
+  if (m.test) return `✅ <b>${TEST_TEXT}</b>\n${org}`;
+  const link = (i: AlertItem) => `<a href="${escapeHtml(itemUrl(c, i))}">Ver detalhes</a>`;
+  const blocks = [
+    ...m.opened
+      .slice(0, MAX_ITEMS)
+      .map(
+        (i) =>
+          `${ICON[i.severity]} <b>${escapeHtml(heading(i))}</b>\n` +
+          `Banco: ${escapeHtml(i.instanceName)}\n${escapeHtml(i.meaning)}\n${link(i)}`,
+      ),
+    ...(m.opened.length > MAX_ITEMS ? [more(m.opened.length - MAX_ITEMS)] : []),
+    ...m.resolved
+      .slice(0, MAX_ITEMS)
+      .map(
+        (i) =>
+          `✅ <b>${escapeHtml(closedLine(i))}</b>\nBanco: ${escapeHtml(i.instanceName)}\n${link(i)}`,
+      ),
+    ...(m.resolved.length > MAX_ITEMS ? [more(m.resolved.length - MAX_ITEMS)] : []),
+  ];
+  return [...blocks, `<i>${org}</i>`].join('\n\n');
+}
+
+function subject(m: AlertMessage): string {
+  if (m.test) return 'Teste de aviso do Advisor';
+  const first = m.opened[0];
+  if (first) {
+    const extra = m.opened.length - 1;
+    return `[${LABEL[first.severity]}] ${first.title}: ${first.instanceName}${extra ? ` e mais ${extra}` : ''}`;
+  }
+  const done = m.resolved[0]!;
+  const extra = m.resolved.length - 1;
+  return `[Resolvido] ${done.title}: ${done.instanceName}${extra ? ` e mais ${extra}` : ''}`;
+}
+
+export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext): EmailMessage {
+  const text: string[] = [];
+  const html: string[] = [];
+  const add = (title: string, lines: string[], url?: string) => {
+    text.push([title, ...lines, ...(url ? [url] : [])].join('\n'));
+    html.push(
+      `<h2 style="font-size:16px;margin:24px 0 4px">${escapeHtml(title)}</h2>` +
+        lines.map((l) => `<p style="margin:4px 0">${escapeHtml(l)}</p>`).join('') +
+        (url ? `<p style="margin:4px 0"><a href="${escapeHtml(url)}">Ver detalhes</a></p>` : ''),
+    );
+  };
+  if (m.test) add(TEST_TEXT, []);
+  for (const i of m.opened.slice(0, MAX_ITEMS)) {
+    add(heading(i), [`Banco: ${i.instanceName}`, i.meaning], itemUrl(c, i));
+  }
+  if (m.opened.length > MAX_ITEMS) add(more(m.opened.length - MAX_ITEMS), [], listUrl(c));
+  for (const i of m.resolved.slice(0, MAX_ITEMS)) {
+    add(closedLine(i), [`Banco: ${i.instanceName}`], itemUrl(c, i));
+  }
+  if (m.resolved.length > MAX_ITEMS) add(more(m.resolved.length - MAX_ITEMS), [], listUrl(c));
+
+  const settings = `${c.appUrl}/orgs/${c.orgId}/avisos`;
+  const footer = `Você recebe este e-mail pela organização ${m.organizationName}. Quem administra a organização pode mudar isso em:`;
+  text.push(`${footer}\n${settings}`);
+  return {
+    to,
+    // Nome de banco vem do usuário: sem quebra de linha no cabeçalho.
+    subject: subject(m)
+      .replace(/[\p{Cc}\u2028\u2029]+/gu, ' ')
+      .slice(0, 200),
+    text: text.join('\n\n'),
+    html:
+      '<!doctype html><html lang="pt-BR"><body style="font-family:Arial,sans-serif;color:#1c1c1c;max-width:600px">' +
+      html.join('') +
+      `<p style="color:#666;font-size:13px;margin-top:32px">${escapeHtml(footer)} <a href="${escapeHtml(settings)}">Avisos</a>.</p>` +
+      '</body></html>',
+  };
+}

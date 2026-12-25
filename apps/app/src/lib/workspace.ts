@@ -24,6 +24,7 @@ export type NavKey =
   | 'coletas'
   | 'servidores'
   | 'diagnosticos'
+  | 'avisos'
   | 'membros'
   | 'atividade'
   | 'configuracoes';
@@ -57,6 +58,7 @@ export function orgNav(orgId: string, role: Role, onboardingDone: boolean | null
     { key: 'coletas', label: 'Últimas coletas', href: `${base}/coletas` },
     { key: 'servidores', label: 'Servidores e agentes', href: `${base}/servidores` },
     { key: 'diagnosticos', label: 'Diagnósticos', href: `${base}/diagnosticos` },
+    { key: 'avisos', label: 'Avisos', href: `${base}/avisos` },
     { key: 'membros', label: 'Membros', href: `${base}/membros` },
   ];
   if (role === 'owner' || role === 'admin') {
@@ -77,6 +79,8 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
     'paineis',
     'servidores',
     'diagnosticos',
+    'avisos',
+    'coletas',
     'membros',
     'atividade',
     'configuracoes',
@@ -104,6 +108,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'instance.updated': 'Banco alterado',
   'instance.removed': 'Banco removido',
   'finding.status_changed': 'Situação de achado alterada',
+  'alert_destination.created': 'Destino de aviso criado',
+  'alert_destination.updated': 'Destino de aviso alterado',
+  'alert_destination.removed': 'Destino de aviso removido',
   'report.generated': 'Laudo técnico gerado',
 };
 

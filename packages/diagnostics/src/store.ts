@@ -84,6 +84,24 @@ async function insertEvidence(
   }
 }
 
+/**
+ * Outbox dos avisos (E14, migration 0012): grava na mesma transação do achado. Quem recebe, o
+ * agrupamento e o envio são do worker (packages/notifications).
+ */
+async function recordAlertEvent(
+  client: Queryable,
+  orgId: string,
+  findingId: string,
+  kind: 'opened' | 'escalated' | 'resolved',
+  severity: Severity,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO alert_events (id, organization_id, finding_id, kind, severity)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [newId(), orgId, findingId, kind, severity],
+  );
+}
+
 async function openFinding(
   client: Queryable,
   scope: EvaluationScope,
@@ -119,6 +137,7 @@ async function openFinding(
   );
   if (!rows.length) return false;
   await insertEvidence(client, scope.orgId, id, 'detected', f.window, f.evidence);
+  await recordAlertEvent(client, scope.orgId, id, 'opened', f.severity);
   return true;
 }
 
@@ -160,17 +179,20 @@ export async function applyLifecycle(
       );
       if (a.escalated) {
         await insertEvidence(client, scope.orgId, a.id, 'escalated', f.window, f.evidence);
+        await recordAlertEvent(client, scope.orgId, a.id, 'escalated', a.severity);
       }
       out.updated += 1;
     } else {
-      const { rowCount } = await client.query(
+      const { rows: closed } = await client.query<{ severity: Severity }>(
         `UPDATE findings
             SET status = 'RESOLVED', resolved_at = $2, status_changed_at = now(),
                 status_changed_by = NULL, updated_at = now()
-          WHERE id = $1 AND status <> 'RESOLVED'`,
+          WHERE id = $1 AND status <> 'RESOLVED'
+          RETURNING severity`,
         [a.id, new Date(a.window.end)],
       );
-      if (rowCount) {
+      if (closed[0]) {
+        await recordAlertEvent(client, scope.orgId, a.id, 'resolved', closed[0].severity);
         await insertEvidence(client, scope.orgId, a.id, 'resolved', a.window, [
           {
             ref: 'E1',

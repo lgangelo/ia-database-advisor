@@ -1208,6 +1208,12 @@ a.stat-note:hover {
   color: var(--color-accent-contrast);
 }
 
+.button-link.secondary {
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+}
+
 /* Atividade */
 .timeline {
   position: relative;
@@ -2262,4 +2268,68 @@ td.actions > * + * {
   padding: 0;
   list-style: none;
   font-size: var(--font-size-small);
+}
+
+/* ---------------------------------------------------------------- Destinos de aviso (E14) */
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: var(--space-2) 0;
+  font-size: var(--font-size-small);
+  font-weight: 400;
+}
+
+.check-line input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  margin: 0;
+}
+
+.alert-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.alert-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.alert-who {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alert-prefs {
+  flex: 1 1 14rem;
+}
+
+.alert-actions {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.alert-state {
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.alert-state.is-failing,
+.alert-state.is-unavailable,
+.alert-state.is-link_expired {
+  color: var(--color-danger);
 }

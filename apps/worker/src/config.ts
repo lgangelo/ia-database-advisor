@@ -8,6 +8,12 @@ import {
 } from '@advisor/config';
 import { QUEUE_PREFIX } from '@advisor/notifications';
 
+/** Variável repassada vazia pelo compose vale como ausente. */
+const optionalText = z
+  .string()
+  .optional()
+  .transform((v) => v?.trim() || undefined);
+
 /** Variáveis de ambiente do worker (validadas na partida; falha rápido se algo estiver errado). */
 export const workerEnvSchema = baseEnvSchema.extend({
   ...metricsEnvSchema.shape,
@@ -32,6 +38,21 @@ export const workerEnvSchema = baseEnvSchema.extend({
   /** Atraso antes de avaliar uma janela, para os lotes do agente chegarem (provisório: 30 s). */
   DIAGNOSTICS_INGEST_LAG_MS: z.coerce.number().int().min(0).max(600_000).default(30_000),
   DIAGNOSTICS_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
+  /** Avisos de problema (T-127). URL pública do app, para os links; sem ela, avisos desligados. */
+  APP_URL: z.string().url().optional(),
+  ALERTS_INTERVAL_MS: z.coerce.number().int().min(5_000).max(600_000).default(15_000),
+  /** Token do bot do Telegram (BotFather). Segredo: só o worker o recebe. */
+  TELEGRAM_BOT_TOKEN: optionalText.refine(
+    (v) => v === undefined || /^\d+:[A-Za-z0-9_-]{30,}$/.test(v),
+    'formato de token inválido',
+  ),
+  /** SMTP de qualquer provedor (P-08). Sem SMTP_HOST, e-mails vão para EMAIL_OUTBOX_DIR. */
+  SMTP_HOST: optionalText,
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(587),
+  SMTP_USER: optionalText,
+  SMTP_PASSWORD: optionalText,
+  /** Remetente, ex.: Advisor <avisos@exemplo.com>. Obrigatório com SMTP_HOST. */
+  EMAIL_FROM: optionalText,
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
 });
 
@@ -40,5 +61,9 @@ export type WorkerConfig = z.infer<typeof workerEnvSchema>;
 export function loadWorkerConfig(
   env: Record<string, string | undefined> = process.env,
 ): WorkerConfig {
-  return loadConfig(workerEnvSchema, env);
+  const config = loadConfig(workerEnvSchema, env);
+  if (config.SMTP_HOST && !config.EMAIL_FROM) {
+    throw new Error('EMAIL_FROM: obrigatória quando SMTP_HOST está definido');
+  }
+  return config;
 }

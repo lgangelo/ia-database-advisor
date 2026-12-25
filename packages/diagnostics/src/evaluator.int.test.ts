@@ -255,6 +255,8 @@ describe('avaliação com PostgreSQL real', () => {
             .then((r) => Number(r.rows[0]!.n));
     expect(await countIn(orgA, 'findings')).toBeGreaterThan(0);
     expect(await countIn(orgA, 'finding_evidences')).toBeGreaterThan(0);
+    // Outbox dos avisos (E14): gravado na mesma transação do achado.
+    expect(await countIn(orgA, 'alert_events')).toBeGreaterThan(0);
     for (const table of ['findings', 'finding_evidences']) {
       expect(await countIn(orgB, table)).toBe(0);
       expect(await countIn(null, table)).toBe(0);

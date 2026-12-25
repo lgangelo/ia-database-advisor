@@ -1,8 +1,9 @@
 import type { Logger } from '@advisor/core';
 import { MetricsRegistry, QueueMetrics } from '@advisor/monitoring';
-import { FileEmailSender, type EmailSender } from '@advisor/notifications';
+import { FileEmailSender, SmtpEmailSender, type EmailSender } from '@advisor/notifications';
 import { Module, type DynamicModule } from '@nestjs/common';
 import type { WorkerConfig } from './config';
+import { AlertsScheduler } from './processors/alerts.scheduler';
 import { DiagnosticsWorker } from './processors/diagnostics.worker';
 import { EmailWorker } from './processors/email.worker';
 import { OrganizationPurgeScheduler } from './processors/purge.scheduler';
@@ -12,7 +13,7 @@ import { EMAIL_SENDER, LOGGER, METRICS_PUSHER, QUEUE_METRICS, WORKER_CONFIG } fr
 export interface WorkerModuleOptions {
   config: WorkerConfig;
   logger: Logger;
-  /** Substitui o adapter de e-mail (testes). Padrão: FileEmailSender (P-08 pendente). */
+  /** Substitui o adapter de e-mail (testes). Padrão: SMTP se SMTP_HOST existir; senão, arquivo. */
   emailSender?: EmailSender;
   /** Métricas das filas (E01-24). Padrão: registro próprio, sem envio (testes). */
   queueMetrics?: QueueMetrics;
@@ -25,10 +26,19 @@ export class WorkerModule {
   static register(opts: WorkerModuleOptions): DynamicModule {
     const emailSender =
       opts.emailSender ??
-      new FileEmailSender({
-        outboxDir: opts.config.EMAIL_OUTBOX_DIR,
-        logger: opts.logger.child({ component: 'email' }),
-      });
+      (opts.config.SMTP_HOST
+        ? new SmtpEmailSender({
+            host: opts.config.SMTP_HOST,
+            port: opts.config.SMTP_PORT,
+            secure: opts.config.SMTP_PORT === 465,
+            user: opts.config.SMTP_USER,
+            password: opts.config.SMTP_PASSWORD,
+            from: opts.config.EMAIL_FROM!,
+          })
+        : new FileEmailSender({
+            outboxDir: opts.config.EMAIL_OUTBOX_DIR,
+            logger: opts.logger.child({ component: 'email' }),
+          }));
     return {
       module: WorkerModule,
       providers: [
@@ -44,6 +54,7 @@ export class WorkerModule {
         EmailWorker,
         OrganizationPurgeScheduler,
         DiagnosticsWorker,
+        AlertsScheduler,
       ],
     };
   }

@@ -70,6 +70,12 @@ export const ErrorCodes = {
   PANEL_REVISION_CONFLICT: 'PANEL_REVISION_CONFLICT',
   /** Widget fixado num banco que não existe (ou foi removido) nesta organização. */
   PANEL_INSTANCE_UNKNOWN: 'PANEL_INSTANCE_UNKNOWN',
+  /** Esta pessoa ou conversa já recebe avisos desta organização. */
+  ALERT_DESTINATION_EXISTS: 'ALERT_DESTINATION_EXISTS',
+  /** O canal (e-mail ou Telegram) não está configurado nesta plataforma. */
+  ALERT_CHANNEL_UNAVAILABLE: 'ALERT_CHANNEL_UNAVAILABLE',
+  /** O destino ainda não pode receber (Telegram não conectado, pausado ou membro fora). */
+  ALERT_DESTINATION_NOT_READY: 'ALERT_DESTINATION_NOT_READY',
   /** Lote fora do contrato ou do catálogo de métricas; reenviar igual não adianta. */
   TELEMETRY_INVALID: 'TELEMETRY_INVALID',
   /** O lote cita um banco que não pertence a este agente. */
