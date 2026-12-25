@@ -117,7 +117,9 @@ describe('contrato do agente — fixtures compartilhadas', () => {
   });
 
   it('conta as amostras do lote (limite aplicado pelo servidor)', () => {
-    const [, batch] = fixtures('valid', 'telemetry-batch')[0]!;
+    const batch = fixtures('valid', 'telemetry-batch').find(
+      ([f]) => f === 'sqlserver-sessoes.json',
+    )![1];
     expect(countSamples(telemetryBatchSchema.parse(batch))).toBe(2);
   });
 });
