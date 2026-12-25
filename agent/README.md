@@ -196,6 +196,31 @@ seguram outras e não esperam ninguém.
   `sessionId` nulo.
 - **Falha:** só um aviso no log do agente; as métricas seguem. Não aparece no heartbeat.
 
+## Métricas do servidor (Linux, E09-25)
+
+Só com `hostMetrics.enabled` na config remota; ausente = desligada. Código em `internal/hostmetrics`,
+lendo `/proc` e `statfs`: sem executar comando e sem privilégio novo, no isolamento da unit. No Windows
+compila e não coleta nada.
+
+| Coletor           | Fonte                             | Métricas                                                                                                                   |
+| ----------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `host.cpu`        | `/proc/stat`, `/proc/loadavg`     | `host_cpu_usage_ratio`, `host_cpu_iowait_ratio` (entre duas coletas: a primeira não manda), `host_load1`, `host_cpu_count` |
+| `host.memory`     | `/proc/meminfo`                   | `host_memory_total_bytes`, `host_memory_available_bytes`, `host_swap_total_bytes`, `host_swap_used_bytes`                  |
+| `host.filesystem` | `/proc/self/mountinfo` e `statfs` | `host_filesystem_size_bytes`, `host_filesystem_available_bytes` (`mount`)                                                  |
+| `host.disk`       | `/proc/diskstats`                 | `host_disk_read_bytes_total`, `host_disk_written_bytes_total`, `host_disk_busy_ms_total` (`device`)                        |
+| `host.network`    | `/proc/net/dev`                   | `host_network_received_bytes_total`, `host_network_sent_bytes_total` (`interface`)                                         |
+| `host.uptime`     | `/proc/uptime`                    | `host_uptime_ms`                                                                                                           |
+
+- Fora de propósito: sistemas de arquivos virtuais, overlay, loop e montagens de contêiner; partições,
+  LVM e RAID por software (a E/S já está no disco); bridges, veth, bond e VLAN (o tráfego já está na placa).
+- Até 20 séries por métrica; acima disso ficam os maiores.
+- Montagem que não responde (NFS fora do ar): 2 s de espera, e não é consultada de novo até voltar.
+- O que não pôde ser lido vai no log e no heartbeat, com o motivo. Com `ProtectHome`, um disco montado em
+  `/home` ou `/root` não aparece nem como omissão. Montagem dentro de diretório 0700 de outro usuário
+  aparece como omissão.
+
+`advisor-agent host` mostra a leitura na tela, sem enviar. Rodado com `sudo`, enxerga mais que o serviço.
+
 ## Coletor PostgreSQL
 
 Versões: 15–19 (D-17). Detalhes de permissões e do `db add -engine postgresql` em

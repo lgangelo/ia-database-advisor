@@ -28,7 +28,7 @@ func TestCatalogMatchesContracts(t *testing.T) {
 	if !strings.Contains(src, "METRIC_CATALOG_VERSION = 1;") || CatalogVersion != 1 {
 		t.Fatalf("versão do catálogo mudou; atualize collect/catalog.go (CatalogVersion = %d)", CatalogVersion)
 	}
-	re := regexp.MustCompile(`metric\('([a-z0-9_]+)',\s*\{\s*type:\s*'(\w+)',\s*unit:\s*'(\w+)',\s*labels:\s*\[([^\]]*)\]`)
+	re := regexp.MustCompile(`(?:m|hostM)etric\('([a-z0-9_]+)',\s*\{\s*type:\s*'(\w+)',\s*unit:\s*'(\w+)',\s*labels:\s*\[([^\]]*)\]`)
 	found := 0
 	for _, m := range re.FindAllStringSubmatch(src, -1) {
 		found++
@@ -43,6 +43,9 @@ func TestCatalogMatchesContracts(t *testing.T) {
 				labels = append(labels, l)
 			}
 		}
+		if def.Host != strings.HasPrefix(m[0], "hostMetric(") {
+			t.Errorf("%s: escopo diferente do TypeScript", m[1])
+		}
 		if def.Type != m[2] || def.Unit != m[3] || !slices.Equal(def.Labels, labels) {
 			t.Errorf("%s: Go %v/%v/%v, TypeScript %v/%v/%v", m[1], def.Type, def.Unit, def.Labels, m[2], m[3], labels)
 		}
@@ -50,6 +53,9 @@ func TestCatalogMatchesContracts(t *testing.T) {
 	// Teto de séries por banco: a constante e as métricas que a usam.
 	if m := regexp.MustCompile(`OBJECT_SERIES_PER_DATABASE = (\d+);`).FindStringSubmatch(src); m == nil || m[1] != strconv.Itoa(ObjectSeriesPerDatabase) {
 		t.Errorf("OBJECT_SERIES_PER_DATABASE do TypeScript difere de ObjectSeriesPerDatabase (%d): %v", ObjectSeriesPerDatabase, m)
+	}
+	if m := regexp.MustCompile(`HOST_SERIES_PER_METRIC = (\d+);`).FindStringSubmatch(src); m == nil || m[1] != strconv.Itoa(HostSeriesPerMetric) {
+		t.Errorf("HOST_SERIES_PER_METRIC do TypeScript difere de HostSeriesPerMetric (%d): %v", HostSeriesPerMetric, m)
 	}
 	for _, chunk := range strings.Split(src, "metric('")[1:] {
 		name := chunk[:strings.Index(chunk, "'")]

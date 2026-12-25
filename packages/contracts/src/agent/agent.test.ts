@@ -20,7 +20,7 @@ const fixturesDir = join(pkgRoot, 'fixtures', 'agent');
 const schemasDir = join(pkgRoot, 'schemas', 'agent');
 const names = Object.keys(agentMessageSchemas) as AgentMessageName[];
 
-/** `next`: formato novo (T-121) que o agente Go ainda não lê; vai para `valid` quando ele ler. */
+/** `next`: formato novo que o agente Go ainda não lê; vai para `valid` quando ele ler. */
 function fixtures(kind: 'valid' | 'invalid' | 'next', name: AgentMessageName): [string, unknown][] {
   const dir = join(fixturesDir, kind, name);
   if (!existsSync(dir)) return [];
@@ -74,30 +74,31 @@ describe('contrato do agente — fixtures compartilhadas', () => {
     });
   }
 
-  it('next: lotes com a lista host e config com hostMetrics passam (T-121)', () => {
-    for (const name of ['telemetry-batch', 'config-response'] as const) {
-      const list = fixtures('next', name);
-      expect(list.length, name).toBeGreaterThan(0);
-      for (const [file, data] of list) {
+  it('next: formatos que o agente ainda não lê passam no contrato', () => {
+    for (const name of names) {
+      for (const [file, data] of fixtures('next', name)) {
         const r = agentMessageSchemas[name].safeParse(data);
         expect(r.success, `${name}/${file}: ${JSON.stringify(r.error?.issues)}`).toBe(true);
       }
     }
   });
 
-  it('next: toda amostra host das fixtures cumpre o catálogo (escopo host)', () => {
-    for (const [file, data] of fixtures('next', 'telemetry-batch')) {
+  it('toda amostra host das fixtures cumpre o catálogo (escopo host)', () => {
+    let hostItems = 0;
+    for (const [file, data] of fixtures('valid', 'telemetry-batch')) {
       const batch = telemetryBatchSchema.parse(data);
       for (const item of batch.host ?? []) {
+        hostItems++;
         expect(validateMetricCardinality(item.metrics), file).toEqual([]);
         for (const m of item.metrics)
           expect(validateMetricSample(m, 'host'), `${file} ${m.name}`).toEqual([]);
       }
     }
+    expect(hostItems).toBeGreaterThan(0);
   });
 
   it('o total de itens soma items e host; o de amostras também', () => {
-    const [, data] = fixtures('next', 'telemetry-batch').find(
+    const [, data] = fixtures('valid', 'telemetry-batch').find(
       ([f]) => f === 'banco-e-servidor.json',
     )!;
     const batch = telemetryBatchSchema.parse(data);

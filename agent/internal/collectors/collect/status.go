@@ -84,8 +84,11 @@ func (t *Tracker) All() []Status {
 func ToHeartbeat(st []Status) []payload.CollectorStatus {
 	out := make([]payload.CollectorStatus, 0, len(st))
 	for _, s := range st {
-		ref := s.InstanceRef
-		cs := payload.CollectorStatus{ID: s.Collector, InstanceRef: &ref, State: s.State}
+		cs := payload.CollectorStatus{ID: s.Collector, State: s.State}
+		if s.InstanceRef != "" { // vazio = coletor do servidor: vai null
+			ref := s.InstanceRef
+			cs.InstanceRef = &ref
+		}
 		if !s.LastSuccessAt.IsZero() {
 			t := s.LastSuccessAt.UTC()
 			cs.LastSuccessAt = &t

@@ -17,6 +17,7 @@ import (
 	"advisor/agent/internal/buffer"
 	"advisor/agent/internal/config"
 	"advisor/agent/internal/identity"
+	"advisor/agent/internal/payload"
 	"advisor/agent/internal/platform"
 	"advisor/agent/internal/scheduler"
 	"advisor/agent/internal/transport"
@@ -25,7 +26,8 @@ import (
 // PlatformRoutes liga o tipo de lote bufferizado ao caminho do Agent Gateway. Heartbeat e
 // config não passam pelo buffer (são estado, não histórico). Tipo sem rota fica no buffer.
 var PlatformRoutes = transport.Routes{
-	"telemetry": platform.PathTelemetry,
+	string(payload.KindTelemetry):     platform.PathTelemetry,
+	string(payload.KindHostTelemetry): platform.PathTelemetry,
 }
 
 // Nomes das tarefas periódicas.
@@ -93,6 +95,7 @@ func New(cfg config.Config, log *slog.Logger, version, hostname string, id ident
 			Log:         log,
 			BatchSize:   20,
 			OnDelivered: platform.TelemetryDelivered(log),
+			Optional:    map[string]bool{string(payload.KindHostTelemetry): true},
 		},
 		session: &platform.Session{
 			Client:   client,
@@ -133,6 +136,9 @@ func (a *App) AddTask(t scheduler.Task) error {
 	a.collectorTasks++
 	return nil
 }
+
+// AddHostTask registra a coleta do servidor. Não conta como banco cadastrado.
+func (a *App) AddHostTask(t scheduler.Task) error { return a.sched.Add(t) }
 
 // Store expõe o buffer (coletores gravam nele; testes também).
 func (a *App) Store() *buffer.Store { return a.store }

@@ -63,3 +63,15 @@ const (
 func ValidHeartbeatInterval(d time.Duration) bool {
 	return d >= MinHeartbeatInterval && d <= MaxHeartbeatInterval
 }
+
+// HostMetrics diz se a config remota liga a coleta do servidor (T-121) e com que intervalo, preso
+// aos limites do contrato. Sem config, sem o campo ou com enabled false: desligada.
+func (s *Session) HostMetrics() (interval time.Duration, enabled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.config == nil || s.config.HostMetrics == nil || !s.config.HostMetrics.Enabled {
+		return 0, false
+	}
+	d := time.Duration(s.config.HostMetrics.IntervalSeconds) * time.Second
+	return min(max(d, MinCollectionInterval), MaxCollectionInterval), true
+}

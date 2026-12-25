@@ -8,6 +8,7 @@
 //	advisor-agent -check-config                   valida a configuração e sai
 //	advisor-agent -version                        mostra a versão
 //	advisor-agent db <comando>                    cadastra e testa bancos (db add|test|list|remove|grants)
+//	advisor-agent host                            mostra as métricas deste servidor, sem enviar (Linux)
 //
 // O token do enroll também pode vir de ADVISOR_AGENT_ENROLLMENT_TOKEN (é o que os instaladores
 // usam, para o token não aparecer na lista de processos).
@@ -61,6 +62,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "db" {
 		return runDB(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "host" {
+		return runHost(args[1:], stdout, stderr)
 	}
 	fs := flag.NewFlagSet("advisor-agent", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -130,6 +134,7 @@ func runAgent(ctx context.Context, cfgPath string, logOut io.Writer) int {
 		log.Error("falha ao iniciar o agente", "err", err)
 		return 1
 	}
+	registerHostCollector(a, log, version)
 	for _, closeFn := range registerCollectors(a, cfg, log, version) {
 		defer closeFn()
 	}

@@ -78,3 +78,20 @@ func TestNewTelemetryBatch(t *testing.T) {
 		t.Fatal("lote vazio deveria falhar")
 	}
 }
+
+func TestNewHostBatch(t *testing.T) {
+	b, err := NewHostBatch(time.Now(), "0.2.0", []TelemetryHostItem{{Collector: "host.uptime", CollectedAt: time.Now().UTC()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Kind() != KindHostTelemetry {
+		t.Errorf("tipo do lote: %s", b.Kind())
+	}
+	body, _ := b.Encode()
+	if s := string(body); !strings.Contains(s, `"items":[]`) || strings.Contains(s, "instanceRef") {
+		t.Errorf("lote do servidor: %s", s)
+	}
+	if _, err := NewHostBatch(time.Now(), "0.2.0", nil); err == nil {
+		t.Error("lote vazio deveria falhar")
+	}
+}

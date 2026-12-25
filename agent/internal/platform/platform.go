@@ -108,6 +108,7 @@ type Session struct {
 	droppedBaseline int64
 	baselineSet     bool
 	collectors      []func() []payload.CollectorStatus
+	hostStatus      func() []payload.CollectorStatus
 	intervals       map[string]time.Duration // último intervalo de coleta efetivo por instância
 }
 
@@ -121,10 +122,21 @@ func (s *Session) AddCollectorStatus(f func() []payload.CollectorStatus) {
 	s.collectors = append(s.collectors, f)
 }
 
+// SetHostStatus registra o estado dos coletores do servidor (T-121). Fica fora de collectors
+// porque não é banco: não conta para o aviso de "nenhum banco cadastrado".
+func (s *Session) SetHostStatus(f func() []payload.CollectorStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hostStatus = f
+}
+
 // collectorStatuses junta as fontes; a lista nunca vai null e respeita o limite do contrato.
 func (s *Session) collectorStatuses() []payload.CollectorStatus {
 	s.mu.Lock()
 	sources := append([]func() []payload.CollectorStatus(nil), s.collectors...)
+	if s.hostStatus != nil { // por último: se passar do limite, os bancos têm preferência
+		sources = append(sources, s.hostStatus)
+	}
 	s.mu.Unlock()
 	out := []payload.CollectorStatus{}
 	for _, f := range sources {
@@ -352,7 +364,7 @@ func (s *Session) FetchConfig(ctx context.Context) error {
 // transport.Forwarder.OnDelivered).
 func TelemetryDelivered(log *slog.Logger) func(buffer.Item, transport.Result) {
 	return func(it buffer.Item, res transport.Result) {
-		if it.Kind != string(payload.KindTelemetry) {
+		if it.Kind != string(payload.KindTelemetry) && it.Kind != string(payload.KindHostTelemetry) {
 			return
 		}
 		var acc payload.TelemetryAccepted

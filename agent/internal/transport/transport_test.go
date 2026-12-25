@@ -459,3 +459,44 @@ func TestClassifyReadsProblemCode(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+type codeSender map[string]Result // por tipo de lote
+
+func (c codeSender) Send(_ context.Context, it buffer.Item, _ string) Result { return c[it.Kind] }
+
+// Recurso opcional desligado na plataforma (403) descarta só aquele lote; os dos bancos seguem.
+func TestLockedOptionalFeatureDoesNotSuspendDelivery(t *testing.T) {
+	locked := Result{Class: Unauthorized, Status: http.StatusForbidden, Code: FeatureLockedCode}
+	run := func(host Result) (FlushStats, State) {
+		s, err := buffer.Open(t.TempDir(), buffer.Options{MaxBytes: 1 << 20, MaxAge: 24 * time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = s.Close() }()
+		for _, k := range []string{"telemetry.host", "telemetry"} {
+			if _, err := s.Enqueue(context.Background(), buffer.Item{ID: k, Kind: k, ContentType: "application/json", Body: []byte("{}")}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		br := NewBreaker(3, time.Minute, nil)
+		f := &Forwarder{
+			Queue: s, Sender: codeSender{"telemetry.host": host, "telemetry": {Class: Delivered, Status: 202}},
+			Router: Routes{"telemetry": "/t", "telemetry.host": "/t"}, Breaker: br,
+			Backoff: Backoff{Base: time.Second, Max: time.Minute}, Log: slog.New(slog.DiscardHandler),
+			Optional: map[string]bool{"telemetry.host": true},
+		}
+		st, err := f.Flush(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st, br.State()
+	}
+	if st, _ := run(locked); st.Rejected != 1 || st.Delivered != 1 {
+		t.Errorf("recurso desligado: %+v, esperado 1 descartado e 1 entregue", st)
+	}
+	revoked := locked
+	revoked.Code = "AGENT_REVOKED"
+	if st, state := run(revoked); st.Delivered != 0 || st.Rejected != 0 || state != Open {
+		t.Errorf("agente revogado: %+v, circuito %s; precisa suspender e guardar tudo", st, state)
+	}
+}

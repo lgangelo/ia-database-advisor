@@ -79,3 +79,40 @@ func TestHeartbeatIntervalLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestHostMetricsSetting(t *testing.T) {
+	s := &Session{}
+	with := func(h *payload.HostMetricsConfig) *payload.AgentConfig { return &payload.AgentConfig{HostMetrics: h} }
+	cases := []struct {
+		name string
+		cfg  *payload.AgentConfig
+		want time.Duration
+		on   bool
+	}{
+		{"sem config", nil, 0, false},
+		{"plataforma antiga, sem o campo", with(nil), 0, false},
+		{"desligada", with(&payload.HostMetricsConfig{IntervalSeconds: 60}), 0, false},
+		{"ligada", with(&payload.HostMetricsConfig{Enabled: true, IntervalSeconds: 60}), time.Minute, true},
+		{"abaixo do contrato", with(&payload.HostMetricsConfig{Enabled: true, IntervalSeconds: 1}), MinCollectionInterval, true},
+		{"acima do contrato", with(&payload.HostMetricsConfig{Enabled: true, IntervalSeconds: 90000}), MaxCollectionInterval, true},
+	}
+	for _, c := range cases {
+		s.config = c.cfg
+		if d, on := s.HostMetrics(); d != c.want || on != c.on {
+			t.Errorf("%s: %s %v, esperado %s %v", c.name, d, on, c.want, c.on)
+		}
+	}
+}
+
+func TestHostStatusComesLastAndIsNotADatabase(t *testing.T) {
+	s := &Session{}
+	s.SetHostStatus(func() []payload.CollectorStatus { return []payload.CollectorStatus{{ID: "host.cpu"}} })
+	if len(s.collectors) != 0 {
+		t.Error("coletor do servidor não pode contar como banco cadastrado")
+	}
+	s.AddCollectorStatus(func() []payload.CollectorStatus { return []payload.CollectorStatus{{ID: "postgresql.instance"}} })
+	got := s.collectorStatuses()
+	if len(got) != 2 || got[0].ID != "postgresql.instance" || got[1].ID != "host.cpu" {
+		t.Errorf("estados: %+v", got)
+	}
+}

@@ -20,9 +20,10 @@ type Filesystem struct {
 	Usage Usage
 }
 
-// Omission é algo que não pôde ser lido e o motivo. O resto da coleta segue.
+// Omission é algo que não pôde ser lido, o coletor a que pertence e o motivo. O resto da coleta
+// segue.
 type Omission struct {
-	What, Reason string
+	Collector, What, Reason string
 }
 
 // Snapshot é uma leitura. Campo nil ou lista vazia = não lido; nunca zero no lugar de ausente.
@@ -52,20 +53,20 @@ func NewReader() *Reader { return &Reader{proc: "/proc", prober: newProber(syste
 // Read faz uma leitura. Nunca devolve erro: o que falhar vai para Omitted.
 func (r *Reader) Read(ctx context.Context) Snapshot {
 	var s Snapshot
-	omit := func(what string, err error) {
-		s.Omitted = append(s.Omitted, Omission{What: what, Reason: reason(err)})
+	omit := func(collector, what string, err error) {
+		s.Omitted = append(s.Omitted, Omission{Collector: collector, What: what, Reason: reason(err)})
 	}
-	load := func(what, name string, parse func([]byte) error) {
+	load := func(collector, what, name string, parse func([]byte) error) {
 		b, err := r.file(name)
 		if err == nil {
 			err = parse(b)
 		}
 		if err != nil {
-			omit(what, err)
+			omit(collector, what, err)
 		}
 	}
 
-	load("cpu", "stat", func(b []byte) error {
+	load(CollectorCPU, "cpu", "stat", func(b []byte) error {
 		cur, cpus, err := parseStat(b)
 		if err != nil {
 			return err
@@ -79,14 +80,14 @@ func (r *Reader) Read(ctx context.Context) Snapshot {
 		r.last = &cur
 		return nil
 	})
-	load("carga", "loadavg", func(b []byte) error {
+	load(CollectorCPU, "carga", "loadavg", func(b []byte) error {
 		v, err := parseLoadavg(b)
 		if err == nil {
 			s.Load = &v
 		}
 		return err
 	})
-	load("memória", "meminfo", func(b []byte) error {
+	load(CollectorMemory, "memória", "meminfo", func(b []byte) error {
 		v, err := parseMeminfo(b)
 		if err != nil {
 			return err
@@ -97,22 +98,22 @@ func (r *Reader) Read(ctx context.Context) Snapshot {
 		}
 		return nil
 	})
-	load("tempo ligado", "uptime", func(b []byte) error {
+	load(CollectorUptime, "tempo ligado", "uptime", func(b []byte) error {
 		v, err := parseUptime(b)
 		if err == nil {
 			s.UptimeSeconds = &v
 		}
 		return err
 	})
-	load("discos", "diskstats", func(b []byte) (err error) {
+	load(CollectorDisk, "discos", "diskstats", func(b []byte) (err error) {
 		s.Disks, err = parseDiskstats(b)
 		return err
 	})
-	load("rede", "net/dev", func(b []byte) (err error) {
+	load(CollectorNetwork, "rede", "net/dev", func(b []byte) (err error) {
 		s.Interfaces, err = parseNetDev(b)
 		return err
 	})
-	load("sistemas de arquivos", "self/mountinfo", func(b []byte) error {
+	load(CollectorFilesystem, "sistemas de arquivos", "self/mountinfo", func(b []byte) error {
 		all, err := parseMountinfo(b)
 		if err != nil {
 			return err
@@ -127,9 +128,9 @@ func (r *Reader) Read(ctx context.Context) Snapshot {
 			res := results[m.Path]
 			switch {
 			case res.err != nil:
-				omit("sistema de arquivos "+m.Path, res.err)
+				omit(CollectorFilesystem, m.Path, res.err)
 			case res.usage.TotalBytes == 0:
-				omit("sistema de arquivos "+m.Path, errors.New("sem tamanho informado"))
+				omit(CollectorFilesystem, m.Path, errors.New("sem tamanho informado"))
 			default:
 				s.Filesystems = append(s.Filesystems, Filesystem{Mount: m, Usage: res.usage})
 			}

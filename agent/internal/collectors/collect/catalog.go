@@ -21,7 +21,14 @@ type MetricDef struct {
 	Labels []string
 	// MaxPerDatabase: teto de séries por banco em cada item (métricas por objeto); 0 = sem teto.
 	MaxPerDatabase int
+	// Host: métrica do servidor (escopo host, T-121); vai na lista host do lote, nunca em items.
+	Host bool
+	// MaxPerHost: teto de séries por servidor em cada item (métricas host_* com rótulo).
+	MaxPerHost int
 }
+
+// HostSeriesPerMetric acompanha HOST_SERIES_PER_METRIC (provisório, T-121).
+const HostSeriesPerMetric = 20
 
 // ObjectSeriesPerDatabase acompanha OBJECT_SERIES_PER_DATABASE (provisório, T-99): os scripts
 // das métricas por objeto trazem só o top N (LIMIT) e a ingestão recusa o excedente.
@@ -72,9 +79,36 @@ var catalogEntries = []struct {
 	{"db_table_stats_age_ms", "gauge", "ms", []string{"database", "table"}, ObjectSeriesPerDatabase},
 }
 
+// hostEntries: métricas do servidor, na ordem do catálogo. label vazio = série única.
+var hostEntries = []struct{ name, typ, unit, label string }{
+	{"host_cpu_usage_ratio", "gauge", "ratio", ""},
+	{"host_cpu_iowait_ratio", "gauge", "ratio", ""},
+	{"host_load1", "gauge", "count", ""},
+	{"host_cpu_count", "gauge", "count", ""},
+	{"host_memory_total_bytes", "gauge", "bytes", ""},
+	{"host_memory_available_bytes", "gauge", "bytes", ""},
+	{"host_swap_total_bytes", "gauge", "bytes", ""},
+	{"host_swap_used_bytes", "gauge", "bytes", ""},
+	{"host_filesystem_size_bytes", "gauge", "bytes", "mount"},
+	{"host_filesystem_available_bytes", "gauge", "bytes", "mount"},
+	{"host_disk_read_bytes_total", "counter", "bytes", "device"},
+	{"host_disk_written_bytes_total", "counter", "bytes", "device"},
+	{"host_disk_busy_ms_total", "counter", "ms", "device"},
+	{"host_network_received_bytes_total", "counter", "bytes", "interface"},
+	{"host_network_sent_bytes_total", "counter", "bytes", "interface"},
+	{"host_uptime_ms", "gauge", "ms", ""},
+}
+
 func init() {
 	for _, e := range catalogEntries {
 		Catalog[e.name] = MetricDef{Type: e.typ, Unit: e.unit, Labels: e.labels, MaxPerDatabase: e.maxPerDB}
+	}
+	for _, e := range hostEntries {
+		def := MetricDef{Type: e.typ, Unit: e.unit, Host: true}
+		if e.label != "" {
+			def.Labels, def.MaxPerHost = []string{e.label}, HostSeriesPerMetric
+		}
+		Catalog[e.name] = def
 	}
 }
 
@@ -125,14 +159,22 @@ func TruncateUTF16(s string, n int) string {
 	return s
 }
 
-// ValidateSample confere uma amostra contra o catálogo, como validateMetricSample da
+// ValidateSample confere uma amostra de banco (item de items) contra o catálogo, como validateMetricSample da
 // plataforma faz na ingestão. Lista vazia = válida.
-func ValidateSample(s payload.TelemetrySample) []string {
+func ValidateSample(s payload.TelemetrySample) []string { return validateSample(s, false) }
+
+// ValidateHostSample é o mesmo para uma amostra do servidor (item da lista host).
+func ValidateHostSample(s payload.TelemetrySample) []string { return validateSample(s, true) }
+
+func validateSample(s payload.TelemetrySample, host bool) []string {
 	def, ok := Catalog[s.Name]
 	if !ok {
 		return []string{"métrica fora do catálogo: " + s.Name}
 	}
 	var out []string
+	if def.Host != host {
+		out = append(out, s.Name+": escopo errado (banco vai em items; servidor, em host)")
+	}
 	if s.Type != def.Type {
 		out = append(out, s.Name+": tipo "+s.Type+", esperado "+def.Type)
 	}
@@ -172,7 +214,7 @@ func ValidateCardinality(samples []payload.TelemetrySample) []string {
 	series := map[key]map[string]bool{}
 	for _, s := range samples {
 		def, ok := Catalog[s.Name]
-		if !ok || def.MaxPerDatabase == 0 {
+		if !ok || def.MaxPerDatabase+def.MaxPerHost == 0 {
 			continue
 		}
 		k := key{s.Name, s.Labels["database"]}
@@ -188,7 +230,8 @@ func ValidateCardinality(samples []payload.TelemetrySample) []string {
 	}
 	var out []string
 	for k, set := range series {
-		if max := Catalog[k.name].MaxPerDatabase; len(set) > max {
+		def := Catalog[k.name]
+		if max := def.MaxPerDatabase + def.MaxPerHost; len(set) > max { // só um dos dois é usado
 			out = append(out, fmt.Sprintf("%s tem %d séries no banco %q; máximo %d", k.name, len(set), k.database, max))
 		}
 	}

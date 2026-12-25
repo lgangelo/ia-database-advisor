@@ -1262,6 +1262,91 @@ agent_install_app_command() {
   go_agent_online || return 1
   echo "agente instalado pelo comando do app online no app"
 }
+host_metrics_isolated() {
+  # Métricas do servidor (E09-25, T-121): o binário real, na própria VM, com o isolamento da unit do
+  # install.sh (lido de lá, para nunca divergir) e um usuário sem privilégio. "advisor-agent host" só
+  # mostra a leitura: não usa config, credencial nem rede. Não toca no agente instalado na VM.
+  [[ -d /run/systemd/system ]] || { echo "systemd não está ativo nesta máquina"; return 1; }
+  local as=() dir rc=0
+  if [[ $EUID -ne 0 ]]; then
+    sudo -n true 2>/dev/null || { echo "esta etapa precisa de root ou de sudo sem senha (systemd-run)"; return 1; }
+    as=(sudo -n)
+  fi
+  # /opt/*/bin, como na instalação: /tmp e /root ficam escondidos do serviço.
+  dir="$("${as[@]}" mktemp -d /opt/advisor-vmtest.XXXXXX)" || return 1
+  host_metrics_check "$dir" || rc=1
+  "${as[@]}" rm -rf -- "$dir"
+  return $rc
+}
+host_metrics_check() { # host_metrics_check <pasta em /opt>; usa "as" de quem chama
+  local dir="$1" out="$1/bin/advisor-agent" line props=() run
+  "${as[@]}" chmod 0755 "$dir" && "${as[@]}" mkdir "$dir/bin" || return 1
+  git archive --format=tar HEAD agent | docker run --rm -i "${GO_CACHE[@]}" -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly \
+    -e GOTOOLCHAIN=local "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x && cd agent
+    go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent >&2 && cat /tmp/advisor-agent' |
+    "${as[@]}" tee "$out" >/dev/null
+  [[ "${PIPESTATUS[*]}" == "0 0 0" && -s "$out" ]] || { echo "build do agente falhou"; return 1; }
+  "${as[@]}" chmod 0755 "$dir/bin" "$out" || return 1
+  if command -v restorecon >/dev/null; then "${as[@]}" restorecon -R "$dir" || return 1; fi
+
+  while IFS= read -r line; do
+    case "$line" in
+      '' | '#'* | Type=* | User=* | Group=* | ExecStart=* | Restart* | TimeoutStopSec=* | KillSignal=* | ReadWritePaths=*) ;;
+      *) props+=(-p "$line") ;;
+    esac
+  done < <(awk '/^\[Service\]/{f=1;next} /^\[Install\]/{f=0} f' agent/installer/install.sh)
+  local want
+  for want in ProtectSystem=strict ProtectHome=yes ProtectProc=invisible PrivateDevices=yes PrivateTmp=yes CapabilityBoundingSet= NoNewPrivileges=yes; do
+    [[ " ${props[*]} " == *" $want "* ]] || { echo "isolamento sem $want: a unit do install.sh mudou?"; return 1; }
+  done
+  # -p ReadWritePaths: a unit monta a pasta de dados por cima da raiz; aqui, a pasta do teste.
+  run=("${as[@]}" systemd-run --quiet --wait --pipe --collect -p User=nobody "${props[@]}" -p "ReadWritePaths=$dir")
+  "${run[@]}" /bin/sh -c '[ ! -e /proc/1 ] && ! ls /home >/dev/null 2>&1 && [ ! -w /etc ]' ||
+    { echo "o isolamento da unit não está valendo nesta VM"; return 1; }
+  local got; got="$("${run[@]}" "$out" host)" || { echo "advisor-agent host falhou no isolamento:"; echo "$got"; return 1; }
+  echo "$got"
+
+  local fail=0
+  val() { awk -v k="$1" '$1 == k { print $2; f = 1 } END { exit !f }' <<<"$got"; }
+  near() { # near <nome> <esperado> <tolerância>
+    local v; v="$(val "$1")" || { echo "FALTOU $1"; fail=1; return; }
+    awk -v v="$v" -v e="$2" -v t="$3" 'BEGIN { d = v - e; if (d < 0) d = -d; exit !(d <= t) }' ||
+      { echo "IMPLAUSÍVEL $1: $v, esperado $2 ± $3"; fail=1; }
+  }
+  local total size
+  total="$(awk '$1 == "MemTotal:" { printf "%.0f", $2 * 1024 }' /proc/meminfo)"
+  size="$(df -B1 --output=size / | tail -n 1 | tr -d ' ')"
+  near host_memory_total_bytes "$total" 0
+  near host_memory_available_bytes "$(awk '$1 == "MemAvailable:" { printf "%.0f", $2 * 1024 }' /proc/meminfo)" $((total / 5))
+  near host_swap_total_bytes "$(awk '$1 == "SwapTotal:" { printf "%.0f", $2 * 1024 }' /proc/meminfo)" 0
+  near host_cpu_count "$(grep -c '^cpu[0-9]' /proc/stat)" 0
+  near host_cpu_usage_ratio 0.5 0.5
+  near host_cpu_iowait_ratio 0.5 0.5
+  near host_load1 "$(cut -d' ' -f1 /proc/loadavg)" 5
+  near host_uptime_ms "$(awk '{ printf "%.0f", $1 * 1000 }' /proc/uptime)" 60000
+  near 'host_filesystem_size_bytes{mount="/"}' "$size" 0
+  near 'host_filesystem_available_bytes{mount="/"}' "$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')" $((size / 20))
+  local name type
+  while read -r name type; do
+    case "$type" in
+      disk) [[ "$name" == zram* || "$name" == fd* ]] || val "host_disk_read_bytes_total{device=\"$name\"}" >/dev/null ||
+        { echo "FALTOU o disco $name"; fail=1; } ;;
+      part | lvm | loop | rom | raid*) ! val "host_disk_read_bytes_total{device=\"$name\"}" >/dev/null ||
+        { echo "CONTADO EM DOBRO: $name ($type)"; fail=1; } ;;
+    esac
+  done < <(lsblk -nro KNAME,TYPE | sort -u)
+  for name in /sys/class/net/*; do
+    if [[ -e "$name/device" ]]; then
+      val "host_network_received_bytes_total{interface=\"${name##*/}\"}" >/dev/null || { echo "FALTOU a placa ${name##*/}"; fail=1; }
+    elif val "host_network_received_bytes_total{interface=\"${name##*/}\"}" >/dev/null; then
+      echo "interface virtual contada: ${name##*/}"; fail=1
+    fi
+  done
+  if grep -E 'mount="(/var/lib/docker/|/run/|/proc|/sys|/dev)' <<<"$got"; then echo "montagem virtual ou de contêiner contada"; fail=1; fi
+  [[ $fail -eq 0 ]] || return 1
+  echo "métricas do servidor plausíveis, lidas como nobody no isolamento da unit"
+}
 agent_installer_linux() {
   # install.sh (E09-19) num contêiner Rocky Linux 10, contra a plataforma subida no compose. A árvore
   # de distribuição sai do commit como num release (build-release.sh build → sign-release.sh →
@@ -1625,6 +1710,7 @@ else
   step_once "$UNIT_STEP" unit_tests "" .
 fi
 step_once "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests "" "${IN_AGENT[@]}"
+step "métricas do servidor Linux (E09-25): binário real no isolamento da unit do systemd, valores comparados com a VM" host_metrics_isolated
 step_once "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline "" "${IN_AGENT[@]}" scripts/signing
 step_once "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector "sqlserver_collector_one" "${IN_AGENT[@]}"
 ORA_STEP="coletor Oracle: GRANT por script, db add e coleta real (contêiner oficial Oracle AI Database 26ai Free, CDB com FREEPDB1)"

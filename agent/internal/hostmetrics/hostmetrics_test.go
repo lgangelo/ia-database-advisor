@@ -164,8 +164,8 @@ func TestReadFirstTimeHasNoCPU(t *testing.T) {
 		t.Errorf("sistemas de arquivos: %+v", s.Filesystems)
 	}
 	want := []Omission{
-		{"sistema de arquivos /boot", "sem tamanho informado"},
-		{"sistema de arquivos /mnt/backup", "sem permissão para o usuário do serviço"},
+		{CollectorFilesystem, "/boot", "sem tamanho informado"},
+		{CollectorFilesystem, "/mnt/backup", "sem permissão para o usuário do serviço"},
 	}
 	if !reflect.DeepEqual(s.Omitted, want) {
 		t.Errorf("omissões: %+v", s.Omitted)

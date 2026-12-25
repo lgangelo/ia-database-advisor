@@ -60,7 +60,14 @@ type Forwarder struct {
 
 	// OnDelivered (opcional) recebe cada lote entregue com a resposta da plataforma.
 	OnDelivered func(it buffer.Item, res Result)
+	// Optional são os tipos de um recurso que a plataforma pode desligar. Se ela responder
+	// FeatureLockedCode, só o lote é descartado: não é problema de credencial, e suspender os
+	// envios seguraria também os lotes dos bancos.
+	Optional map[string]bool
 }
+
+// FeatureLockedCode é o código do 403 de recurso desligado para a organização.
+const FeatureLockedCode = "ENTITLEMENT_FEATURE_LOCKED"
 
 // FlushStats resume uma rodada de envio.
 type FlushStats struct {
@@ -118,6 +125,9 @@ func (f *Forwarder) Flush(ctx context.Context) (FlushStats, error) {
 			continue
 		}
 		res := f.Sender.Send(ctx, it, path)
+		if res.Class == Unauthorized && res.Code == FeatureLockedCode && f.Optional[it.Kind] {
+			res.Class = Rejected
+		}
 		switch res.Class {
 		case Delivered:
 			f.Breaker.Success()
@@ -130,7 +140,7 @@ func (f *Forwarder) Flush(ctx context.Context) (FlushStats, error) {
 			}
 		case Rejected:
 			f.Breaker.Success()
-			f.Log.Warn("plataforma recusou o lote; descartado", "kind", it.Kind, "batch_id", it.ID, "status", res.Status)
+			f.Log.Warn("plataforma recusou o lote; descartado", "kind", it.Kind, "batch_id", it.ID, "status", res.Status, "code", res.Code)
 			if err := f.Queue.Reject(bk, it.ID); err != nil {
 				return st, err
 			}

@@ -91,7 +91,15 @@ type AgentConfig struct {
 	Telemetry                TelemetryLimits  `json:"telemetry"`
 	// BlockingSessions: enviar quem causa o bloqueio (T-123). nil = desligado.
 	BlockingSessions *BlockingSessionsConfig `json:"blockingSessions,omitempty"`
-	Instances        []InstanceConfig        `json:"instances"`
+	// HostMetrics: coleta de métricas do servidor (T-121). nil = desligada.
+	HostMetrics *HostMetricsConfig `json:"hostMetrics,omitempty"`
+	Instances   []InstanceConfig   `json:"instances"`
+}
+
+// HostMetricsConfig liga a coleta de métricas do servidor (E09-25).
+type HostMetricsConfig struct {
+	Enabled         bool `json:"enabled"`
+	IntervalSeconds int  `json:"intervalSeconds"`
 }
 
 // CollectionLimits são os intervalos de coleta permitidos.

@@ -208,7 +208,7 @@ Respostas relevantes: `202` aceito — inclusive lote já gravado (`duplicate: t
 
 O agente não envia `agentId` no corpo: a identidade vem do cabeçalho assinado.
 
-**Métricas do servidor (E09-25, T-121).** O lote aceita uma lista opcional `host`, com itens `{ collector, collectedAt, metrics }` **sem** `instanceRef` (campo a mais recusa o item) e `collector` com prefixo `host.` (`host.cpu`, `host.memory`, `host.filesystem`, `host.disk`, `host.network`, `host.uptime`). `items` pode vir vazio só se `host` tiver pelo menos um item; lotes sem `host` (agentes 0.1.x) continuam válidos. O agente só coleta e só envia `host` quando a config remota traz `hostMetrics: { enabled: true, intervalSeconds }`; campo ausente = desligado. Fixtures do formato novo em `packages/contracts/fixtures/agent/next/` até o agente Go ler o campo.
+**Métricas do servidor (E09-25, T-121).** O lote aceita uma lista opcional `host`, com itens `{ collector, collectedAt, metrics }` **sem** `instanceRef` (campo a mais recusa o item) e `collector` com prefixo `host.` (`host.cpu`, `host.memory`, `host.filesystem`, `host.disk`, `host.network`, `host.uptime`). `items` pode vir vazio só se `host` tiver pelo menos um item; lotes sem `host` (agentes 0.1.x) continuam válidos. O agente só coleta e só envia `host` quando a config remota traz `hostMetrics: { enabled: true, intervalSeconds }`; campo ausente = desligado. O estado dos coletores `host.*` vai no heartbeat com `instanceRef: null`; `lastError.code`: `HOST_PARTIAL` (state `ok`, parte não lida), `HOST_READ_FAILED` (`error`) ou `HOST_NOTHING_TO_READ` (`disabled`).
 
 ```json
 "host": [
