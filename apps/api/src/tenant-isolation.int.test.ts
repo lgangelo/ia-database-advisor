@@ -169,6 +169,8 @@ describe('isolamento entre organizações', () => {
       `/api/v1/orgs/${orgId}/latest-data/history?targetId=0193f6c2-0000-7000-8000-000000000001&metric=db_up`,
     ],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/blocking`],
+    // E09-25 (T-121) — métricas do servidor do agente.
+    ['get', `/api/v1/orgs/${orgId}/agents/0193f6c2-0000-7000-8000-000000000001/host-dashboard`],
     // Gestão de bancos: editar e remover.
     [
       'patch',
@@ -463,6 +465,55 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       .set(headers(ownerA))
       .expect(200);
     expect(JSON.stringify(audit.body)).toContain('finding.status_changed');
+  });
+});
+
+describe('métricas do servidor (E09-25, T-121)', () => {
+  async function seedAgent(orgId: string, userId: string): Promise<string> {
+    const agentId = newId();
+    await withTenant(appPool, { orgId, userId }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
+         VALUES ($1, $2, $3, 'linux', $4, now())`,
+        [agentId, orgId, `Servidor host ${agentId}`, userId],
+      );
+    });
+    return agentId;
+  }
+  const hostSample = (org: string, agent: string, name: string, value: number) => ({
+    metric: { __name__: name, organization_id: org, agent_id: agent, collector: 'host.cpu' },
+    timestamps: [Date.now() - 60_000],
+    values: [value],
+  });
+
+  it('cada organização vê só os servidores dos próprios agentes', async () => {
+    const agA = await seedAgent(orgA, ownerA.userId);
+    const agB = await seedAgent(orgB, ownerB.userId);
+    metricsReader.lines.push(
+      hostSample(orgA, agA, 'host_cpu_usage_ratio', 0.25),
+      hostSample(orgB, agB, 'host_cpu_usage_ratio', 0.99),
+    );
+    for (const s of [ownerA, adminA, memberA, viewerA]) {
+      const d = await http()
+        .get(`/api/v1/orgs/${orgA}/agents/${agA}/host-dashboard?range=1h`)
+        .set(headers(s))
+        .expect(200);
+      expect(d.body.agent.id).toBe(agA);
+      expect(d.body.status).toBe('ok');
+      expect(d.body.stats.cpuUsage.current).toBe(0.25);
+    }
+    // Agente de B pelo caminho da organização A: 404, e nenhuma leitura com o escopo de B.
+    await http()
+      .get(`/api/v1/orgs/${orgA}/agents/${agB}/host-dashboard`)
+      .set(headers(ownerA))
+      .expect(404);
+    expect(
+      metricsReader.selectors.some((x) => x.includes(`agent_id="${agB}"`) && x.includes(orgA)),
+    ).toBe(false);
+    await http()
+      .get(`/api/v1/orgs/${orgA}/agents/${agA}/host-dashboard?range=30d`)
+      .set(headers(ownerA))
+      .expect(400);
   });
 });
 

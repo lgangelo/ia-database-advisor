@@ -22,6 +22,11 @@ export function seriesScopeKey(orgId: string, instanceId: string, day: string): 
   return `adv:${orgId}:series:${instanceId}:${day}`;
 }
 
+/** Séries de métricas do servidor (host_*, T-121), contadas por agente e por dia. */
+export function hostSeriesScopeKey(orgId: string, agentId: string, day: string): string {
+  return `adv:${orgId}:host-series:${agentId}:${day}`;
+}
+
 export class MemorySeriesLimiter implements SeriesLimiter {
   private readonly sets = new Map<string, Set<string>>();
 

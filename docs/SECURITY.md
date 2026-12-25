@@ -201,6 +201,15 @@ mudar organização, papel, e-mail, hash ou validade do convite é recusado por 
 - **Limites** (política piloto, T-33): corpo ≤ 1 MiB (≤ 8 MiB descomprimido), lotes por minuto por agente,
   amostras por lote e séries por banco; limite por IP nas rotas do agente.
 - A rota `/agent/` é servida pelo Traefik na mesma origem do app; não há cookie nem CSRF nesse namespace.
+- **Métricas do servidor (E09-25, T-121)**: com o recurso `host_metrics.collect` liberado, a config
+  remota liga a coleta e o agente passa a mandar números da máquina (CPU, memória, swap, carga, espaço,
+  E/S de disco, tráfego de rede, tempo ligado). Dados novos guardados: **nomes de pontos de montagem**
+  (`mount`, ex. `/var/lib/pgsql`), **nomes de disco** (`device`, ex. `sda`) e **nomes de interface**
+  (`interface`, ex. `eth0`). Nenhum conteúdo de arquivo, processo, usuário ou endereço IP. Esses nomes
+  podem revelar a organização interna do servidor: são do cliente, vivem só nas séries da organização
+  (`organization_id` e `agent_id` injetados, sem `instance_id`) e só são lidos pela rota da página do
+  servidor, depois de conferir o agente sob RLS. Teto de 20 séries por métrica num lote e
+  `telemetry.max_host_series_per_agent` (1 000 em 24 h) contra cardinalidade abusiva.
 
 ## 11. Segunda revisão de segurança (2026-12-24)
 

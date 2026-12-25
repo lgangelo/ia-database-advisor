@@ -4,8 +4,11 @@ import {
   createAgentRequestSchema,
   type CreateInstanceRequest,
   createInstanceRequestSchema,
+  type HostDashboardQuery,
+  hostDashboardQuerySchema,
 } from '@advisor/contracts';
 import type { InstancesService } from '@advisor/instances';
+import type { HostDashboardService } from '@advisor/telemetry';
 import {
   Body,
   Controller,
@@ -14,6 +17,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -24,7 +28,7 @@ import { type AuthContext, CurrentAuth } from '../auth/guards';
 import { RateLimit } from '../http/rate-limit';
 import { ZodPipe } from '../http/zod.pipe';
 import { Can, CurrentTenant, type TenantContextHttp, TenantGuard } from '../orgs/tenant.guard';
-import { AGENTS_SERVICE, INSTANCES_SERVICE } from '../tokens';
+import { AGENTS_SERVICE, HOST_DASHBOARD_SERVICE, INSTANCES_SERVICE } from '../tokens';
 
 const actorOf = (auth: AuthContext, t: TenantContextHttp) => ({
   orgId: t.orgId,
@@ -41,6 +45,7 @@ export class AgentsController {
   constructor(
     @Inject(AGENTS_SERVICE) private readonly agents: AgentsService,
     @Inject(INSTANCES_SERVICE) private readonly instances: InstancesService,
+    @Inject(HOST_DASHBOARD_SERVICE) private readonly hostDashboard: HostDashboardService,
   ) {}
 
   @Get()
@@ -66,6 +71,21 @@ export class AgentsController {
   @Can('org.read')
   get(@CurrentTenant() t: TenantContextHttp, @Param('agentId') agentId: string) {
     return this.agents.get(t.orgId, agentId);
+  }
+
+  /**
+   * Métricas do servidor do agente (E09-25, T-121). Agente de outra organização → 404 antes de
+   * qualquer leitura no VictoriaMetrics; recurso desligado → `status: feature_disabled`, sem leitura.
+   */
+  @Get(':agentId/host-dashboard')
+  @Can('org.read')
+  @RateLimit({ name: 'dashboard', limit: 60, windowSec: 60 })
+  hostDashboardOf(
+    @CurrentTenant() t: TenantContextHttp,
+    @Param('agentId') agentId: string,
+    @Query(new ZodPipe(hostDashboardQuerySchema)) query: HostDashboardQuery,
+  ) {
+    return this.hostDashboard.get(t.orgId, agentId, query.range);
   }
 
   /** Comando de instalação com token de uso único; revoga o anterior. O token só aparece aqui. */

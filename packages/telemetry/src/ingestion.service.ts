@@ -15,7 +15,12 @@ import type { EntitlementService } from '@advisor/entitlements';
 import { listInstancesOfAgent } from '@advisor/instances';
 import type pg from 'pg';
 import { storeBlockingSnapshots } from './blocking.service';
-import { type CounterStore, type SeriesLimiter, seriesScopeKey } from './limits';
+import {
+  type CounterStore,
+  type SeriesLimiter,
+  hostSeriesScopeKey,
+  seriesScopeKey,
+} from './limits';
 import type { MetricsWriter, VmSeries } from './victoriametrics';
 
 /** Agente já autenticado pela assinatura: organização e agente vêm do servidor, nunca do corpo. */
@@ -70,6 +75,16 @@ export function validateBatchAgainstCatalog(
       errors.push({ path: `items.${i}.metrics`, message: `${issue.code}: ${issue.message}` });
     }
   });
+  (batch.host ?? []).forEach((item, i) => {
+    item.metrics.forEach((sample, j) => {
+      for (const issue of validateMetricSample(sample, 'host')) {
+        errors.push({ path: `host.${i}.metrics.${j}`, message: `${issue.code}: ${issue.message}` });
+      }
+    });
+    for (const issue of validateMetricCardinality(item.metrics)) {
+      errors.push({ path: `host.${i}.metrics`, message: `${issue.code}: ${issue.message}` });
+    }
+  });
   return errors;
 }
 
@@ -104,15 +119,11 @@ export class IngestionService {
       );
     }
     const batch = parsed.data;
-    // Métricas do servidor (T-121): contrato pronto, gravação na próxima entrega. Até lá o servidor
-    // nunca liga `hostMetrics` na config; se vierem assim mesmo, recusa em vez de descartar calado.
-    if (batch.host?.length) {
-      throw invalid(ErrorCodes.TELEMETRY_INVALID, 'Métricas do servidor ainda não são aceitas.', [
-        { path: 'host', message: 'a plataforma ainda não grava a lista host (T-121)' },
-      ]);
-    }
     const { entitlements } = this.deps;
     await entitlements.assertFeature(agent.orgId, 'telemetry.ingest');
+    // Métricas do servidor (T-121): só com o recurso liberado (a config só liga a coleta assim).
+    const hostItems = batch.host ?? [];
+    if (hostItems.length) await entitlements.assertFeature(agent.orgId, 'host_metrics.collect');
 
     const perMinute = await entitlements.limit(agent.orgId, 'telemetry.max_batches_per_minute');
     if (perMinute !== null) {
@@ -151,6 +162,7 @@ export class IngestionService {
     batch.items.forEach(checkTime('items'));
     const blocking = batch.blocking ?? [];
     blocking.forEach(checkTime('blocking'));
+    hostItems.forEach(checkTime('host'));
     if (timeErrors.length) {
       throw invalid(
         ErrorCodes.TELEMETRY_INVALID,
@@ -263,6 +275,7 @@ export class IngestionService {
 
     const series: VmSeries[] = [];
     let dropped = removedSamples;
+    let hostDropped = 0;
     // Coleta válida (E08-01): db_up = 1 gravado. Menor e maior instante por banco neste lote.
     const valid = new Map<string, { first: number; last: number }>();
     for (const item of liveItems) {
@@ -299,9 +312,56 @@ export class IngestionService {
         }
       }
     }
-    if (dropped > removedSamples) {
+    // Métricas do servidor (T-121): cardinalidade por agente (24 h); séries só com organização,
+    // agente e coletor, sem instance_id (são do servidor, não de um banco).
+    if (hostItems.length) {
+      const maxHost = await entitlements.limit(agent.orgId, 'telemetry.max_host_series_per_agent');
+      const keys = [
+        ...new Set(hostItems.flatMap((i) => i.metrics.map((m) => seriesKey(m.name, m.labels)))),
+      ];
+      const allowedHost =
+        maxHost === null
+          ? null
+          : await this.deps.series.admit(
+              hostSeriesScopeKey(agent.orgId, agent.agentId, day),
+              keys,
+              maxHost,
+            );
+      for (const item of hostItems) {
+        const ts = Date.parse(item.collectedAt);
+        for (const m of item.metrics) {
+          if (allowedHost && !allowedHost.has(seriesKey(m.name, m.labels))) {
+            dropped += 1;
+            hostDropped += 1;
+            continue;
+          }
+          series.push({
+            metric: {
+              ...m.labels,
+              __name__: m.name,
+              organization_id: agent.orgId,
+              agent_id: agent.agentId,
+              collector: item.collector,
+            },
+            values: [m.value],
+            timestamps: [ts],
+          });
+        }
+      }
+    }
+    if (hostDropped) {
       this.deps.logger.warn(
-        { orgId: agent.orgId, agentId: agent.agentId, dropped: dropped - removedSamples },
+        { orgId: agent.orgId, agentId: agent.agentId, dropped: hostDropped },
+        'amostras do servidor descartadas por limite de séries por agente',
+      );
+    }
+    if (dropped - hostDropped > removedSamples) {
+      this.deps.logger.warn(
+        {
+          orgId: agent.orgId,
+          agentId: agent.agentId,
+          dropped: dropped - removedSamples - hostDropped,
+        },
         'amostras descartadas por limite de séries por banco',
       );
     }

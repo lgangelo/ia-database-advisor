@@ -205,7 +205,12 @@ export function Servers() {
                 {agents.map((a) => (
                   <tr key={a.id}>
                     <td>
-                      <strong>{a.name}</strong>
+                      {/* Página do servidor (E09-25, T-121): CPU, memória, disco e rede. */}
+                      <strong>
+                        <a href={`${base}/servidores/agentes/${encodeURIComponent(a.id)}`}>
+                          {a.name}
+                        </a>
+                      </strong>
                       <br />
                       <span className="muted">{AGENT_OS_LABELS[a.os]}</span>
                     </td>

@@ -665,6 +665,10 @@ export class AgentsService {
       },
       // T-123: esta versão da plataforma guarda e mostra quem causa o bloqueio.
       blockingSessions: { enabled: true },
+      // Métricas do servidor (T-121): só com o recurso liberado; ausente = o agente não coleta.
+      ...(policy.features['host_metrics.collect']
+        ? { hostMetrics: { enabled: true, intervalSeconds: clamp(HOST_METRICS_INTERVAL_SEC) } }
+        : {}),
       instances: instances.map((i) => ({
         instanceRef: i.id,
         name: i.name,
@@ -681,6 +685,9 @@ export class AgentsService {
     return { ...body, configVersion };
   }
 }
+
+/** Intervalo da coleta de métricas do servidor (T-121), antes do limite da política. */
+export const HOST_METRICS_INTERVAL_SEC = 60;
 
 /** Intervalo de coleta quando o banco não define um (antes do limite da política). */
 export const DEFAULT_COLLECTION_INTERVAL_SEC = 60;

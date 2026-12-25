@@ -119,6 +119,10 @@ export function InstanceDashboardView() {
             {ENGINE_LABELS[instance.engine]} · {ENVIRONMENT_LABELS[instance.environment]} ·{' '}
             <a href={`${base}/servidores/bancos/${encodeURIComponent(instance.id)}/laudo`}>
               Laudo técnico
+            </a>{' '}
+            ·{' '}
+            <a href={`${base}/servidores/agentes/${encodeURIComponent(instance.agentId)}`}>
+              Servidor
             </a>
           </p>
           <h1>{instance.name}</h1>

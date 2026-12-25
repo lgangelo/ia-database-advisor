@@ -5,3 +5,4 @@ export * from './victoriametrics';
 export * from './query.service';
 export * from './dashboard';
 export * from './latest-data';
+export * from './host-dashboard';

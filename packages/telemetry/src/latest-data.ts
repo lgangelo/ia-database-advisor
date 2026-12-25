@@ -243,7 +243,11 @@ export class LatestDataService {
     const now = this.deps.clock.now().getTime();
     const b = makeBuckets(now, DASHBOARD_RANGES[q.range]);
     // Um passo antes do início: o primeiro ponto do contador precisa da amostra anterior.
-    const raw = await this.read(orgId, instance.id, [q.metric], b.startMs - b.stepMs, b.endMs);
+    // Métrica do servidor (T-121) não existe no escopo do banco: histórico vazio, sem ler.
+    const raw =
+      getMetricDefinition(q.metric)?.scope === 'instance'
+        ? await this.read(orgId, instance.id, [q.metric], b.startMs - b.stepMs, b.endMs)
+        : [];
     return buildHistory(q, raw, b);
   }
 }
@@ -342,6 +346,8 @@ export function buildLatestData(input: BuildLatestDataInput): LatestDataResponse
   // Métricas do catálogo sem nenhuma série na janela: aparecem, com o motivo quando se sabe.
   for (const def of METRIC_CATALOG) {
     const metric = def.name as MetricName;
+    // Métricas do servidor (host_*, T-121) têm página própria: não são "faltando" num banco.
+    if (def.scope !== 'instance') continue;
     if (metric === 'db_collector_up' || seenMetrics.has(metric)) continue;
     const collector = def.engines.includes(engine) ? metricSource(engine, metric) : null;
     rows.push({

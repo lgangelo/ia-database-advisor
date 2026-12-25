@@ -1,4 +1,4 @@
-import { ErrorCodes, isMetricName, type MetricName } from '@advisor/contracts';
+import { ErrorCodes, getMetricDefinition, isMetricName, type MetricName } from '@advisor/contracts';
 import { AppError, isUuid } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type pg from 'pg';
@@ -89,6 +89,12 @@ export interface MetricsScope {
   readonly instanceId: string;
 }
 
+/** Escopo das métricas do servidor (T-121): a máquina de um agente, sem banco. */
+export interface HostMetricsScope {
+  readonly orgId: string;
+  readonly agentId: string;
+}
+
 export interface RawSeriesQuery {
   readonly metrics: readonly MetricName[];
   readonly startMs: number;
@@ -116,18 +122,80 @@ export class MetricsQueryService {
     return `{__name__=~"${metrics.join('|')}",organization_id="${scope.orgId}",instance_id="${scope.instanceId}"}`;
   }
 
-  async rawSeries(scope: MetricsScope, query: RawSeriesQuery): Promise<RawSeries[]> {
-    if (!isUuid(scope.orgId) || !isUuid(scope.instanceId)) {
-      throw new AppError('internal', 'METRICS_SCOPE_INVALID', 'Escopo de métricas inválido.');
-    }
+  /** Seletor das métricas do servidor: organização e agente sempre presentes. */
+  static hostSelector(scope: HostMetricsScope, metrics: readonly MetricName[]): string {
+    return `{__name__=~"${metrics.join('|')}",organization_id="${scope.orgId}",agent_id="${scope.agentId}"}`;
+  }
+
+  private checkQuery(query: RawSeriesQuery, scope: 'instance' | 'host'): MetricName[] {
     const metrics = [...new Set(query.metrics)];
-    if (!metrics.length || !metrics.every((m) => isMetricName(m))) {
+    if (
+      !metrics.length ||
+      !metrics.every((m) => isMetricName(m) && getMetricDefinition(m)?.scope === scope)
+    ) {
       throw new AppError('internal', 'METRICS_QUERY_INVALID', 'Métrica fora do catálogo.');
     }
     const range = query.endMs - query.startMs;
     if (!Number.isFinite(range) || range < 0 || range > this.maxRangeMs) {
       throw new AppError('internal', 'METRICS_QUERY_INVALID', 'Janela de consulta inválida.');
     }
+    return metrics;
+  }
+
+  private toRaw(
+    lines: readonly VmExportLine[],
+    metrics: readonly MetricName[],
+    query: RawSeriesQuery,
+    inScope: (metric: Record<string, string>) => boolean,
+  ): RawSeries[] {
+    const out: RawSeries[] = [];
+    for (const line of lines) {
+      const name = line.metric.__name__ ?? '';
+      // Defesa extra: descarta qualquer série que não seja exatamente do escopo pedido.
+      if (!inScope(line.metric) || !isMetricName(name) || !metrics.includes(name)) continue;
+      const labels: Record<string, string> = {};
+      for (const [k, v] of Object.entries(line.metric)) if (!HIDDEN_LABELS.has(k)) labels[k] = v;
+      const samples = line.timestamps
+        .map((t, i) => ({ t, v: line.values[i]! }))
+        .filter((s) => Number.isFinite(s.v) && s.t >= query.startMs && s.t <= query.endMs);
+      out.push({ metric: name, labels, samples });
+    }
+    return out;
+  }
+
+  /**
+   * Métricas do servidor de um agente (T-121). O agente precisa ser da organização (RLS; revogado
+   * vale, para ver o histórico): sem isso, nenhuma consulta ao VictoriaMetrics.
+   */
+  async hostRawSeries(scope: HostMetricsScope, query: RawSeriesQuery): Promise<RawSeries[]> {
+    if (!isUuid(scope.orgId) || !isUuid(scope.agentId)) {
+      throw new AppError('internal', 'METRICS_SCOPE_INVALID', 'Escopo de métricas inválido.');
+    }
+    const metrics = this.checkQuery(query, 'host');
+    const found = await withTenant(this.deps.pool, { orgId: scope.orgId }, async ({ client }) => {
+      const { rows } = await client.query('SELECT id FROM agents WHERE id = $1', [scope.agentId]);
+      return rows.length > 0;
+    });
+    if (!found) throw new AppError('not_found', ErrorCodes.NOT_FOUND, 'Agente não encontrado.');
+    const lines = await this.deps.reader.exportRaw(
+      MetricsQueryService.hostSelector(scope, metrics),
+      query.startMs,
+      query.endMs,
+    );
+    return this.toRaw(
+      lines,
+      metrics,
+      query,
+      (m) =>
+        m.organization_id === scope.orgId && m.agent_id === scope.agentId && !('instance_id' in m),
+    );
+  }
+
+  async rawSeries(scope: MetricsScope, query: RawSeriesQuery): Promise<RawSeries[]> {
+    if (!isUuid(scope.orgId) || !isUuid(scope.instanceId)) {
+      throw new AppError('internal', 'METRICS_SCOPE_INVALID', 'Escopo de métricas inválido.');
+    }
+    const metrics = this.checkQuery(query, 'instance');
 
     // O banco precisa ser da organização (RLS): sem isso, nenhuma consulta ao VictoriaMetrics.
     const found = await withTenant(this.deps.pool, { orgId: scope.orgId }, async ({ client }) => {
@@ -146,25 +214,11 @@ export class MetricsQueryService {
       query.startMs,
       query.endMs,
     );
-    const out: RawSeries[] = [];
-    for (const line of lines) {
-      const name = line.metric.__name__ ?? '';
-      // Defesa extra: descarta qualquer série que não seja exatamente do escopo pedido.
-      if (
-        line.metric.organization_id !== scope.orgId ||
-        line.metric.instance_id !== scope.instanceId ||
-        !isMetricName(name) ||
-        !metrics.includes(name)
-      ) {
-        continue;
-      }
-      const labels: Record<string, string> = {};
-      for (const [k, v] of Object.entries(line.metric)) if (!HIDDEN_LABELS.has(k)) labels[k] = v;
-      const samples = line.timestamps
-        .map((t, i) => ({ t, v: line.values[i]! }))
-        .filter((s) => Number.isFinite(s.v) && s.t >= query.startMs && s.t <= query.endMs);
-      out.push({ metric: name, labels, samples });
-    }
-    return out;
+    return this.toRaw(
+      lines,
+      metrics,
+      query,
+      (m) => m.organization_id === scope.orgId && m.instance_id === scope.instanceId,
+    );
   }
 }

@@ -20,6 +20,7 @@ import {
   GlobalDashboardService,
   InstanceDashboardService,
   LatestDataService,
+  HostDashboardService,
   MemoryCounterStore,
   MemorySeriesLimiter,
   MetricsQueryService,
@@ -80,6 +81,7 @@ import {
   GLOBAL_DASHBOARD_SERVICE,
   ONBOARDING_SERVICE,
   REPORT_SERVICE,
+  HOST_DASHBOARD_SERVICE,
   PANELS_SERVICE,
   LATEST_DATA_SERVICE,
   FINDINGS_SERVICE,
@@ -189,6 +191,13 @@ function agentGatewayServices(deps: AppDeps) {
     maxRangeMs: DASHBOARD_QUERY_MAX_RANGE_MS,
   });
   const dashboard = new InstanceDashboardService({ instances, metrics, clock: deps.clock });
+  // Página do servidor (E09-25, T-121): agente conferido sob RLS, recurso pelo Entitlements.
+  const hostDashboard = new HostDashboardService({
+    agents,
+    metrics,
+    isEnabled: (orgId) => entitlements.isEnabled(orgId, 'host_metrics.collect'),
+    clock: deps.clock,
+  });
   const findings = new FindingsService({ pool: deps.pool });
   // Painel global (E10-04): os mesmos números do painel do banco, banco a banco, mais os achados.
   const globalDashboard = new GlobalDashboardService({
@@ -222,6 +231,7 @@ function agentGatewayServices(deps: AppDeps) {
     onboarding,
     reports,
     latestData,
+    hostDashboard,
   };
 }
 
@@ -300,6 +310,7 @@ export class AppModule {
         { provide: GLOBAL_DASHBOARD_SERVICE, useValue: gateway.globalDashboard },
         { provide: ONBOARDING_SERVICE, useValue: gateway.onboarding },
         { provide: REPORT_SERVICE, useValue: gateway.reports },
+        { provide: HOST_DASHBOARD_SERVICE, useValue: gateway.hostDashboard },
         { provide: PANELS_SERVICE, useValue: gateway.panels },
         { provide: LATEST_DATA_SERVICE, useValue: gateway.latestData },
         TenantGuard,

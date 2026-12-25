@@ -334,6 +334,107 @@ describe('ingestão de telemetria (E09-06)', () => {
   });
 });
 
+const hostItem = (over: Record<string, unknown> = {}) => ({
+  collector: 'host.filesystem',
+  collectedAt: '2026-12-20T14:00:00Z',
+  metrics: [
+    { name: 'host_load1', type: 'gauge', value: 1.5, unit: 'count', labels: {} },
+    {
+      name: 'host_filesystem_available_bytes',
+      type: 'gauge',
+      value: 5e10,
+      unit: 'bytes',
+      labels: { mount: '/' },
+    },
+  ],
+  ...over,
+});
+
+describe('ingestão das métricas do servidor (E09-25, T-121)', () => {
+  it('lote só com host: séries com organização e agente, sem instance_id, engine ou ambiente', async () => {
+    const { service, writer, receipts } = setup();
+    const res = await service.ingest(agent, batch({ items: [], host: [hostItem()] }));
+    expect(res).toMatchObject({ duplicate: false, samples: 2, droppedSamples: 0 });
+    expect(writer.written.map((w) => w.metric)).toEqual([
+      {
+        __name__: 'host_load1',
+        organization_id: ORG,
+        agent_id: AGENT,
+        collector: 'host.filesystem',
+      },
+      {
+        mount: '/',
+        __name__: 'host_filesystem_available_bytes',
+        organization_id: ORG,
+        agent_id: AGENT,
+        collector: 'host.filesystem',
+      },
+    ]);
+    expect([...receipts.values()]).toEqual(['stored']);
+    // Idempotência igual à dos bancos.
+    const again = await service.ingest(agent, batch({ items: [], host: [hostItem()] }));
+    expect(again).toMatchObject({ duplicate: true, samples: 0 });
+    expect(writer.written).toHaveLength(2);
+  });
+
+  it('lote com banco e servidor grava os dois; o banco continua com instance_id', async () => {
+    const { service, writer } = setup();
+    await service.ingest(agent, batch({ host: [hostItem()] }));
+    const db = writer.written.filter((w) => w.metric.__name__!.startsWith('db_'));
+    const host = writer.written.filter((w) => w.metric.__name__!.startsWith('host_'));
+    expect(db).toHaveLength(2);
+    expect(db.every((w) => w.metric.instance_id === INSTANCE)).toBe(true);
+    expect(host).toHaveLength(2);
+    expect(host.every((w) => !('instance_id' in w.metric))).toBe(true);
+  });
+
+  it('escopo trocado: host_* em items ou db_* em host → 422, nada gravado', async () => {
+    const { service, writer } = setup();
+    const wrongHost = hostItem({
+      metrics: [{ name: 'db_up', type: 'gauge', value: 1, unit: 'bool', labels: {} }],
+    });
+    await expect(
+      service.ingest(agent, batch({ items: [], host: [wrongHost] })),
+    ).rejects.toMatchObject({
+      code: 'TELEMETRY_INVALID',
+    });
+    const item = batch().items[0]!;
+    const wrongItem = {
+      ...item,
+      metrics: [{ name: 'host_load1', type: 'gauge', value: 1, unit: 'count', labels: {} }],
+    };
+    const err = await service.ingest(agent, batch({ items: [wrongItem] })).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'TELEMETRY_INVALID' });
+    expect(JSON.stringify(err)).toContain('scope_mismatch');
+    expect(writer.written).toHaveLength(0);
+  });
+
+  it('recurso host_metrics.collect desligado → recusa lote com host; lote só de banco segue', async () => {
+    const off = setup('{"features":{"host_metrics.collect":false}}');
+    await expect(off.service.ingest(agent, batch({ host: [hostItem()] }))).rejects.toMatchObject({
+      code: 'ENTITLEMENT_FEATURE_LOCKED',
+    });
+    await expect(off.service.ingest(agent, batch())).resolves.toMatchObject({ samples: 2 });
+  });
+
+  it('janela de tempo vale para host', async () => {
+    const { service } = setup();
+    await expect(
+      service.ingest(
+        agent,
+        batch({ items: [], host: [hostItem({ collectedAt: '2026-12-10T14:00:00Z' })] }),
+      ),
+    ).rejects.toMatchObject({ code: 'TELEMETRY_INVALID' });
+  });
+
+  it('cardinalidade por agente: séries novas acima do limite são descartadas e contadas', async () => {
+    const { service, writer } = setup('{"limits":{"telemetry.max_host_series_per_agent":1}}');
+    const res = await service.ingest(agent, batch({ items: [], host: [hostItem()] }));
+    expect(res).toMatchObject({ samples: 1, droppedSamples: 1 });
+    expect(writer.written).toHaveLength(1);
+  });
+});
+
 describe('VictoriaMetricsWriter', () => {
   it('envia JSON lines para /api/v1/import e falha sem expor a URL', async () => {
     const calls: { url: string; body: string }[] = [];

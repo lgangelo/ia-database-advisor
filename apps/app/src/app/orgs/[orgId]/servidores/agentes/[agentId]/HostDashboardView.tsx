@@ -1,0 +1,228 @@
+'use client';
+
+import type { HostDashboard } from '@advisor/contracts';
+import { useParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useWorkspace } from '@/components/AppShell';
+import { FilterBar } from '@/components/dashboards/FilterBar';
+import { Notice } from '@/components/ui';
+import { EChart } from '@/components/widgets/EChart';
+import { StatWidget, Widget } from '@/components/widgets/Widgets';
+import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, timeAgo } from '@/lib/agents';
+import { api, ApiError, errorMessage } from '@/lib/api';
+import { formatBytes, formatDurationMs, seriesSummary, timeSeriesOption } from '@/lib/dashboard';
+import { useDashboardFilters } from '@/lib/filters';
+import { filesystemText, formatLoad, hostStatusText, rateSeriesOption, withData } from '@/lib/host';
+
+const POLL_MS = 30_000;
+type Theme = Parameters<typeof timeSeriesOption>[1];
+
+/**
+ * Página do servidor (E09-25, T-121): CPU, memória, sistemas de arquivos, disco e rede da máquina
+ * do agente, com os widgets dos painéis. Tudo vem da API (MetricsQueryService, escopo do agente).
+ * Sem dado, a tela diz o motivo; nenhum número é inventado.
+ */
+export function HostDashboardView() {
+  const ws = useWorkspace();
+  const params = useParams<{ agentId: string }>();
+  const orgId = ws.org?.id ?? '';
+  const base = `/orgs/${encodeURIComponent(orgId)}`;
+  const [filters, setFilters] = useDashboardFilters('1h');
+  const range = filters.range;
+  const [data, setData] = useState<HostDashboard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!orgId) return;
+    try {
+      setData(
+        await api.get<HostDashboard>(
+          `${base}/agents/${encodeURIComponent(params.agentId)}/host-dashboard?range=${range}`,
+        ),
+      );
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 404
+          ? 'Servidor não encontrado nesta organização.'
+          : errorMessage(err),
+      );
+    }
+  }, [base, orgId, params.agentId, range]);
+
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(() => void load(), POLL_MS);
+    return () => window.clearInterval(t);
+  }, [load]);
+
+  const charts = useMemo(() => {
+    if (!data) return null;
+    const s = data.series;
+    const disk = withData(s.diskThroughput);
+    const busy = withData(s.diskBusy);
+    const net = withData(s.network);
+    return {
+      cpu: (t: Theme) => timeSeriesOption(s.cpu, t),
+      memory: (t: Theme) => timeSeriesOption(s.memory, t),
+      disk: disk.length ? (t: Theme) => rateSeriesOption(disk, t) : null,
+      busy: busy.length ? (t: Theme) => timeSeriesOption(busy, t) : null,
+      network: net.length ? (t: Theme) => rateSeriesOption(net, t) : null,
+    };
+  }, [data]);
+
+  if (error && !data) return <Notice kind="error">{error}</Notice>;
+  if (!data || !charts) return <p className="loading">Carregando…</p>;
+  const { agent, stats } = data;
+  const why = hostStatusText(data.status);
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">
+            <a href={`${base}/servidores`}>Servidores e agentes</a> · {AGENT_OS_LABELS[agent.os]} ·{' '}
+            {AGENT_STATUS_LABELS[agent.status]}
+          </p>
+          <h1>{agent.name}</h1>
+          <p className="muted">
+            {agent.hostname ?? 'Máquina ainda não informada pelo agente'}
+            {agent.agentVersion && <> · agente {agent.agentVersion}</>}
+            {data.lastSampleAt && (
+              <>
+                {' '}
+                · última métrica{' '}
+                <time dateTime={data.lastSampleAt}>{timeAgo(data.lastSampleAt)}</time>
+              </>
+            )}
+          </p>
+        </div>
+      </div>
+      <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
+      {error && <Notice kind="error">{error}</Notice>}
+
+      {why ? (
+        <section className="panel" aria-labelledby="sem-dados">
+          <h2 id="sem-dados">{why.title}</h2>
+          <p className="muted">{why.body}</p>
+          <p>
+            <a href={`${base}/servidores`}>Ver servidores e agentes →</a>
+          </p>
+        </section>
+      ) : (
+        <div className="widget-grid">
+          <StatWidget
+            title="Uso de CPU"
+            stat={stats.cpuUsage}
+            detail={stats.cpuCount.current === null ? undefined : `${stats.cpuCount.current} CPUs`}
+          />
+          <StatWidget title="Espera de E/S (iowait)" stat={stats.cpuIowait} />
+          <Widget title="Carga (1 min)" note="Comparar com o número de CPUs.">
+            <p className={`stat-value${stats.load1.current === null ? ' is-empty' : ''}`}>
+              {formatLoad(stats.load1.current)}
+            </p>
+          </Widget>
+          <StatWidget
+            title="Memória em uso"
+            stat={stats.memoryUsage}
+            detail={
+              stats.memoryAvailable.current === null || stats.memoryTotal.current === null
+                ? undefined
+                : `${formatBytes(stats.memoryAvailable.current)} livres de ${formatBytes(stats.memoryTotal.current)}`
+            }
+          />
+          <StatWidget
+            title="Swap em uso"
+            stat={stats.swapUsed}
+            detail={
+              stats.swapTotal.current === null
+                ? undefined
+                : stats.swapTotal.current === 0
+                  ? 'Servidor sem swap'
+                  : `de ${formatBytes(stats.swapTotal.current)}`
+            }
+          />
+          <Widget title="Ligado há">
+            <p className={`stat-value${stats.uptime.current === null ? ' is-empty' : ''}`}>
+              {stats.uptime.current === null ? 'sem dado' : formatDurationMs(stats.uptime.current)}
+            </p>
+          </Widget>
+
+          <Widget title="CPU" wide note={data.series.cpu.map(seriesSummary).join(' ')}>
+            <EChart option={charts.cpu} label="Gráfico de uso de CPU e iowait no intervalo" />
+          </Widget>
+          <Widget title="Memória" wide note={data.series.memory.map(seriesSummary).join(' ')}>
+            <EChart option={charts.memory} label="Gráfico de memória e swap em uso no intervalo" />
+          </Widget>
+
+          <Widget
+            title="Espaço por sistema de arquivos"
+            wide
+            note="Valor mais recente de cada montagem, da mais cheia para a mais vazia."
+          >
+            {data.filesystems.length === 0 ? (
+              <p className="muted empty">Nenhum sistema de arquivos recebido no intervalo.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Montagem</th>
+                      <th scope="col">Em uso</th>
+                      <th scope="col">Livre</th>
+                      <th scope="col">Tamanho</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.filesystems.map((f) => {
+                      const t = filesystemText(f);
+                      return (
+                        <tr key={f.mount}>
+                          <td>
+                            <code>{f.mount}</code>
+                          </td>
+                          <td>{t.used}</td>
+                          <td>{t.free}</td>
+                          <td>{t.size}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Widget>
+
+          <Widget title="Disco: leitura e escrita" wide>
+            {charts.disk ? (
+              <EChart option={charts.disk} label="Gráfico de bytes lidos e escritos por disco" />
+            ) : (
+              <p className="muted empty">Nenhum disco recebido no intervalo.</p>
+            )}
+          </Widget>
+          <Widget
+            title="Disco: tempo ocupado"
+            wide
+            note="Fração do tempo em que cada disco ficou ocupado em cada intervalo."
+          >
+            {charts.busy ? (
+              <EChart option={charts.busy} label="Gráfico do tempo ocupado de cada disco" />
+            ) : (
+              <p className="muted empty">Nenhum disco recebido no intervalo.</p>
+            )}
+          </Widget>
+          <Widget title="Rede" wide>
+            {charts.network ? (
+              <EChart
+                option={charts.network}
+                label="Gráfico de bytes recebidos e enviados por interface"
+              />
+            ) : (
+              <p className="muted empty">Nenhuma interface de rede recebida no intervalo.</p>
+            )}
+          </Widget>
+        </div>
+      )}
+    </>
+  );
+}

@@ -112,11 +112,11 @@ export function statOf(
   };
 }
 
-function points(b: Buckets, values: readonly (number | null)[]): DashboardPoint[] {
+export function points(b: Buckets, values: readonly (number | null)[]): DashboardPoint[] {
   return values.map((v, i) => [b.startMs + i * b.stepMs, v]);
 }
 
-function groupBy(series: readonly RawSeries[], label: string): Map<string, RawSeries[]> {
+export function groupBy(series: readonly RawSeries[], label: string): Map<string, RawSeries[]> {
   const out = new Map<string, RawSeries[]>();
   for (const s of series) {
     const key = s.labels[label] ?? '';
@@ -125,7 +125,7 @@ function groupBy(series: readonly RawSeries[], label: string): Map<string, RawSe
   return out;
 }
 
-function latestValue(series: readonly RawSeries[]): { v: number; t: number } | null {
+export function latestValue(series: readonly RawSeries[]): { v: number; t: number } | null {
   let best: { v: number; t: number } | null = null;
   for (const s of series) for (const p of s.samples) if (!best || p.t > best.t) best = p;
   return best;
@@ -291,7 +291,7 @@ const DASHBOARD_CACHE_MAX = 500;
  */
 export const DASHBOARD_QUERY_MAX_RANGE_MS = DASHBOARD_RANGES['24h'] + 3 * 60 * 60_000;
 
-/** Métricas lidas pelo dashboard: todo o catálogo (a cobertura precisa saber o que chegou). */
+/** Métricas lidas pelo dashboard: todo o catálogo de banco (a cobertura precisa saber o que chegou); as do servidor (T-121) têm página própria. */
 const DASHBOARD_METRICS: readonly MetricName[] = METRIC_CATALOG.filter(
   (m) => m.scope === 'instance',
 ).map((m) => m.name);

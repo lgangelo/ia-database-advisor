@@ -14,6 +14,7 @@ import {
   findingsCountsSchema,
   findingSummarySchema,
   globalDashboardSchema,
+  hostDashboardSchema,
   instanceDashboardSchema,
   invitationSchema,
   listPanelsResponseSchema,
@@ -241,6 +242,11 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Um agente',
     tag: AGENTS,
     response: agentSummarySchema,
+  },
+  'GET /api/v1/orgs/:orgId/agents/:agentId/host-dashboard': {
+    summary: 'Métricas do servidor do agente (CPU, memória, disco, rede)',
+    tag: AGENTS,
+    response: hostDashboardSchema,
   },
   'POST /api/v1/orgs/:orgId/agents/:agentId/enrollments': {
     summary: 'Gerar comando de instalação (token de uso único, revoga o anterior)',

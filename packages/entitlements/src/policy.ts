@@ -5,7 +5,12 @@ import { z } from 'zod';
  * nunca por nome de plano. Nesta fase todas as organizações recebem a mesma política "piloto",
  * lida de configuração. Quando o billing voltar, muda só a fonte (`EntitlementPolicySource`).
  */
-export const FEATURE_KEYS = ['agents.enroll', 'telemetry.ingest'] as const;
+export const FEATURE_KEYS = [
+  'agents.enroll',
+  'telemetry.ingest',
+  /** Métricas do sistema operacional do servidor do agente (E09-25, D-22, T-121). */
+  'host_metrics.collect',
+] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 export const LIMIT_KEYS = [
@@ -19,6 +24,8 @@ export const LIMIT_KEYS = [
   'telemetry.max_samples_per_batch',
   /** Séries distintas por banco nas últimas 24 h (controle de cardinalidade). */
   'telemetry.max_series_per_instance',
+  /** Séries distintas de métricas do servidor (host_*) por agente nas últimas 24 h (T-121). */
+  'telemetry.max_host_series_per_agent',
   /** Lotes de telemetria por agente por minuto. */
   'telemetry.max_batches_per_minute',
   /** Painéis personalizados (não removidos) por organização (E10-10). */
@@ -41,13 +48,21 @@ export interface EntitlementPolicy {
  */
 export const DEFAULT_PILOT_POLICY: EntitlementPolicy = Object.freeze({
   name: 'piloto',
-  features: Object.freeze({ 'agents.enroll': true, 'telemetry.ingest': true }),
+  features: Object.freeze({
+    'agents.enroll': true,
+    'telemetry.ingest': true,
+    // Liberado no piloto (D-22). A venda como adicional depende de decisão comercial (D-01).
+    'host_metrics.collect': true,
+  }),
   limits: Object.freeze({
     'agents.max': null,
     'instances.max': null,
     'collection.min_interval_seconds': 15,
     'telemetry.max_samples_per_batch': 5000,
     'telemetry.max_series_per_instance': 10_000,
+    // 16 métricas, 7 delas com até 20 séries (HOST_SERIES_PER_METRIC): 149 por coleta. Folga para
+    // montagens, discos e interfaces que mudam ao longo do dia.
+    'telemetry.max_host_series_per_agent': 1000,
     'telemetry.max_batches_per_minute': 60,
     // Painéis (E10-10): valores técnicos de segurança (tamanho de JSON e de consulta por tela),
     // não decisão comercial.
