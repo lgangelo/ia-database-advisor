@@ -252,7 +252,7 @@ func (c *Collector) statements(ctx context.Context, caps Capabilities) *payload.
 		c.mu.Lock()
 		c.stmtPrev = nil
 		c.mu.Unlock()
-		c.status.Set(id, StateDisabled, "", "pg_stat_statements não está instalado no banco da conexão (o agente não instala)", time.Time{})
+		c.status.Set(id, StateDisabled, CodeExtensionMissing, "pg_stat_statements não está instalado no banco da conexão (o agente não instala)", time.Time{})
 		return nil
 	}
 	at := c.now()
@@ -288,7 +288,7 @@ func (c *Collector) queryStats(ctx context.Context, caps Capabilities) *payload.
 		c.mu.Lock()
 		c.queryPrev = nil
 		c.mu.Unlock()
-		c.status.Set(id, StateDisabled, "", "pg_stat_statements não está instalado no banco da conexão (o agente não instala)", time.Time{})
+		c.status.Set(id, StateDisabled, CodeExtensionMissing, "pg_stat_statements não está instalado no banco da conexão (o agente não instala)", time.Time{})
 		return nil
 	}
 	at := c.now()

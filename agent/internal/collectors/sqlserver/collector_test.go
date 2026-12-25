@@ -227,6 +227,15 @@ func TestMissingPermissionsSQLServer2025(t *testing.T) {
 	if has(slow, "sqlserver.query_store", "db_collector_up") {
 		t.Error("query_store sem banco acessível não deveria gerar item")
 	}
+	reason := ""
+	for _, s := range c.HeartbeatStatuses() {
+		if s.ID == "sqlserver.query_store" && s.State == sqlserver.StateDisabled && s.LastError != nil {
+			reason = s.LastError.Code
+		}
+	}
+	if reason != sqlserver.CodeQueryStoreOff {
+		t.Errorf("query_store: motivo %q no heartbeat, esperado %s", reason, sqlserver.CodeQueryStoreOff)
+	}
 }
 
 func TestUnsupportedVersionDisablesCollection(t *testing.T) {

@@ -175,6 +175,10 @@ Versões: 2017–2025 (D-17). Detalhes de permissões e do `db add` em
 
 Intervalo de heartbeat vindo da plataforma (enroll, heartbeat ou config remota): só vale entre 15 s e 1 h (`AGENT_LIMITS`); fora disso é ignorado com aviso no log, e o agente segue no intervalo atual (padrão 30 s).
 
+Coletor desligado sempre vai no heartbeat com um código de motivo. Além de `UNSUPPORTED` e
+`PERMISSION_NOT_GRANTED`: `EXTENSION_MISSING` (sem `pg_stat_statements` no banco da conexão) e
+`QUERY_STORE_OFF` (nenhum banco acessível com o Query Store ligado).
+
 Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco (o da config remota, limitado a 15 s–1 h; sem ela, o `-interval` do `db add`, T-95); lento = `max(intervalo, 5 min)`.
 
 ## Quem causa o bloqueio (T-123)

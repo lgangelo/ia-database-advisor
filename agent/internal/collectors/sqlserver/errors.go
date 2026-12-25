@@ -16,6 +16,8 @@ const (
 	CodeConnection       = "CONNECTION_FAILED"
 	CodeQuery            = "QUERY_FAILED"
 	CodeUnsupported      = "UNSUPPORTED"
+	// CodeQueryStoreOff: nenhum banco acessível tem o Query Store ligado.
+	CodeQueryStoreOff = "QUERY_STORE_OFF"
 )
 
 // CollectError é a falha de um script, com o coletor e o banco em que rodava.

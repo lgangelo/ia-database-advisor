@@ -16,6 +16,8 @@ const (
 	CodeConnection       = "CONNECTION_FAILED"
 	CodeQuery            = "QUERY_FAILED"
 	CodeUnsupported      = "UNSUPPORTED"
+	// CodeExtensionMissing: o pg_stat_statements não está instalado no banco da conexão.
+	CodeExtensionMissing = "EXTENSION_MISSING"
 )
 
 // CollectError é a falha de um script, com o coletor em que rodava.

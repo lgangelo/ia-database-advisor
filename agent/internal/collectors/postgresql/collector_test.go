@@ -209,9 +209,16 @@ func TestMissingPgMonitorShowsGrant(t *testing.T) {
 	if has(slow, "postgresql.statements", "db_collector_up", nil) {
 		t.Error("sem pg_stat_statements o coletor fica desligado, sem item")
 	}
-	for _, s := range c.Statuses() {
-		if s.Collector == "postgresql.statements" && s.State != postgresql.StateDisabled {
-			t.Errorf("statements: %+v", s)
+	// O motivo precisa chegar ao heartbeat: sem código, ToHeartbeat não monta o lastError.
+	reasons := map[string]string{}
+	for _, s := range c.HeartbeatStatuses() {
+		if s.State == postgresql.StateDisabled && s.LastError != nil {
+			reasons[s.ID] = s.LastError.Code
+		}
+	}
+	for _, id := range []string{"postgresql.statements", "postgresql.query_stats"} {
+		if reasons[id] != postgresql.CodeExtensionMissing {
+			t.Errorf("%s: motivo %q no heartbeat, esperado %s", id, reasons[id], postgresql.CodeExtensionMissing)
 		}
 	}
 }

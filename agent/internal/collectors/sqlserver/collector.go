@@ -271,7 +271,7 @@ func (c *Collector) queryStore(ctx context.Context, caps Capabilities) *payload.
 		c.mu.Lock()
 		c.qsPrev = map[string]map[int64]qsTotals{}
 		c.mu.Unlock()
-		c.setState(id, StateDisabled, "", "Query Store não está ligado em nenhum banco acessível (o agente não o liga)")
+		c.setState(id, StateDisabled, CodeQueryStoreOff, "Query Store não está ligado em nenhum banco acessível (o agente não o liga)")
 		return nil
 	}
 	at := c.now()
