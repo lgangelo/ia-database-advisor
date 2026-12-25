@@ -13,7 +13,7 @@
           "name": "db_blocked_sessions",
           "type": "gauge",
           "value": 4,
-          "unit": "count",
+          "unit": "sessions",
           "labels": {
             "database": "erp"
           }
