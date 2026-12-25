@@ -348,5 +348,6 @@ navegador ──/api/v1/orgs/:org/instances/:id/dashboard──▶ api (TenantGu
 
 - `packages/onboarding` (só leitura): `deriveOnboarding` calcula o checklist a partir de agentes, bancos e da primeira coleta válida; `liveStatus` lê o último heartbeat do agente de cada banco. Nada é gravado pelo usuário.
 - A ingestão (`packages/telemetry`) grava `first_collection_at`/`last_collection_at` do banco quando um `db_up = 1` é gravado no VictoriaMetrics (T-106).
-- O painel global (`GlobalDashboardService`) usa `InstanceDashboardService.build` para cada banco listado sob RLS, com até 4 consultas simultâneas, e junta `FindingsService.countsByInstance` (injetado pela API, sem dependência entre pacotes).
+- O painel global (`GlobalDashboardService`) usa `InstanceDashboardService.build` para cada banco listado sob RLS, com até 4 consultas simultâneas, e junta `FindingsService.countsByInstance` (injetado pela API, sem dependência entre pacotes). O resultado por banco fica em cache no processo por 15 a 60 s, conforme o intervalo.
+- `packages/panels` (E10-08): painéis personalizáveis (tabela `panels`), só o layout. Os dados dos widgets vêm das mesmas rotas do painel global, do painel do banco e dos achados.
 - Telas: `/orgs/[orgId]/primeiros-passos` (checklist, ação do passo atual, GRANT por versão e status ao vivo, atualização a cada 10 s) e `/orgs/[orgId]/painel` (a cada 30 s). A Visão geral mostra o mesmo progresso.

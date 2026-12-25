@@ -9,6 +9,7 @@ import {
   gaugeBuckets,
   GlobalDashboardService,
   InstanceDashboardService,
+  DASHBOARD_CACHE_MS,
   makeBuckets,
   MemoryMetricsReader,
   MetricsQueryService,
@@ -228,6 +229,7 @@ describe('InstanceDashboardService', () => {
     ]),
   ) {
     const owner: Record<string, string> = { [INST_A]: ORG_A, [INST_B]: ORG_B };
+    const clock = new FixedClock(new Date(NOW).toISOString());
     const service = new InstanceDashboardService({
       instances: {
         get: async (orgId, instanceId) => {
@@ -240,9 +242,9 @@ describe('InstanceDashboardService', () => {
         reader,
         maxRangeMs: DASHBOARD_QUERY_MAX_RANGE_MS,
       }),
-      clock: new FixedClock(new Date(NOW).toISOString()),
+      clock,
     });
-    return { service, reader };
+    return { service, reader, clock };
   }
 
   it('lê só o escopo do banco da organização', async () => {
@@ -261,6 +263,37 @@ describe('InstanceDashboardService', () => {
   it('janela de 24 h cabe no limite do serviço de consulta', async () => {
     const { service } = setup();
     await expect(service.get(ORG_A, INST_A, '24h')).resolves.toMatchObject({ hasData: true });
+  });
+
+  it('cache curto: pedidos seguidos ou simultâneos leem uma vez, por intervalo, até expirar', async () => {
+    const { service, reader, clock } = setup();
+    await Promise.all([1, 2, 3].map(() => service.get(ORG_A, INST_A, '24h')));
+    const once = reader.selectors.length;
+    await service.get(ORG_A, INST_A, '24h');
+    expect(reader.selectors).toHaveLength(once);
+    await service.get(ORG_A, INST_A, '1h');
+    expect(reader.selectors.length).toBeGreaterThan(once);
+    const both = reader.selectors.length;
+    // O cache não passa por cima da permissão: a outra organização continua em 404.
+    await expect(service.get(ORG_B, INST_A, '24h')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    clock.advance(DASHBOARD_CACHE_MS['24h']);
+    await service.get(ORG_A, INST_A, '24h');
+    expect(reader.selectors.length).toBeGreaterThan(both);
+  });
+
+  it('erro não fica guardado no cache', async () => {
+    let calls = 0;
+    const { service } = setup({
+      exportRaw: async () => {
+        calls++;
+        throw new Error('ECONNREFUSED');
+      },
+      selectors: [],
+    } as unknown as MemoryMetricsReader);
+    await expect(service.get(ORG_A, INST_A, '1h')).rejects.toThrow();
+    const first = calls;
+    await expect(service.get(ORG_A, INST_A, '1h')).rejects.toThrow();
+    expect(calls).toBeGreaterThan(first);
   });
 
   it('VictoriaMetrics fora → 503 METRICS_UNAVAILABLE', async () => {

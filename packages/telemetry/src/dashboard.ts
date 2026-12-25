@@ -273,6 +273,19 @@ export interface InstanceDashboardServiceDeps {
 }
 
 /**
+ * Por quanto tempo o painel calculado de um banco é reaproveitado. A janela de 24 h lê muito mais
+ * amostras e muda devagar; as curtas ficam abaixo dos 30 s de atualização da tela.
+ */
+export const DASHBOARD_CACHE_MS: Record<DashboardRange, number> = {
+  '15m': 15_000,
+  '1h': 15_000,
+  '6h': 30_000,
+  '24h': 60_000,
+};
+/** Painéis guardados por processo; ao passar, sai o mais antigo. */
+const DASHBOARD_CACHE_MAX = 500;
+
+/**
  * Janela máxima que o MetricsQueryService do dashboard precisa aceitar: 24 h + um passo antes do
  * início (aumento de contador) + o alinhamento do fim ao passo. Usar ao montar o serviço.
  */
@@ -282,6 +295,8 @@ export const DASHBOARD_QUERY_MAX_RANGE_MS = DASHBOARD_RANGES['24h'] + 3 * 60 * 6
 const DASHBOARD_METRICS: readonly MetricName[] = METRIC_CATALOG.map((m) => m.name);
 
 export class InstanceDashboardService {
+  private readonly cache = new Map<string, { until: number; value: Promise<InstanceDashboard> }>();
+
   constructor(private readonly deps: InstanceDashboardServiceDeps) {}
 
   async get(orgId: string, instanceId: string, range: DashboardRange): Promise<InstanceDashboard> {
@@ -290,8 +305,40 @@ export class InstanceDashboardService {
     return this.build(orgId, instance, range);
   }
 
-  /** Dashboard de um banco já lido sob RLS na organização (o painel global lista e chama aqui). */
+  /**
+   * Dashboard de um banco já lido sob RLS na organização (o painel global lista e chama aqui).
+   * Cache curto por organização, banco e intervalo: a carga no VictoriaMetrics não cresce com o
+   * número de usuários, IPs ou abas. Pedidos simultâneos dividem a mesma leitura; erro não fica
+   * guardado. A permissão é conferida antes, a cada pedido.
+   */
   async build(
+    orgId: string,
+    instance: DatabaseInstance,
+    range: DashboardRange,
+  ): Promise<InstanceDashboard> {
+    const key = `${orgId}|${instance.id}|${range}`;
+    const now = this.deps.clock.now().getTime();
+    let hit = this.cache.get(key);
+    if (!hit || hit.until <= now) {
+      const entry = {
+        until: now + DASHBOARD_CACHE_MS[range],
+        value: this.compute(orgId, instance, range),
+      };
+      this.cache.delete(key);
+      this.cache.set(key, entry);
+      entry.value.catch(() => {
+        if (this.cache.get(key) === entry) this.cache.delete(key);
+      });
+      if (this.cache.size > DASHBOARD_CACHE_MAX) {
+        this.cache.delete(this.cache.keys().next().value!);
+      }
+      hit = entry;
+    }
+    // Nome, ambiente e intervalo vêm sempre do cadastro atual, não do cache.
+    return { ...(await hit.value), instance };
+  }
+
+  private async compute(
     orgId: string,
     instance: DatabaseInstance,
     range: DashboardRange,
