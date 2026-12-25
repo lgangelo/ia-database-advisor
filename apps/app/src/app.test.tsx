@@ -250,13 +250,13 @@ describe('navegação do app', () => {
   });
 
   it('todas as áreas têm link (nenhum "em breve"); Atividade só para owner e admin', () => {
-    const owner = orgNav(ORG_A, 'owner');
+    const owner = orgNav(ORG_A, 'owner', false);
     expect(owner.filter((i) => i.href === null)).toEqual([]);
     expect(owner.find((i) => i.key === 'diagnosticos')?.href).toBe(`/orgs/${ORG_A}/diagnosticos`);
     expect(owner.find((i) => i.key === 'servidores')?.href).toBe(`/orgs/${ORG_A}/servidores`);
     expect(owner.map((i) => i.key)).toContain('atividade');
-    expect(orgNav(ORG_A, 'member').map((i) => i.key)).not.toContain('atividade');
-    expect(orgNav(ORG_A, 'viewer').map((i) => i.key)).toContain('configuracoes');
+    expect(orgNav(ORG_A, 'member', false).map((i) => i.key)).not.toContain('atividade');
+    expect(orgNav(ORG_A, 'viewer', false).map((i) => i.key)).toContain('configuracoes');
   });
 
   it('marca o item ativo pelo caminho', () => {

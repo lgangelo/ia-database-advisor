@@ -1,26 +1,28 @@
 'use client';
 
-import type { FindingSummary, InstanceDashboard } from '@advisor/contracts';
+import type { AgentSummary, FindingSummary, InstanceDashboard } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
 import { Notice } from '@/components/ui';
 import { EChart } from '@/components/widgets/EChart';
+import {
+  CollectorsWidget,
+  CoverageWidget,
+  TopWaitsWidget,
+  WaitsHeatmapWidget,
+} from '@/components/widgets/InstanceWidgets';
 import { FindingsListWidget, StatWidget, TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { collectorStates } from '@/lib/coverage';
 import {
-  collectorLabel,
   connectionCapacityText,
-  coverageText,
   formatBytes,
-  formatDurationMs,
-  METRIC_LABELS,
   ENGINE_LABELS,
   seriesSummary,
   timeSeriesOption,
-  waitHeatmapOption,
 } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
@@ -46,6 +48,7 @@ export function InstanceDashboardView() {
   const [findings, setFindings] = useState<FindingSummary[] | null>(null);
   const [findingsError, setFindingsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [agents, setAgents] = useState<AgentSummary[]>([]);
 
   const load = useCallback(async () => {
     if (!orgId) return;
@@ -71,6 +74,15 @@ export function InstanceDashboardView() {
     }
   }, [base, instanceUrl, orgId, params.instanceId, range]);
 
+  // Só explica a cobertura: sem o relato do agente, a tela diz que não sabe o motivo.
+  useEffect(() => {
+    if (!orgId) return;
+    api.get<{ items: AgentSummary[] }>(`${base}/agents`).then(
+      (r) => setAgents(r.items),
+      () => undefined,
+    );
+  }, [base, orgId]);
+
   useEffect(() => {
     void load();
     const t = window.setInterval(() => void load(), POLL_MS);
@@ -92,17 +104,11 @@ export function InstanceDashboardView() {
         : null,
     [data],
   );
-  const waitsOption = useMemo(
-    () =>
-      data
-        ? (t: Parameters<typeof waitHeatmapOption>[1]) => waitHeatmapOption(data.waits, t)
-        : null,
-    [data],
-  );
 
   if (error && !data) return <Notice kind="error">{error}</Notice>;
   if (!data) return <p className="loading">Carregando…</p>;
   const { instance, stats } = data;
+  const states = collectorStates(agents, instance);
 
   return (
     <>
@@ -193,32 +199,8 @@ export function InstanceDashboardView() {
             )}
           </Widget>
 
-          <Widget
-            title="Waits por classe"
-            wide
-            note="Tempo de espera por segundo em cada intervalo; quanto mais claro, mais espera."
-          >
-            {data.waits.classes.length === 0 ? (
-              <p className="muted empty">
-                Nenhum wait recebido no intervalo (o coletor de waits existe só onde a engine o
-                expõe).
-              </p>
-            ) : (
-              waitsOption && (
-                <EChart
-                  option={waitsOption}
-                  height={Math.max(160, 28 * data.waits.classes.length + 72)}
-                  label={`Mapa de calor de waits: ${data.waits.classes.join(', ')}`}
-                />
-              )
-            )}
-          </Widget>
-          <TopNWidget
-            title="Top waits no intervalo"
-            items={data.waits.top}
-            format={formatDurationMs}
-            empty="Nenhum wait recebido no intervalo."
-          />
+          <WaitsHeatmapWidget title="Waits por classe" waits={data.waits} wide />
+          <TopWaitsWidget title="Top waits no intervalo" waits={data.waits} />
           <TopNWidget
             title="Maiores bancos"
             items={data.topDatabasesBySize}
@@ -226,38 +208,8 @@ export function InstanceDashboardView() {
             empty="Tamanho dos bancos ainda não recebido."
           />
 
-          <Widget title="Coletores" note={coverageText(data.coverage)}>
-            {data.collectors.length === 0 ? (
-              <p className="muted empty">Nenhum coletor informou estado no intervalo.</p>
-            ) : (
-              <ul className="collector-list">
-                {data.collectors.map((c) => (
-                  <li key={c.collector}>
-                    <span className={`dot ${c.up ? 'dot-ok' : 'dot-fail'}`} aria-hidden="true" />
-                    <span>
-                      {collectorLabel(c.collector)}
-                      <br />
-                      <span className="muted">
-                        {c.up ? 'ok' : 'falhou'} ·{' '}
-                        {c.failures > 0
-                          ? `${c.failures} de ${c.samples} coletas com falha`
-                          : `${c.samples} coletas`}{' '}
-                        · {c.lastSampleAt ? timeAgo(c.lastSampleAt) : 'nunca'}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Widget>
-          <Widget title="Cobertura" note="Métricas sem dado não contam como saudáveis.">
-            <p>{coverageText(data.coverage)}</p>
-            {data.coverage.missing.length > 0 && (
-              <p className="muted">
-                Sem dado: {data.coverage.missing.map((m) => METRIC_LABELS[m]).join(', ')}.
-              </p>
-            )}
-          </Widget>
+          <CollectorsWidget title="Coletores" d={data} />
+          <CoverageWidget title="Cobertura" d={data} states={states} />
 
           <FindingsListWidget items={findings} base={base} error={findingsError} />
         </div>

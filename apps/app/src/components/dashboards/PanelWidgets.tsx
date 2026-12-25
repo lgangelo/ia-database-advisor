@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type AgentSummary,
   type FindingSummary,
   type GlobalDashboard,
   type InstanceDashboard,
@@ -10,22 +11,24 @@ import {
 } from '@advisor/contracts';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { EChart } from '@/components/widgets/EChart';
+import {
+  CollectorsWidget,
+  CoverageWidget,
+  TopWaitsWidget,
+  WaitsHeatmapWidget,
+} from '@/components/widgets/InstanceWidgets';
 import { FindingsListWidget, StatWidget, TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { collectorStates } from '@/lib/coverage';
 import {
-  collectorLabel,
   CONNECTION_USAGE_NOTE,
   connectionCapacityText,
-  coverageText,
   formatBytes,
-  formatDurationMs,
   formatValue,
-  METRIC_LABELS,
   NO_DATA,
   seriesSummary,
   timeSeriesOption,
-  waitHeatmapOption,
 } from '@/lib/dashboard';
 import { type DashboardFilters, globalDashboardQuery } from '@/lib/filters';
 import { SEVERITY_LABELS, SEVERITY_ORDER } from '@/lib/findings';
@@ -53,6 +56,8 @@ export interface PanelData {
   global: GlobalDashboard | null;
   globalError: string | null;
   instances: ReadonlyMap<string, InstanceData>;
+  /** Relato dos agentes (só com o widget de cobertura, para explicar o que falta). */
+  agents: readonly AgentSummary[];
 }
 
 /** Banco de que um widget de banco precisa: o fixado nele ou o do filtro. */
@@ -86,6 +91,15 @@ export function usePanelData(
   const [global, setGlobal] = useState<GlobalDashboard | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [instances, setInstances] = useState<Map<string, InstanceData>>(new Map());
+  const [agents, setAgents] = useState<readonly AgentSummary[]>([]);
+  const needsAgents = layout.widgets.some((w) => w.type === 'db.coverage');
+  useEffect(() => {
+    if (!orgId || !needsAgents) return;
+    api.get<{ items: AgentSummary[] }>(`${base}/agents`).then(
+      (r) => setAgents(r.items),
+      () => undefined,
+    );
+  }, [base, orgId, needsAgents]);
 
   const reload = useCallback(async () => {
     if (!orgId) return;
@@ -149,9 +163,10 @@ export function usePanelData(
       global,
       globalError,
       instances,
+      agents,
       reload,
     }),
-    [base, instanceId, environment, range, global, globalError, instances, reload],
+    [base, instanceId, environment, range, global, globalError, instances, agents, reload],
   );
 }
 
@@ -190,7 +205,15 @@ function WidgetView({ widget, data }: { widget: PanelWidget; data: PanelData }) 
       </Widget>
     );
   }
-  return <InstanceWidget widget={widget} d={inst.data} inst={inst} base={data.base} />;
+  return (
+    <InstanceWidget
+      widget={widget}
+      d={inst.data}
+      inst={inst}
+      base={data.base}
+      agents={data.agents}
+    />
+  );
 }
 
 function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
@@ -379,8 +402,9 @@ function InstanceWidget(props: {
   d: InstanceDashboard;
   inst: InstanceData;
   base: string;
+  agents: readonly AgentSummary[];
 }) {
-  const { widget, d, inst, base } = props;
+  const { widget, d, inst, base, agents } = props;
   const entry = WIDGET_CATALOG[widget.type];
   // Widget fixado num banco leva o nome dele no título; o do filtro já aparece no filtro.
   const title = widget.instanceId ? `${entry.title} · ${d.instance.name}` : entry.title;
@@ -437,31 +461,9 @@ function InstanceWidget(props: {
         </Widget>
       );
     case 'db.waits_heatmap':
-      return (
-        <Widget
-          title={title}
-          note="Tempo de espera por segundo em cada intervalo; mais claro, mais espera."
-        >
-          {d.waits.classes.length === 0 ? (
-            <p className="muted empty">Nenhum wait recebido no intervalo.</p>
-          ) : (
-            <EChart
-              option={(t) => waitHeatmapOption(d.waits, t)}
-              height={Math.max(160, 28 * d.waits.classes.length + 72)}
-              label={`Mapa de calor de waits: ${d.waits.classes.join(', ')}`}
-            />
-          )}
-        </Widget>
-      );
+      return <WaitsHeatmapWidget title={title} waits={d.waits} />;
     case 'db.top_waits':
-      return (
-        <TopNWidget
-          title={title}
-          items={d.waits.top}
-          format={formatDurationMs}
-          empty="Nenhum wait recebido no intervalo."
-        />
-      );
+      return <TopWaitsWidget title={title} waits={d.waits} />;
     case 'db.top_sizes':
       return (
         <TopNWidget
@@ -472,40 +474,9 @@ function InstanceWidget(props: {
         />
       );
     case 'db.collectors':
-      return (
-        <Widget title={title} note={coverageText(d.coverage)}>
-          {d.collectors.length === 0 ? (
-            <p className="muted empty">Nenhum coletor informou estado no intervalo.</p>
-          ) : (
-            <ul className="collector-list">
-              {d.collectors.map((c) => (
-                <li key={c.collector}>
-                  <span className={`dot ${c.up ? 'dot-ok' : 'dot-fail'}`} aria-hidden="true" />
-                  <span>
-                    {collectorLabel(c.collector)}
-                    <br />
-                    <span className="muted">
-                      {c.up ? 'ok' : 'falhou'} ·{' '}
-                      {c.lastSampleAt ? timeAgo(c.lastSampleAt) : 'nunca'}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Widget>
-      );
+      return <CollectorsWidget title={title} d={d} />;
     case 'db.coverage':
-      return (
-        <Widget title={title} note="Métricas sem dado não contam como saudáveis.">
-          <p>{coverageText(d.coverage)}</p>
-          {d.coverage.missing.length > 0 && (
-            <p className="muted">
-              Sem dado: {d.coverage.missing.map((m) => METRIC_LABELS[m]).join(', ')}.
-            </p>
-          )}
-        </Widget>
-      );
+      return <CoverageWidget title={title} d={d} states={collectorStates(agents, d.instance)} />;
     case 'db.findings':
       return <FindingsListWidget items={inst.findings} base={base} error={inst.findingsError} />;
     default:

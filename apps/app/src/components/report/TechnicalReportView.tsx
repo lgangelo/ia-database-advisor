@@ -6,6 +6,7 @@ import type {
   TechnicalReport,
 } from '@advisor/contracts';
 import { collectorLabel, ENGINE_LABELS, formatBytes, formatDurationMs } from '@/lib/dashboard';
+import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
 import {
   DIMENSION_LABELS,
   EVIDENCE_ROLE_LABELS,
@@ -169,7 +170,7 @@ export function TechnicalReportView({
           <div>
             <dt>Banco</dt>
             <dd>
-              {ENGINE_LABELS[r.instance.engine]} · {r.instance.environment}
+              {ENGINE_LABELS[r.instance.engine]} · {ENVIRONMENT_LABELS[r.instance.environment]}
             </dd>
           </div>
           <div>

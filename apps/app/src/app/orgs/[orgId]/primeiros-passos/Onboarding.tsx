@@ -12,6 +12,7 @@ import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
 import { Notice } from '@/components/ui';
 import { AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
 import { api, errorMessage } from '@/lib/api';
+import { rememberOnboardingDone } from '@/lib/onboarding-nav';
 import { connectionText, progressOf, STEP_TEXT, stepState } from '@/lib/onboarding';
 
 const POLL_MS = 10_000;
@@ -23,6 +24,7 @@ const POLL_MS = 10_000;
  */
 export function Onboarding() {
   const { org } = useWorkspace();
+  const orgId = org?.id;
   const [data, setData] = useState<OnboardingResponse | null>(null);
   // Versão de cada agente: decide se a tela oferece o db setup (T-122). Sem ela, passos manuais.
   const [agents, setAgents] = useState<readonly AgentSummary[]>([]);
@@ -32,7 +34,9 @@ export function Onboarding() {
   const load = useCallback(async () => {
     if (!base) return;
     try {
-      setData(await api.get<OnboardingResponse>(`${base}/onboarding`));
+      const next = await api.get<OnboardingResponse>(`${base}/onboarding`);
+      setData(next);
+      if (orgId) rememberOnboardingDone(orgId, next.completed);
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -42,7 +46,7 @@ export function Onboarding() {
     } catch {
       // Só a versão do agente se perde: a tela segue com os passos manuais.
     }
-  }, [base]);
+  }, [base, orgId]);
 
   useEffect(() => {
     void load();

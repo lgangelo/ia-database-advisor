@@ -125,7 +125,7 @@ describe('formatação dos widgets (E10-06)', () => {
     ).toBe('1 de 2 métricas recebidas no intervalo (50%).');
     expect(collectorLabel('sqlserver.waits')).toBe('Waits (sqlserver.waits)');
     expect(collectorLabel('postgresql.statements')).toBe(
-      'pg_stat_statements (postgresql.statements)',
+      'Duração média das consultas (postgresql.statements)',
     );
     expect(collectorLabel('desconhecido')).toBe('desconhecido');
   });
@@ -165,6 +165,11 @@ describe('opções do ECharts', () => {
     expect(opt.series[0]?.data[1]).toEqual([60_000, null]);
     expect(opt.color).toEqual(DEFAULT_THEME.series);
     expect(opt.animation).toBe(false);
+    // Contagem: marcas inteiras; proporção pode ter fração.
+    expect(opt.yAxis).toMatchObject({ minInterval: 1 });
+    expect(
+      timeSeriesOption([{ ...series[0]!, unit: 'ratio' }], DEFAULT_THEME).yAxis,
+    ).not.toHaveProperty('minInterval');
     expect(seriesSummary(series[0]!)).toBe('Ativas: último 4, máximo 4.');
     expect(seriesSummary({ ...series[0]!, points: [[0, null]] })).toBe(
       `Ativas: ${NO_DATA} no intervalo.`,
@@ -184,7 +189,7 @@ describe('opções do ECharts', () => {
       },
       DEFAULT_THEME,
     );
-    expect(opt.yAxis.data).toEqual(['Lock', 'IO']);
+    expect(opt.yAxis.data).toEqual(['Lock', 'IO']); // classe desconhecida aparece como veio
     expect(opt.xAxis.data).toHaveLength(2);
     expect(opt.visualMap.max).toBe(100);
     expect(opt.series[0]?.data).toHaveLength(2);

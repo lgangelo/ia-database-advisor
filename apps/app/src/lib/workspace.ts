@@ -35,12 +35,23 @@ export interface NavItem {
   href: string | null;
 }
 
-/** Menu da organização conforme o papel (a API sempre revalida). */
-export function orgNav(orgId: string, role: Role): NavItem[] {
+/**
+ * Menu da organização conforme o papel (a API sempre revalida). "Primeiros passos" só aparece com
+ * o onboarding em andamento; sem saber ainda (`null`) ou concluído, fica fora do menu.
+ */
+export function orgNav(orgId: string, role: Role, onboardingDone: boolean | null): NavItem[] {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   const items: NavItem[] = [
     { key: 'visao-geral', label: 'Visão geral', href: base },
-    { key: 'primeiros-passos', label: 'Primeiros passos', href: `${base}/primeiros-passos` },
+    ...(onboardingDone === false
+      ? [
+          {
+            key: 'primeiros-passos' as const,
+            label: 'Primeiros passos',
+            href: `${base}/primeiros-passos`,
+          },
+        ]
+      : []),
     { key: 'painel', label: 'Painel', href: `${base}/painel` },
     { key: 'paineis', label: 'Painéis', href: `${base}/paineis` },
     { key: 'coletas', label: 'Últimas coletas', href: `${base}/coletas` },

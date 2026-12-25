@@ -90,14 +90,62 @@ const COLLECTOR_AREAS: Record<string, string> = {
   databases: 'Bancos',
   database_size: 'Tamanho dos bancos',
   stat_database: 'Estatísticas dos bancos',
-  statements: 'pg_stat_statements',
-  query_store: 'Query Store',
+  statements: 'Duração média das consultas',
+  query_stats: 'Estatísticas por consulta',
+  query_store: 'Duração das consultas (Query Store)',
   permissions: 'Permissões',
+  table_stats: 'Estatísticas das tabelas',
+  table_scans: 'Varreduras e uso de índices',
+  missing_indexes: 'Índices ausentes sugeridos',
+  index_usage: 'Uso dos índices',
+  sysstat: 'Estatísticas da instância',
+  con_sysstat: 'Estatísticas por contêiner',
+  tablespaces: 'Tablespaces',
 };
+
+/** Só o nome legível; o técnico vai no `title`. Desconhecido aparece como veio. */
+export function collectorName(collector: string): string {
+  return COLLECTOR_AREAS[collector.split('.').slice(1).join('.')] ?? collector;
+}
 
 export function collectorLabel(collector: string): string {
   const area = collector.split('.').slice(1).join('.');
   return COLLECTOR_AREAS[area] ? `${COLLECTOR_AREAS[area]} (${collector})` : collector;
+}
+
+/** Classes de espera normalizadas pelo agente; desconhecida aparece como veio. */
+const WAIT_CLASS_LABELS: Record<string, string> = {
+  lock: 'Bloqueio (lock)',
+  latch: 'Latches internos',
+  buffer_latch: 'Latch de página',
+  buffer_io: 'Disco: dados',
+  other_disk_io: 'Disco: outros',
+  tran_log_io: 'Disco: log',
+  network_io: 'Rede e aplicação',
+  cpu: 'CPU',
+  worker_thread: 'Falta de threads',
+  compilation: 'Compilação',
+  transaction: 'Transações',
+  parallelism: 'Paralelismo',
+  memory: 'Memória',
+  tracing: 'Trace',
+  full_text_search: 'Busca textual',
+  log_rate_governor: 'Limite do log',
+  replication: 'Replicação',
+  sql_clr: 'SQL CLR',
+  mirroring: 'Espelhamento',
+  preemptive: 'Chamadas ao SO',
+  service_broker: 'Service Broker',
+  other: 'Outras',
+};
+export function waitClassLabel(cls: string): string {
+  return WAIT_CLASS_LABELS[cls] ?? cls;
+}
+
+export const NO_WAITS = 'Nenhuma espera no intervalo.';
+/** Alguma espera maior que zero? (classe medida e zerada não conta) */
+export function hasWaits(w: InstanceDashboard['waits']): boolean {
+  return w.cells.some((c) => c[2] > 0) || w.top.some((t) => t.value > 0);
 }
 
 export const METRIC_LABELS: Record<MetricName, string> = {
@@ -225,6 +273,9 @@ export function hasIsolatedPoints(points: readonly (readonly [number, number | n
   );
 }
 
+/** Contagens só têm valor inteiro: o eixo não pode dividir em 0,2 (vira "0 0 1 1"). */
+const INTEGER_UNITS: readonly MetricUnit[] = ['count', 'sessions', 'connections'];
+
 /** Opção do ECharts para série temporal (linhas). Buracos de coleta ficam como buracos. */
 export function timeSeriesOption(series: readonly DashboardSeries[], theme: ChartTheme) {
   const unit = series[0]?.unit ?? 'count';
@@ -250,6 +301,7 @@ export function timeSeriesOption(series: readonly DashboardSeries[], theme: Char
     yAxis: {
       type: 'value',
       min: 0,
+      ...(INTEGER_UNITS.includes(unit) ? { minInterval: 1 } : {}),
       axisLabel: { color: theme.muted, formatter: (v: number) => formatValue(v, unit) },
       splitLine: { lineStyle: { color: theme.grid } },
     },
@@ -272,13 +324,13 @@ export function waitHeatmapOption(waits: InstanceDashboard['waits'], theme: Char
   return {
     animation: false,
     textStyle: { color: theme.text, fontFamily: 'inherit' },
-    grid: { left: 120, right: 16, top: 8, bottom: 56 },
+    grid: { left: 124, right: 16, top: 8, bottom: 56 },
     tooltip: {
       backgroundColor: theme.surface,
       borderColor: theme.grid,
       textStyle: { color: theme.text },
       formatter: (p: { value: [number, number, number] }) =>
-        `${waits.classes[p.value[1]] ?? ''} · ${formatTime(waits.buckets[p.value[0]] ?? 0)}<br/>` +
+        `${waitClassLabel(waits.classes[p.value[1]] ?? '')} · ${formatTime(waits.buckets[p.value[0]] ?? 0)}<br/>` +
         `${nf1.format(p.value[2])} ms de espera por segundo`,
     },
     xAxis: {
@@ -290,8 +342,8 @@ export function waitHeatmapOption(waits: InstanceDashboard['waits'], theme: Char
     },
     yAxis: {
       type: 'category',
-      data: waits.classes,
-      axisLabel: { color: theme.muted, width: 110, overflow: 'truncate' },
+      data: waits.classes.map(waitClassLabel),
+      axisLabel: { color: theme.muted, width: 112, overflow: 'truncate' },
       axisLine: { lineStyle: { color: theme.grid } },
     },
     visualMap: {

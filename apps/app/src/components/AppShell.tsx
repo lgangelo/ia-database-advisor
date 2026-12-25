@@ -1,9 +1,10 @@
 'use client';
 
-import type { MeResponse, Role } from '@advisor/contracts';
+import type { MeResponse, OnboardingResponse, Role } from '@advisor/contracts';
 import { usePathname } from 'next/navigation';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
+import { rememberOnboardingDone, useOnboardingDone } from '@/lib/onboarding-nav';
 import { PRODUCT_NAME } from '@/lib/product';
 import { ROLE_LABELS } from '@/lib/roles';
 import {
@@ -69,6 +70,28 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
   // Fecha o menu do celular ao navegar.
   useEffect(() => setMenuOpen(false), [pathname]);
 
+  const urlMembership = orgId
+    ? me?.memberships.find((m) => m.organization.id === orgId && m.role !== 'billing')
+    : undefined;
+  const current =
+    urlMembership ??
+    (orgId || !me
+      ? null
+      : pickCurrentOrg(
+          me,
+          typeof window === 'undefined' ? null : window.localStorage.getItem(LAST_ORG_KEY),
+        ));
+  const navOrgId = current?.organization.id ?? null;
+  const onboardingDone = useOnboardingDone(navOrgId);
+  useEffect(() => {
+    if (!navOrgId) return;
+    api.get<OnboardingResponse>(`/orgs/${encodeURIComponent(navOrgId)}/onboarding`).then(
+      (r) => rememberOnboardingDone(navOrgId, r.completed),
+      // Falha: o menu segue com o último estado conhecido.
+      () => undefined,
+    );
+  }, [navOrgId]);
+
   async function logout() {
     setLeaving(true);
     try {
@@ -94,17 +117,6 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
     );
   }
 
-  const urlMembership = orgId
-    ? me.memberships.find((m) => m.organization.id === orgId && m.role !== 'billing')
-    : undefined;
-  const current =
-    urlMembership ??
-    (orgId
-      ? null
-      : pickCurrentOrg(
-          me,
-          typeof window === 'undefined' ? null : window.localStorage.getItem(LAST_ORG_KEY),
-        ));
   const org = urlMembership
     ? {
         id: urlMembership.organization.id,
@@ -115,7 +127,7 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
   const others = readableMemberships(me).filter(
     (m) => m.organization.id !== current?.organization.id,
   );
-  const nav = current ? orgNav(current.organization.id, current.role) : [];
+  const nav = current ? orgNav(current.organization.id, current.role, onboardingDone) : [];
   const active = orgId ? activeNav(pathname, orgId) : null;
 
   return (

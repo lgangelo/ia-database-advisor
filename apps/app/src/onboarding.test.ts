@@ -96,8 +96,16 @@ describe('primeiros passos (E08)', () => {
     ).toBe('Falha: login recusado');
   });
 
+  it('Primeiros passos sai do menu ao concluir, volta se reabrir e não pisca sem saber', () => {
+    const keys = (done: boolean | null) => orgNav(ORG, 'viewer', done).map((i) => i.key);
+    expect(keys(true)).not.toContain('primeiros-passos');
+    expect(keys(null)).toEqual(keys(true));
+    expect(keys(false)).toContain('primeiros-passos');
+    expect(keys(true)).toEqual(keys(false).filter((k) => k !== 'primeiros-passos'));
+  });
+
   it('menu tem Primeiros passos e Painel, e o item ativo é reconhecido', () => {
-    const keys = orgNav(ORG, 'viewer').map((i) => i.key);
+    const keys = orgNav(ORG, 'viewer', false).map((i) => i.key);
     expect(keys.slice(0, 3)).toEqual(['visao-geral', 'primeiros-passos', 'painel']);
     expect(activeNav(`/orgs/${ORG}/primeiros-passos`, ORG)).toBe('primeiros-passos');
     expect(activeNav(`/orgs/${ORG}/painel`, ORG)).toBe('painel');
