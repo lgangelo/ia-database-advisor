@@ -168,6 +168,7 @@ describe('isolamento entre organizações', () => {
       'get',
       `/api/v1/orgs/${orgId}/latest-data/history?targetId=0193f6c2-0000-7000-8000-000000000001&metric=db_up`,
     ],
+    ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/blocking`],
     // Gestão de bancos: editar e remover.
     [
       'patch',
@@ -1153,11 +1154,19 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       .post(`/api/v1/orgs/${orgG}/agents/${agentG.body.id}/enrollments`)
       .set(headers(ownerB))
       .expect(201);
-    await http()
+    const instanceG = await http()
       .post(`/api/v1/orgs/${orgG}/agents/${agentG.body.id}/instances`)
       .set(headers(ownerB))
       .send({ name: 'Banco Gama', engine: 'oracle', environment: 'staging' })
       .expect(201);
+    // Foto de quem causa o bloqueio (0011): sai antes do banco, senão a FK barraria o expurgo.
+    await withTenant(appPool, { orgId: orgG }, ({ client }) =>
+      client.query(
+        `INSERT INTO blocking_snapshots (instance_id, organization_id, collected_at, sessions)
+         VALUES ($1, $2, now(), '[]')`,
+        [instanceG.body.id, orgG],
+      ),
+    );
 
     // Só owner, e digitando o nome certo.
     await http()

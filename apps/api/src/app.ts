@@ -13,6 +13,7 @@ import {
 } from '@advisor/entitlements';
 import { InstancesService } from '@advisor/instances';
 import {
+  BlockingService,
   type CounterStore,
   DASHBOARD_QUERY_MAX_RANGE_MS,
   IngestionService,
@@ -49,6 +50,7 @@ import {
 } from './agents/agent-installer.controller';
 import { AgentsController } from './agents/agents.controller';
 import { FindingsController } from './findings/findings.controller';
+import { BlockingController } from './instances/blocking.controller';
 import { InstancesController } from './instances/instances.controller';
 import { OrgOverviewController } from './instances/overview.controller';
 import { PanelsController } from './panels/panels.controller';
@@ -73,6 +75,7 @@ import { requestOriginGuard } from './http/request-origin';
 import { requestContext } from './http/request-context';
 import {
   AGENTS_SERVICE,
+  BLOCKING_SERVICE,
   DASHBOARD_SERVICE,
   GLOBAL_DASHBOARD_SERVICE,
   ONBOARDING_SERVICE,
@@ -237,6 +240,7 @@ export const API_CONTROLLERS: readonly Type[] = [
   AgentInstallerController,
   FindingsController,
   InstancesController,
+  BlockingController,
   OrgOverviewController,
   ReportController,
   PanelsController,
@@ -290,6 +294,7 @@ export class AppModule {
         { provide: AGENTS_SERVICE, useValue: gateway.agents },
         { provide: INSTANCES_SERVICE, useValue: gateway.instances },
         { provide: INGESTION_SERVICE, useValue: gateway.ingestion },
+        { provide: BLOCKING_SERVICE, useValue: new BlockingService({ pool: deps.pool }) },
         { provide: DASHBOARD_SERVICE, useValue: gateway.dashboard },
         { provide: FINDINGS_SERVICE, useValue: gateway.findings },
         { provide: GLOBAL_DASHBOARD_SERVICE, useValue: gateway.globalDashboard },

@@ -7,6 +7,7 @@ import {
   agentHeartbeatResponseSchema,
   agentSummarySchema,
   auditLogEntrySchema,
+  blockingResponseSchema,
   closedOrganizationSchema,
   databaseInstanceSchema,
   findingDetailSchema,
@@ -312,6 +313,11 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Painel do banco',
     tag: INSTANCES,
     response: instanceDashboardSchema,
+  },
+  'GET /api/v1/orgs/:orgId/instances/:instanceId/blocking': {
+    summary: 'Quem causa o bloqueio: a última foto do banco (sem histórico)',
+    tag: INSTANCES,
+    response: blockingResponseSchema,
   },
   'GET /api/v1/orgs/:orgId/instances/:instanceId/report': {
     summary: 'Laudo técnico do banco (auditado)',

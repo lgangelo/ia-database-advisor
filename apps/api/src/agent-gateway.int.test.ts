@@ -297,6 +297,7 @@ describe('Agent Gateway — fluxo completo', () => {
         collectionIntervalSeconds: 15,
       },
     ]);
+    expect(after.body.blockingSessions).toEqual({ enabled: true });
     expect(after.headers.etag).toBe(`"${after.body.configVersion}"`);
     await signed(cred, 'get', '/agent/v1/config')
       .set('If-None-Match', String(after.headers.etag))
@@ -532,6 +533,118 @@ describe('Agent Gateway — fluxo completo', () => {
           );
         }),
       ).rejects.toMatchObject({ code: '23503' });
+    });
+
+    describe('quem causa o bloqueio (T-123)', () => {
+      const at = (secondsAgo: number) =>
+        new Date(h.clock.now().getTime() - secondsAgo * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
+      const withBlocking = (
+        instanceRef: string,
+        secondsAgo: number,
+        user: string,
+        item = instanceRef,
+      ) => ({
+        ...telemetry(item),
+        blocking: [
+          {
+            instanceRef,
+            collectedAt: at(secondsAgo),
+            sessions: [
+              {
+                sessionId: '4242',
+                user,
+                program: 'Fechamento "mensal" <b>',
+                transactionOpenMs: 540_000,
+                idleInTransaction: true,
+                blockedCount: 4,
+              },
+            ],
+          },
+        ],
+      });
+      const url = (org: string, id: string) => `/api/v1/orgs/${org}/instances/${id}/blocking`;
+      const rowsOf = async (org: string, id: string) =>
+        (
+          await withTenant(appPool, { orgId: org }, ({ client }) =>
+            client.query('SELECT instance_id FROM blocking_snapshots WHERE instance_id = $1', [id]),
+          )
+        ).rows.length;
+
+      it('guarda só a foto mais nova; lote atrasado não a substitui', async () => {
+        const empty = await http().get(url(orgA, instanceId)).set(headers(ownerA)).expect(200);
+        expect(empty.body).toEqual({ snapshot: null });
+        await signed(
+          cred,
+          'post',
+          '/agent/v1/telemetry',
+          withBlocking(instanceId, 60, 'app_a'),
+        ).expect(202);
+        await signed(
+          cred,
+          'post',
+          '/agent/v1/telemetry',
+          withBlocking(instanceId, 30, 'app_novo'),
+        ).expect(202);
+        await signed(
+          cred,
+          'post',
+          '/agent/v1/telemetry',
+          withBlocking(instanceId, 300, 'app_velho'),
+        ).expect(202);
+        const res = await http().get(url(orgA, instanceId)).set(headers(ownerA)).expect(200);
+        expect(Date.parse(res.body.snapshot.collectedAt)).toBe(Date.parse(at(30)));
+        expect(res.body.snapshot.sessions).toEqual(
+          withBlocking(instanceId, 30, 'app_novo').blocking[0]!.sessions,
+        );
+        expect(await rowsOf(orgA, instanceId)).toBe(1);
+      });
+
+      it('uma organização não lê nem grava a foto da outra (API, ingestão e RLS)', async () => {
+        await http().get(url(orgA, instanceId)).set(headers(ownerB)).expect(404);
+        await http().get(url(orgB, instanceId)).set(headers(ownerB)).expect(404);
+        const cross = await signed(
+          cred,
+          'post',
+          '/agent/v1/telemetry',
+          withBlocking(instanceB, 5, 'invasor', instanceId),
+        ).expect(422);
+        expect(cross.body.code).toBe('TELEMETRY_UNKNOWN_INSTANCE');
+        const none = await http().get(url(orgB, instanceB)).set(headers(ownerB)).expect(200);
+        expect(none.body).toEqual({ snapshot: null });
+        expect(await rowsOf(orgB, instanceId)).toBe(0);
+        const { rows } = await appPool.query<{ n: string }>(
+          'SELECT count(*) AS n FROM blocking_snapshots',
+        );
+        expect(Number(rows[0]!.n)).toBe(0);
+        await expect(
+          withTenant(appPool, { orgId: orgB }, ({ client }) =>
+            client.query(
+              `INSERT INTO blocking_snapshots (instance_id, organization_id, collected_at, sessions)
+               VALUES ($1, $2, now(), '[]')`,
+              [instanceB, orgA],
+            ),
+          ),
+        ).rejects.toMatchObject({ code: '42501' });
+      });
+
+      it('some com o banco removido, e um lote atrasado não a recria', async () => {
+        const inst = await http()
+          .post(`/api/v1/orgs/${orgA}/agents/${cred.agentId}/instances`)
+          .set(headers(ownerA))
+          .send({ name: 'Banco que sai', engine: 'sqlserver', environment: 'staging' })
+          .expect(201);
+        const id = inst.body.id as string;
+        await signed(cred, 'post', '/agent/v1/telemetry', withBlocking(id, 20, 'app')).expect(202);
+        expect(await rowsOf(orgA, id)).toBe(1);
+        await http()
+          .delete(`/api/v1/orgs/${orgA}/instances/${id}`)
+          .set(headers(ownerA))
+          .expect(204);
+        expect(await rowsOf(orgA, id)).toBe(0);
+        await signed(cred, 'post', '/agent/v1/telemetry', withBlocking(id, 5, 'app')).expect(202);
+        expect(await rowsOf(orgA, id)).toBe(0);
+        await http().get(url(orgA, id)).set(headers(ownerA)).expect(404);
+      });
     });
   });
 });

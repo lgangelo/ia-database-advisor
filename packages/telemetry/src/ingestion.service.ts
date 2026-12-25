@@ -14,6 +14,7 @@ import { withTenant } from '@advisor/database';
 import type { EntitlementService } from '@advisor/entitlements';
 import { listInstancesOfAgent } from '@advisor/instances';
 import type pg from 'pg';
+import { storeBlockingSnapshots } from './blocking.service';
 import { type CounterStore, type SeriesLimiter, seriesScopeKey } from './limits';
 import type { MetricsWriter, VmSeries } from './victoriametrics';
 
@@ -138,17 +139,18 @@ export class IngestionService {
 
     const now = this.deps.clock.now().getTime();
     const timeErrors: FieldError[] = [];
-    batch.items.forEach((item, i) => {
+    const checkTime = (list: string) => (item: { collectedAt: string }, i: number) => {
       const t = Date.parse(item.collectedAt);
+      const path = `${list}.${i}.collectedAt`;
       if (t > now + MAX_FUTURE_SKEW_MS) {
-        timeErrors.push({
-          path: `items.${i}.collectedAt`,
-          message: 'no futuro (relógio do agente)',
-        });
+        timeErrors.push({ path, message: 'no futuro (relógio do agente)' });
       } else if (t < now - MAX_SAMPLE_AGE_MS) {
-        timeErrors.push({ path: `items.${i}.collectedAt`, message: 'mais antiga que 7 dias' });
+        timeErrors.push({ path, message: 'mais antiga que 7 dias' });
       }
-    });
+    };
+    batch.items.forEach(checkTime('items'));
+    const blocking = batch.blocking ?? [];
+    blocking.forEach(checkTime('blocking'));
     if (timeErrors.length) {
       throw invalid(
         ErrorCodes.TELEMETRY_INVALID,
@@ -165,9 +167,9 @@ export class IngestionService {
         const instances = new Map<string, DatabaseInstance>(
           (await listInstancesOfAgent(client, agent.agentId)).map((i) => [i.id, i]),
         );
-        const missing = [...new Set(batch.items.map((i) => i.instanceRef))].filter(
-          (ref) => !instances.has(ref),
-        );
+        const missing = [
+          ...new Set([...batch.items, ...blocking].map((i) => i.instanceRef)),
+        ].filter((ref) => !instances.has(ref));
         // Banco removido no app (deleted_at) deste mesmo agente: a telemetria dele é descartada
         // sem derrubar o resto do lote (o agente só para de enviar depois de buscar a config).
         const { rows: removedRows } = missing.length
@@ -337,6 +339,7 @@ export class IngestionService {
           [instanceId, agent.agentId, new Date(v.first), new Date(v.last)],
         );
       }
+      await storeBlockingSnapshots(client, agent, blocking); // T-123
     });
     return {
       schemaVersion: 1,

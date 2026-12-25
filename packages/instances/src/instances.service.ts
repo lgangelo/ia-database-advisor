@@ -241,6 +241,11 @@ export class InstancesService {
       );
       const row = rows[0];
       if (!row) throw instanceNotFound();
+      // A foto de quem causa o bloqueio (T-123) traz usuário e programa do cliente: some já.
+      await client.query(
+        'DELETE FROM blocking_snapshots WHERE instance_id = $1 AND organization_id = $2',
+        [instanceId, actor.orgId],
+      );
       await recordAudit(client, {
         organizationId: actor.orgId,
         actorType: 'user',

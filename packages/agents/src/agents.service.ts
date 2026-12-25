@@ -663,6 +663,8 @@ export class AgentsService {
           policy.limits['telemetry.max_samples_per_batch'] ?? AGENT_LIMITS.maxSamplesPerBatch,
         ),
       },
+      // T-123: esta versão da plataforma guarda e mostra quem causa o bloqueio.
+      blockingSessions: { enabled: true },
       instances: instances.map((i) => ({
         instanceRef: i.id,
         name: i.name,
