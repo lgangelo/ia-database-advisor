@@ -348,7 +348,7 @@ SQL
     grep -q "FREEPDB1" /tmp/add.out
     grep -q "\[ok      \] oracle.query_stats" /tmp/add.out
     grep -q "\[ok      \] oracle.tablespaces" /tmp/add.out
-    "$bin" db list -config /nao-existe.json | grep -q "127.0.0.1:$ADVISOR_ORA_PORT/FREE"
+    "$bin" db list -config /nao-existe.json | grep "127.0.0.1:$ADVISOR_ORA_PORT/FREE" >/dev/null
     if grep -rqF "$ADVISOR_ORA_PASSWORD" /tmp/add.out "$ADVISOR_AGENT_DATA_DIR/databases.json"; then echo "ERRO: senha em texto"; exit 1; fi
     test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/databases.json")" = 600
     echo "--- db add (usuário sem GRANT): deve sair com 3 e mostrar o GRANT"
@@ -594,6 +594,18 @@ redis_integration_tests() {
 traefik_bind() {
   local bind; bind="$(grep -E '^TRAEFIK_BIND=' infrastructure/docker/.env | cut -d= -f2)"
   echo "${bind:-127.0.0.1:8080}"
+}
+api_restart() { # api_restart [VAR=valor...]: recria ou religa só a api e espera o Traefik entregá-la
+  # "saudável" no compose não basta: o Traefik leva alguns segundos para enxergar o contêiner
+  # recriado e até lá responde 404. /api/v1/me sem sessão → 401 quando a api atende pela rota.
+  env "$@" "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api >/dev/null 2>&1 || return 1
+  local bind code="" _; bind="$(traefik_bind)"
+  for _ in $(seq 1 60); do
+    code="$(curl -s -o /dev/null --max-time 5 -w '%{http_code}' -H 'Host: app.localhost' "http://${bind}/api/v1/me")"
+    [[ "$code" == 401 ]] && return 0
+    sleep 1
+  done
+  echo "api saudável, mas o Traefik não a entregou em 60 s (/api/v1/me → $code)"; return 1
 }
 postgres_from_containers() {
   # API e migrations rodam em contêiner e falam com o PostgreSQL da VM via host.docker.internal.
@@ -1021,8 +1033,9 @@ agent_revoke() {
   rm -f "$jar" "$bodyfile" "$out"
   echo "após revogar: heartbeat → ${r%% *} (esperado 401)"
   [[ "$r" == 401* && "$r" == *AGENT_REVOKED* ]] || return 1
-  # A credencial nunca aparece nos logs da api.
-  if "${COMPOSE[@]}" logs api 2>&1 | grep -qF "$secret"; then echo "credencial apareceu no log da api"; return 1; fi
+  # A credencial nunca aparece nos logs da api. Sem grep -q: com pipefail, sair na primeira linha
+  # achada mataria o "logs" (SIGPIPE) e o vazamento passaria como ausente.
+  if "${COMPOSE[@]}" logs api 2>&1 | grep -F "$secret" >/dev/null; then echo "credencial apareceu no log da api"; return 1; fi
   echo "credencial ausente dos logs da api"
 }
 go_agent_setup() { # go_agent_setup <rótulo>: usuário verificado, organização, agente pré-cadastrado,
@@ -1091,8 +1104,7 @@ go_e2e_outage() { # go_e2e_outage <dir> <pid>: queda da plataforma durante o e2e
   done
   [[ $ok -eq 1 ]] && sleep 5
   # A api volta sempre, mesmo se o teste falhou: os passos seguintes precisam dela.
-  "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api >/dev/null 2>&1 ||
-    { echo "a api não voltou depois da queda"; return 1; }
+  api_restart || { echo "a api não voltou depois da queda"; return 1; }
   echo "queda da plataforma: api de volta"
   [[ $ok -eq 1 ]] || { echo "o agente não registrou a falha de envio com a api fora"; return 1; }
 }
@@ -1156,7 +1168,7 @@ agent_install_app_command() {
     -e ADVISOR_RELEASE_REPO=dono-teste/advisor-agent-releases "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x
     bash agent/installer/build-release.sh build /dist
-    if ls /dist | grep -Eiq "\.(exe|ps1)$"; then echo "build só Linux gerou artefato Windows"; ls /dist; exit 1; fi
+    if ls /dist | grep -Ei "\.(exe|ps1)$" >/dev/null; then echo "build só Linux gerou artefato Windows"; ls /dist; exit 1; fi
     export GNUPGHOME; GNUPGHOME="$(mktemp -d)"
     gpg --batch --pinentry-mode loopback --passphrase "" --quick-gen-key "Release descartavel VM <vm-release@exemplo.test>" ed25519 sign 1d 2>/dev/null
     FPR="$(gpg --batch --with-colons --list-secret-keys | awk -F: "\$1==\"fpr\"{print \$10; exit}")"
@@ -1171,7 +1183,7 @@ agent_install_app_command() {
     chmod -R a+rX /out; chmod -R a+rwX /dist' || rc=1
   local api_env=(AGENT_INSTALLER_HOST_DIR="$rel/out" AGENT_INSTALLER_AVAILABLE=true AGENT_INSTALLER_TARGETS=linux)
   if [[ $rc -eq 0 ]]; then
-    env "${api_env[@]}" "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api >/dev/null 2>&1 ||
+    api_restart "${api_env[@]}" ||
       { echo "a api não subiu servindo a release só Linux"; rc=1; }
   fi
   if [[ $rc -eq 0 ]]; then
@@ -1215,7 +1227,7 @@ agent_install_app_command() {
       echo "comando do app: install.sh servido pela api, assinatura OpenPGP conferida, agente conectado"' || rc=1
   fi
   # A api volta à configuração do .env, mesmo se algo falhou.
-  "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api >/dev/null 2>&1 || { echo "a api não voltou à configuração do .env"; rc=1; }
+  api_restart || { echo "a api não voltou à configuração do .env"; rc=1; }
   docker run --rm -v "$rel:/r" "$GO_IMAGE" rm -rf /r/dist /r/out >/dev/null 2>&1; rm -rf "$rel"
   [[ $rc -eq 0 ]] || return 1
   go_agent_online || return 1

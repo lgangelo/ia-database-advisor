@@ -83,7 +83,7 @@ url="https://github.com/$repo/releases"
 grep -qxF "DEFAULT_DOWNLOAD_URL=\"$url\"" "$dist/install.sh" ||
   die "install.sh foi gerado para outra URL de download (esperado $url): refaça o build com ADVISOR_RELEASE_REPO=$repo"
 if [[ "$targets" == all ]]; then
-  tr -d '\r' <"$dist/install.ps1" | grep -qxF "\$DefaultDownloadUrl = '$url'" ||
+  tr -d '\r' <"$dist/install.ps1" | grep -xF "\$DefaultDownloadUrl = '$url'" >/dev/null ||
     die "install.ps1 foi gerado para outra URL de download (esperado $url)"
 fi
 

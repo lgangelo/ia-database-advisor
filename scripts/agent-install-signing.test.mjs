@@ -19,7 +19,12 @@ describe.skipIf(!hasBash)('instaladores + sign-release.sh (modo dev)', () => {
     for (const f of ['install.sh', 'install.ps1']) {
       const src = readFileSync(join(root, 'agent', 'installer', f), 'utf8');
       expect(src).toContain('__ADVISOR_RELEASE_VERSION__');
-      writeFileSync(join(dist, f), src.replaceAll('__ADVISOR_RELEASE_VERSION__', '0.0.1'));
+      // Bem maior que o buffer de um pipe: com `grep -q` + pipefail, a versão certa seria recusada.
+      const padding = f === 'install.ps1' ? `\n${'# preenchimento\n'.repeat(6_000)}` : '';
+      writeFileSync(
+        join(dist, f),
+        src.replaceAll('__ADVISOR_RELEASE_VERSION__', '0.0.1') + padding,
+      );
     }
     writeFileSync(join(dist, 'RELEASE'), 'version=0.0.1\n');
     writeFileSync(join(dist, 'advisor-agent_linux_amd64'), 'binario de teste\n');
@@ -41,5 +46,5 @@ describe.skipIf(!hasBash)('instaladores + sign-release.sh (modo dev)', () => {
     );
     expect(ps1).toMatch(/^\$AdvisorPublisherIssuer = '' +# @advisor-authenticode-issuer@$/m);
     expect(readFileSync(join(dist, 'SHA256SUMS'), 'utf8')).toMatch(/ {2}install\.ps1\n/);
-  });
+  }, 30_000);
 });

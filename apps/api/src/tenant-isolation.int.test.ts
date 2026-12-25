@@ -297,16 +297,22 @@ describe('papéis dentro da organização (RBAC)', () => {
   });
 
   it('membro removido perde o acesso imediatamente (404)', async () => {
+    // Usuário só deste teste: os de papel fixo (billingA…) continuam membros para os seguintes.
+    const leaving = await signUp('de-saida-a@exemplo.test', 'De Saída A');
+    await invite(ownerA, orgA, 'de-saida-a@exemplo.test', 'viewer', leaving);
+    await http().get(`/api/v1/orgs/${orgA}/members`).set(headers(leaving)).expect(200);
     const members = await http()
       .get(`/api/v1/orgs/${orgA}/members`)
       .set(headers(ownerA))
       .expect(200);
-    const billing = members.body.items.find((m: { role: string }) => m.role === 'billing');
+    const row = members.body.items.find(
+      (m: { user: { email: string } }) => m.user.email === 'de-saida-a@exemplo.test',
+    );
     await http()
-      .delete(`/api/v1/orgs/${orgA}/members/${billing.membershipId}`)
+      .delete(`/api/v1/orgs/${orgA}/members/${row.membershipId}`)
       .set(headers(adminA))
       .expect(204);
-    await http().get(`/api/v1/orgs/${orgA}/members`).set(headers(billingA)).expect(404);
+    await http().get(`/api/v1/orgs/${orgA}/members`).set(headers(leaving)).expect(404);
   });
 });
 
@@ -354,12 +360,9 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       const list = await http().get(`/api/v1/orgs/${orgA}/findings`).set(headers(s)).expect(200);
       expect(list.body.items.map((f: { id: string }) => f.id)).toContain(findingId);
     }
-    // billingA foi removido de A num teste anterior (não-membro → 404); aqui, um billing ativo.
-    const billing = await signUp('billing-achados-a@exemplo.test', 'Billing Achados A');
-    await invite(ownerA, orgA, 'billing-achados-a@exemplo.test', 'billing', billing);
     const denied = await http()
       .get(`/api/v1/orgs/${orgA}/findings`)
-      .set(headers(billing))
+      .set(headers(billingA))
       .expect(403);
     expect(denied.body.code).toBe('ORG_FORBIDDEN');
     const detail = await http()
@@ -408,9 +411,7 @@ describe('achados de diagnóstico (Sprint 6)', () => {
     expect(r.body.coverage.level).toBe('none');
     expect(r.body.summary.conclusive).toBe(false);
 
-    const billing = await signUp('billing-laudo-a@exemplo.test', 'Billing Laudo A');
-    await invite(ownerA, orgA, 'billing-laudo-a@exemplo.test', 'billing', billing);
-    const denied = await http().get(url).set(headers(billing)).expect(403);
+    const denied = await http().get(url).set(headers(billingA)).expect(403);
     expect(denied.body.code).toBe('ORG_FORBIDDEN');
     await http()
       .get(`/api/v1/orgs/${orgA}/instances/${rows}/report?range=1h`)
@@ -727,9 +728,9 @@ describe('painéis personalizáveis (E10-08, E10-10)', () => {
       .expect(409);
     expect(stale.body.code).toBe('PANEL_REVISION_CONFLICT');
 
-    // Layout gravado em formato antigo (versão 0): abre com aviso; o dono salva por cima.
+    // Layout gravado em outro formato (a versão do schema não é a atual): abre com aviso; o dono salva por cima.
     await withTenant(appPool, { orgId: orgA, userId: ownerA.userId }, ({ client }) =>
-      client.query(`UPDATE panels SET layout_version = 0, layout = '{"cols": 12}' WHERE id = $1`, [
+      client.query(`UPDATE panels SET layout_version = 99, layout = '{"cols": 12}' WHERE id = $1`, [
         ok.body.id,
       ]),
     );
@@ -872,7 +873,11 @@ describe('filtros globais do painel (E10-09)', () => {
       .set(headers(viewerA))
       .expect(200);
     expect(res.body.instances).toEqual([]);
-    expect(JSON.stringify(res.body)).not.toContain(instB);
+    // O filtro pedido volta como eco; fora dele, nada do banco de B (id, nome ou agente).
+    const { filters, ...rest } = res.body;
+    expect(filters).toEqual({ instanceId: instB, environment: null });
+    expect(JSON.stringify(rest)).not.toContain(instB);
+    expect(JSON.stringify(rest)).not.toContain(agentB);
     await http()
       .get(`/api/v1/orgs/${orgA}/dashboard?environment=prod`)
       .set(headers(viewerA))
@@ -914,10 +919,7 @@ describe('gestão de bancos: editar e remover', () => {
   it('papéis: viewer e billing não editam nem removem; member, admin e owner editam', async () => {
     const inst = await seed(orgA, ownerA.userId);
     const path = `/api/v1/orgs/${orgA}/instances/${inst}`;
-    // billingA foi removido de A num teste anterior (não-membro → 404); aqui, um billing ativo.
-    const billing = await signUp('billing-gestao-a@exemplo.test', 'Billing Gestão A');
-    await invite(ownerA, orgA, 'billing-gestao-a@exemplo.test', 'billing', billing);
-    for (const s of [viewerA, billing]) {
+    for (const s of [viewerA, billingA]) {
       await http().patch(path).set(headers(s)).send({ name: 'Nome novo' }).expect(403);
       await http().delete(path).set(headers(s)).expect(403);
     }

@@ -88,7 +88,9 @@ RELEASE_VERSION="$(advisor_release_file_version "$DIST/RELEASE")" ||
 if [[ -f "$DIST/install.sh" ]] && ! grep -qxF "ADVISOR_RELEASE_VERSION='$RELEASE_VERSION'" "$DIST/install.sh"; then
   die "install.sh não tem embutida a versão do RELEASE ($RELEASE_VERSION): refaça o build; nada foi alterado"
 fi
-if [[ -f "$DIST/install.ps1" ]] && ! tr -d '\r' <"$DIST/install.ps1" | grep -qxF "\$AdvisorReleaseVersion = '$RELEASE_VERSION'"; then
+# Sem -q: com pipefail, o grep que sai na primeira linha achada derruba o tr (SIGPIPE) e a
+# versão certa pareceria ausente, às vezes.
+if [[ -f "$DIST/install.ps1" ]] && ! tr -d '\r' <"$DIST/install.ps1" | grep -xF "\$AdvisorReleaseVersion = '$RELEASE_VERSION'" >/dev/null; then
   die "install.ps1 não tem embutida a versão do RELEASE ($RELEASE_VERSION): refaça o build; nada foi alterado"
 fi
 cd "$DIST"

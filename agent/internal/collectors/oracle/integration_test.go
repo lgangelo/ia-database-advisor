@@ -102,8 +102,9 @@ func TestIntegrationRealCollection(t *testing.T) {
 			t.Errorf("%s falhou: %+v", id, c.Statuses())
 		}
 	}
-	if v := find(t, fast, "oracle.sessions", "db_connections_total", db(caps.ConName)); v < 1 {
-		t.Errorf("sessões em %s: %v", caps.ConName, v)
+	// Conexões são da instância inteira (catálogo: sem rótulo); por contêiner vão as sessões ativas.
+	if v := find(t, fast, "oracle.sessions", "db_connections_total", nil); v < 1 {
+		t.Errorf("conexões na instância: %v", v)
 	}
 	if v := find(t, fast, "oracle.sessions", "db_connections_max", nil); v < 10 {
 		t.Errorf("parâmetro sessions: %v", v)
