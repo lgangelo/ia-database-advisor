@@ -1,4 +1,10 @@
-import type { DashboardSeries, HostDashboard, HostSupportStatus } from '@advisor/contracts';
+import type {
+  AgentSummary,
+  CollectorStatus,
+  DashboardSeries,
+  HostDashboard,
+  HostSupportStatus,
+} from '@advisor/contracts';
 import { formatBytes, formatValue, NO_DATA, timeSeriesOption } from './dashboard';
 
 /**
@@ -75,4 +81,75 @@ export function filesystemText(f: HostDashboard['filesystems'][number]): {
 /** Só as séries com algum ponto: disco ou interface sem dado não vira linha zerada. */
 export function withData(series: readonly DashboardSeries[]): DashboardSeries[] {
   return series.filter((s) => s.points.some(([, v]) => v !== null));
+}
+
+/** Coletores do servidor no agente (T-121), na ordem da página. */
+const HOST_COLLECTOR_LABELS: Record<string, string> = {
+  'host.cpu': 'CPU e carga',
+  'host.memory': 'Memória e swap',
+  'host.filesystem': 'Sistemas de arquivos',
+  'host.disk': 'Discos',
+  'host.network': 'Rede',
+  'host.uptime': 'Tempo ligado',
+};
+
+/** Motivo informado pelo agente no heartbeat (`lastError.code` dos coletores `host.*`). */
+const HOST_REASON_TEXT: Record<string, string> = {
+  HOST_PARTIAL: 'Lido em parte: algumas métricas ficaram de fora',
+  HOST_READ_FAILED: 'O agente não conseguiu ler',
+  HOST_NOTHING_TO_READ: 'Nada a medir neste servidor',
+};
+
+const STATE_TEXT: Record<CollectorStatus['state'], string> = {
+  starting: 'Iniciando',
+  ok: 'Lendo normalmente',
+  error: 'Com falha',
+  disabled: 'Desligado',
+};
+
+export interface HostCollectorRow {
+  id: string;
+  label: string;
+  /** ok = leu tudo; partial = leu parte; fail = não leu; off = nada a medir ou desligado. */
+  tone: 'ok' | 'partial' | 'fail' | 'off';
+  text: string;
+  /** Detalhe técnico do agente (o que faltou e por quê), quando houver. */
+  detail: string | null;
+  lastSuccessAt: string | null;
+}
+
+/**
+ * Estado de cada coletor do servidor no último heartbeat: explica por que uma métrica falta.
+ * Lista vazia = o agente nunca informou (versão sem a coleta do servidor ou coleta desligada).
+ */
+export function hostCollectorRows(agent: AgentSummary): HostCollectorRow[] {
+  const order = Object.keys(HOST_COLLECTOR_LABELS);
+  return (agent.heartbeat?.collectors ?? [])
+    .filter((c) => c.instanceRef === null && c.id.startsWith('host.'))
+    .sort((a, b) => {
+      const ia = order.indexOf(a.id);
+      const ib = order.indexOf(b.id);
+      return (
+        (ia < 0 ? order.length : ia) - (ib < 0 ? order.length : ib) || a.id.localeCompare(b.id)
+      );
+    })
+    .map((c) => {
+      const code = c.lastError?.code ?? null;
+      const tone: HostCollectorRow['tone'] =
+        code === 'HOST_PARTIAL'
+          ? 'partial'
+          : c.state === 'error' || code === 'HOST_READ_FAILED'
+            ? 'fail'
+            : c.state === 'disabled' || code === 'HOST_NOTHING_TO_READ'
+              ? 'off'
+              : 'ok';
+      return {
+        id: c.id,
+        label: HOST_COLLECTOR_LABELS[c.id] ?? c.id,
+        tone,
+        text: (code && HOST_REASON_TEXT[code]) ?? STATE_TEXT[c.state],
+        detail: c.lastError?.message || null,
+        lastSuccessAt: c.lastSuccessAt,
+      };
+    });
 }

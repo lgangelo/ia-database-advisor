@@ -1,9 +1,11 @@
+import type { AgentSummary, CollectorStatus } from '@advisor/contracts';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_THEME, NO_DATA } from '@/lib/dashboard';
 import {
   filesystemText,
   formatLoad,
   formatRate,
+  hostCollectorRows,
   hostStatusText,
   rateSeriesOption,
   withData,
@@ -64,5 +66,57 @@ describe('página do servidor (E09-25, T-121)', () => {
     const option = rateSeriesOption(kept, DEFAULT_THEME);
     expect(option.tooltip.valueFormatter(2048)).toBe('2 KB/s');
     expect(option.yAxis.axisLabel.formatter(0)).toBe('0 B/s');
+  });
+
+  it('coleta do servidor: motivo por coletor, na ordem da página, sem os coletores de banco', () => {
+    const c = (over: Partial<CollectorStatus> & Pick<CollectorStatus, 'id'>): CollectorStatus => ({
+      instanceRef: null,
+      state: 'ok',
+      lastSuccessAt: null,
+      lastError: null,
+      ...over,
+    });
+    const agent = {
+      heartbeat: {
+        uptimeSeconds: 1,
+        bufferBytes: 0,
+        bufferOldestAt: null,
+        droppedBatches: 0,
+        collectors: [
+          c({
+            id: 'host.network',
+            state: 'disabled',
+            lastError: { code: 'HOST_NOTHING_TO_READ', message: 'nada a medir neste servidor' },
+          }),
+          c({
+            id: 'host.filesystem',
+            lastError: { code: 'HOST_PARTIAL', message: '/mnt/nfs: sem permissão' },
+            lastSuccessAt: '2026-12-25T12:00:00Z',
+          }),
+          c({
+            id: 'host.disk',
+            state: 'error',
+            lastError: { code: 'HOST_READ_FAILED', message: 'linha com colunas de menos' },
+          }),
+          c({ id: 'host.cpu' }),
+          c({ id: 'postgresql.instance', instanceRef: '00000000-0000-4000-8000-000000000001' }),
+        ],
+      },
+    } as unknown as AgentSummary;
+    const rows = hostCollectorRows(agent);
+    expect(rows.map((r) => [r.label, r.tone])).toEqual([
+      ['CPU e carga', 'ok'],
+      ['Sistemas de arquivos', 'partial'],
+      ['Discos', 'fail'],
+      ['Rede', 'off'],
+    ]);
+    expect(rows[1]).toMatchObject({
+      text: expect.stringContaining('em parte'),
+      detail: '/mnt/nfs: sem permissão',
+    });
+    expect(rows[2]!.text).toBe('O agente não conseguiu ler');
+    expect(rows[0]).toMatchObject({ text: 'Lendo normalmente', detail: null });
+    // Agente sem heartbeat (ou versão sem a coleta): lista vazia, a tela explica.
+    expect(hostCollectorRows({ heartbeat: null } as unknown as AgentSummary)).toEqual([]);
   });
 });

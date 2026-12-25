@@ -1,6 +1,6 @@
 'use client';
 
-import type { HostDashboard } from '@advisor/contracts';
+import type { AgentSummary, HostDashboard } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
@@ -12,9 +12,62 @@ import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { formatBytes, formatDurationMs, seriesSummary, timeSeriesOption } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
-import { filesystemText, formatLoad, hostStatusText, rateSeriesOption, withData } from '@/lib/host';
+import {
+  filesystemText,
+  formatLoad,
+  hostCollectorRows,
+  hostStatusText,
+  rateSeriesOption,
+  withData,
+} from '@/lib/host';
 
 const POLL_MS = 30_000;
+
+const DOT: Record<string, string> = {
+  ok: 'dot dot-ok',
+  fail: 'dot dot-fail',
+  partial: 'dot',
+  off: 'dot',
+};
+
+/**
+ * Estado de cada coletor do servidor no último heartbeat (T-121): diz por que uma métrica falta
+ * (lida em parte, falha de leitura, nada a medir), com o detalhe que o agente mandou.
+ */
+function HostCollectorsWidget(props: { agent: AgentSummary }) {
+  const rows = hostCollectorRows(props.agent);
+  return (
+    <Widget title="Coleta do servidor" note="Estado informado pelo agente no último sinal.">
+      {rows.length === 0 ? (
+        <p className="muted empty">
+          O agente ainda não informou a coleta do servidor: a versão instalada não tem essa coleta
+          ou ela ainda não foi ligada.
+        </p>
+      ) : (
+        <ul className="collector-list">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <span className={DOT[r.tone]} aria-hidden="true" />
+              <span>
+                {r.label}: {r.text}
+                {(r.detail || r.lastSuccessAt) && (
+                  <>
+                    <br />
+                    <span className="muted">
+                      {r.detail}
+                      {r.detail && r.lastSuccessAt && ' · '}
+                      {r.lastSuccessAt && <>última leitura {timeAgo(r.lastSuccessAt)}</>}
+                    </span>
+                  </>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Widget>
+  );
+}
 type Theme = Parameters<typeof timeSeriesOption>[1];
 
 /**
@@ -109,6 +162,13 @@ export function HostDashboardView() {
             <a href={`${base}/servidores`}>Ver servidores e agentes →</a>
           </p>
         </section>
+      ) : null}
+      {why ? (
+        data.status === 'no_data' && (
+          <div className="widget-grid">
+            <HostCollectorsWidget agent={agent} />
+          </div>
+        )
       ) : (
         <div className="widget-grid">
           <StatWidget
@@ -221,6 +281,7 @@ export function HostDashboardView() {
               <p className="muted empty">Nenhuma interface de rede recebida no intervalo.</p>
             )}
           </Widget>
+          <HostCollectorsWidget agent={agent} />
         </div>
       )}
     </>
