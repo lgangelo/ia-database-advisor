@@ -204,6 +204,15 @@ Respostas relevantes: `202` aceito — inclusive lote já gravado (`duplicate: t
 
 O agente não envia `agentId` no corpo: a identidade vem do cabeçalho assinado.
 
+**Métricas do servidor (E09-25, T-121).** O lote aceita uma lista opcional `host`, com itens `{ collector, collectedAt, metrics }` **sem** `instanceRef` (campo a mais recusa o item) e `collector` com prefixo `host.` (`host.cpu`, `host.memory`, `host.filesystem`, `host.disk`, `host.network`, `host.uptime`). `items` pode vir vazio só se `host` tiver pelo menos um item; lotes sem `host` (agentes 0.1.x) continuam válidos. O agente só coleta e só envia `host` quando a config remota traz `hostMetrics: { enabled: true, intervalSeconds }`; campo ausente = desligado. Fixtures do formato novo em `packages/contracts/fixtures/agent/next/` até o agente Go ler o campo.
+
+```json
+"host": [
+  { "collector": "host.filesystem", "collectedAt": "2026-12-25T14:00:00Z",
+    "metrics": [ { "name": "host_filesystem_available_bytes", "type": "gauge", "value": 53687091200, "unit": "bytes", "labels": { "mount": "/" } } ] }
+]
+```
+
 Mensagens de cada endpoint (todas com `schemaVersion: 1`):
 
 | Mensagem | JSON Schema |
@@ -219,9 +228,10 @@ Capabilities, collection-status e events ficam para quando houver coletores (Spr
 Regras (validadas no servidor):
 - `type` obrigatório (`gauge` | `counter`). Counters vão crus; deltas, resets e taxas são calculados na consulta (`increase()`/`rate()` no MetricsQL).
 - `instanceRef` precisa pertencer ao agente autenticado.
+- Escopo (T-121): cada métrica do catálogo é de banco (`scope: instance`, `db_*`, só em `items`) ou do servidor (`scope: host`, `host_*`, só em `host`). No escopo errado → `422 TELEMETRY_INVALID` com `scope_mismatch`. Métricas `host_*` com rótulo (`mount`, `device`, `interface`) têm teto de 20 séries por servidor em cada item (`HOST_SERIES_PER_METRIC`, provisório). Gravação das métricas do servidor: entrega 2 de T-121; até lá, lote com `host` não vazio é recusado com `422 TELEMETRY_INVALID`.
 - Métrica, tipo, unidade e labels conferidos contra o catálogo `METRIC_CATALOG` de `@advisor/contracts` (`validateMetricSample`, T-50).
 - Labels: whitelist por métrica no catálogo; labels reservados (`organization_id`, `instance_id`, `engine`, `environment`, `collector`) são **injetados** pelo backend e rejeitados se enviados. Proibido SQL, texto de consulta, parâmetros, session IDs ou dados de negócio em labels.
-- Limites: corpo ≤ 1 MiB como trafega (gzip aceito, ≤ 8 MiB descomprimido), ≤ 500 itens e ≤ 5 000 amostras por lote, 60 lotes por minuto por agente, 10 000 séries por banco em 24 h (excedente descartado e contado em `droppedSamples`). Valores da política piloto (T-33), ajustáveis por configuração.
+- Limites: corpo ≤ 1 MiB como trafega (gzip aceito, ≤ 8 MiB descomprimido), ≤ 500 itens e ≤ 5 000 amostras por lote (somando `items` e `host`), 60 lotes por minuto por agente, 10 000 séries por banco em 24 h (excedente descartado e contado em `droppedSamples`). Valores da política piloto (T-33), ajustáveis por configuração.
 - Horário: `collectedAt` até 5 min no futuro e 7 dias no passado.
 - Idempotência: `batchId` único por agente (`ingestion_batches`) + deduplicação nativa do VictoriaMetrics para amostras repetidas (T-36).
 

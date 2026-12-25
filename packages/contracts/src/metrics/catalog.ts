@@ -56,6 +56,10 @@ export const metricLabelSchema = z.enum([
   'query_id',
   'tablespace',
   'contents',
+  // Servidor (escopo host, T-121): ponto de montagem, disco e interface de rede.
+  'mount',
+  'device',
+  'interface',
 ]);
 
 /**
@@ -65,25 +69,54 @@ export const metricLabelSchema = z.enum([
 export const OBJECT_SERIES_PER_DATABASE = 20;
 export type MetricLabel = z.infer<typeof metricLabelSchema>;
 
+/**
+ * Escopo da métrica (T-121): `instance` = de um banco (item com `instanceRef`, série com
+ * `instance_id`); `host` = do sistema operacional do servidor do agente (lista `host` do lote,
+ * série só com `organization_id` e `agent_id`). Métrica de um escopo no outro é recusada.
+ */
+export const metricScopeSchema = z.enum(['instance', 'host']);
+export type MetricScope = z.infer<typeof metricScopeSchema>;
+
+/** Teto PROVISÓRIO de séries por servidor das métricas host_* com rótulo (mount, device, interface). */
+export const HOST_SERIES_PER_METRIC = 20;
+
 export interface MetricDefinition {
   readonly name: string;
   readonly type: MetricType;
   readonly unit: MetricUnit;
   /** Labels que o agente pode enviar além dos reservados. */
   readonly labels: readonly MetricLabel[];
+  readonly scope: MetricScope;
+  /** Engines que mandam a métrica; vazio nas de escopo `host` (não dependem do banco). */
   readonly engines: readonly Engine[];
   readonly description: string;
   /** Métrica por objeto: no máximo este número de séries por banco em cada item. */
   readonly maxSeriesPerDatabase?: number;
+  /** Escopo host: no máximo este número de séries por servidor em cada item. */
+  readonly maxSeriesPerHost?: number;
 }
 
 const ALL = ENGINES;
 
 function metric<const N extends string>(
   name: N,
-  def: Omit<MetricDefinition, 'name' | 'engines'> & { engines?: readonly Engine[] },
+  def: Omit<MetricDefinition, 'name' | 'engines' | 'scope'> & { engines?: readonly Engine[] },
 ): MetricDefinition & { readonly name: N } {
-  return { name, engines: def.engines ?? ALL, ...def };
+  return { name, scope: 'instance', engines: def.engines ?? ALL, ...def };
+}
+
+/** Métrica do servidor (escopo host, T-121): nome `host_*`, sem engine. */
+function hostMetric<const N extends `host_${string}`>(
+  name: N,
+  def: Omit<MetricDefinition, 'name' | 'engines' | 'scope'>,
+): MetricDefinition & { readonly name: N } {
+  return {
+    name,
+    scope: 'host',
+    engines: [],
+    ...def,
+    ...(def.labels.length ? { maxSeriesPerHost: HOST_SERIES_PER_METRIC } : {}),
+  };
 }
 
 export const METRIC_CATALOG = [
@@ -331,6 +364,107 @@ export const METRIC_CATALOG = [
     labels: ['database'],
     description: 'Bytes escritos em disco desde o reset do contador.',
   }),
+  // Servidor do agente (escopo host, E09-25, D-22, T-121). Linux primeiro.
+  hostMetric('host_cpu_usage_ratio', {
+    type: 'gauge',
+    unit: 'ratio',
+    labels: [],
+    description:
+      'Fração do tempo de CPU ocupada (todas as CPUs) desde a coleta anterior, calculada pelo agente.',
+  }),
+  hostMetric('host_cpu_iowait_ratio', {
+    type: 'gauge',
+    unit: 'ratio',
+    labels: [],
+    description:
+      'Fração do tempo de CPU parada à espera de E/S (iowait) desde a coleta anterior, calculada pelo agente.',
+  }),
+  hostMetric('host_load1', {
+    type: 'gauge',
+    unit: 'count',
+    labels: [],
+    description: 'Carga média de 1 minuto do sistema operacional (load average).',
+  }),
+  hostMetric('host_cpu_count', {
+    type: 'gauge',
+    unit: 'count',
+    labels: [],
+    description: 'Número de CPUs lógicas disponíveis para o sistema.',
+  }),
+  hostMetric('host_memory_total_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: [],
+    description: 'Memória física total.',
+  }),
+  hostMetric('host_memory_available_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: [],
+    description: 'Memória disponível para novos processos sem usar swap (Linux: MemAvailable).',
+  }),
+  hostMetric('host_swap_total_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: [],
+    description: 'Tamanho total da área de swap (0 sem swap).',
+  }),
+  hostMetric('host_swap_used_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: [],
+    description: 'Swap em uso.',
+  }),
+  hostMetric('host_filesystem_size_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: ['mount'],
+    description: 'Tamanho do sistema de arquivos, por ponto de montagem.',
+  }),
+  hostMetric('host_filesystem_available_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: ['mount'],
+    description:
+      'Espaço disponível para usuários sem privilégio, por ponto de montagem (Linux: f_bavail).',
+  }),
+  hostMetric('host_disk_read_bytes_total', {
+    type: 'counter',
+    unit: 'bytes',
+    labels: ['device'],
+    description: 'Bytes lidos do disco desde o boot, por dispositivo.',
+  }),
+  hostMetric('host_disk_written_bytes_total', {
+    type: 'counter',
+    unit: 'bytes',
+    labels: ['device'],
+    description: 'Bytes escritos no disco desde o boot, por dispositivo.',
+  }),
+  hostMetric('host_disk_busy_ms_total', {
+    type: 'counter',
+    unit: 'ms',
+    labels: ['device'],
+    description:
+      'Tempo com E/S em andamento no disco desde o boot, por dispositivo (Linux: io_ticks de /proc/diskstats).',
+  }),
+  hostMetric('host_network_received_bytes_total', {
+    type: 'counter',
+    unit: 'bytes',
+    labels: ['interface'],
+    description: 'Bytes recebidos desde o boot, por interface de rede.',
+  }),
+  hostMetric('host_network_sent_bytes_total', {
+    type: 'counter',
+    unit: 'bytes',
+    labels: ['interface'],
+    description: 'Bytes enviados desde o boot, por interface de rede.',
+  }),
+  hostMetric('host_uptime_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: [],
+    description: 'Tempo desde o boot do sistema operacional.',
+  }),
 ] as const;
 
 export type MetricName = (typeof METRIC_CATALOG)[number]['name'];
@@ -370,6 +504,7 @@ export type MetricSample = z.infer<typeof metricSampleSchema>;
 export type MetricSampleIssueCode =
   | 'unknown_metric'
   | 'engine_not_supported'
+  | 'scope_mismatch'
   | 'type_mismatch'
   | 'unit_mismatch'
   | 'reserved_label'
@@ -394,17 +529,30 @@ function valueIssue(def: MetricDefinition, value: number): string | undefined {
 /**
  * Confere uma amostra contra o catálogo. Lista vazia = amostra válida.
  * Usada pela ingestão (rejeitar) e pelos testes do agente (garantir aderência).
+ * `target`: o engine do banco (item de `items`) ou `host` (item da lista `host`, T-121).
  */
-export function validateMetricSample(sample: MetricSample, engine: Engine): MetricSampleIssue[] {
+export function validateMetricSample(
+  sample: MetricSample,
+  target: Engine | 'host',
+): MetricSampleIssue[] {
   const def = getMetricDefinition(sample.name);
   if (!def) {
     return [{ code: 'unknown_metric', message: `métrica fora do catálogo: ${sample.name}` }];
   }
   const issues: MetricSampleIssue[] = [];
-  if (!def.engines.includes(engine)) {
+  const scope: MetricScope = target === 'host' ? 'host' : 'instance';
+  if (def.scope !== scope) {
+    issues.push({
+      code: 'scope_mismatch',
+      message:
+        def.scope === 'host'
+          ? `${def.name} é métrica do servidor: vai na lista host do lote, não em items`
+          : `${def.name} é métrica de banco: vai em items, não na lista host`,
+    });
+  } else if (target !== 'host' && !def.engines.includes(target)) {
     issues.push({
       code: 'engine_not_supported',
-      message: `${def.name} não é coletada em ${engine}`,
+      message: `${def.name} não é coletada em ${target}`,
     });
   }
   if (sample.type !== def.type) {
@@ -451,7 +599,8 @@ export function validateMetricSample(sample: MetricSample, engine: Engine): Metr
 export function validateMetricCardinality(samples: readonly MetricSample[]): MetricSampleIssue[] {
   const series = new Map<string, Set<string>>();
   for (const s of samples) {
-    const max = getMetricDefinition(s.name)?.maxSeriesPerDatabase;
+    const def = getMetricDefinition(s.name);
+    const max = def?.maxSeriesPerDatabase ?? def?.maxSeriesPerHost;
     if (max === undefined) continue;
     const key = JSON.stringify([s.name, s.labels.database ?? '']);
     const labels = JSON.stringify(
@@ -466,11 +615,15 @@ export function validateMetricCardinality(samples: readonly MetricSample[]): Met
   const issues: MetricSampleIssue[] = [];
   for (const [key, set] of series) {
     const [name, database] = JSON.parse(key) as [string, string];
-    const max = getMetricDefinition(name)!.maxSeriesPerDatabase!;
+    const def = getMetricDefinition(name)!;
+    const max = (def.maxSeriesPerDatabase ?? def.maxSeriesPerHost)!;
     if (set.size > max) {
       issues.push({
         code: 'cardinality_exceeded',
-        message: `${name} tem ${set.size} séries no banco ${database || '(sem banco)'}; máximo ${max} (top N)`,
+        message:
+          def.scope === 'host'
+            ? `${name} tem ${set.size} séries no servidor; máximo ${max}`
+            : `${name} tem ${set.size} séries no banco ${database || '(sem banco)'}; máximo ${max} (top N)`,
       });
     }
   }

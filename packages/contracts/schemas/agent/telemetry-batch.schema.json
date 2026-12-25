@@ -24,7 +24,6 @@
       "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}(?:-[0-9A-Za-z.-]{1,40})?(?:\\+[0-9A-Za-z.-]{1,40})?$"
     },
     "items": {
-      "minItems": 1,
       "maxItems": 500,
       "type": "array",
       "items": {
@@ -121,6 +120,106 @@
           "metrics"
         ]
       }
+    },
+    "host": {
+      "maxItems": 500,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "collector": {
+            "type": "string",
+            "maxLength": 100,
+            "allOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$"
+              },
+              {
+                "pattern": "^host\\."
+              }
+            ]
+          },
+          "collectedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "metrics": {
+            "minItems": 1,
+            "maxItems": 5000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,99}$"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "gauge",
+                    "counter"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "bool",
+                    "count",
+                    "sessions",
+                    "connections",
+                    "bytes",
+                    "ratio",
+                    "ms"
+                  ]
+                },
+                "labels": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                    "not": {
+                      "enum": [
+                        "organization_id",
+                        "instance_id",
+                        "engine",
+                        "environment",
+                        "collector",
+                        "agent_id",
+                        "job",
+                        "instance"
+                      ]
+                    }
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "maxProperties": 16
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "value",
+                "unit",
+                "labels"
+              ]
+            }
+          }
+        },
+        "required": [
+          "collector",
+          "collectedAt",
+          "metrics"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -129,5 +228,24 @@
     "sentAt",
     "agentVersion",
     "items"
+  ],
+  "anyOf": [
+    {
+      "properties": {
+        "items": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "host"
+      ],
+      "properties": {
+        "host": {
+          "minItems": 1
+        }
+      }
+    }
   ]
 }

@@ -132,6 +132,23 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_statement_logical_reads: 'Leituras lógicas por consulta',
   db_tablespace_used_ratio: 'Uso das tablespaces',
   db_tablespace_used_bytes: 'Espaço usado nas tablespaces',
+  // Servidor do agente (escopo host, T-121).
+  host_cpu_usage_ratio: 'CPU do servidor',
+  host_cpu_iowait_ratio: 'Espera por E/S (iowait)',
+  host_load1: 'Carga (1 min)',
+  host_cpu_count: 'CPUs',
+  host_memory_total_bytes: 'Memória total',
+  host_memory_available_bytes: 'Memória disponível',
+  host_swap_total_bytes: 'Swap total',
+  host_swap_used_bytes: 'Swap em uso',
+  host_filesystem_size_bytes: 'Tamanho do sistema de arquivos',
+  host_filesystem_available_bytes: 'Espaço disponível',
+  host_disk_read_bytes_total: 'Leitura do disco',
+  host_disk_written_bytes_total: 'Escrita no disco',
+  host_disk_busy_ms_total: 'Tempo ocupado do disco',
+  host_network_received_bytes_total: 'Rede recebida',
+  host_network_sent_bytes_total: 'Rede enviada',
+  host_uptime_ms: 'Tempo ligado',
 };
 
 /** Texto da cobertura: quantas métricas do catálogo chegaram, para a engine deste banco. */

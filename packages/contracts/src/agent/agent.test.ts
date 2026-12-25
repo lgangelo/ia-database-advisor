@@ -13,13 +13,15 @@ import {
   telemetryBatchSchema,
   type AgentMessageName,
 } from './index';
+import { validateMetricCardinality, validateMetricSample } from '../metrics';
 
 const pkgRoot = join(__dirname, '..', '..');
 const fixturesDir = join(pkgRoot, 'fixtures', 'agent');
 const schemasDir = join(pkgRoot, 'schemas', 'agent');
 const names = Object.keys(agentMessageSchemas) as AgentMessageName[];
 
-function fixtures(kind: 'valid' | 'invalid', name: AgentMessageName): [string, unknown][] {
+/** `next`: formato novo (T-121) que o agente Go ainda não lê; vai para `valid` quando ele ler. */
+function fixtures(kind: 'valid' | 'invalid' | 'next', name: AgentMessageName): [string, unknown][] {
   const dir = join(fixturesDir, kind, name);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
@@ -71,6 +73,48 @@ describe('contrato do agente — fixtures compartilhadas', () => {
       }
     });
   }
+
+  it('next: lotes com a lista host e config com hostMetrics passam (T-121)', () => {
+    for (const name of ['telemetry-batch', 'config-response'] as const) {
+      const list = fixtures('next', name);
+      expect(list.length, name).toBeGreaterThan(0);
+      for (const [file, data] of list) {
+        const r = agentMessageSchemas[name].safeParse(data);
+        expect(r.success, `${name}/${file}: ${JSON.stringify(r.error?.issues)}`).toBe(true);
+      }
+    }
+  });
+
+  it('next: toda amostra host das fixtures cumpre o catálogo (escopo host)', () => {
+    for (const [file, data] of fixtures('next', 'telemetry-batch')) {
+      const batch = telemetryBatchSchema.parse(data);
+      for (const item of batch.host ?? []) {
+        expect(validateMetricCardinality(item.metrics), file).toEqual([]);
+        for (const m of item.metrics)
+          expect(validateMetricSample(m, 'host'), `${file} ${m.name}`).toEqual([]);
+      }
+    }
+  });
+
+  it('o total de itens soma items e host; o de amostras também', () => {
+    const [, data] = fixtures('next', 'telemetry-batch').find(
+      ([f]) => f === 'banco-e-servidor.json',
+    )!;
+    const batch = telemetryBatchSchema.parse(data);
+    expect(countSamples(batch)).toBe(1 + 4);
+    const item = batch.host![0]!;
+    const many = { ...batch, items: [], host: Array.from({ length: 501 }, () => item) };
+    expect(telemetryBatchSchema.safeParse(many).success).toBe(false);
+    const split = {
+      ...batch,
+      items: Array.from({ length: 250 }, () => batch.items[0]!),
+      host: Array.from({ length: 251 }, () => item),
+    };
+    expect(telemetryBatchSchema.safeParse(split).success).toBe(false);
+    expect(telemetryBatchSchema.safeParse({ ...split, host: split.host.slice(1) }).success).toBe(
+      true,
+    );
+  });
 
   it('conta as amostras do lote (limite aplicado pelo servidor)', () => {
     const [, batch] = fixtures('valid', 'telemetry-batch')[0]!;

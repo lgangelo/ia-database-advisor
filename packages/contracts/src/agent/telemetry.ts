@@ -51,19 +51,53 @@ export const telemetryItemSchema = z.object({
 });
 export type TelemetryItem = z.infer<typeof telemetryItemSchema>;
 
+/** Coletores do servidor (E09-25, T-121) usam o prefixo `host.`: `host.cpu`, `host.disk`… */
+export const hostCollectorIdSchema = collectorIdSchema.regex(/^host\./);
+
+/**
+ * Métricas do sistema operacional do servidor do agente (E09-25, D-22, T-121): sem `instanceRef`
+ * (são do agente, não de um banco; um campo a mais recusa o item). Só métricas de escopo `host`
+ * do catálogo. O agente só manda com `hostMetrics` ligado na config remota.
+ */
+export const telemetryHostItemSchema = z.strictObject({
+  collector: hostCollectorIdSchema,
+  collectedAt: utcDateTimeSchema,
+  metrics: z.array(telemetrySampleSchema).min(1).max(AGENT_LIMITS.maxSamplesPerBatch),
+});
+export type TelemetryHostItem = z.infer<typeof telemetryHostItemSchema>;
+
 /**
  * `POST /agent/v1/telemetry` (assinado; corpo opcionalmente com `Content-Encoding: gzip`).
- * Regras só do servidor: total de amostras ≤ `maxSamplesPerBatch`, `instanceRef` do próprio agente,
+ * Regras só do servidor: total de amostras (items + host) ≤ `maxSamplesPerBatch`, `instanceRef` do próprio agente,
  * métrica e rótulos conforme o catálogo (E10-01), cardinalidade por instância.
  */
-export const telemetryBatchSchema = z.object({
-  schemaVersion: z.literal(1),
-  /** UUID gerado pelo agente; reenviar o mesmo lote usa o mesmo `batchId` (idempotência). */
-  batchId: uuidSchema,
-  sentAt: utcDateTimeSchema,
-  agentVersion: semverSchema,
-  items: z.array(telemetryItemSchema).min(1).max(AGENT_LIMITS.maxItemsPerBatch),
-});
+export const telemetryBatchSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    /** UUID gerado pelo agente; reenviar o mesmo lote usa o mesmo `batchId` (idempotência). */
+    batchId: uuidSchema,
+    sentAt: utcDateTimeSchema,
+    agentVersion: semverSchema,
+    /** Itens dos bancos. Pode vir vazio só quando `host` tem algo (T-121). */
+    items: z.array(telemetryItemSchema).max(AGENT_LIMITS.maxItemsPerBatch),
+    /** Itens do servidor (T-121). Ausente nos agentes até 0.1.x. */
+    host: z.array(telemetryHostItemSchema).max(AGENT_LIMITS.maxItemsPerBatch).optional(),
+  })
+  .refine((b) => b.items.length + (b.host?.length ?? 0) >= 1, {
+    message: 'o lote precisa de pelo menos um item em items ou em host',
+    path: ['items'],
+  })
+  .refine((b) => b.items.length + (b.host?.length ?? 0) <= AGENT_LIMITS.maxItemsPerBatch, {
+    message: `no máximo ${AGENT_LIMITS.maxItemsPerBatch} itens somando items e host`,
+    path: ['items'],
+  })
+  // Mesma regra no JSON Schema (o total de itens e de amostras fica para o servidor).
+  .meta({
+    anyOf: [
+      { properties: { items: { minItems: 1 } } },
+      { required: ['host'], properties: { host: { minItems: 1 } } },
+    ],
+  });
 export type TelemetryBatch = z.infer<typeof telemetryBatchSchema>;
 
 export const telemetryAcceptedResponseSchema = z.object({
@@ -79,6 +113,8 @@ export const telemetryAcceptedResponseSchema = z.object({
 export type TelemetryAcceptedResponse = z.infer<typeof telemetryAcceptedResponseSchema>;
 
 /** Total de amostras de um lote (regra do servidor: ≤ `maxSamplesPerBatch`). */
-export function countSamples(batch: Pick<TelemetryBatch, 'items'>): number {
-  return batch.items.reduce((sum, item) => sum + item.metrics.length, 0);
+export function countSamples(batch: Pick<TelemetryBatch, 'items' | 'host'>): number {
+  const sum = (list: readonly { metrics: readonly unknown[] }[]) =>
+    list.reduce((n, item) => n + item.metrics.length, 0);
+  return sum(batch.items) + sum(batch.host ?? []);
 }

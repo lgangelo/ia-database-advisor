@@ -292,7 +292,9 @@ const DASHBOARD_CACHE_MAX = 500;
 export const DASHBOARD_QUERY_MAX_RANGE_MS = DASHBOARD_RANGES['24h'] + 3 * 60 * 60_000;
 
 /** Métricas lidas pelo dashboard: todo o catálogo (a cobertura precisa saber o que chegou). */
-const DASHBOARD_METRICS: readonly MetricName[] = METRIC_CATALOG.map((m) => m.name);
+const DASHBOARD_METRICS: readonly MetricName[] = METRIC_CATALOG.filter(
+  (m) => m.scope === 'instance',
+).map((m) => m.name);
 
 export class InstanceDashboardService {
   private readonly cache = new Map<string, { until: number; value: Promise<InstanceDashboard> }>();

@@ -39,6 +39,16 @@ export const agentConfigResponseSchema = z.object({
     maxItemsPerBatch: z.number().int().min(1).max(AGENT_LIMITS.maxItemsPerBatch),
     maxSamplesPerBatch: z.number().int().min(1).max(AGENT_LIMITS.maxSamplesPerBatch),
   }),
+  /**
+   * Coleta de métricas do servidor (E09-25, T-121). Ausente = desligada: o agente só coleta e só
+   * envia `host` no lote quando o campo vem com `enabled: true`.
+   */
+  hostMetrics: z
+    .object({
+      enabled: z.boolean(),
+      intervalSeconds: intervalSchema,
+    })
+    .optional(),
   /** Bancos que este agente coleta. Vazio até o primeiro banco ser cadastrado. */
   instances: z.array(agentInstanceConfigSchema).max(100),
 });

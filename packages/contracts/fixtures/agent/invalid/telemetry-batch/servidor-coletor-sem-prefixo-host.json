@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "batchId": "0193f6c3-aaaa-7bbb-8ccc-dddddddddddd",
+  "sentAt": "2026-12-25T14:00:05Z",
+  "agentVersion": "0.2.0",
+  "items": [],
+  "host": [
+    {
+      "collector": "linux.cpu",
+      "collectedAt": "2026-12-25T14:00:00Z",
+      "metrics": [
+        {
+          "name": "host_cpu_usage_ratio",
+          "type": "gauge",
+          "value": 0.42,
+          "unit": "ratio",
+          "labels": {}
+        },
+        {
+          "name": "host_cpu_iowait_ratio",
+          "type": "gauge",
+          "value": 0.03,
+          "unit": "ratio",
+          "labels": {}
+        },
+        {
+          "name": "host_load1",
+          "type": "gauge",
+          "value": 1.75,
+          "unit": "count",
+          "labels": {}
+        },
+        {
+          "name": "host_cpu_count",
+          "type": "gauge",
+          "value": 8,
+          "unit": "count",
+          "labels": {}
+        }
+      ]
+    }
+  ]
+}

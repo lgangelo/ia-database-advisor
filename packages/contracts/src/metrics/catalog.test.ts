@@ -9,6 +9,7 @@ import {
   validateMetricCardinality,
   validateMetricSample,
   OBJECT_SERIES_PER_DATABASE,
+  HOST_SERIES_PER_METRIC,
   type MetricSample,
 } from './index';
 
@@ -24,10 +25,12 @@ function sample(over: Partial<MetricSample> = {}): MetricSample {
 }
 
 describe('catálogo de métricas', () => {
-  it('tem nomes únicos no padrão snake_case com prefixo db_', () => {
+  it('tem nomes únicos em snake_case: db_ nas de banco, host_ nas do servidor (T-121)', () => {
     const names = METRIC_CATALOG.map((m) => m.name);
     expect(new Set(names).size).toBe(names.length);
-    for (const n of names) expect(n).toMatch(/^db_[a-z0-9_]+$/);
+    for (const m of METRIC_CATALOG) {
+      expect(m.name).toMatch(m.scope === 'host' ? /^host_[a-z0-9_]+$/ : /^db_[a-z0-9_]+$/);
+    }
   });
 
   it('cobre as métricas de exemplo do documento mestre (§8.4)', () => {
@@ -49,9 +52,13 @@ describe('catálogo de métricas', () => {
     for (const n of exemplos) expect(getMetricDefinition(n), n).toBeDefined();
   });
 
-  it('nenhuma métrica declara label reservado e toda métrica tem engine', () => {
+  it('nenhuma métrica declara label reservado; as de banco têm engine e as do servidor não', () => {
     for (const m of METRIC_CATALOG) {
       for (const l of m.labels) expect(RESERVED_LABELS).not.toContain(l);
+      if (m.scope === 'host') {
+        expect(m.engines, m.name).toEqual([]);
+        continue;
+      }
       expect(m.engines.length).toBeGreaterThan(0);
       for (const e of m.engines) expect(ENGINES).toContain(e);
     }
@@ -170,5 +177,92 @@ describe('teto de séries por banco (T-99)', () => {
   it('métricas sem teto não são contadas', () => {
     const many = Array.from({ length: 200 }, (_, i) => sample({ labels: { database: `db${i}` } }));
     expect(validateMetricCardinality(many)).toEqual([]);
+  });
+});
+
+describe('métricas do servidor (escopo host, E09-25, T-121)', () => {
+  const host = (
+    name: string,
+    labels: Record<string, string> = {},
+    over: Partial<MetricSample> = {},
+  ) => {
+    const def = getMetricDefinition(name)!;
+    return metricSampleSchema.parse({
+      name,
+      type: def.type,
+      unit: def.unit,
+      value: 1,
+      labels,
+      ...over,
+    });
+  };
+
+  it('cobre a lista v1 aprovada', () => {
+    const names = METRIC_CATALOG.filter((m) => m.scope === 'host').map((m) => m.name);
+    expect(names.sort()).toEqual(
+      [
+        'host_cpu_usage_ratio',
+        'host_cpu_iowait_ratio',
+        'host_load1',
+        'host_cpu_count',
+        'host_memory_total_bytes',
+        'host_memory_available_bytes',
+        'host_swap_total_bytes',
+        'host_swap_used_bytes',
+        'host_filesystem_size_bytes',
+        'host_filesystem_available_bytes',
+        'host_disk_read_bytes_total',
+        'host_disk_written_bytes_total',
+        'host_disk_busy_ms_total',
+        'host_network_received_bytes_total',
+        'host_network_sent_bytes_total',
+        'host_uptime_ms',
+      ].sort(),
+    );
+  });
+
+  it('métrica com rótulo (mount, device, interface) tem teto de 20 séries por servidor', () => {
+    for (const m of METRIC_CATALOG.filter((x) => x.scope === 'host')) {
+      expect(m.maxSeriesPerHost, m.name).toBe(m.labels.length ? HOST_SERIES_PER_METRIC : undefined);
+      expect(m.maxSeriesPerDatabase).toBeUndefined();
+    }
+  });
+
+  it('host_* em items e db_* em host são recusadas (scope_mismatch)', () => {
+    expect(validateMetricSample(host('host_load1'), 'host')).toEqual([]);
+    expect(validateMetricSample(host('host_load1'), 'postgresql').map((i) => i.code)).toEqual([
+      'scope_mismatch',
+    ]);
+    expect(validateMetricSample(sample(), 'host').map((i) => i.code)).toContain('scope_mismatch');
+    // As de banco continuam como antes.
+    expect(validateMetricSample(sample(), 'sqlserver')).toEqual([]);
+  });
+
+  it('rótulo do escopo: mount só em filesystem; database não vale no servidor', () => {
+    expect(
+      validateMetricSample(host('host_filesystem_size_bytes', { mount: '/' }), 'host'),
+    ).toEqual([]);
+    expect(
+      validateMetricSample(host('host_load1', { database: 'erp' }), 'host').map((i) => i.code),
+    ).toEqual(['label_not_allowed']);
+    expect(
+      validateMetricSample(host('host_cpu_usage_ratio', {}, { value: 1.5 }), 'host').map(
+        (i) => i.code,
+      ),
+    ).toEqual(['invalid_value']);
+  });
+
+  it('a 21ª montagem passa do teto por servidor', () => {
+    const mounts = Array.from({ length: HOST_SERIES_PER_METRIC }, (_, i) =>
+      host('host_filesystem_size_bytes', { mount: `/m${i}` }),
+    );
+    expect(validateMetricCardinality(mounts)).toEqual([]);
+    const issues = validateMetricCardinality([
+      ...mounts,
+      host('host_filesystem_size_bytes', { mount: '/extra' }),
+    ]);
+    expect(issues.map((i) => i.message)).toEqual([
+      'host_filesystem_size_bytes tem 21 séries no servidor; máximo 20',
+    ]);
   });
 });

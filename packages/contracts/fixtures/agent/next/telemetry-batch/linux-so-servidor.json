@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "batchId": "0193f6c3-aaaa-7bbb-8ccc-dddddddddddd",
+  "sentAt": "2026-12-25T14:00:05Z",
+  "agentVersion": "0.2.0",
+  "items": [],
+  "host": [
+    {
+      "collector": "host.cpu",
+      "collectedAt": "2026-12-25T14:00:00Z",
+      "metrics": [
+        {
+          "name": "host_cpu_usage_ratio",
+          "type": "gauge",
+          "value": 0.42,
+          "unit": "ratio",
+          "labels": {}
+        },
+        {
+          "name": "host_cpu_iowait_ratio",
+          "type": "gauge",
+          "value": 0.03,
+          "unit": "ratio",
+          "labels": {}
+        },
+        {
+          "name": "host_load1",
+          "type": "gauge",
+          "value": 1.75,
+          "unit": "count",
+          "labels": {}
+        },
+        {
+          "name": "host_cpu_count",
+          "type": "gauge",
+          "value": 8,
+          "unit": "count",
+          "labels": {}
+        }
+      ]
+    },
+    {
+      "collector": "host.memory",
+      "collectedAt": "2026-12-25T14:00:00Z",
+      "metrics": [
+        {
+          "name": "host_memory_total_bytes",
+          "type": "gauge",
+          "value": 33554432000,
+          "unit": "bytes",
+          "labels": {}
+        },
+        {
+          "name": "host_memory_available_bytes",
+          "type": "gauge",
+          "value": 12884901888,
+          "unit": "bytes",
+          "labels": {}
+        },
+        {
+          "name": "host_swap_total_bytes",
+          "type": "gauge",
+          "value": 4294967296,
+          "unit": "bytes",
+          "labels": {}
+        },
+        {
+          "name": "host_swap_used_bytes",
+          "type": "gauge",
+          "value": 0,
+          "unit": "bytes",
+          "labels": {}
+        }
+      ]
+    },
+    {
+      "collector": "host.filesystem",
+      "collectedAt": "2026-12-25T14:00:00Z",
+      "metrics": [
+        {
+          "name": "host_filesystem_size_bytes",
+          "type": "gauge",
+          "value": 107374182400,
+          "unit": "bytes",
+          "labels": {
+            "mount": "/"
+          }
+        },
+        {
+          "name": "host_filesystem_available_bytes",
+          "type": "gauge",
+          "value": 53687091200,
+          "unit": "bytes",
+          "labels": {
+            "mount": "/"
+          }
+        },
+        {
+          "name": "host_filesystem_size_bytes",
+          "type": "gauge",
+          "value": 536870912000,
+          "unit": "bytes",
+          "labels": {
+            "mount": "/var/lib/pgsql"
+          }
+        },
+        {
+          "name": "host_filesystem_available_bytes",
+          "type": "gauge",
+          "value": 214748364800,
+          "unit": "bytes",
+          "labels": {
+            "mount": "/var/lib/pgsql"
+          }
+        }
+      ]
+    },
+    {
+      "collector": "host.disk",
+      "collectedAt": "2026-12-25T14:00:00Z",
+      "metrics": [
+        {
+          "name": "host_disk_read_bytes_total",
+          "type": "counter",
+          "value": 987654321000,
+          "unit": "bytes",
+          "labels": {
+            "device": "nvme0n1"
+          }
+        },
+        {
+          "name": "host_disk_written_bytes_total",
+          "type": "counter",
+          "value": 123456789000,
+          "unit": "bytes",
+          "labels": {
+            "device": "nvme0n1"
+          }
+        },
+        {
+          "name": "host_disk_busy_ms_total",
+          "type": "counter",
+          "value": 4567890,
+          "unit": "ms",
+          "labels": {
+            "device": "nvme0n1"
+          }
+        }
+      ]
+    },
+    {
+      "collector": "host.network",
+      "collectedAt": "2026-12-25T14:00:00Z",
+      "metrics": [
+        {
+          "name": "host_network_received_bytes_total",
+          "type": "counter",
+          "value": 5555555555,
+          "unit": "bytes",
+          "labels": {
+            "interface": "eth0"
+          }
+        },
+        {
+          "name": "host_network_sent_bytes_total",
+          "type": "counter",
+          "value": 4444444444,
+          "unit": "bytes",
+          "labels": {
+            "interface": "eth0"
+          }
+        }
+      ]
+    },
+    {
+      "collector": "host.uptime",
+      "collectedAt": "2026-12-25T14:00:00Z",
+      "metrics": [
+        {
+          "name": "host_uptime_ms",
+          "type": "gauge",
+          "value": 864000000,
+          "unit": "ms",
+          "labels": {}
+        }
+      ]
+    }
+  ]
+}

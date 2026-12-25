@@ -103,6 +103,13 @@ export class IngestionService {
       );
     }
     const batch = parsed.data;
+    // Métricas do servidor (T-121): contrato pronto, gravação na próxima entrega. Até lá o servidor
+    // nunca liga `hostMetrics` na config; se vierem assim mesmo, recusa em vez de descartar calado.
+    if (batch.host?.length) {
+      throw invalid(ErrorCodes.TELEMETRY_INVALID, 'Métricas do servidor ainda não são aceitas.', [
+        { path: 'host', message: 'a plataforma ainda não grava a lista host (T-121)' },
+      ]);
+    }
     const { entitlements } = this.deps;
     await entitlements.assertFeature(agent.orgId, 'telemetry.ingest');
 

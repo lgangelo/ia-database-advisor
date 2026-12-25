@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "configVersion": "9f86d081884c7d65",
+  "agentId": "0193f6c2-7a1b-7c3d-8e4f-0123456789ab",
+  "heartbeatIntervalSeconds": 30,
+  "collection": {
+    "minIntervalSeconds": 15,
+    "maxIntervalSeconds": 3600
+  },
+  "telemetry": {
+    "maxBodyBytes": 1048576,
+    "maxItemsPerBatch": 500,
+    "maxSamplesPerBatch": 5000
+  },
+  "hostMetrics": {
+    "enabled": false,
+    "intervalSeconds": 60
+  },
+  "instances": [
+    {
+      "instanceRef": "0193f6a0-1111-7222-8333-444455556666",
+      "name": "ERP produção",
+      "engine": "sqlserver",
+      "collectionIntervalSeconds": 60
+    }
+  ]
+}

@@ -35,7 +35,10 @@ import type {
 /** Intervalo quando o banco não define um (o mesmo padrão da config remota do agente). */
 export const DEFAULT_COLLECTION_INTERVAL_SEC = 60;
 
-const ALL_METRICS: readonly MetricName[] = METRIC_CATALOG.map((m) => m.name);
+// Só as de banco: as do servidor (escopo host, T-121) não têm instance_id.
+const ALL_METRICS: readonly MetricName[] = METRIC_CATALOG.filter((m) => m.scope === 'instance').map(
+  (m) => m.name,
+);
 
 /** Heartbeat mais velho que isto não informa o buffer do agente (DB-010, T-110; provisório). */
 export const HEARTBEAT_FRESH_MS = 10 * 60_000;
