@@ -31,6 +31,7 @@ import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
 import { FindingsService, TechnicalReportService } from '@advisor/diagnostics';
 import { OnboardingService } from '@advisor/onboarding';
+import { PanelsService } from '@advisor/panels';
 import type { HttpMetrics } from '@advisor/monitoring';
 import { type DynamicModule, Module, type Type } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
@@ -49,6 +50,7 @@ import { AgentsController } from './agents/agents.controller';
 import { FindingsController } from './findings/findings.controller';
 import { InstancesController } from './instances/instances.controller';
 import { OrgOverviewController } from './instances/overview.controller';
+import { PanelsController } from './panels/panels.controller';
 import { ReportController } from './reports/report.controller';
 import { agentRawBody } from './agents/raw-body';
 import { AuthController, MeController } from './auth/auth.controller';
@@ -73,6 +75,7 @@ import {
   GLOBAL_DASHBOARD_SERVICE,
   ONBOARDING_SERVICE,
   REPORT_SERVICE,
+  PANELS_SERVICE,
   FINDINGS_SERVICE,
   AUTH_SERVICE,
   INGESTION_SERVICE,
@@ -198,7 +201,10 @@ function agentGatewayServices(deps: AppDeps) {
     findings,
     clock: deps.clock,
   });
+  // Painéis personalizáveis (E10-08); limites pelo EntitlementService (E10-10).
+  const panels = new PanelsService({ pool: deps.pool, entitlements });
   return {
+    panels,
     agents,
     instances,
     ingestion,
@@ -227,6 +233,7 @@ export const API_CONTROLLERS: readonly Type[] = [
   InstancesController,
   OrgOverviewController,
   ReportController,
+  PanelsController,
 ];
 
 @Module({})
@@ -281,6 +288,7 @@ export class AppModule {
         { provide: GLOBAL_DASHBOARD_SERVICE, useValue: gateway.globalDashboard },
         { provide: ONBOARDING_SERVICE, useValue: gateway.onboarding },
         { provide: REPORT_SERVICE, useValue: gateway.reports },
+        { provide: PANELS_SERVICE, useValue: gateway.panels },
         TenantGuard,
         // Ordem importa: limite de taxa → CSRF → autenticação.
         { provide: APP_GUARD, useClass: RateLimitGuard },

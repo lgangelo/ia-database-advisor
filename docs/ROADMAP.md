@@ -172,9 +172,9 @@ Sprint 1 acima. Sprint 2:
 - E10-05 Retenção e agregação (vmalert → VM de longa retenção) → ⛔ política por plano.
 - E10-06 Widgets padronizados (número com tendência, série temporal, top N, mapa de calor de waits, lista de achados) lendo só do `MetricsQueryService` → todo widget respeita tenant, intervalo e permissão; nenhum lê o VictoriaMetrics direto do navegador. Código pronto (T-97), Aguardando VM; a grade personalizável fica no E10-08.
 - E10-07 Painéis prontos por papel (DBA, desenvolvedor, gestor) montados com os mesmos widgets → legíveis sem configuração. Código pronto (T-115), Aguardando VM: `/orgs/[orgId]/paineis`, com o painel de gestão sem jargão.
-- E10-08 **Painéis personalizáveis**: arrastar, redimensionar, adicionar e remover widgets numa grade; salvar por usuário e compartilhar na organização → layout salvo como JSON versionado e validado por schema; teclado e leitor de tela conseguem mover os widgets. ⛔ bibliotecas (P-30).
+- E10-08 **Painéis personalizáveis**: arrastar, redimensionar, adicionar e remover widgets numa grade; salvar por usuário e compartilhar na organização → layout salvo como JSON versionado e validado por schema; teclado e leitor de tela conseguem mover os widgets. Código pronto (T-115; bibliotecas em D-19), Aguardando VM (migration `0010_panels.sql`).
 - E10-09 Filtros globais do painel (instância, intervalo, ambiente) e link compartilhável do painel. Código pronto (T-115), Aguardando VM: `?banco=&ambiente=&intervalo=` no painel global e `?intervalo=` na página do banco; filtro aplicado no servidor.
-- E10-10 Limite de widgets e painéis por organização via Entitlements (sem nome de plano no código).
+- E10-10 Limite de widgets e painéis por organização via Entitlements (sem nome de plano no código). Código pronto (T-115), Aguardando VM: `panels.max` e `panels.max_widgets`, valores técnicos.
 - E10-11 Tela "Últimas coletas" (D-22): cada métrica com último valor, horário, coletor, situação e motivo da falta, com busca e histórico → responde "coletou ou não, e por quê" sem abrir log.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**

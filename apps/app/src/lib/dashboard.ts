@@ -1,4 +1,5 @@
 import type {
+  DatabaseEngine,
   DashboardRange,
   DashboardSeries,
   DashboardStat,
@@ -306,3 +307,14 @@ export function seriesSummary(s: DashboardSeries): string {
   const last = values[values.length - 1]!;
   return `${s.label}: último ${formatValue(last, s.unit)}, máximo ${formatValue(max, s.unit)}.`;
 }
+
+/** Nome da engine como o cliente conhece (nunca o valor cru da API). */
+export const ENGINE_LABELS: Record<DatabaseEngine, string> = {
+  sqlserver: 'SQL Server',
+  postgresql: 'PostgreSQL',
+  oracle: 'Oracle',
+};
+
+/** O que é o limite na conta de uso de conexões, sem o nome interno da métrica. */
+export const CONNECTION_USAGE_NOTE =
+  'Conexões abertas sobre o limite que um login comum consegue usar.';

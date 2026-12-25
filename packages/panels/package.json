@@ -1,0 +1,27 @@
+{
+  "name": "@advisor/panels",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Painéis personalizáveis (E10-08): layout JSON versionado por usuário, compartilhável na organização.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\""
+  },
+  "dependencies": {
+    "@advisor/audit": "workspace:*",
+    "@advisor/contracts": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "@advisor/database": "workspace:*",
+    "@advisor/entitlements": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

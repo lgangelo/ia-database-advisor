@@ -5,7 +5,7 @@ import type {
   ReportRange,
   TechnicalReport,
 } from '@advisor/contracts';
-import { collectorLabel, formatBytes, formatDurationMs } from '@/lib/dashboard';
+import { collectorLabel, ENGINE_LABELS, formatBytes, formatDurationMs } from '@/lib/dashboard';
 import {
   DIMENSION_LABELS,
   EVIDENCE_ROLE_LABELS,
@@ -24,12 +24,6 @@ export const REPORT_RANGE_LABELS: Record<ReportRange, string> = {
   '24h': 'Últimas 24 horas',
   '7d': 'Últimos 7 dias',
   '30d': 'Últimos 30 dias',
-};
-
-const ENGINE_LABELS: Record<TechnicalReport['instance']['engine'], string> = {
-  sqlserver: 'SQL Server',
-  postgresql: 'PostgreSQL',
-  oracle: 'Oracle',
 };
 
 const COVERAGE_LABELS: Record<CoverageLevel, string> = {

@@ -169,6 +169,16 @@ describe('isolamento entre organizações', () => {
       { name: 'Outro' },
     ],
     ['delete', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001`],
+    // Painéis personalizáveis (E10-08).
+    ['get', `/api/v1/orgs/${orgId}/panels`],
+    ['post', `/api/v1/orgs/${orgId}/panels`, { name: 'Invasor' }],
+    ['get', `/api/v1/orgs/${orgId}/panels/0193f6c2-0000-7000-8000-000000000001`],
+    [
+      'patch',
+      `/api/v1/orgs/${orgId}/panels/0193f6c2-0000-7000-8000-000000000001`,
+      { revision: 1, name: 'x' },
+    ],
+    ['delete', `/api/v1/orgs/${orgId}/panels/0193f6c2-0000-7000-8000-000000000001`],
   ];
 
   it('nenhum papel da org A acessa nada da org B (sempre 404)', async () => {
@@ -565,6 +575,191 @@ describe('dashboard por banco (E10-03)', () => {
   });
 });
 
+describe('painéis personalizáveis (E10-08, E10-10)', () => {
+  const W = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    type: 'org.status',
+    x: 0,
+    y: 0,
+    w: 4,
+    h: 2,
+    ...extra,
+  });
+  const layout = (widgets: unknown[]) => ({ version: 1, widgets });
+  async function seedInstance(orgId: string, userId: string): Promise<string> {
+    const agentId = newId();
+    const instanceId = newId();
+    await withTenant(appPool, { orgId, userId }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
+         VALUES ($1, $2, $3, 'linux', $4, now())`,
+        [agentId, orgId, `Servidor ${agentId}`, userId],
+      );
+      await client.query(
+        `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+         VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
+        [instanceId, orgId, agentId, `Banco Fixado ${instanceId}`, userId],
+      );
+    });
+    return instanceId;
+  }
+  const create = (s: Session, orgId: string, body: Record<string, unknown>) =>
+    http().post(`/api/v1/orgs/${orgId}/panels`).set(headers(s)).send(body);
+
+  it('privado só do dono; compartilhado lido por todos e alterado só pelo dono; B não vê nada', async () => {
+    const mine = await create(memberA, orgA, {
+      name: 'Meu painel',
+      layout: layout([W('a')]),
+    }).expect(201);
+    expect(mine.body).toMatchObject({ visibility: 'private', mine: true, revision: 1, widgets: 1 });
+    const path = `/api/v1/orgs/${orgA}/panels/${mine.body.id}`;
+    // Privado: outro membro da mesma organização não vê (404, nem a existência).
+    await http().get(path).set(headers(adminA)).expect(404);
+    expect(
+      (
+        await http().get(`/api/v1/orgs/${orgA}/panels`).set(headers(adminA)).expect(200)
+      ).body.items.some((p: { id: string }) => p.id === mine.body.id),
+    ).toBe(false);
+
+    const shared = await http()
+      .patch(path)
+      .set(headers(memberA))
+      .send({ revision: 1, visibility: 'organization' })
+      .expect(200);
+    expect(shared.body).toMatchObject({ visibility: 'organization', revision: 2 });
+    const seen = await http().get(path).set(headers(viewerA)).expect(200);
+    expect(seen.body).toMatchObject({ mine: false, layout: { version: 1 } });
+    await http().patch(path).set(headers(adminA)).send({ revision: 2, name: 'x' }).expect(403);
+    await http().delete(path).set(headers(ownerA)).expect(403);
+    // Outra organização: 404 até pelo caminho da própria organização.
+    await http()
+      .get(`/api/v1/orgs/${orgB}/panels/${mine.body.id}`)
+      .set(headers(ownerB))
+      .expect(404);
+    expect(
+      (
+        await http().get(`/api/v1/orgs/${orgB}/panels`).set(headers(ownerB)).expect(200)
+      ).body.items.some((p: { id: string }) => p.id === mine.body.id),
+    ).toBe(false);
+
+    // Auditoria: criação e compartilhamento.
+    const audit = await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+      client.query<{ action: string }>(
+        'SELECT action FROM audit_logs WHERE target_id = $1 ORDER BY occurred_at',
+        [mine.body.id],
+      ),
+    );
+    expect(audit.rows.map((r) => r.action)).toEqual(['panel.created', 'panel.shared']);
+
+    await http().delete(path).set(headers(memberA)).expect(204);
+    await http().get(path).set(headers(viewerA)).expect(404);
+  });
+
+  it('papéis: viewer cria painel só para si; compartilhar exige panels.share; billing não entra', async () => {
+    await create(viewerA, orgA, { name: 'Do viewer' }).expect(201);
+    await create(viewerA, orgA, { name: 'Do viewer 2', visibility: 'organization' }).expect(403);
+    await create(billingA, orgA, { name: 'Financeiro' }).expect(403);
+    await http().get(`/api/v1/orgs/${orgA}/panels`).set(headers(billingA)).expect(403);
+    // Sem CSRF: recusado.
+    await http()
+      .post(`/api/v1/orgs/${orgA}/panels`)
+      .set({ Cookie: memberA.cookie })
+      .send({ name: 'x' })
+      .expect(403);
+  });
+
+  it('layout inválido, enorme ou em versão antiga; revisão desatualizada; banco de fora', async () => {
+    for (const bad of [
+      layout([W('a', { type: 'sql.livre' })]),
+      layout([W('a', { x: 11, w: 4 })]),
+      layout([W('a'), W('a')]),
+      layout([W('a', { query: 'up' })]),
+      layout(Array.from({ length: 61 }, (_, i) => W(`w${i}`, { y: i }))),
+    ]) {
+      const r = await create(ownerA, orgA, { name: 'Ruim', layout: bad }).expect(400);
+      expect(r.body.code).toBe('VALIDATION_FAILED');
+    }
+    for (const version of [0, 2]) {
+      const r = await create(ownerA, orgA, {
+        name: 'Versão',
+        layout: { version, widgets: [] },
+      }).expect(422);
+      expect(r.body.code).toBe('PANEL_LAYOUT_VERSION');
+    }
+    // Corpo enorme: barrado antes de chegar ao serviço.
+    await create(ownerA, orgA, {
+      name: 'Grande',
+      layout: layout([W('a', { pad: 'x'.repeat(200_000) })]),
+    }).expect(413);
+    // Acima do limite de widgets da organização (E10-10: 40), abaixo do teto do schema (60).
+    const many = await create(ownerA, orgA, {
+      name: 'Muitos',
+      layout: layout(Array.from({ length: 41 }, (_, i) => W(`w${i}`, { y: i }))),
+    }).expect(403);
+    expect(many.body.code).toBe('ENTITLEMENT_LIMIT_EXCEEDED');
+
+    // Widget fixado em banco de outra organização.
+    const instB = await seedInstance(orgB, ownerB.userId);
+    const foreign = await create(ownerA, orgA, {
+      name: 'Banco de fora',
+      layout: layout([W('a', { type: 'db.active_sessions', instanceId: instB })]),
+    }).expect(422);
+    expect(foreign.body.code).toBe('PANEL_INSTANCE_UNKNOWN');
+    const instA = await seedInstance(orgA, ownerA.userId);
+    const ok = await create(ownerA, orgA, {
+      name: 'Banco daqui',
+      layout: layout([W('a', { type: 'db.active_sessions', instanceId: instA })]),
+    }).expect(201);
+
+    // Duas abas: a segunda a salvar com a revisão velha recebe 409.
+    const path = `/api/v1/orgs/${orgA}/panels/${ok.body.id}`;
+    await http().patch(path).set(headers(ownerA)).send({ revision: 1, name: 'Aba 1' }).expect(200);
+    const stale = await http()
+      .patch(path)
+      .set(headers(ownerA))
+      .send({ revision: 1, name: 'Aba 2' })
+      .expect(409);
+    expect(stale.body.code).toBe('PANEL_REVISION_CONFLICT');
+
+    // Layout gravado em formato antigo (versão 0): abre com aviso; o dono salva por cima.
+    await withTenant(appPool, { orgId: orgA, userId: ownerA.userId }, ({ client }) =>
+      client.query(`UPDATE panels SET layout_version = 0, layout = '{"cols": 12}' WHERE id = $1`, [
+        ok.body.id,
+      ]),
+    );
+    const old = await http().get(path).set(headers(ownerA)).expect(200);
+    expect(old.body.layout).toBeNull();
+    expect(old.body.layoutError).toContain('formato antigo');
+    const fixed = await http()
+      .patch(path)
+      .set(headers(ownerA))
+      .send({ revision: old.body.revision, layout: layout([W('b')]) })
+      .expect(200);
+    expect(fixed.body.layout.widgets).toHaveLength(1);
+  });
+
+  it('limite de painéis por organização conta também os privados dos outros (E10-10)', async () => {
+    // 200 painéis (o limite técnico) gravados direto, como privados de owner B.
+    await withTenant(appPool, { orgId: orgB, userId: ownerB.userId }, async ({ client }) => {
+      for (let i = 0; i < 200; i++) {
+        await client.query(
+          `INSERT INTO panels (id, organization_id, owner_user_id, name, layout_version, layout)
+           VALUES ($1, $2, $3, $4, 1, '{"version":1,"widgets":[]}')`,
+          [newId(), orgB, ownerB.userId, `P${i}`],
+        );
+      }
+    });
+    const r = await create(ownerB, orgB, { name: 'Um a mais' }).expect(403);
+    expect(r.body.code).toBe('ENTITLEMENT_LIMIT_EXCEEDED');
+    // A contagem só olha a organização do contexto: A continua criando.
+    await create(memberA, orgA, { name: 'Em A' }).expect(201);
+    await withTenant(appPool, { orgId: orgB, userId: ownerB.userId }, ({ client }) =>
+      client.query(`UPDATE panels SET deleted_at = now() WHERE organization_id = $1`, [orgB]),
+    );
+    await create(ownerB, orgB, { name: 'Depois de remover' }).expect(201);
+  });
+});
+
 describe('filtros globais do painel (E10-09)', () => {
   it('banco de outra organização no filtro: nada dele aparece; filtro inválido → 400', async () => {
     const agentB = newId();
@@ -798,6 +993,7 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
         'agents',
         'agent_enrollment_tokens',
         'database_instances',
+        'panels',
       ]) {
         await c.query(`ALTER TABLE advisor.${t} NO FORCE ROW LEVEL SECURITY`);
       }
@@ -840,6 +1036,12 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
 
   it('encerrar, bloquear, reabrir e apagar após o prazo', async () => {
     const orgG = await createOrg(ownerB, 'Gama Encerrada');
+    // Painel privado: o expurgo tem de apagá-lo mesmo sem usuário no contexto (0010).
+    await http()
+      .post(`/api/v1/orgs/${orgG}/panels`)
+      .set(headers(ownerB))
+      .send({ name: 'Privado de Gama' })
+      .expect(201);
     await invite(ownerB, orgG, 'member-a@exemplo.test', 'member', memberA);
     // Convite pendente: deve ser revogado no encerramento.
     await http()
@@ -935,6 +1137,7 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       'agents WHERE organization_id',
       'agent_enrollment_tokens WHERE organization_id',
       'database_instances WHERE organization_id',
+      'panels WHERE organization_id',
     ]) {
       expect(await countAsOwner(`SELECT count(*) AS n FROM advisor.${t} = $1`, [orgG])).toBe(0);
     }

@@ -254,6 +254,9 @@ importers:
       '@advisor/organizations':
         specifier: workspace:*
         version: link:../../packages/organizations
+      '@advisor/panels':
+        specifier: workspace:*
+        version: link:../../packages/panels
       '@advisor/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
@@ -327,6 +330,9 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      react-grid-layout:
+        specifier: 3.1.0
+        version: 3.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@types/react':
         specifier: ^19.3.4
@@ -631,6 +637,28 @@ importers:
       '@advisor/database':
         specifier: workspace:*
         version: link:../database
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+
+  packages/panels:
+    dependencies:
+      '@advisor/audit':
+        specifier: workspace:*
+        version: link:../audit
+      '@advisor/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@advisor/core':
+        specifier: workspace:*
+        version: link:../core
+      '@advisor/database':
+        specifier: workspace:*
+        version: link:../database
+      '@advisor/entitlements':
+        specifier: workspace:*
+        version: link:../entitlements
     devDependencies:
       '@types/pg':
         specifier: ^8.23.1
@@ -2423,6 +2451,28 @@ packages:
     resolution: {integrity: sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==}
     peerDependencies:
       react: ^19.3.1
+
+  react-draggable@5.0.0:
+    resolution: {integrity: sha512-lP1enxAHwAPZZw7Lu/WhuPJKTbSTZAMW/CsR1o6d1d82OMyHodTTjdQQ8eYZFk5B1a0Gm4BlFXkTc21/gZZuXg==}
+    peerDependencies:
+      '@types/react': '>= 16.3.0'
+      react: '>= 16.3.0'
+      react-dom: '>= 16.3.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+
+  react-grid-layout@3.1.0:
+    resolution: {integrity: sha512-J7qsuKAMguQbn/L/tTVnyxcaNm4SW7FNS6npYMi0nvf62K+OqXXKkLIFmjvqzpKkU6mzynuCloXRt1YB1Qknug==}
+    peerDependencies:
+      react: '>= 16.3.0'
+      react-dom: '>= 16.3.0'
+
+  react-resizable@5.0.0:
+    resolution: {integrity: sha512-+QOIQX4p9ieQN4RrulwIjaCx3ApE5eWjsrxcbZwL1788tyom4cQUhEkcnVG7Lkd7cYU2A1TIO8SFseasL/BTcQ==}
+    peerDependencies:
+      react: '>= 16.3'
+      react-dom: '>= 16.3'
 
   react@19.3.1:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
@@ -4230,6 +4280,30 @@ snapshots:
     dependencies:
       react: 19.3.1
       scheduler: 0.28.0
+
+  react-draggable@5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+    optionalDependencies:
+      '@types/react': 19.3.4
+
+  react-grid-layout@3.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      react-draggable: 5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react-resizable: 5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/react'
+
+  react-resizable@5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+      react-draggable: 5.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/react'
 
   react@19.3.1: {}
 

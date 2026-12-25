@@ -8,13 +8,14 @@ import {
   type PanelWidget,
   WIDGET_CATALOG,
 } from '@advisor/contracts';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { EChart } from '@/components/widgets/EChart';
 import { FindingsListWidget, StatWidget, TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import {
   collectorLabel,
+  CONNECTION_USAGE_NOTE,
   connectionCapacityText,
   coverageText,
   formatBytes,
@@ -80,6 +81,7 @@ export function usePanelData(
     [layout, filters],
   );
   const idsKey = ids.join(',');
+  const idCount = ids.length;
   const query = globalDashboardQuery(filters);
   const [global, setGlobal] = useState<GlobalDashboard | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -133,15 +135,36 @@ export function usePanelData(
 
   useEffect(() => {
     void reload();
-    const t = window.setInterval(() => void reload(), POLL_MS);
+    // Muitos bancos fixados: espaça para não estourar o limite de consultas por minuto da API.
+    const t = window.setInterval(() => void reload(), Math.max(POLL_MS, idCount * 2_000));
     return () => window.clearInterval(t);
-  }, [reload]);
+  }, [reload, idCount]);
 
-  return { base, filters, global, globalError, instances, reload };
+  // Mesmo objeto enquanto os dados não mudam: editar o layout não redesenha os gráficos.
+  const { instanceId, environment, range } = filters;
+  return useMemo(
+    () => ({
+      base,
+      filters: { instanceId, environment, range },
+      global,
+      globalError,
+      instances,
+      reload,
+    }),
+    [base, instanceId, environment, range, global, globalError, instances, reload],
+  );
 }
 
 /** Conteúdo de um widget. Sem dado: diz que não há dado, nunca zero nem "tudo bem". */
-export function PanelWidgetView({ widget, data }: { widget: PanelWidget; data: PanelData }) {
+export const PanelWidgetView = memo(
+  WidgetView,
+  (a, b) =>
+    a.data === b.data &&
+    a.widget.type === b.widget.type &&
+    a.widget.instanceId === b.widget.instanceId,
+);
+
+function WidgetView({ widget, data }: { widget: PanelWidget; data: PanelData }) {
   const entry = WIDGET_CATALOG[widget.type];
   if (entry.scope === 'org') return <OrgWidget widget={widget} data={data} />;
   const id = widgetInstanceId(widget, data.filters);
@@ -217,7 +240,7 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
           items={capacityRows(g.instances)}
           format={(v) => formatValue(v, 'ratio')}
           empty="Nenhum banco informou conexões e limite ainda."
-          note="Conexões abertas sobre o limite utilizável (db_connections_usable_max)."
+          note={CONNECTION_USAGE_NOTE}
         />
       );
     case 'org.instances':

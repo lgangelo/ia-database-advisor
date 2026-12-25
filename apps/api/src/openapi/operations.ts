@@ -15,6 +15,7 @@ import {
   globalDashboardSchema,
   instanceDashboardSchema,
   invitationSchema,
+  listPanelsResponseSchema,
   listClosedOrganizationsResponseSchema,
   listInstancesResponseSchema,
   listSessionsResponseSchema,
@@ -23,6 +24,7 @@ import {
   onboardingResponseSchema,
   organizationSchema,
   organizationWithRoleSchema,
+  panelSchema,
   revokeOtherSessionsResponseSchema,
   technicalReportSchema,
   telemetryAcceptedResponseSchema,
@@ -276,6 +278,31 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
   },
   'DELETE /api/v1/orgs/:orgId/instances/:instanceId': {
     summary: 'Remover banco (séries já gravadas ficam)',
+    tag: INSTANCES,
+    response: null,
+  },
+  'GET /api/v1/orgs/:orgId/panels': {
+    summary: 'Painéis personalizados: os próprios e os compartilhados, com os limites',
+    tag: INSTANCES,
+    response: listPanelsResponseSchema,
+  },
+  'POST /api/v1/orgs/:orgId/panels': {
+    summary: 'Criar painel personalizado',
+    tag: INSTANCES,
+    response: panelSchema,
+  },
+  'GET /api/v1/orgs/:orgId/panels/:panelId': {
+    summary: 'Um painel personalizado, com o layout',
+    tag: INSTANCES,
+    response: panelSchema,
+  },
+  'PATCH /api/v1/orgs/:orgId/panels/:panelId': {
+    summary: 'Salvar painel (nome, compartilhamento, layout) com a revisão lida',
+    tag: INSTANCES,
+    response: panelSchema,
+  },
+  'DELETE /api/v1/orgs/:orgId/panels/:panelId': {
+    summary: 'Remover painel (só o dono)',
     tag: INSTANCES,
     response: null,
   },

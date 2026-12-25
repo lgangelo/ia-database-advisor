@@ -64,6 +64,12 @@ export const ErrorCodes = {
   INSTANCE_NAME_TAKEN: 'INSTANCE_NAME_TAKEN',
   /** Engine só muda antes da primeira coleta válida (as séries já gravadas são da engine antiga). */
   INSTANCE_ENGINE_LOCKED: 'INSTANCE_ENGINE_LOCKED',
+  /** Layout de painel em versão de formato que o servidor não aceita mais (ou ainda). */
+  PANEL_LAYOUT_VERSION: 'PANEL_LAYOUT_VERSION',
+  /** Outra aba ou pessoa salvou o painel depois da revisão que o cliente leu. */
+  PANEL_REVISION_CONFLICT: 'PANEL_REVISION_CONFLICT',
+  /** Widget fixado num banco que não existe (ou foi removido) nesta organização. */
+  PANEL_INSTANCE_UNKNOWN: 'PANEL_INSTANCE_UNKNOWN',
   /** Lote fora do contrato ou do catálogo de métricas; reenviar igual não adianta. */
   TELEMETRY_INVALID: 'TELEMETRY_INVALID',
   /** O lote cita um banco que não pertence a este agente. */

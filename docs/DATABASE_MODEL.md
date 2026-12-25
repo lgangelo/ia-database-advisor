@@ -170,6 +170,8 @@ Matriz de permissões em código, versionada e testada (não em banco nesta fase
 | Ver organização / dados operacionais | ✔ | ✔ | ✔ | ✔ | — |
 | Gerenciar instâncias e agentes | ✔ | ✔ | ✔ | — | — |
 | Alterar status de findings | ✔ | ✔ | ✔ | — | — |
+| Criar painéis próprios e ver os compartilhados (E10-08) | ✔ | ✔ | ✔ | ✔ | — |
+| Compartilhar painel próprio com a organização (`panels.share`) | ✔ | ✔ | ✔ | — | — |
 | Convidar / remover membros, mudar papéis | ✔ | ✔¹ | — | — | — |
 | Ver / gerir assinatura e faturamento | ✔ | — | — | — | ✔ |
 | Transferir propriedade, encerrar organização | ✔ | — | — | — | — |
@@ -226,6 +228,14 @@ Todas com `organization_id`, RLS (`FORCE`), FK composta `(organization_id, agent
 | finding_evidences | `finding_id`, `role` (`detected`/`escalated`/`resolved`), `window_start`/`window_end`, `ref` (`E1..`), `kind`, `description`, `metric`, `labels`, `points` (≤ 120), `evidence_values`, `truncated` | append-only para a aplicação (só SELECT e INSERT); gravada na detecção, no agravamento e na resolução |
 
 Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances_due_for_evaluation()` (SECURITY DEFINER) devolve só os pares `(organization_id, instance_id)` de bancos ativos de agentes instalados e não revogados em organizações ativas, para o agendador do worker; `database_instances` ganhou `UNIQUE (organization_id, id)`.
+
+**Painéis personalizáveis** (migration `0010_panels.sql`; E10-08, T-115):
+
+| Tabela | Colunas principais | Regras |
+|---|---|---|
+| panels | `owner_user_id`, `name` (1–80), `visibility` (`private`/`organization`), `layout_version`, `layout` (jsonb, objeto de até 64 KB), `revision`, `deleted_at` | RLS (`FORCE`): lê o dono ou, se `organization`, qualquer membro; só o dono insere e altera. Remoção lógica (o `advisor_app` não tem DELETE); políticas próprias para o expurgo da organização |
+
+`advisor.count_panels(org)` (SECURITY DEFINER) devolve só a quantidade de painéis ativos da organização do contexto, para o limite `panels.max`.
 
 Desenho lógico completo da camada:
 

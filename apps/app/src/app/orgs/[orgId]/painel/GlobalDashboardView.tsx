@@ -8,7 +8,7 @@ import { Notice } from '@/components/ui';
 import { TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, errorMessage } from '@/lib/api';
-import { formatValue, NO_DATA } from '@/lib/dashboard';
+import { CONNECTION_USAGE_NOTE, ENGINE_LABELS, formatValue, NO_DATA } from '@/lib/dashboard';
 import { globalDashboardQuery, useDashboardFilters } from '@/lib/filters';
 import { SEVERITY_LABELS, SEVERITY_ORDER } from '@/lib/findings';
 import { capacityRows, HEALTH_LABELS, severityRows } from '@/lib/onboarding';
@@ -107,7 +107,7 @@ export function GlobalDashboardView() {
               items={capacityRows(data.instances)}
               format={(v) => formatValue(v, 'ratio')}
               empty="Nenhum banco informou conexões e limite ainda."
-              note="Conexões abertas sobre o limite utilizável (db_connections_usable_max)."
+              note={CONNECTION_USAGE_NOTE}
             />
           </div>
 
@@ -137,7 +137,7 @@ export function GlobalDashboardView() {
                           <strong>{r.instance.name}</strong>
                         </a>
                         <br />
-                        <span className="muted">{r.instance.engine}</span>
+                        <span className="muted">{ENGINE_LABELS[r.instance.engine]}</span>
                       </td>
                       <td>
                         <span

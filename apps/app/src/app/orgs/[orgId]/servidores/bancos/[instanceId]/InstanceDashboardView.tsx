@@ -17,6 +17,7 @@ import {
   formatBytes,
   formatDurationMs,
   METRIC_LABELS,
+  ENGINE_LABELS,
   seriesSummary,
   timeSeriesOption,
   waitHeatmapOption,
@@ -26,12 +27,6 @@ import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
 
 /** O agente coleta a cada 15–60 s; o painel acompanha sem recarregar a página. */
 const POLL_MS = 30_000;
-
-const ENGINE_LABELS: Record<InstanceDashboard['instance']['engine'], string> = {
-  sqlserver: 'SQL Server',
-  postgresql: 'PostgreSQL',
-  oracle: 'Oracle',
-};
 
 /**
  * Painel por banco (E10-03) com os widgets padronizados (E10-06). Tudo vem da API, que lê o
@@ -188,7 +183,7 @@ export function InstanceDashboardView() {
           <Widget
             title="Capacidade: conexões"
             wide
-            note={`Limite utilizável = conexões que um login comum consegue abrir (db_connections_usable_max). ${data.series.connections.map(seriesSummary).join(' ')}`}
+            note={`Limite utilizável: quantas conexões um login comum consegue abrir. ${data.series.connections.map(seriesSummary).join(' ')}`}
           >
             {connectionsOption && (
               <EChart

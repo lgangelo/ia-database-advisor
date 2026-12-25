@@ -12,6 +12,8 @@ export const PERMISSIONS = {
   'members.manage': ['owner', 'admin'],
   'instances.manage': ['owner', 'admin', 'member'],
   'findings.update': ['owner', 'admin', 'member'],
+  /** Compartilhar um painel próprio com a organização (E10-08); criar painel só para si é org.read. */
+  'panels.share': ['owner', 'admin', 'member'],
   'billing.manage': ['owner', 'billing'],
   'audit.read': ['owner', 'admin'],
 } as const satisfies Record<string, readonly Role[]>;

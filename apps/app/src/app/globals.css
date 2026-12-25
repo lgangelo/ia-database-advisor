@@ -1937,3 +1937,135 @@ td.actions > * + * {
 .tone-warn {
   color: var(--color-warning, var(--color-accent));
 }
+
+/* E10-08: editor de painel. Posições em linha vêm do react-grid-layout; o visual é daqui. */
+.panel-editor {
+  margin-top: var(--space-3);
+}
+.react-grid-layout {
+  position: relative;
+  transition: height 200ms ease;
+}
+.react-grid-item {
+  left: 0;
+  top: 0;
+  transition: transform 200ms ease;
+}
+.react-grid-item.resizing,
+.react-grid-item.react-draggable-dragging {
+  transition: none;
+  z-index: 3;
+}
+.react-grid-item.react-grid-placeholder {
+  background: var(--color-accent-soft);
+  border: 1px dashed var(--color-accent);
+  border-radius: 0.75rem;
+  z-index: 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-grid-layout,
+  .react-grid-item {
+    transition: none;
+  }
+}
+.panel-edit-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+.panel-edit-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: var(--color-surface-2);
+  border-bottom: 1px solid var(--color-border);
+  cursor: grab;
+}
+.react-draggable-dragging .panel-edit-head {
+  cursor: grabbing;
+}
+.panel-edit-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.panel-edit-head > .panel-edit-title {
+  flex: 1;
+  padding: 0.4rem 0.75rem;
+}
+.panel-edit-head button {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: var(--color-text);
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+}
+.panel-edit-head button:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+}
+.panel-edit-head button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.panel-edit-head .panel-move {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  cursor: inherit;
+  text-align: left;
+  font-weight: 600;
+}
+.panel-edit-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.panel-cell .stat-value,
+.panel-edit-body .stat-value,
+.panel-cell .empty,
+.panel-edit-body .empty {
+  margin: 0;
+}
+.panel-edit-body > .widget {
+  margin: 0;
+  padding: var(--space-2) 0.75rem;
+  border: 0;
+  height: 100%;
+  overflow: hidden;
+}
+/* O título já está no cabeçalho de arrastar. */
+.panel-edit-body .widget-title {
+  display: none;
+}
+.panel-edit-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+.react-resizable-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  cursor: se-resize;
+  touch-action: none;
+}
+.react-resizable-handle::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--color-text-muted);
+  border-bottom: 2px solid var(--color-text-muted);
+}

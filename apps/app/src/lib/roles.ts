@@ -26,3 +26,8 @@ export const ORG_STATUS_LABELS: Record<Organization['status'], string> = {
   suspended: 'Suspensa',
   closed: 'Encerrada',
 };
+
+/** Espelha `panels.share` da API (E10-08), só para a tela; quem decide é o servidor. */
+export function canSharePanels(role: Role): boolean {
+  return role === 'owner' || role === 'admin' || role === 'member';
+}

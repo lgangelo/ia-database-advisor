@@ -120,6 +120,11 @@ Schemas em `packages/contracts/src/http/onboarding.ts` e `dashboard.ts`. Ver: `o
 |---|---|---|
 | `GET /orgs/:orgId/onboarding` | org.read | `OnboardingResponse`: `steps[]` (`organization`, `server_registered`, `agent_installed`, `agent_online`, `instance_added`, `first_collection`; cada um `{ key, done, at }`), `current` (primeiro não cumprido; `null` quando concluído), `completed` só com a primeira coleta válida, `agents[]` e `instances[]` com status ao vivo (`connection`, `permissionErrors`, `partialCoverage`, `firstCollectionAt`, `lastCollectionAt`) |
 | `GET /orgs/:orgId/dashboard` | org.read; 60 req/min por IP | Filtros globais (E10-09, T-115): `instanceId` (uuid) e `environment` opcionais, aplicados no servidor (totais batem com a lista); a resposta traz `filters` (aplicados) e `options` (todos os bancos, para o seletor). Banco de outra organização não casa com nada (RLS); valor inválido → `400`. query `range` (`15m` padrão, `1h`, `6h`, `24h`) → `GlobalDashboard`: um item por banco (`health` = `up`/`down`/`no_data`/`unknown`, números com tendência, coletores com falha, achados não resolvidos por severidade) e `totals`; `metricsAvailable: false` quando o VictoriaMetrics não respondeu (não é 503) |
+| `GET /orgs/:orgId/panels` | org.read | Painéis próprios e compartilhados: `{ items: PanelSummary[], limits: { panels, widgets } }`. **E10-08** |
+| `POST /orgs/:orgId/panels` | org.read + CSRF; 120/min por IP | `{ name, visibility?, layout? }` → `201 Panel`. `visibility: organization` exige `panels.share`. Layout inválido → `400`; outra versão → `422 PANEL_LAYOUT_VERSION`; banco fixado de fora da organização → `422 PANEL_INSTANCE_UNKNOWN`; limite → `403 ENTITLEMENT_LIMIT_EXCEEDED` |
+| `GET /orgs/:orgId/panels/:panelId` | org.read | `Panel` com `layout`; se o gravado não abre no formato atual, `layout: null` e `layoutError`. Privado de outra pessoa → `404` |
+| `PATCH /orgs/:orgId/panels/:panelId` | dono + CSRF; 120/min por IP | `{ revision, name?, visibility?, layout? }`; revisão desatualizada → `409 PANEL_REVISION_CONFLICT` |
+| `DELETE /orgs/:orgId/panels/:panelId` | dono + CSRF | `204` |
 
 ### 1.3 Mapeamento das rotas do documento mestre (§19) para o padrão proposto
 

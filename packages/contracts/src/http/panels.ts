@@ -252,3 +252,70 @@ export const panelLayoutSchema = z
     path: ['widgets'],
   });
 export type PanelLayout = z.infer<typeof panelLayoutSchema>;
+
+// ---------------------------------------------------------------- API dos painéis (E10-08)
+
+export const panelVisibilitySchema = z.enum(['private', 'organization']);
+export type PanelVisibility = z.infer<typeof panelVisibilitySchema>;
+
+const panelName = z
+  .string()
+  .trim()
+  .min(1, 'informe um nome')
+  .max(80, 'no máximo 80 caracteres')
+  .refine((s) => !/[\p{Cc}\u2028\u2029]/u.test(s), 'caractere inválido');
+
+/**
+ * O layout chega como objeto qualquer e é validado no serviço, para a versão errada virar
+ * `422 PANEL_LAYOUT_VERSION` (e não um 400 genérico) e o resto virar `400 VALIDATION_FAILED`.
+ */
+const layoutInput = z.object({ version: z.number().int() }).passthrough();
+
+export const createPanelRequestSchema = z
+  .object({
+    name: panelName,
+    visibility: panelVisibilitySchema.default('private'),
+    layout: layoutInput.optional(),
+  })
+  .strict();
+export type CreatePanelRequest = z.infer<typeof createPanelRequestSchema>;
+
+export const updatePanelRequestSchema = z
+  .object({
+    /** Revisão que o cliente leu; diferente da atual → 409 PANEL_REVISION_CONFLICT. */
+    revision: z.number().int().min(1),
+    name: panelName.optional(),
+    visibility: panelVisibilitySchema.optional(),
+    layout: layoutInput.optional(),
+  })
+  .strict();
+export type UpdatePanelRequest = z.infer<typeof updatePanelRequestSchema>;
+
+export const panelSummarySchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  visibility: panelVisibilitySchema,
+  owner: z.object({ id: z.uuid(), name: z.string() }),
+  /** O usuário atual é o dono (só o dono edita). */
+  mine: z.boolean(),
+  widgets: z.number().int(),
+  revision: z.number().int(),
+  updatedAt: z.string(),
+});
+export type PanelSummary = z.infer<typeof panelSummarySchema>;
+
+export const panelSchema = panelSummarySchema.extend({
+  /**
+   * null = o layout gravado não é válido no formato atual (ex.: versão antiga): `layoutError`
+   * explica, e o dono pode salvar um layout novo por cima.
+   */
+  layout: panelLayoutSchema.nullable(),
+  layoutError: z.string().nullable(),
+});
+export type Panel = z.infer<typeof panelSchema>;
+
+export const listPanelsResponseSchema = z.object({
+  items: z.array(panelSummarySchema),
+  limits: z.object({ panels: z.number().int().nullable(), widgets: z.number().int().nullable() }),
+});
+export type ListPanelsResponse = z.infer<typeof listPanelsResponseSchema>;

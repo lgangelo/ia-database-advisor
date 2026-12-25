@@ -21,6 +21,10 @@ export const LIMIT_KEYS = [
   'telemetry.max_series_per_instance',
   /** Lotes de telemetria por agente por minuto. */
   'telemetry.max_batches_per_minute',
+  /** Painéis personalizados (não removidos) por organização (E10-10). */
+  'panels.max',
+  /** Widgets por painel personalizado (E10-10); o schema do layout tem teto técnico de 60. */
+  'panels.max_widgets',
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 
@@ -45,6 +49,10 @@ export const DEFAULT_PILOT_POLICY: EntitlementPolicy = Object.freeze({
     'telemetry.max_samples_per_batch': 5000,
     'telemetry.max_series_per_instance': 10_000,
     'telemetry.max_batches_per_minute': 60,
+    // Painéis (E10-10): valores técnicos de segurança (tamanho de JSON e de consulta por tela),
+    // não decisão comercial.
+    'panels.max': 200,
+    'panels.max_widgets': 40,
   }),
 });
 
