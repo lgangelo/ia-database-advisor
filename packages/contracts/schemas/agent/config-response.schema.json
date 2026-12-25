@@ -83,6 +83,17 @@
         "intervalSeconds"
       ]
     },
+    "blockingSessions": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
     "instances": {
       "maxItems": 100,
       "type": "array",

@@ -49,6 +49,11 @@ export const agentConfigResponseSchema = z.object({
       intervalSeconds: intervalSchema,
     })
     .optional(),
+  /**
+   * Quem causa os bloqueios (T-123). Ausente = desligado: o agente só consulta e só envia
+   * `blocking` no lote quando o campo vem com `enabled: true`.
+   */
+  blockingSessions: z.object({ enabled: z.boolean() }).optional(),
   /** Bancos que este agente coleta. Vazio até o primeiro banco ser cadastrado. */
   instances: z.array(agentInstanceConfigSchema).max(100),
 });

@@ -1,3 +1,4 @@
+export * from './blocking';
 export * from './common';
 export * from './collectors';
 export * from './config';

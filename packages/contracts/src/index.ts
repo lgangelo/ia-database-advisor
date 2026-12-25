@@ -1,5 +1,6 @@
 export * from './http/agents';
 export * from './http/auth';
+export * from './http/blocking';
 export * from './http/dashboard';
 export * from './http/onboarding';
 export * from './http/findings';

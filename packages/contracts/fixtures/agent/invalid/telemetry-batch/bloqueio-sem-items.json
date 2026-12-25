@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "batchId": "0193f6c2-7a1b-7c3d-8e4f-00000000b10c",
+  "sentAt": "2026-12-25T20:40:01Z",
+  "agentVersion": "0.2.0",
+  "items": [],
+  "blocking": [
+    {
+      "instanceRef": "0193f6a0-1111-7222-8333-444455556666",
+      "collectedAt": "2026-12-25T20:40:00Z",
+      "sessions": [
+        {
+          "sessionId": "4242",
+          "user": "app_vendas",
+          "program": "Relatório de fechamento",
+          "transactionOpenMs": 540000,
+          "idleInTransaction": true,
+          "blockedCount": 4
+        },
+        {
+          "sessionId": null,
+          "user": null,
+          "program": null,
+          "transactionOpenMs": null,
+          "idleInTransaction": null,
+          "blockedCount": 1
+        }
+      ]
+    }
+  ]
+}

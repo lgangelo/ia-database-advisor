@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { blockingListSchema } from './blocking';
 import {
   AGENT_LIMITS,
   RESERVED_METRIC_LABELS,
@@ -82,6 +83,8 @@ export const telemetryBatchSchema = z
     items: z.array(telemetryItemSchema).max(AGENT_LIMITS.maxItemsPerBatch),
     /** Itens do servidor (T-121). Ausente nos agentes até 0.1.x. */
     host: z.array(telemetryHostItemSchema).max(AGENT_LIMITS.maxItemsPerBatch).optional(),
+    /** Quem causa os bloqueios (T-123). Sempre junto de `items`; não conta amostras. */
+    blocking: blockingListSchema.optional(),
   })
   .refine((b) => b.items.length + (b.host?.length ?? 0) >= 1, {
     message: 'o lote precisa de pelo menos um item em items ou em host',
