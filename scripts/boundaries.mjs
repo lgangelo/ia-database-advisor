@@ -36,7 +36,7 @@ export const ALLOWED = {
     'telemetry',
     'contracts',
   ],
-  notifications: ['core', 'config', 'database', 'contracts'],
+  notifications: ['core', 'config', 'database', 'contracts', 'audit', 'entitlements'],
   panels: ['core', 'database', 'entitlements', 'audit', 'contracts'],
   ui: ['contracts'],
 };
