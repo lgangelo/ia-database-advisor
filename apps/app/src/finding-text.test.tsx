@@ -118,3 +118,34 @@ describe('tela do achado', () => {
     expect(html.indexOf('O que fazer')).toBeLessThan(html.indexOf('Detalhes técnicos'));
   });
 });
+
+describe('quem está segurando, só na DB-002 (T-123)', () => {
+  const blocking = {
+    snapshot: {
+      collectedAt: AT,
+      sessions: [
+        {
+          sessionId: '4242',
+          user: 'app',
+          program: null,
+          transactionOpenMs: 1000,
+          idleInTransaction: true,
+          blockedCount: 4,
+        },
+      ],
+    },
+  };
+  const page = (f: FindingDetail, b: typeof blocking | null) =>
+    renderToStaticMarkup(<FindingContent finding={f} cause={null} blocking={b} base="/orgs/x" />);
+
+  it('fica acima de "O que fazer"', () => {
+    const out = page(blocked, blocking);
+    expect(out).toContain('Sessão 4242');
+    expect(out.indexOf('Quem está segurando')).toBeLessThan(out.indexOf('O que fazer'));
+  });
+
+  it('não aparece em outro achado nem quando a leitura falhou', () => {
+    expect(page(finding(), blocking)).not.toContain('Quem está segurando');
+    expect(page(blocked, null)).not.toContain('Quem está segurando');
+  });
+});

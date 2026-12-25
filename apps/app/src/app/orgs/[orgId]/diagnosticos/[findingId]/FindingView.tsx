@@ -1,6 +1,11 @@
 'use client';
 
-import type { FindingDetail, FindingEvidence, FindingSummary } from '@advisor/contracts';
+import type {
+  BlockingResponse,
+  FindingDetail,
+  FindingEvidence,
+  FindingSummary,
+} from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
@@ -17,6 +22,7 @@ import {
 } from '@/lib/findings';
 import { blockingCause, readableText, readableValue, valueLabel } from '@/lib/finding-text';
 import { plainFinding } from '@/lib/summary';
+import { WhoIsBlocking } from './WhoIsBlocking';
 
 const dateTime = (iso: string) => new Date(iso).toLocaleString('pt-BR');
 
@@ -29,6 +35,7 @@ export function FindingView() {
   const url = `${base}/findings/${encodeURIComponent(params.findingId)}`;
   const [finding, setFinding] = useState<FindingDetail | null>(null);
   const [cause, setCause] = useState<FindingSummary | null>(null);
+  const [blocking, setBlocking] = useState<BlockingResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +45,16 @@ export function FindingView() {
     try {
       const detail = await api.get<FindingDetail>(url);
       setFinding(detail);
+      if (detail.ruleId === 'DB-002') {
+        // Complemento: se falhar, o achado continua na tela sem o bloco.
+        setBlocking(
+          await api
+            .get<BlockingResponse>(
+              `${base}/instances/${encodeURIComponent(detail.instanceId)}/blocking`,
+            )
+            .catch(() => null),
+        );
+      }
       if (detail.ruleId !== 'DB-006') return;
       // Complemento: se a lista falhar, o achado continua na tela sem a ligação.
       const open = await api
@@ -79,7 +96,7 @@ export function FindingView() {
   const actions = canUpdateFindings(ws.org.role) ? statusActions(finding.status) : [];
 
   return (
-    <FindingContent finding={finding} cause={cause} base={base}>
+    <FindingContent finding={finding} cause={cause} blocking={blocking} base={base}>
       {actions.length > 0 && (
         <div className="row">
           {actions.map((a) => (
@@ -105,6 +122,8 @@ export function FindingView() {
 export function FindingContent(props: {
   finding: FindingDetail;
   cause: FindingSummary | null;
+  /** Só na DB-002; null = ainda não lido ou falhou. */
+  blocking?: BlockingResponse | null;
   base: string;
   children?: ReactNode;
 }) {
@@ -147,6 +166,9 @@ export function FindingContent(props: {
             Resolvendo <a href={`${base}/diagnosticos/${cause.id}`}>{plainFinding(cause).title}</a>,
             este deve passar também.
           </p>
+        )}
+        {finding.ruleId === 'DB-002' && props.blocking && (
+          <WhoIsBlocking finding={finding} blocking={props.blocking} />
         )}
         <h2>O que fazer</h2>
         <p>{finding.recommendation}</p>
