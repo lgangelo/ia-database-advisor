@@ -3,22 +3,107 @@
 import type {
   AgentSummary,
   FindingsCounts,
+  GlobalDashboard,
   Member,
   OnboardingResponse,
   Page,
 } from '@advisor/contracts';
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
-import { api } from '@/lib/api';
+import { HealthSummary } from '@/components/overview/HealthSummary';
+import { Notice } from '@/components/ui';
+import { api, errorMessage } from '@/lib/api';
 import { ROLE_LABELS, canManageMembers } from '@/lib/roles';
 import { findingsNote } from '@/lib/findings';
 import { progressOf, STEP_TEXT } from '@/lib/onboarding';
+import { type FindingsList, type OrgSummary, summarize } from '@/lib/summary';
 import { inviteSkippedKey, inviteStepState } from '@/lib/workspace';
 
+const POLL_MS = 30_000;
+
 /**
- * Visão geral da organização. Números só quando vêm da API; sem dado, "—" (nunca inventados).
+ * Visão geral da organização. Até a primeira coleta, os próximos passos; depois dela, a situação
+ * dos bancos. Números só quando vêm da API; sem dado, "—" (nunca inventados).
  */
 export function Overview() {
+  const { org } = useWorkspace();
+  const orgId = org?.id;
+  /** undefined = ainda não sabemos; evita mostrar uma tela e trocar por outra. */
+  const [completed, setCompleted] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (!orgId) return;
+    setCompleted(undefined);
+    api
+      .get<OnboardingResponse>(`/orgs/${encodeURIComponent(orgId)}/onboarding`)
+      .then((o) => setCompleted(o.completed))
+      .catch(() => setCompleted(false));
+  }, [orgId]);
+
+  if (!org) return null;
+  if (completed === undefined) return <p className="loading">Carregando…</p>;
+  return completed ? <MonitoringOverview key={org.id} /> : <GettingStarted />;
+}
+
+/** Depois dos primeiros passos: está tudo bem, o que olhar primeiro e como está cada banco. */
+function MonitoringOverview() {
+  const { org } = useWorkspace();
+  const orgId = org?.id;
+  const [summary, setSummary] = useState<OrgSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!orgId) return;
+    let live = true;
+    const base = `/orgs/${encodeURIComponent(orgId)}`;
+    const load = async () => {
+      const list = (state: string) =>
+        api.get<FindingsList>(`${base}/findings?state=${state}&limit=100`).catch(() => null);
+      try {
+        const [data, open, resolved, agents] = await Promise.all([
+          api.get<GlobalDashboard>(`${base}/dashboard?range=15m`),
+          list('open'),
+          list('resolved'),
+          api.get<{ items: AgentSummary[] }>(`${base}/agents`).catch(() => null),
+        ]);
+        if (!live) return;
+        setSummary(summarize(data, open, resolved, agents?.items ?? null));
+        setError(null);
+      } catch (err) {
+        if (!live) return;
+        // Resumo antigo não fica na tela dizendo que está tudo certo.
+        setSummary(null);
+        setError(errorMessage(err));
+      }
+    };
+    void load();
+    const t = window.setInterval(() => void load(), POLL_MS);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [orgId]);
+
+  if (!org) return null;
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Visão geral</p>
+          <h1>{org.name}</h1>
+        </div>
+      </div>
+      {error && <Notice kind="error">{error}</Notice>}
+      {summary ? (
+        <HealthSummary summary={summary} base={`/orgs/${encodeURIComponent(org.id)}`} />
+      ) : (
+        !error && <p className="loading">Carregando…</p>
+      )}
+      <p className="muted">Atualiza sozinho a cada {POLL_MS / 1000} segundos.</p>
+    </>
+  );
+}
+
+function GettingStarted() {
   const { org } = useWorkspace();
   const [members, setMembers] = useState<number | null>(null);
   const [skipped, setSkipped] = useState(false);

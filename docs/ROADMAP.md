@@ -176,6 +176,7 @@ Sprint 1 acima. Sprint 2:
 - E10-09 Filtros globais do painel (instância, intervalo, ambiente) e link compartilhável do painel. Código pronto (T-115), Aguardando VM: `?banco=&ambiente=&intervalo=` no painel global e `?intervalo=` na página do banco; filtro aplicado no servidor.
 - E10-10 Limite de widgets e painéis por organização via Entitlements (sem nome de plano no código). Código pronto (T-115), Aguardando VM: `panels.max` e `panels.max_widgets`, valores técnicos.
 - E10-11 Tela "Últimas coletas" (D-22): cada métrica com último valor, horário, coletor, situação e motivo da falta, com busca e histórico → responde "coletou ou não, e por quê" sem abrir log.
+- E10-12 Visão geral para quem já monitora: situação em uma frase, o que olhar primeiro em linguagem comum (com o nome técnico ao lado) e cada banco. Só reorganiza achados e métricas existentes, sem limiar novo; falta de dado nunca aparece como saúde. Antes da primeira coleta, continua a lista de próximos passos. Código pronto (`apps/app/src/lib/summary.ts`), Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

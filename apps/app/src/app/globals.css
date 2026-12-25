@@ -2069,3 +2069,183 @@ td.actions > * + * {
   border-right: 2px solid var(--color-text-muted);
   border-bottom: 2px solid var(--color-text-muted);
 }
+
+/* Visão geral depois dos primeiros passos: situação, atenção e bancos */
+.health {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.health h2 {
+  margin: 0;
+  font-size: clamp(1.35rem, 1rem + 1.4vw, 1.85rem);
+}
+.health p {
+  margin: 0.35rem 0 0;
+}
+.health-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+  color: var(--color-text-muted);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+.health-ok {
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+}
+.health-ok .health-mark,
+.level-ok {
+  color: var(--color-success);
+}
+.health-attention {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-faint);
+}
+.health-attention .health-mark,
+.level-attention {
+  color: var(--color-warning);
+}
+.health-problem {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+}
+.health-problem .health-mark,
+.level-problem {
+  color: var(--color-danger);
+}
+.level-unknown {
+  color: var(--color-text-muted);
+}
+.level {
+  flex: none;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+.attention {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attention > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0 var(--space-3) var(--space-3);
+  border-left: 3px solid var(--color-warning);
+}
+.attention > li + li {
+  margin-top: var(--space-3);
+}
+.attention > .attention-problem {
+  border-left-color: var(--color-danger);
+}
+.attention > li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attention p {
+  margin: 0.25rem 0 0;
+}
+.attention p.muted {
+  font-size: var(--font-size-xs);
+}
+.attention .button-link {
+  flex: none;
+}
+.attention-where {
+  color: var(--color-text-muted);
+}
+.overview-stats {
+  margin: var(--space-5) 0 0;
+}
+.overview-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.bank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+.bank-card {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.bank-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.bank-head > div {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bank-card .muted {
+  font-size: var(--font-size-xs);
+}
+.bank-card dl {
+  display: grid;
+  gap: 0.5rem;
+  margin: var(--space-3) 0;
+  font-size: var(--font-size-small);
+}
+.bank-card dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.bank-card dt {
+  color: var(--color-text-muted);
+}
+.bank-card dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.bank-meter {
+  display: block;
+  height: 0.3rem;
+  border-radius: 1rem;
+  background: var(--color-surface-2);
+  overflow: hidden;
+}
+.bank-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+}
+.bank-card > p {
+  margin: var(--space-3) 0 0;
+}
+@media (max-width: 40rem) {
+  .health {
+    align-items: flex-start;
+  }
+  .attention > li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+}
