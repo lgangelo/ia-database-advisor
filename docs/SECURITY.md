@@ -300,6 +300,12 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
   e `CONNECT`, nunca superusuário; extensão nunca instalada. O texto das queries dos clientes não é
   lido (`pg_stat_statements(false)`, sem a coluna `query` do `pg_stat_activity`), e mensagens de
   erro do servidor passam por `RedactSQL` (literais e números viram `?`) antes de log ou heartbeat.
+- **Quem causa o bloqueio** (T-123): só com bloqueio em curso, o agente envia número da sessão,
+  usuário do banco, programa, tempo da transação aberta, se está ociosa e quantas sessões segura.
+  Nunca o texto da consulta, a máquina ou o IP (campo a mais recusa o lote). O programa é texto
+  escolhido por quem se conecta ao banco: até 128 caracteres, sem controle nem invisíveis (limpo no
+  agente, conferido na plataforma), exibido só como texto e fora de logs, métricas, rótulos e prompts
+  de IA. Uma foto por banco, sem histórico, com RLS; some com o banco e com a organização.
 - **Senhas dos bancos** (E09-22, T-63): digitadas sem eco no servidor do agente, nunca por argumento
   nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com AES-256-GCM e chave local `credentials.key` em arquivo separado, ambos 0600 (T-93); erros do driver
   passam por um filtro que remove a senha; `db list` não mostra senha.

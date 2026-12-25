@@ -237,6 +237,12 @@ Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances
 
 `advisor.count_panels(org)` (SECURITY DEFINER) devolve só a quantidade de painéis ativos da organização do contexto, para o limite `panels.max`.
 
+**Quem causa o bloqueio** (migration `0011_blocking_snapshots.sql`; E10-14, T-123):
+
+| Tabela | Colunas principais | Regras |
+|---|---|---|
+| blocking_snapshots | `instance_id` (PK), `collected_at`, `sessions` (jsonb, lista de até 32 KB), `received_at` | Uma linha por banco: a foto mais nova substitui a anterior, a mais antiga é ignorada; sem histórico. RLS (`FORCE`) e FK composta `(organization_id, instance_id)`. Apagada na remoção do banco (mesma transação) e no expurgo da organização |
+
 Desenho lógico completo da camada:
 
 | Tabela | Módulo dono | Pontos-chave |

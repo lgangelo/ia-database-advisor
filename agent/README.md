@@ -177,6 +177,21 @@ Intervalo de heartbeat vindo da plataforma (enroll, heartbeat ou config remota):
 
 Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco (o da config remota, limitado a 15 s–1 h; sem ela, o `-interval` do `db add`, T-95); lento = `max(intervalo, 5 min)`.
 
+## Quem causa o bloqueio (T-123)
+
+PostgreSQL e SQL Server (Oracle ainda não). Quando `locks.sql` acha sessão bloqueada e a config
+remota traz `blockingSessions.enabled`, o agente roda `blocking.sql` (somente leitura, até 5 s, sem
+permissão nova) e envia no mesmo lote, na lista `blocking`, até 10 sessões na origem da cadeia: as que
+seguram outras e não esperam ninguém.
+
+- **Sai do servidor:** número da sessão, usuário do banco, programa, tempo da transação aberta, se está
+  ociosa e quantas sessões segura, direta ou indiretamente.
+- **Nunca sai:** texto da consulta, máquina ou IP do cliente. Usuário e programa também não vão para
+  o log do agente.
+- **Sem sessão:** transação preparada (PostgreSQL, pid 0) e distribuída órfã (SQL Server, -2) saem com
+  `sessionId` nulo.
+- **Falha:** só um aviso no log do agente; as métricas seguem. Não aparece no heartbeat.
+
 ## Coletor PostgreSQL
 
 Versões: 15–19 (D-17). Detalhes de permissões e do `db add -engine postgresql` em

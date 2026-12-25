@@ -94,6 +94,10 @@ O `db add` mostrado traz o `-instance-ref <id do banco>` (o único UUID do coman
 
 Para SQL Server com o agente no Windows, dá para usar **autenticação integrada** (T-96), sem senha cadastrada: `advisor-agent db add ... -auth windows` (sem `-user`). O serviço conecta como a conta virtual `NT SERVICE\AdvisorAgent` quando o SQL Server está na mesma máquina, ou como a conta da máquina (`DOMÍNIO\MÁQUINA$`, exige domínio) quando está em outra. Como o `db add` roda com a conta de quem o chama, o teste dele usa essa conta; o comando mostra o `CREATE LOGIN [...] FROM WINDOWS;` e o `sqlcmd` do script de permissões para o login do serviço. Fora do Windows, `-auth windows` é recusado com mensagem clara. **Pendente:** teste real no Windows Server do responsável (conta virtual com SQL Server local e conta da máquina com SQL Server remoto em domínio); gMSA fica para depois.
 
+#### O que sai do servidor do banco
+
+Métricas: contagens, tempos e tamanhos, com nomes de bancos e, em alguns casos, de tabelas e índices. Quando há sessão bloqueada (PostgreSQL e SQL Server), também **quem causa o bloqueio** (T-123): número da sessão, **usuário do banco**, **nome do programa** informado na conexão, há quanto tempo a transação está aberta, se está parada e quantas sessões esperam por ela. A plataforma guarda só a última situação de cada banco. Nunca saem o texto das consultas, os dados das tabelas, a máquina ou o IP de quem se conecta.
+
 ### 2.1 SQL Server — usuário de monitoramento e `db add` (E09-22, E09-23)
 
 Versões suportadas: **2017, 2019, 2022 e 2025** (DECISIONS D-17). Edições: Express, Standard, Enterprise e Developer. SQL Server 2016 e anteriores são recusados com mensagem clara.
