@@ -51,7 +51,7 @@ export const ROLE_PANELS: readonly RolePanel[] = [
     key: 'dba',
     title: 'DBA',
     description:
-      'Estado, capacidade e achados de todos os bancos; escolha um banco no filtro para ver sessões, waits e coletores.',
+      'Estado, capacidade e achados de todos os bancos, e sessões, waits e coletores de um banco por vez.',
     layout: {
       version: PANEL_LAYOUT_VERSION,
       widgets: [
@@ -76,8 +76,7 @@ export const ROLE_PANELS: readonly RolePanel[] = [
   {
     key: 'desenvolvedor',
     title: 'Desenvolvimento',
-    description:
-      'Esperas, bloqueios e achados de um banco: escolha o banco no filtro para ver onde a aplicação espera.',
+    description: 'Esperas, bloqueios e achados de um banco por vez: onde a aplicação espera.',
     layout: {
       version: PANEL_LAYOUT_VERSION,
       widgets: [
@@ -101,6 +100,31 @@ export function rolePanel(key: string): RolePanel | undefined {
 /** Algum widget do layout precisa de um banco escolhido no filtro? */
 export function needsFilterInstance(layout: PanelLayout): boolean {
   return layout.widgets.some((x) => WIDGET_CATALOG[x.type].scope === 'instance' && !x.instanceId);
+}
+
+/** Banco que os widgets de um banco só mostram num painel. */
+export interface PanelBank {
+  /** O painel inteiro é de um banco: não há "Todos" nem filtro de ambiente. */
+  single: boolean;
+  /** O escolhido no filtro ou, sem escolha, o primeiro da lista. null = nenhum disponível. */
+  id: string | null;
+  /** true quando ninguém escolheu e o primeiro da lista foi usado. */
+  automatic: boolean;
+}
+
+/** Painel que precisa de banco nunca fica vazio à espera de escolha: abre no primeiro. */
+export function panelBank(
+  layout: PanelLayout,
+  filters: { instanceId: string | null; environment: string | null },
+  banks: readonly { id: string; environment: string }[],
+): PanelBank {
+  const needs = needsFilterInstance(layout);
+  const single = needs && layout.widgets.every((x) => WIDGET_CATALOG[x.type].scope === 'instance');
+  if (filters.instanceId || !needs) return { single, id: filters.instanceId, automatic: false };
+  const first = banks.find(
+    (b) => single || !filters.environment || b.environment === filters.environment,
+  );
+  return { single, id: first?.id ?? null, automatic: !!first };
 }
 
 /** Ordem de leitura (linha, depois coluna): a do celular e a do leitor de tela. */

@@ -229,6 +229,11 @@ export function evaluate(
           reason: def.baseline ? missingBaselineReason(b) : 'regra sem linha de base histórica',
         };
       },
+      history(subject) {
+        const b = def.baseline ? options.baselines?.[def.id] : undefined;
+        if (!b || b.error) return null;
+        return b.history?.[subject] ?? [];
+      },
       series(metric) {
         let found = cache.get(metric);
         if (!found) {

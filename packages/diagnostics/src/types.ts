@@ -115,11 +115,19 @@ export interface BaselineValue {
   readonly windows: number;
 }
 
+/** O que o assunto valia numa janela comparável do passado (a mesma hora, dias atrás). */
+export interface HistoryPoint {
+  readonly daysBack: number;
+  readonly value: number;
+}
+
 /** Linha de base de uma regra numa hora (calculada pelo avaliador, cacheada por hora). */
 export interface RuleBaseline {
   /** Fim da hora cheia a que a baseline se refere. */
   readonly slotEnd: EpochMs;
   readonly subjects: Readonly<Record<string, BaselineValue>>;
+  /** Valor de cada assunto em cada janela com dado, da mais recente para a mais antiga. */
+  readonly history?: Readonly<Record<string, readonly HistoryPoint[]>>;
   /** Janelas comparáveis com algum dado. */
   readonly weeklyWindows: number;
   readonly dailyWindows: number;
@@ -177,6 +185,11 @@ export interface RuleContext<K extends string = string> {
    * false e `reason` diz por quê: a regra usa só o limiar fixo e registra isso na evidência.
    */
   baseline(subject: string): BaselineLookup;
+  /**
+   * Valores do assunto nas janelas comparáveis (dias 1 a 6 e semanas 1 a 4), da mais recente
+   * para a mais antiga; janela sem dado fica de fora. null = histórico não lido (ou falhou).
+   */
+  history(subject: string): readonly HistoryPoint[] | null;
 }
 
 export interface RuleDefinition<P extends ParamSpecs = ParamSpecs> {

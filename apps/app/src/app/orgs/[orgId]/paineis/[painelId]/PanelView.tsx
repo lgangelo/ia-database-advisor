@@ -4,11 +4,12 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
+import { PanelBankNotice, usePanelBanks } from '@/components/dashboards/PanelBank';
 import { PanelGrid } from '@/components/dashboards/PanelGrid';
 import { usePanelData } from '@/components/dashboards/PanelWidgets';
 import { Notice } from '@/components/ui';
 import { useDashboardFilters } from '@/lib/filters';
-import { needsFilterInstance, rolePanel } from '@/lib/panels';
+import { needsFilterInstance, panelBank, rolePanel } from '@/lib/panels';
 import { CopyPanelButton } from '../CopyPanelButton';
 import { CustomPanel } from './CustomPanel';
 
@@ -26,7 +27,10 @@ function ReadyPanel({ id }: { id: string }) {
   const panel = rolePanel(id);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [filters, setFilters] = useDashboardFilters('15m');
-  const data = usePanelData(org?.id ?? '', panel?.layout ?? EMPTY, filters);
+  const layout = panel?.layout ?? EMPTY;
+  const { banks, error: banksError } = usePanelBanks(org?.id ?? '');
+  const bank = panelBank(layout, filters, banks ?? []);
+  const data = usePanelData(org?.id ?? '', layout, filters, bank.id);
   if (!org) return null;
   const base = `/orgs/${encodeURIComponent(org.id)}`;
   if (!panel) return <Notice kind="error">Painel não encontrado.</Notice>;
@@ -50,13 +54,21 @@ function ReadyPanel({ id }: { id: string }) {
         </div>
       </div>
       {copyError && <Notice kind="error">{copyError}</Notice>}
-      <FilterBar filters={filters} onChange={setFilters} instances={data.global?.options} />
-      {needsFilterInstance(panel.layout) && !filters.instanceId && (
-        <Notice kind="info">
-          Alguns widgets mostram um banco só: escolha o banco no filtro acima.
-        </Notice>
+      <FilterBar
+        filters={filters}
+        onChange={setFilters}
+        instances={banks ?? undefined}
+        singleBank={bank.single}
+        bankId={bank.id}
+      />
+      {needsFilterInstance(panel.layout) && (
+        <PanelBankNotice base={base} bank={bank} banks={banks} error={banksError} />
       )}
-      <PanelGrid layout={panel.layout} data={data} />
+      {banks === null && !banksError && bank.single && !bank.id ? (
+        <p className="loading">Carregando…</p>
+      ) : (
+        <PanelGrid layout={panel.layout} data={data} />
+      )}
       <p className="muted">Atualiza sozinho.</p>
     </>
   );

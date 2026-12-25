@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  type DatabaseInstance,
   type ListPanelsResponse,
   type Panel,
   PANEL_LAYOUT_VERSION,
@@ -12,6 +11,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
+import { PanelBankNotice, usePanelBanks } from '@/components/dashboards/PanelBank';
 import { PanelEditor } from '@/components/dashboards/PanelEditor';
 import { PanelGrid } from '@/components/dashboards/PanelGrid';
 import { usePanelData } from '@/components/dashboards/PanelWidgets';
@@ -19,7 +19,7 @@ import { Field, Notice } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { useDashboardFilters } from '@/lib/filters';
 import { layoutProblem, panelErrorMessage } from '@/lib/panel-edit';
-import { needsFilterInstance } from '@/lib/panels';
+import { needsFilterInstance, panelBank } from '@/lib/panels';
 import { canSharePanels } from '@/lib/roles';
 import { CopyPanelButton } from '../CopyPanelButton';
 
@@ -42,7 +42,8 @@ export function CustomPanel({ id }: { id: string }) {
   const url = `${base}/panels/${encodeURIComponent(id)}`;
   const [panel, setPanel] = useState<Panel | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [instances, setInstances] = useState<DatabaseInstance[]>([]);
+  const { banks, error: banksError } = usePanelBanks(orgId);
+  const instances = banks ?? [];
   const [maxWidgets, setMaxWidgets] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -74,11 +75,7 @@ export function CustomPanel({ id }: { id: string }) {
   }, [load]);
   useEffect(() => {
     if (!orgId) return;
-    // Só alimentam os seletores: sem eles o painel continua legível.
-    api.get<{ items: DatabaseInstance[] }>(`${base}/instances`).then(
-      (r) => setInstances(r.items),
-      () => undefined,
-    );
+    // Só avisa o limite na edição: sem ele o painel continua legível.
     api.get<ListPanelsResponse>(`${base}/panels`).then(
       (r) => setMaxWidgets(r.limits.widgets),
       () => undefined,
@@ -90,7 +87,8 @@ export function CustomPanel({ id }: { id: string }) {
     () => ({ version: PANEL_LAYOUT_VERSION, widgets: [...(widgets ?? [])] }),
     [widgets],
   );
-  const data = usePanelData(orgId, layout, filters);
+  const bank = panelBank(layout, filters, instances);
+  const data = usePanelData(orgId, layout, filters, bank.id);
   const saved = panel ? draftOf(panel) : null;
   const dirty =
     !!draft &&
@@ -271,11 +269,15 @@ export function CustomPanel({ id }: { id: string }) {
           </div>
         </form>
       )}
-      <FilterBar filters={filters} onChange={setFilters} instances={instances} />
-      {needsFilterInstance(layout) && !filters.instanceId && (
-        <Notice kind="info">
-          Alguns widgets mostram um banco só: escolha o banco no filtro acima.
-        </Notice>
+      <FilterBar
+        filters={filters}
+        onChange={setFilters}
+        instances={instances}
+        singleBank={bank.single}
+        bankId={bank.id}
+      />
+      {needsFilterInstance(layout) && (
+        <PanelBankNotice base={base} bank={bank} banks={banks} error={banksError} />
       )}
       {draft ? (
         <PanelEditor

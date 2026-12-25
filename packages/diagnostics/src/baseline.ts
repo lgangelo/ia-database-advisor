@@ -4,6 +4,7 @@ import type {
   BaselineLookup,
   BaselineSpec,
   BaselineView,
+  HistoryPoint,
   BaselineValue,
   EpochMs,
   EvidenceInput,
@@ -131,7 +132,15 @@ export function aggregateBaseline(
 ): RuleBaseline {
   const subjects = new Set(summaries.flatMap((s) => Object.keys(s.values)));
   const out: Record<string, BaselineValue> = {};
+  const history: Record<string, HistoryPoint[]> = {};
   for (const subject of subjects) {
+    history[subject] = summaries
+      .filter((s) => s.values[subject] !== undefined)
+      .map((s) => ({
+        daysBack: s.window.back * (s.window.kind === 'weekly' ? 7 : 1),
+        value: s.values[subject]!,
+      }))
+      .sort((a, b) => a.daysBack - b.daysBack);
     const of = (kind: ComparableWindow['kind']) =>
       summaries
         .filter((s) => s.window.kind === kind && s.values[subject] !== undefined)
@@ -149,6 +158,7 @@ export function aggregateBaseline(
   return {
     slotEnd,
     subjects: out,
+    history,
     weeklyWindows: count('weekly'),
     dailyWindows: count('daily'),
   };

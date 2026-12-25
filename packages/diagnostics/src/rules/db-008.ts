@@ -1,6 +1,6 @@
 import { defineRule } from '../engine';
 import { combineByTime, counterSteps, formatPercent } from '../series';
-import type { FindingDraft, RuleEvaluation, Series, Severity } from '../types';
+import type { FindingDraft, HistoryPoint, RuleEvaluation, Series, Severity } from '../types';
 
 const maxOf = (vs: number[]): number => Math.max(...vs);
 
@@ -11,6 +11,12 @@ const params = {
     unit: 'ms',
     provisional: true,
     description: 'Janela olhada para trás a partir do fim da avaliação.',
+  },
+  minUnusedDays: {
+    value: 7,
+    unit: 'count',
+    provisional: false,
+    description: 'PostgreSQL: dias sem nenhum uso para um índice ser apontado como sem uso.',
   },
   minSeqScans: {
     value: 60,
@@ -79,6 +85,27 @@ const latest = (list: readonly Series[] | undefined): number | undefined => {
   return points[points.length - 1]?.v;
 };
 
+/** Assunto do histórico: um por tabela de cada banco. */
+const unusedKey = (database: string, table: string) => `${database}/${table}`;
+
+/**
+ * Índices sem uso há `minDays` dias numa tabela. O contador do PostgreSQL é acumulado, então um
+ * índice com zero usos no dia N continuou sem uso até lá; o menor número entre a janela de
+ * `minDays` dias atrás e agora é o que com certeza ficou parado. Assim índice novo, tabela nova
+ * e estatística zerada há pouco não contam. null = ainda não há histórico para afirmar.
+ * Achado já aberto aceita um dia a menos: uma hora sem coleta há 7 dias não o fecha e reabre.
+ */
+function unusedFor(
+  history: readonly HistoryPoint[],
+  now: number,
+  minDays: number,
+  isOpen: boolean,
+): number | null {
+  const from = history.find((h) => h.daysBack >= (isOpen ? minDays - 1 : minDays));
+  if (!from) return null;
+  return Math.min(now, ...history.filter((h) => h.daysBack <= from.daysBack).map((h) => h.value));
+}
+
 const RANK: Record<Severity, number> = { INFO: 0, LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
 
 interface Hit {
@@ -93,14 +120,14 @@ interface Hit {
  * (aumento dos contadores), nunca só porque há varredura (PRODUCT §10.5):
  * - PostgreSQL: varreduras sequenciais frequentes (`minSeqScans`), que leem muitas linhas cada
  *   (`minRowsPerScan`) e são a maior parte do acesso à tabela (`minSeqShare`) → LOW;
- *   índices comuns nunca usados (`db_table_unused_indexes`) → INFO, em finding separado;
+ *   índices comuns sem uso há `minUnusedDays` dias (`db_table_unused_indexes`) → INFO, em finding separado;
  * - SQL Server: índice sugerido pelo otimizador que teria sido usado na janela
  *   (`minMissingIndexUses`) com ganho estimado ≥ `minImpactRatio` → LOW; ≥ `highImpactRatio` → MEDIUM.
  * Um finding por banco (assunto = banco; índices sem uso: `banco:indices-sem-uso`).
  */
 export const db008 = defineRule({
   id: 'DB-008',
-  version: 1,
+  version: 2,
   title: 'Possível problema de índice',
   dimension: 'performance',
   engines: ['sqlserver', 'postgresql'],
@@ -120,6 +147,20 @@ export const db008 = defineRule({
   findingTemplate: 'No banco {database}, {text}',
   recommendationTemplate:
     '{advice} Antes de criar ou remover um índice, confira a seletividade das colunas filtradas, o tamanho da tabela e o custo de escrita: índice só ajuda quando a consulta devolve uma parte pequena da tabela.',
+  // Só o histórico dos índices sem uso (ctx.history); o resto da regra continua em limiar fixo.
+  baseline: {
+    spanMs: 60 * 60_000,
+    metrics: ['db_table_unused_indexes'],
+    summarize(view) {
+      const out: Record<string, number> = {};
+      for (const [database, tables] of group(view.series('db_table_unused_indexes')))
+        for (const [table, list] of tables) {
+          const points = combineByTime(list, maxOf);
+          if (points.length) out[unusedKey(database, table)] = Math.min(...points.map((p) => p.v));
+        }
+      return out;
+    },
+  },
   evaluate(ctx): RuleEvaluation {
     const scans = group(ctx.series('db_table_seq_scans_total'));
     const rows = group(ctx.series('db_table_seq_rows_read_total'));
@@ -218,8 +259,15 @@ export const db008 = defineRule({
           ],
         });
       }
+      const idleOpen = ctx.isOpen(`${database}:indices-sem-uso`);
       const idle = [...(unused.get(database) ?? [])]
-        .map(([table, list]) => [table, latest(list) ?? 0] as const)
+        .map(([table, list]) => {
+          const now = latest(list) ?? 0;
+          const history = ctx.history(unusedKey(database, table));
+          // Falha ao ler o histórico não abre nem fecha nada: o achado aberto fica como está.
+          if (history === null) return [table, idleOpen ? now : 0] as const;
+          return [table, unusedFor(history, now, ctx.params.minUnusedDays, idleOpen) ?? 0] as const;
+        })
         .filter(([, n]) => n > 0)
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
       if (unused.has(database)) measured++;
@@ -229,18 +277,18 @@ export const db008 = defineRule({
           severity: 'INFO',
           vars: {
             database,
-            text: `${idle.reduce((a, [, n]) => a + n, 0)} índice(s) comum(ns) nunca usado(s) desde o último reset das estatísticas, em ${idle.length} tabela(s): ${idle
+            text: `${idle.reduce((a, [, n]) => a + n, 0)} índice(s) comum(ns) sem nenhum uso há ${ctx.params.minUnusedDays} dias ou mais, em ${idle.length} tabela(s): ${idle
               .slice(0, 5)
               .map(([t, n]) => `${t} (${n})`)
               .join('; ')}${idle.length > 5 ? '; …' : ''}.`,
             advice:
-              'Índice que nunca é usado só custa escrita e espaço. Confirme que as estatísticas não foram zeradas há pouco e que o índice não serve a uma rotina rara (fechamento mensal, por exemplo) antes de removê-lo.',
+              'Índice que nunca é usado só custa escrita e espaço. Antes de removê-lo, confirme que ele não serve a uma rotina rara (fechamento mensal ou anual, por exemplo) nem é usado numa réplica de leitura, que conta os usos à parte, e guarde o comando de criação.',
           },
           evidence: [
             {
               kind: 'series',
               description:
-                'Índices comuns (nem únicos nem chave primária) com idx_scan = 0, por tabela.',
+                'Índices comuns (nem únicos nem chave primária) com idx_scan = 0 durante todo o período, por tabela.',
               metric: 'db_table_unused_indexes',
               labels: { database },
               values: Object.fromEntries(idle),

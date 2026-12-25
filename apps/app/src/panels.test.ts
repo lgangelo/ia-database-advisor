@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { hasIsolatedPoints } from '@/lib/dashboard';
 import {
   needsFilterInstance,
+  panelBank,
   plainAttention,
   plainSummary,
   plainSummaryLines,
@@ -178,5 +179,37 @@ describe('gráfico de linha com buracos', () => {
     ).toBe(false);
     expect(hasIsolatedPoints([[0, 3]])).toBe(true);
     expect(hasIsolatedPoints([])).toBe(false);
+  });
+});
+
+describe('banco do painel (painel de um banco nunca abre vazio)', () => {
+  const banks = [
+    { id: 'a', environment: 'production' },
+    { id: 'b', environment: 'development' },
+  ];
+  const layoutOf = (key: string) => ROLE_PANELS.find((p) => p.key === key)!.layout;
+  const none = { instanceId: null, environment: null };
+
+  it('Desenvolvimento: abre no primeiro banco e ignora o ambiente do link', () => {
+    const dev = layoutOf('desenvolvedor');
+    expect(panelBank(dev, none, banks)).toEqual({ single: true, id: 'a', automatic: true });
+    expect(panelBank(dev, { ...none, environment: 'staging' }, banks).id).toBe('a');
+    expect(panelBank(dev, { ...none, instanceId: 'b' }, banks)).toEqual({
+      single: true,
+      id: 'b',
+      automatic: false,
+    });
+    expect(panelBank(dev, none, []).id).toBeNull();
+  });
+
+  it('DBA: mantém "Todos" e usa o primeiro banco do ambiente filtrado', () => {
+    const dba = layoutOf('dba');
+    expect(panelBank(dba, none, banks)).toEqual({ single: false, id: 'a', automatic: true });
+    expect(panelBank(dba, { ...none, environment: 'development' }, banks).id).toBe('b');
+    expect(panelBank(dba, { ...none, environment: 'staging' }, banks).id).toBeNull();
+  });
+
+  it('Gestão: não precisa de banco', () => {
+    expect(panelBank(layoutOf('gestor'), none, banks).id).toBeNull();
   });
 });

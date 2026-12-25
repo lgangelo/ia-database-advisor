@@ -17,12 +17,17 @@ export function FilterBar(props: {
   instances?: readonly DashboardFilterOption[] | undefined;
   /** Sem filtro de ambiente (ex.: página de um banco). */
   hideEnvironment?: boolean;
+  /** Painel de um banco só: lista todos os bancos, sem "Todos" e sem filtro de ambiente. */
+  singleBank?: boolean;
+  /** Banco em uso quando ninguém escolheu (só com `singleBank`). */
+  bankId?: string | null;
 }) {
   const { filters, onChange, instances } = props;
   const [copied, setCopied] = useState(false);
   const visible = instances?.filter(
-    (i) => !filters.environment || i.environment === filters.environment,
+    (i) => props.singleBank || !filters.environment || i.environment === filters.environment,
   );
+  const selected = (props.singleBank ? props.bankId : null) ?? filters.instanceId;
   return (
     <div className="filter-bar" role="group" aria-label="Filtros do painel">
       {visible && (
@@ -30,22 +35,23 @@ export function FilterBar(props: {
           <label htmlFor="filtro-banco">Banco</label>
           <select
             id="filtro-banco"
-            value={filters.instanceId ?? ''}
+            value={selected ?? ''}
             onChange={(e) => onChange({ instanceId: e.target.value || null })}
           >
-            <option value="">Todos</option>
-            {filters.instanceId && !visible.some((i) => i.id === filters.instanceId) && (
-              <option value={filters.instanceId}>Banco não encontrado</option>
+            {!props.singleBank && <option value="">Todos</option>}
+            {props.singleBank && !selected && <option value="">Nenhum banco</option>}
+            {selected && !visible.some((i) => i.id === selected) && (
+              <option value={selected}>Banco não encontrado</option>
             )}
             {visible.map((i) => (
               <option key={i.id} value={i.id}>
-                {i.name}
+                {i.name} · {ENVIRONMENT_LABELS[i.environment]}
               </option>
             ))}
           </select>
         </div>
       )}
-      {!props.hideEnvironment && (
+      {!props.hideEnvironment && !props.singleBank && (
         <div className="field">
           <label htmlFor="filtro-ambiente">Ambiente</label>
           <select

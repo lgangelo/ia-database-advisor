@@ -52,7 +52,9 @@ export interface InstanceData {
 
 export interface PanelData {
   base: string;
-  filters: DashboardFilters;
+  range: DashboardFilters['range'];
+  /** Banco dos widgets de um banco só (ver `panelBank`). */
+  bankId: string | null;
   global: GlobalDashboard | null;
   globalError: string | null;
   instances: ReadonlyMap<string, InstanceData>;
@@ -60,9 +62,9 @@ export interface PanelData {
   agents: readonly AgentSummary[];
 }
 
-/** Banco de que um widget de banco precisa: o fixado nele ou o do filtro. */
-export function widgetInstanceId(w: PanelWidget, filters: DashboardFilters): string | null {
-  return WIDGET_CATALOG[w.type].scope === 'instance' ? (w.instanceId ?? filters.instanceId) : null;
+/** Banco de que um widget de banco precisa: o fixado nele ou o do painel. */
+export function widgetInstanceId(w: PanelWidget, bankId: string | null): string | null {
+  return WIDGET_CATALOG[w.type].scope === 'instance' ? (w.instanceId ?? bankId) : null;
 }
 
 /**
@@ -73,6 +75,7 @@ export function usePanelData(
   orgId: string,
   layout: PanelLayout,
   filters: DashboardFilters,
+  bankId: string | null = filters.instanceId,
 ): PanelData & { reload: () => Promise<void> } {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   const needsOrg = layout.widgets.some((w) => WIDGET_CATALOG[w.type].scope === 'org');
@@ -80,10 +83,10 @@ export function usePanelData(
     () =>
       [
         ...new Set(
-          layout.widgets.map((w) => widgetInstanceId(w, filters)).filter((x): x is string => !!x),
+          layout.widgets.map((w) => widgetInstanceId(w, bankId)).filter((x): x is string => !!x),
         ),
       ].sort(),
-    [layout, filters],
+    [layout, bankId],
   );
   const idsKey = ids.join(',');
   const idCount = ids.length;
@@ -155,18 +158,18 @@ export function usePanelData(
   }, [reload, idCount]);
 
   // Mesmo objeto enquanto os dados não mudam: editar o layout não redesenha os gráficos.
-  const { instanceId, environment, range } = filters;
   return useMemo(
     () => ({
       base,
-      filters: { instanceId, environment, range },
+      range: filters.range,
+      bankId,
       global,
       globalError,
       instances,
       agents,
       reload,
     }),
-    [base, instanceId, environment, range, global, globalError, instances, agents, reload],
+    [base, filters.range, bankId, global, globalError, instances, agents, reload],
   );
 }
 
@@ -182,11 +185,11 @@ export const PanelWidgetView = memo(
 function WidgetView({ widget, data }: { widget: PanelWidget; data: PanelData }) {
   const entry = WIDGET_CATALOG[widget.type];
   if (entry.scope === 'org') return <OrgWidget widget={widget} data={data} />;
-  const id = widgetInstanceId(widget, data.filters);
+  const id = widgetInstanceId(widget, data.bankId);
   if (!id) {
     return (
       <Widget title={entry.title}>
-        <p className="muted empty">Escolha um banco no filtro do painel para ver este widget.</p>
+        <p className="muted empty">Nenhum banco para mostrar neste widget.</p>
       </Widget>
     );
   }
@@ -293,7 +296,7 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                   <tr key={r.instance.id}>
                     <td>
                       <a
-                        href={`${base}/servidores/bancos/${r.instance.id}?intervalo=${data.filters.range}`}
+                        href={`${base}/servidores/bancos/${r.instance.id}?intervalo=${data.range}`}
                       >
                         <strong>{r.instance.name}</strong>
                       </a>

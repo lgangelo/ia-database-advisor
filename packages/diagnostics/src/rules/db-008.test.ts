@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MIN, input, series } from '../__fixtures__/builder';
-import { evaluate } from '../engine';
+import { END, MIN, input, series } from '../__fixtures__/builder';
+import { aggregateBaseline, comparableWindows, summarizeWindow } from '../baseline';
+import { evaluate, resolveParams } from '../engine';
 import { db008 } from './db-008';
 
 const SET = { version: 1, rules: [db008] };
@@ -58,11 +59,81 @@ describe('DB-008 — possível problema de índice', () => {
     expect(r.findings[0]?.summary).toContain('600 usos possíveis, ganho estimado de 90,0%');
   });
 
-  it('positivo (PostgreSQL): índices sem uso viram INFO em finding separado', () => {
-    const r = run('postgresql', [gauge('db_table_unused_indexes', 'public.log', 2)]);
-    expect(r.findings[0]).toMatchObject({
-      severity: 'INFO',
-      subject: 'erp:indices-sem-uso',
+  describe('índice sem uso (PostgreSQL)', () => {
+    const DAY = 24 * 60 * MIN;
+    const subject = 'erp:indices-sem-uso';
+    /** Avalia com o histórico lido pelo caminho real: janelas comparáveis e summarize da regra. */
+    const unused = (days: Record<number, number>, now = 2, open = false, error?: string) => {
+      const windows = comparableWindows(END, 60 * MIN);
+      const summaries = windows.map((w) => {
+        const back = w.back * (w.kind === 'weekly' ? 7 : 1);
+        const v = days[back];
+        const list =
+          v === undefined
+            ? []
+            : [
+                series(
+                  'db_table_unused_indexes',
+                  Array.from({ length: 6 }, () => v),
+                  {
+                    ...lbl('public.log'),
+                    end: END - back * DAY,
+                  },
+                ),
+              ];
+        return summarizeWindow(db008.baseline!, w, list, resolveParams(db008));
+      });
+      const history = aggregateBaseline(END, summaries);
+      return evaluate(
+        input({
+          instance: { instanceId: 'inst-1', engine: 'postgresql', capabilities: [] },
+          series: [gauge('db_table_unused_indexes', 'public.log', now)],
+        }),
+        SET,
+        {
+          baselines: { 'DB-008': error ? { ...history, history: {}, error } : history },
+          openFindings: open ? [{ ruleId: 'DB-008', subject }] : [],
+        },
+      ).results[0]!;
+    };
+    const week = { 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 7: 2 };
+
+    it('positivo: 7 dias sem uso → INFO em finding separado', () => {
+      const r = unused(week);
+      expect(r.findings[0]).toMatchObject({ severity: 'INFO', subject });
+      expect(r.findings[0]?.summary).toBe(
+        'No banco erp, 2 índice(s) comum(ns) sem nenhum uso há 7 dias ou mais, em 1 tabela(s): public.log (2).',
+      );
+    });
+
+    it('negativo: índice novo, sem histórico ou com só 6 dias', () => {
+      expect(run('postgresql', [gauge('db_table_unused_indexes', 'public.log', 2)]).status).toBe(
+        'ok',
+      );
+      expect(unused({}).status).toBe('ok');
+      expect(unused({ 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2 }).status).toBe('ok');
+    });
+
+    it('conta só o que ficou parado o período todo', () => {
+      // Um segundo índice criado há 2 dias não entra; índice usado no meio do caminho também não.
+      expect(unused({ ...week, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1 }).findings[0]?.summary).toContain(
+        'public.log (1)',
+      );
+      expect(unused({ ...week, 4: 0 }).status).toBe('ok');
+      expect(unused(week, 0).status).toBe('ok');
+    });
+
+    it('sem coleta há 7 dias: usa a semana anterior', () => {
+      expect(unused({ 1: 2, 14: 2 }).status).toBe('triggered');
+    });
+
+    it('achado aberto não oscila com uma hora sem coleta nem com falha ao ler o histórico', () => {
+      const six = { 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2 };
+      expect(unused(six, 2, true).status).toBe('triggered');
+      expect(unused(week, 2, true, 'falha').status).toBe('triggered');
+      expect(unused(week, 2, false, 'falha').status).toBe('ok');
+      // Aberto pela versão anterior, sem histórico que sustente: fecha.
+      expect(unused({ 1: 2 }, 2, true).status).toBe('ok');
     });
   });
 

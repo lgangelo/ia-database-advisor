@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v17, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v18, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -191,11 +191,11 @@ Há um finding por consulta (assunto `banco:query_id`). O agente envia, por banc
 
 Bordas: exatamente 2× com 50 ms a mais dispara; 99 ms contra 50 ms não. 10 execuções disparam e 9 não. **Linha de base histórica (v2, §5a):** a duração habitual da consulta é a mediana na mesma hora das semanas (ou dias) anteriores, contando a janela com pelo menos `minHistorySamples` (2, provisório) coletas. A comparação usa a **maior** entre a mediana da janela e a habitual: consulta que sempre fica lenta nesse horário não vira regressão. Com histórico, a consulta é avaliada mesmo sem `minBaselineSamples` coletas anteriores na janela (acabou de entrar no top 20). Sem histórico, vale só a janela, como na v1. Limitação: uma regressão que já dura mais de 4 semanas vira o habitual.
 
-### DB-008 — Possível problema de índice (v1) · dimensão: performance
+### DB-008 — Possível problema de índice (v2) · dimensão: performance
 
 Por tabela, com base no **uso real na janela** (aumento dos contadores), nunca só porque há varredura (PRODUCT §10.5). Na mesma coleta, o reset das estatísticas conta o valor novo.
 - **PostgreSQL** (`db_table_seq_scans_total`, `db_table_seq_rows_read_total`, `db_table_index_scans_total`): **LOW** quando há varreduras sequenciais frequentes (`minSeqScans`), que leem muitas linhas cada (`minRowsPerScan` = Δlinhas ÷ Δvarreduras) e são a maior parte do acesso à tabela (`minSeqShare` = sequenciais ÷ (sequenciais + buscas por índice)). Tabela pequena e tabela já acessada sobretudo por índice ficam de fora.
-- **PostgreSQL**, índices comuns nunca usados (`db_table_unused_indexes`): **INFO**, em finding separado (assunto `banco:indices-sem-uso`), com o aviso de que as estatísticas podem ter sido zeradas há pouco.
+- **PostgreSQL**, índices comuns sem nenhum uso há `minUnusedDays` dias ou mais (`db_table_unused_indexes`): **INFO**, em finding separado (assunto `banco:indices-sem-uso`). O histórico vem das janelas comparáveis de §5a (mesma hora dos dias e semanas anteriores): conta o menor número entre a janela de 7 dias atrás e agora, então índice novo, tabela nova e estatística zerada há pouco não entram. Sem coleta naquela hora, vale a semana anterior a ela. Achado aberto aceita 6 dias, para não fechar e reabrir por uma hora sem coleta; falha ao ler o histórico não abre nem fecha.
 - **SQL Server** (`db_table_missing_index_uses_total`, `db_table_missing_index_impact_ratio`): índice sugerido pelo otimizador que teria sido usado na janela (`minMissingIndexUses`, aumento do contador, não o acumulado desde o início da instância) com ganho estimado ≥ `minImpactRatio` → **LOW**; ganho ≥ `highImpactRatio` → **MEDIUM**.
 
 Há um finding por banco (assunto = nome do banco), com até 5 tabelas no texto e todas nas evidências. Sem nenhuma dessas métricas → `insufficient_data`. Seletividade e cardinalidade por coluna ainda não são coletadas: a recomendação pede para conferir antes de criar ou remover índice.
@@ -203,6 +203,7 @@ Há um finding por banco (assunto = nome do banco), com até 5 tabelas no texto 
 | Parâmetro | Padrão | Provisório | Fonte |
 |---|---|---|---|
 | `windowMs` | 1 h | **sim** | convenção nossa |
+| `minUnusedDays` | 7 | não | decisão do responsável (T-124) |
 | `minSeqScans` | 60 | **sim** | convenção nossa (cerca de uma por minuto) |
 | `minRowsPerScan` | 10.000 | **sim** | convenção nossa |
 | `minSeqShare` | 0,5 | **sim** | convenção nossa |
@@ -343,9 +344,9 @@ O teto existe para que um problema crônico não desapareça só porque sempre a
 **Regras que continuam só com limiar fixo**, de propósito:
 - DB-001 (indisponível) e DB-010 (falha de coleta) não dependem de nível;
 - DB-002 (sessões bloqueadas), DB-003 (deadlocks) e DB-004 (saturação de conexões) usam limiares da pesquisa de mercado (D-18). Bloqueio, deadlock e falta de conexão são problema mesmo quando são habituais, e a baseline esconderia isso;
-- DB-008 e DB-009 medem estado (varreduras, estatísticas), não carga do horário.
+- DB-008 e DB-009 medem estado (varreduras, estatísticas), não carga do horário. A DB-008 lê as janelas comparáveis só para saber há quantos dias um índice está sem uso.
 
-**Onde é calculada (T-105).** No worker, pelo mesmo export cru da avaliação (`MetricsQueryService.rawSeries`). Para cada duração de janela (1 h: DB-006 e DB-007; 6 h: DB-005), o worker faz uma leitura por janela comparável (10) e roda o `summarize` de cada regra. O resultado (números por assunto) fica num **cache em memória por hora** (`MemoryBaselineCache`), então na mesma hora o histórico não é relido: são cerca de 20 leituras por banco por hora, contra 180 da avaliação de cada minuto.
+**Onde é calculada (T-105).** No worker, pelo mesmo export cru da avaliação (`MetricsQueryService.rawSeries`). Para cada duração de janela (1 h: DB-006, DB-007 e DB-008; 6 h: DB-005), o worker faz uma leitura por janela comparável (10) e roda o `summarize` de cada regra. O resultado (números por assunto) fica num **cache em memória por hora** (`MemoryBaselineCache`), então na mesma hora o histórico não é relido: são cerca de 20 leituras por banco por hora, contra 180 da avaliação de cada minuto.
 
 Com intervalo de instância longo, as janelas comparáveis de 1 h podem não ter amostras suficientes (DB-006: 10 intervalos; DB-007: 2 coletas). Nesse caso não há baseline e vale o limiar fixo, com o motivo na evidência.
 
