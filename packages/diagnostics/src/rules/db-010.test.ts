@@ -303,7 +303,7 @@ describe('DB-010 — falha de coleta', () => {
         }
         expect({ jitter, falsePositives }).toEqual({ jitter, falsePositives: 0 });
       }
-    });
+    }, 30_000); // simulação de 24 h: sob a carga do verify passa de 5 s
 
     it('o erro original: ciclo lento com o intervalo de 60 s da instância abria HIGH', () => {
       const lastSlow = END - 5.5 * MIN; // um ciclo lento com +10% de jitter
