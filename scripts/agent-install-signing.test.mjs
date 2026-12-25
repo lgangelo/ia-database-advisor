@@ -2,7 +2,7 @@
 // marcadores são encontrados, a verificação é embutida e o resultado continua válido. O modo
 // required (com chave descartável) é coberto por scripts/signing/signing.test.mjs.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +15,13 @@ afterAll(() => rmSync(dist, { recursive: true, force: true }));
 
 describe.skipIf(!hasBash)('instaladores + sign-release.sh (modo dev)', () => {
   it('embute a verificação no install.sh e no install.ps1', () => {
-    copyFileSync(join(root, 'agent', 'installer', 'install.sh'), join(dist, 'install.sh'));
-    copyFileSync(join(root, 'agent', 'installer', 'install.ps1'), join(dist, 'install.ps1'));
+    // Como no build-release.sh: a versão vai embutida nos instaladores e no RELEASE (P-31).
+    for (const f of ['install.sh', 'install.ps1']) {
+      const src = readFileSync(join(root, 'agent', 'installer', f), 'utf8');
+      expect(src).toContain('__ADVISOR_RELEASE_VERSION__');
+      writeFileSync(join(dist, f), src.replaceAll('__ADVISOR_RELEASE_VERSION__', '0.0.1'));
+    }
+    writeFileSync(join(dist, 'RELEASE'), 'version=0.0.1\n');
     writeFileSync(join(dist, 'advisor-agent_linux_amd64'), 'binario de teste\n');
     const r = spawnSync('bash', [join(root, 'scripts', 'signing', 'sign-release.sh'), dist], {
       encoding: 'utf8',
