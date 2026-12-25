@@ -23,6 +23,8 @@ type TelemetryBatch struct {
 	SentAt        time.Time       `json:"sentAt"`
 	AgentVersion  string          `json:"agentVersion"`
 	Items         []TelemetryItem `json:"items"`
+	// Blocking: quem causa os bloqueios (T-123); só com a opção ligada na config remota.
+	Blocking []BlockingSnapshot `json:"blocking,omitempty"`
 }
 
 // TelemetryItem é o resultado de um coletor numa instância.

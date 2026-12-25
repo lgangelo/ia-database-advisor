@@ -70,7 +70,7 @@ func sqlServerTasks(a *app.App, e credentials.Entry, log *slog.Logger, version s
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	col, err := sqlserver.New(sqlserver.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log})
+	col, err := sqlserver.New(sqlserver.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Blocking: a.Session().BlockingSessions})
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, nil, err
@@ -88,7 +88,7 @@ func postgreSQLTasks(a *app.App, e credentials.Entry, log *slog.Logger, version 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	col, err := postgresql.New(postgresql.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log})
+	col, err := postgresql.New(postgresql.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Blocking: a.Session().BlockingSessions})
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, nil, err

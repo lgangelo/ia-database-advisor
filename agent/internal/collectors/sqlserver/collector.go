@@ -39,6 +39,8 @@ type Options struct {
 	Querier     Querier
 	Log         *slog.Logger
 	Now         func() time.Time // nil = time.Now
+	// Blocking diz, a cada ciclo, se a plataforma pediu quem causa o bloqueio (T-123). nil = não.
+	Blocking func() bool
 }
 
 // Collector coleta uma instância SQL Server. Seguro para uso concorrente (o ciclo rápido e o
@@ -49,6 +51,8 @@ type Collector struct {
 	scripts map[string]Script
 	log     *slog.Logger
 	now     func() time.Time
+
+	blocking func() bool // Options.Blocking
 
 	mu           sync.Mutex
 	caps         *Capabilities
@@ -72,7 +76,7 @@ func New(o Options) (*Collector, error) {
 	if now == nil {
 		now = time.Now
 	}
-	c := &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now}
+	c := &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now, blocking: o.Blocking}
 	c.qsPrev = map[string]map[int64]qsTotals{}
 	c.status = collect.NewTracker(o.InstanceRef, append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...))
 	c.markPermissionGaps()

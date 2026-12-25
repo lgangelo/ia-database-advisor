@@ -41,6 +41,8 @@ type Options struct {
 	Querier     Querier
 	Log         *slog.Logger
 	Now         func() time.Time // nil = time.Now
+	// Blocking diz, a cada ciclo, se a plataforma pediu quem causa o bloqueio (T-123). nil = não.
+	Blocking func() bool
 }
 
 // Collector coleta uma instância PostgreSQL. Seguro para uso concorrente (ciclos rápido e lento).
@@ -51,6 +53,8 @@ type Collector struct {
 	log     *slog.Logger
 	now     func() time.Time
 	status  *collect.Tracker
+
+	blocking func() bool // Options.Blocking
 
 	mu        sync.Mutex
 	caps      *Capabilities
@@ -74,7 +78,7 @@ func New(o Options) (*Collector, error) {
 		now = time.Now
 	}
 	ids := append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...)
-	return &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now,
+	return &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now, blocking: o.Blocking,
 		status: collect.NewTracker(o.InstanceRef, ids)}, nil
 }
 
@@ -335,19 +339,25 @@ const MinSlowInterval = 5 * time.Minute
 func (c *Collector) Tasks(sink Sink, agentVersion string, interval time.Duration, current func() time.Duration) []scheduler.Task {
 	slow := max(interval, MinSlowInterval)
 	fast := scheduler.Task{Name: "postgresql.fast/" + c.ref, Interval: interval, IntervalFn: current}
-	fast.Run = func(ctx context.Context) error { return c.emit(ctx, sink, agentVersion, c.CollectFast(ctx)) }
+	fast.Run = func(ctx context.Context) error {
+		items := c.CollectFast(ctx)
+		return c.emit(ctx, sink, agentVersion, items, c.blockingSnapshot(ctx, items))
+	}
 	slowTask := scheduler.Task{Name: "postgresql.slow/" + c.ref, Interval: slow, IntervalFn: collect.SlowInterval(current, MinSlowInterval)}
-	slowTask.Run = func(ctx context.Context) error { return c.emit(ctx, sink, agentVersion, c.CollectSlow(ctx)) }
+	slowTask.Run = func(ctx context.Context) error { return c.emit(ctx, sink, agentVersion, c.CollectSlow(ctx), nil) }
 	return []scheduler.Task{fast, slowTask}
 }
 
-func (c *Collector) emit(ctx context.Context, sink Sink, agentVersion string, items []payload.TelemetryItem) error {
+func (c *Collector) emit(ctx context.Context, sink Sink, agentVersion string, items []payload.TelemetryItem, blocking *payload.BlockingSnapshot) error {
 	if len(items) == 0 {
 		return nil
 	}
 	batch, err := payload.NewTelemetryBatch(c.now(), agentVersion, items)
 	if err != nil {
 		return err
+	}
+	if blocking != nil {
+		batch.Blocking = []payload.BlockingSnapshot{*blocking}
 	}
 	it, err := payload.ToItem(batch)
 	if err != nil {

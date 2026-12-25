@@ -518,6 +518,35 @@ SETUP
   rm -rf "$tmp"
   return $rc
 }
+postgresql_blocking() {
+  # Quem causa o bloqueio (T-123): sessão ociosa com a transação aberta e 4 esperando, como no
+  # "lab.sh run locks", e uma transação preparada. Cria tabela, papel e bloqueios: só neste postgres:17
+  # isolado, sem porta publicada; o teste entra na rede DELE, então 127.0.0.1:5432 nunca é o da VM.
+  local name="advisor-pg-blocking-test" ADVISOR_PG_PASSWORD ADVISOR_PG_ADMIN_PASSWORD rc=0 ok=0
+  ADVISOR_PG_PASSWORD="$(openssl rand -hex 16)"; ADVISOR_PG_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+  export ADVISOR_PG_PASSWORD ADVISOR_PG_ADMIN_PASSWORD
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  POSTGRES_PASSWORD="$ADVISOR_PG_ADMIN_PASSWORD" docker run -d --name "$name" -e POSTGRES_PASSWORD postgres:17 \
+    -c max_prepared_transactions=2 >/dev/null || return 1
+  for _ in $(seq 1 60); do
+    # Durante o initdb o servidor provisório só escuta no socket: a rede confirma o definitivo.
+    if docker exec "$name" pg_isready -q -h 127.0.0.1; then ok=1; break; fi
+    sleep 1
+  done
+  if [[ $ok != 1 ]]; then echo "postgres:17 não subiu"; docker logs --tail 30 "$name"; rc=1
+  else
+    { printf '\\set ADVISOR_PASSWORD %s\n' "$ADVISOR_PG_PASSWORD"; git show HEAD:agent/scripts/grants/postgresql/postgresql-17.sql; } |
+      docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 -v ADVISOR_LOGIN=advisor_monitor \
+        -v ADVISOR_DATABASE=postgres -f - &&
+      git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" \
+        --network "container:$name" -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
+        -e ADVISOR_PG_PASSWORD -e ADVISOR_PG_ADMIN_PASSWORD "$GO_IMAGE" bash -euo pipefail -c '
+        mkdir /repo && cd /repo && tar -x && cd agent
+        go test -count=1 -timeout 5m -tags blocking -run TestBlockingRealPostgreSQL -v ./internal/collectors/postgresql/' || rc=1
+  fi
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  return $rc
+}
 postgresql_collector_go() { # host porta banco major expect_pgss papel_sem_grant (senhas pelo ambiente)
   export ADVISOR_PG_PASSWORD ADVISOR_PG_ADMIN_PASSWORD
   git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" --network host \
@@ -1642,6 +1671,7 @@ fi
 step "postgresql: conexão; nenhum papel advisor_* superusuário ou com BYPASSRLS" postgres_checks
 step_once "coletor PostgreSQL: GRANT por script, db add e coleta real (PostgreSQL da VM em advisor_dev, só leitura; contêiner postgres:15)" postgresql_collector "postgresql_collector_vm postgresql_collector_container postgresql_collector_go" "${IN_AGENT[@]}"
 step_once "db setup PostgreSQL (T-122): um comando cria papel, senha e credencial; recusa papel existente; desfaz se o login falha (contêiner postgres:17 isolado)" postgresql_setup "" "${IN_AGENT[@]}"
+step_once "quem causa o bloqueio (T-123): sessão ociosa segura 4, transação preparada sem sessão (contêiner postgres:17 isolado)" postgresql_blocking "" "${IN_AGENT[@]}"
 step_once "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests "" "${IN_NODE[@]}"
 step_once "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests "" "${IN_NODE[@]}"
 

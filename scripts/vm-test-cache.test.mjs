@@ -101,6 +101,7 @@ describe('vm-test: etapas já aprovadas', () => {
     expect(once).toEqual([
       'agent_go_tests',
       'integration_tests',
+      'postgresql_blocking',
       'postgresql_collector',
       'postgresql_setup',
       'redis_integration_tests',

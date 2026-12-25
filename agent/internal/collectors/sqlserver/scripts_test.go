@@ -11,7 +11,7 @@ import (
 )
 
 var wantCollectors = []string{
-	"sqlserver.database_size", "sqlserver.databases", "sqlserver.deadlocks", "sqlserver.instance",
+	"sqlserver.blocking", "sqlserver.database_size", "sqlserver.databases", "sqlserver.deadlocks", "sqlserver.instance",
 	"sqlserver.locks", "sqlserver.missing_indexes", "sqlserver.permissions", "sqlserver.query_stats", "sqlserver.query_store", "sqlserver.sessions", "sqlserver.waits",
 }
 

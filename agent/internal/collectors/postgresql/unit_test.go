@@ -108,7 +108,7 @@ func TestScriptsAreReadOnlyAndHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := append(append([]string{CollectorInstance, "postgresql.databases"}, FastCollectors...), SlowCollectors...)
+	want := append(append([]string{CollectorInstance, CollectorBlocking, "postgresql.databases"}, FastCollectors...), SlowCollectors...)
 	if len(all) != len(want) {
 		t.Errorf("scripts: %d, esperados %d", len(all), len(want))
 	}

@@ -89,7 +89,9 @@ type AgentConfig struct {
 	HeartbeatIntervalSeconds int              `json:"heartbeatIntervalSeconds"`
 	Collection               CollectionLimits `json:"collection"`
 	Telemetry                TelemetryLimits  `json:"telemetry"`
-	Instances                []InstanceConfig `json:"instances"`
+	// BlockingSessions: enviar quem causa o bloqueio (T-123). nil = desligado.
+	BlockingSessions *BlockingSessionsConfig `json:"blockingSessions,omitempty"`
+	Instances        []InstanceConfig        `json:"instances"`
 }
 
 // CollectionLimits são os intervalos de coleta permitidos.
