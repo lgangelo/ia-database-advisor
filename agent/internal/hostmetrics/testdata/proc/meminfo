@@ -1,0 +1,8 @@
+MemTotal:       16384000 kB
+MemFree:         1024000 kB
+MemAvailable:    8192000 kB
+Buffers:          204800 kB
+Cached:          6144000 kB
+SwapTotal:       4096000 kB
+SwapFree:        3072000 kB
+HugePages_Total:       0

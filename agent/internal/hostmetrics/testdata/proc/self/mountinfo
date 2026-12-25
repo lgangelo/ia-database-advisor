@@ -1,0 +1,19 @@
+100 99 253:0 / / ro,relatime master:1 - xfs /dev/mapper/rl-root rw,attr2
+101 100 0:22 / /proc rw,nosuid master:2 - proc proc rw
+102 100 0:23 / /sys ro,nosuid master:3 - sysfs sysfs rw
+103 100 0:50 / /dev rw,nosuid - tmpfs tmpfs rw,mode=755
+104 100 8:1 / /boot ro,relatime master:4 - ext4 /dev/sda1 rw
+105 100 253:5 / /var/tmp ro,relatime master:5 - xfs /dev/mapper/rl-vartmp rw
+106 105 253:5 /systemd-private-x/tmp /var/tmp rw,relatime master:5 - xfs /dev/mapper/rl-vartmp rw
+107 100 253:0 /var/lib/advisor-agent /var/lib/advisor-agent rw,relatime master:1 - xfs /dev/mapper/rl-root rw
+108 100 0:24 /systemd/inaccessible/dir /home ro,nosuid master:6 - tmpfs tmpfs rw
+109 100 8:16 / /u01/ora\040data ro,relatime master:7 - ext4 /dev/sdb rw
+110 100 0:60 / /mnt/backup ro,relatime master:8 - nfs4 10.0.0.5:/backup rw,vers=4.2
+111 100 0:61 / /var/lib/docker/overlay2/abc/merged ro master:9 - overlay overlay rw
+112 100 8:32 / /var/lib/docker ro,relatime master:10 - xfs /dev/sdc rw
+113 100 8:48 / /var/lib/kubelet/pods/p1/volumes/v1 ro master:11 - ext4 /dev/sdd rw
+114 100 7:0 / /opt/imagem ro master:12 - ext4 /dev/loop0 ro
+115 100 0:62 / /misc ro master:13 - autofs /etc/auto.misc rw
+116 100 8:64 / /dados ro,relatime master:14 - xfs /dev/sde rw
+117 116 0:63 / /dados ro,relatime master:15 - tmpfs tmpfs rw
+118 116 8:80 / /dados/dentro ro,relatime master:16 - xfs /dev/sdf rw
