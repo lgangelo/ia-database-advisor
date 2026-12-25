@@ -191,6 +191,13 @@ describe('Visão geral: textos e tela', () => {
     });
   });
 
+  it('DB-008: índice sem uso não é anunciado como ganho de velocidade', () => {
+    const unused = finding(1, { ruleId: 'DB-008', subject: 'erp:indices-sem-uso' });
+    expect(plainFinding(unused).title).toBe('Há índice que ninguém usa');
+    const missing = finding(1, { ruleId: 'DB-008', subject: 'erp' });
+    expect(plainFinding(missing).title).toBe('Um índice pode acelerar o banco');
+  });
+
   it('mostra o problema em linguagem comum, com o nome técnico e o link', () => {
     const s = summarize(dashboard([bank(1)]), list(finding(1)), list(), online, NOW);
     const html = renderToStaticMarkup(<HealthSummary summary={s} base="/orgs/o1" />);

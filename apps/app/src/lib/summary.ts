@@ -53,7 +53,7 @@ const PLAIN: Record<string, { title: string; meaning: string }> = {
   },
   'DB-008': {
     title: 'Um índice pode acelerar o banco',
-    meaning: 'Pode haver índice faltando ou sem uso.',
+    meaning: 'Tabelas estão sendo lidas por inteiro ou sem um índice que ajudaria as consultas.',
   },
   'DB-009': {
     title: 'Estatísticas desatualizadas',
@@ -69,10 +69,17 @@ const PLAIN: Record<string, { title: string; meaning: string }> = {
   },
 };
 
-export function plainFinding(f: Pick<FindingSummary, 'ruleId' | 'title' | 'summary'>): {
+/** A DB-008 também avisa do contrário: índice que existe e ninguém usa (assunto próprio da regra). */
+const UNUSED_INDEX = {
+  title: 'Há índice que ninguém usa',
+  meaning: 'Ele ocupa espaço e deixa as gravações um pouco mais lentas, sem ajudar nas consultas.',
+};
+
+export function plainFinding(f: Pick<FindingSummary, 'ruleId' | 'title' | 'summary' | 'subject'>): {
   title: string;
   meaning: string;
 } {
+  if (f.ruleId === 'DB-008' && f.subject.endsWith(':indices-sem-uso')) return UNUSED_INDEX;
   return PLAIN[f.ruleId] ?? { title: f.title, meaning: f.summary };
 }
 

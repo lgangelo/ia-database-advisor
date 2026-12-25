@@ -229,7 +229,7 @@ export const db008 = defineRule({
           severity: 'INFO',
           vars: {
             database,
-            text: `${idle.reduce((a, [, n]) => a + n, 0)} índice(s) comuns nunca usados desde o último reset das estatísticas, em ${idle.length} tabela(s): ${idle
+            text: `${idle.reduce((a, [, n]) => a + n, 0)} índice(s) comum(ns) nunca usado(s) desde o último reset das estatísticas, em ${idle.length} tabela(s): ${idle
               .slice(0, 5)
               .map(([t, n]) => `${t} (${n})`)
               .join('; ')}${idle.length > 5 ? '; …' : ''}.`,

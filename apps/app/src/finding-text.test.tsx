@@ -62,6 +62,12 @@ describe('texto dos achados', () => {
     expect(readableText('Em média, 1,0 tarefa(s); 0 janela(s) semanal(is) e 0 diária(s)')).toBe(
       'Em média, 1,0 tarefa; 0 janelas semanais e 0 diárias',
     );
+    expect(readableText('1 índice(s) comum(ns) nunca usado(s) desde')).toBe(
+      '1 índice comum nunca usado desde',
+    );
+    expect(readableText('3 índice(s) comum(ns) nunca usado(s) desde')).toBe(
+      '3 índices comuns nunca usados desde',
+    );
     expect(readableText('No banco erp, 2 tabela(s): public.t1 (250,0%)')).toBe(
       'No banco erp, 2 tabelas: public.t1 (250,0%)',
     );
