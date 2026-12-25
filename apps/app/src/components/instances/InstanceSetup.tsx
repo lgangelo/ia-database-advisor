@@ -5,6 +5,7 @@ import {
   type AgentStatus,
   type DatabaseEngine,
   type DatabaseInstance,
+  dbSetupCommand,
   grantInstructions,
   supportedEngine,
 } from '@advisor/contracts';
@@ -147,10 +148,42 @@ const ENVIRONMENT_OPTIONS = (
 ).map(([value, label]) => ({ value, label }));
 
 /**
+ * Conexão de um banco no agente. Quando o agente instalado tem o `db setup` (T-122), um comando só,
+ * com o caminho manual recolhido; senão, os passos manuais.
+ */
+export function GrantSteps(props: {
+  instance: DatabaseInstance;
+  os: AgentOs;
+  agentVersion?: string | null;
+}) {
+  const { instance, os } = props;
+  const setup = dbSetupCommand(instance.engine, instance, os, props.agentVersion);
+  if (!setup) return <ManualSteps instance={instance} os={os} />;
+  return (
+    <div className="grant-steps">
+      <h3>
+        {instance.name} <span className="muted">· {supportedEngine(instance.engine).label}</span>
+      </h3>
+      <p>Se o banco roda no mesmo servidor do agente, rode este comando no terminal dele:</p>
+      <CommandBlock text={setup} />
+      <p className="muted">
+        Ele mostra o que vai fazer e pede confirmação. Depois cria um usuário só de leitura com
+        senha aleatória, testa a coleta e reinicia o agente. A senha fica só nesse servidor. O banco
+        aparece com dados no painel em 1 a 2 minutos.
+      </p>
+      <details>
+        <summary>Banco em outro servidor, em contêiner ou na nuvem</summary>
+        <ManualSteps instance={instance} os={os} />
+      </details>
+    </div>
+  );
+}
+
+/**
  * Permissões e cadastro no agente de um banco (E08-02): GRANTs do script da versão e os
  * comandos para o sistema do servidor do agente (caminho completo do instalador e reinício).
  */
-export function GrantSteps({ instance, os }: { instance: DatabaseInstance; os: AgentOs }) {
+function ManualSteps({ instance, os }: { instance: DatabaseInstance; os: AgentOs }) {
   const engine = supportedEngine(instance.engine);
   const [version, setVersion] = useState(engine.defaultVersion);
 

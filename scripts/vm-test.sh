@@ -447,6 +447,77 @@ postgresql_collector_container() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   return $rc
 }
+postgresql_setup() {
+  # db setup (T-122) num postgres:17 isolado: sem porta publicada, sem montar nada da VM, e o agente
+  # roda DENTRO do contêiner. O PostgreSQL da VM (compartilhado) nunca é alcançado. O contêiner sobe
+  # com peer no socket e scram-sha-256 na rede, como nos pacotes, e com log_statement=all.
+  local name="advisor-pg-setup-test" tmp rc=0
+  tmp="$(mktemp -d)"
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x && cd agent
+    go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent && cat /tmp/advisor-agent' >"$tmp/advisor-agent" &&
+    docker run -d --name "$name" -e "POSTGRES_PASSWORD=$(openssl rand -hex 16)" \
+      -e POSTGRES_INITDB_ARGS="--auth-local=peer --auth-host=scram-sha-256" postgres:17 -c log_statement=all >/dev/null ||
+    { rm -rf "$tmp"; docker rm -f "$name" >/dev/null 2>&1; return 1; }
+  local ok=0
+  for _ in $(seq 1 60); do
+    # Durante o initdb o servidor provisório só escuta no socket: a rede confirma o definitivo.
+    if docker exec "$name" pg_isready -q -h 127.0.0.1; then ok=1; break; fi
+    sleep 1
+  done
+  if [[ $ok != 1 ]]; then echo "postgres:17 não subiu"; docker logs --tail 30 "$name"; rc=1
+  else
+    chmod 755 "$tmp/advisor-agent"
+    docker cp "$tmp/advisor-agent" "$name:/usr/local/bin/advisor-agent" >/dev/null 2>&1 &&
+      docker exec -i -e ADVISOR_AGENT_PLATFORM_URL=https://localhost -e ADVISOR_AGENT_DATA_DIR=/var/lib/advisor-agent \
+        "$name" bash -euo pipefail <<'SETUP' || rc=1
+mkdir -m 700 /var/lib/advisor-agent
+hba=/var/lib/postgresql/data/pg_hba.conf
+sql() { setpriv --reuid=postgres --regid=postgres --clear-groups psql -X -Atq -v ON_ERROR_STOP=1 -c "$1"; }
+setup() { advisor-agent db setup -config /nao-existe.json -engine postgresql -name vm-test -yes "$@" </dev/null; }
+hash() { sql "SELECT md5(rolpassword) FROM pg_authid WHERE rolname = 'advisor_agent'"; }
+antes="$(md5sum <$hba)"
+echo "--- db setup: papel novo, coleta real e credencial gravada"
+setup -instance-ref 0193f6c2-7a1b-7c3d-8e4f-00000000000a -no-restart | tee /tmp/s1.out
+grep -qF "[ok      ] pg_monitor" /tmp/s1.out
+grep -qF "[ok      ] postgresql.sessions" /tmp/s1.out
+advisor-agent db test -config /nao-existe.json -instance-ref 0193f6c2-7a1b-7c3d-8e4f-00000000000a >/dev/null
+test "$(stat -c %a /var/lib/advisor-agent/databases.json)" = 600
+test "$(sql "SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls FROM pg_roles WHERE rolname = 'advisor_agent'")" = f
+test "$(sql "SELECT rolpassword LIKE 'SCRAM-SHA-256\$4096:%' FROM pg_authid WHERE rolname = 'advisor_agent'")" = t
+echo "--- de novo: recusa e não troca a senha"
+h="$(hash)"
+code=0; setup -instance-ref 11111111-2222-4333-8444-555555555555 -no-restart || code=$?
+test $code = 2
+test "$(hash)" = "$h"
+echo "--- pg_hba.conf recusa o login por senha: apaga o papel criado e sai com 1"
+sed -i '1i host all advisor_recusa all reject' $hba
+sql "SELECT pg_reload_conf()" >/dev/null
+sleep 1
+code=0; setup -instance-ref 11111111-2222-4333-8444-555555555555 -user advisor_recusa -no-restart || code=$?
+test $code = 1
+test "$(sql "SELECT count(*) FROM pg_roles WHERE rolname = 'advisor_recusa'")" = 0
+sed -i 1d $hba
+test "$(md5sum <$hba)" = "$antes"
+echo "--- sem root: recusa"
+code=0; setpriv --reuid=postgres --regid=postgres --clear-groups env ADVISOR_AGENT_DATA_DIR=/tmp/x \
+  advisor-agent db setup -config /nao-existe.json -engine postgresql -instance-ref 11111111-2222-4333-8444-555555555555 -yes || code=$?
+test $code = 2
+echo "db setup: ok"
+SETUP
+    # log_statement=all: toda senha de papel no log do servidor tem de ser o verificador SCRAM.
+    docker logs "$name" >"$tmp/pg.log" 2>&1
+    grep -q "PASSWORD 'SCRAM-SHA-256" "$tmp/pg.log" || { echo "o log do servidor não mostra o ALTER ROLE com o verificador"; rc=1; }
+    if [[ -n "$(grep "CONNECTION LIMIT 5 PASSWORD '" "$tmp/pg.log" | grep -v "PASSWORD 'SCRAM-SHA-256")" ]]; then
+      echo "ERRO: senha em texto no log do servidor"; rc=1
+    fi
+  fi
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  rm -rf "$tmp"
+  return $rc
+}
 postgresql_collector_go() { # host porta banco major expect_pgss papel_sem_grant (senhas pelo ambiente)
   export ADVISOR_PG_PASSWORD ADVISOR_PG_ADMIN_PASSWORD
   git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" --network host \
@@ -1558,6 +1629,7 @@ if grep -Eq '^APP_PUBLIC_HOST=.+' infrastructure/docker/.env 2>/dev/null; then
 fi
 step "postgresql: conexão; nenhum papel advisor_* superusuário ou com BYPASSRLS" postgres_checks
 step_once "coletor PostgreSQL: GRANT por script, db add e coleta real (PostgreSQL da VM em advisor_dev, só leitura; contêiner postgres:15)" postgresql_collector "postgresql_collector_vm postgresql_collector_container postgresql_collector_go" "${IN_AGENT[@]}"
+step_once "db setup PostgreSQL (T-122): um comando cria papel, senha e credencial; recusa papel existente; desfaz se o login falha (contêiner postgres:17 isolado)" postgresql_setup "" "${IN_AGENT[@]}"
 step_once "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests "" "${IN_NODE[@]}"
 step_once "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests "" "${IN_NODE[@]}"
 

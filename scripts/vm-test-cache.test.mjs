@@ -102,6 +102,7 @@ describe('vm-test: etapas já aprovadas', () => {
       'agent_go_tests',
       'integration_tests',
       'postgresql_collector',
+      'postgresql_setup',
       'redis_integration_tests',
       'signing_pipeline',
       'sqlserver_collector',

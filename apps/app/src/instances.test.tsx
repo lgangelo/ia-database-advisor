@@ -56,6 +56,22 @@ describe('passos de permissão do banco', () => {
     expect(html).toContain('sudo systemctl restart advisor-agent');
   });
 
+  it('PostgreSQL com agente que tem o db setup: um comando, e o manual recolhido', () => {
+    const html = renderToStaticMarkup(
+      <GrantSteps instance={inst} os="linux" agentVersion="0.1.1" />,
+    );
+    const [main, manual] = html.split('<details>');
+    expect(main).toContain('db setup -engine postgresql -instance-ref');
+    expect(main!.match(/>Copiar</g)).toHaveLength(1);
+    expect(manual).toContain('Banco em outro servidor');
+    expect(manual).toContain('db add -engine postgresql');
+    const old = renderToStaticMarkup(
+      <GrantSteps instance={inst} os="linux" agentVersion="0.1.0" />,
+    );
+    expect(old).not.toContain('db setup');
+    expect(old).toContain('db add -engine postgresql');
+  });
+
   it('PostgreSQL: os quatro comandos podem ser copiados', () => {
     const html = renderToStaticMarkup(<GrantSteps instance={inst} os="linux" />);
     expect(html.match(/>Copiar</g)).toHaveLength(4);

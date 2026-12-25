@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type AgentSummary,
   type InstanceLiveStatus,
   type OnboardingResponse,
   supportedEngine,
@@ -23,6 +24,8 @@ const POLL_MS = 10_000;
 export function Onboarding() {
   const { org } = useWorkspace();
   const [data, setData] = useState<OnboardingResponse | null>(null);
+  // Versão de cada agente: decide se a tela oferece o db setup (T-122). Sem ela, passos manuais.
+  const [agents, setAgents] = useState<readonly AgentSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const base = org ? `/orgs/${encodeURIComponent(org.id)}` : '';
 
@@ -33,6 +36,11 @@ export function Onboarding() {
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
+    }
+    try {
+      setAgents((await api.get<{ items: AgentSummary[] }>(`${base}/agents`)).items);
+    } catch {
+      // Só a versão do agente se perde: a tela segue com os passos manuais.
     }
   }, [base]);
 
@@ -112,7 +120,13 @@ export function Onboarding() {
           </section>
 
           {data.current && (
-            <CurrentStep data={data} base={base} manage={manage} onChange={() => void load()} />
+            <CurrentStep
+              data={data}
+              agents={agents}
+              base={base}
+              manage={manage}
+              onChange={() => void load()}
+            />
           )}
 
           {data.instances.length > 0 && <LiveStatus data={data} base={base} />}
@@ -126,6 +140,7 @@ export function Onboarding() {
 /** O que fazer agora, no passo onde o fluxo parou (E08-05). */
 function CurrentStep(props: {
   data: OnboardingResponse;
+  agents: readonly AgentSummary[];
   base: string;
   manage: boolean;
   onChange: () => void;
@@ -215,6 +230,7 @@ function CurrentStep(props: {
                 key={s.instance.id}
                 instance={s.instance}
                 os={data.agents.find((a) => a.id === s.instance.agentId)?.os ?? 'linux'}
+                agentVersion={props.agents.find((a) => a.id === s.instance.agentId)?.agentVersion}
               />
             ))}
         </section>

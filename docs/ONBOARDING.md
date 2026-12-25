@@ -136,7 +136,24 @@ Permissões por versão (as mesmas em todas; nenhuma dá acesso a dados de tabel
 
 Por quê: `pg_monitor` reúne `pg_read_all_stats` (ver o estado das sessões de todos os usuários em `pg_stat_activity`, o tamanho de bancos sem `CONNECT` e as estatísticas do `pg_stat_statements`), `pg_read_all_settings` e `pg_stat_scan_tables`. O script também deixa o papel com `default_transaction_read_only`, `statement_timeout = 15s`, `lock_timeout = 1s` e `CONNECTION LIMIT 5`, e recusa mexer num papel existente que seja superusuário. O `pg_stat_statements` só é lido se o cliente já o instalou (e carregou em `shared_preload_libraries`): o agente nunca instala extensão. O texto das queries nunca é lido.
 
-Passo a passo no servidor do agente:
+#### Um comando só: `db setup` (T-122; Linux, banco no mesmo servidor do agente)
+
+A partir da próxima versão do agente (0.1.1), o app mostra só este comando:
+
+`sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref <id do banco no app> -name "ERP"`
+
+O que ele faz, depois de mostrar o plano e pedir confirmação (`-yes` pula):
+
+1. Acha o PostgreSQL pelo socket (`/var/run/postgresql`, `/run/postgresql`, `/tmp`). Com mais de um, lista e pede `-port`.
+2. Entra pelo socket como o usuário de sistema dono do servidor (autenticação peer) e roda com o `psql` o script de GRANT da versão. Cria o papel `advisor_agent` (`-user` muda o nome).
+3. Gera uma senha aleatória de 256 bits. O PostgreSQL recebe só o verificador SCRAM.
+4. Testa o login por senha em `127.0.0.1`, as permissões e uma coleta real, grava a credencial cifrada e reinicia o agente (`-no-restart` pula).
+
+Se o papel já existe, o comando para sem mexer nele: escolha outro nome com `-user` ou, se ninguém mais usa o papel, `-reuse-role` (troca a senha). Se o login por senha for recusado, ele apaga o papel que criou e mostra a linha que falta no `pg_hba.conf`; não altera esse arquivo nem reinicia o PostgreSQL. Numa réplica, recusa: o papel é criado no primário. Se o comando for interrompido no meio, o papel pode ficar criado; rode de novo com `-reuse-role`.
+
+Agente 0.1.0, banco em outro servidor, em contêiner ou na nuvem: use o passo a passo abaixo. SQL Server e Oracle ainda não têm `db setup`.
+
+#### Passo a passo manual
 
 1. Mostrar o script da versão: `advisor-agent db grants -engine postgresql -version 17`.
 2. Um superusuário executa (o psql cuida das aspas; a senha pode ter qualquer caractere):

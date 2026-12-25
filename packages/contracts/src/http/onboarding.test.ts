@@ -11,6 +11,8 @@ import {
   oracleServiceNameSchema,
   ORACLE_SERVICE_NAME_PATTERN,
   ORACLE_SERVICE_PLACEHOLDER,
+  DB_SETUP_MIN_AGENT_VERSION,
+  dbSetupCommand,
 } from '../index';
 
 const AGENT_DIR = join(__dirname, '..', '..', '..', '..', 'agent');
@@ -240,6 +242,24 @@ describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {
       '"a b"',
     ])
       expect(goTest, v).toContain(v);
+  });
+
+  it('db setup: só PostgreSQL no Linux e com agente que tem o comando (T-122)', () => {
+    const inst = { id: '0193f6a0-1111-7222-8333-444455556666', name: 'ERP' };
+    const cmd = dbSetupCommand('postgresql', inst, 'linux', DB_SETUP_MIN_AGENT_VERSION);
+    expect(cmd).toBe(
+      `sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref ${inst.id} -name "ERP"`,
+    );
+    const src = readFileSync(join(AGENT_DIR, 'cmd', 'advisor-agent', 'db_setup.go'), 'utf8');
+    for (const f of cmd!.matchAll(/ -([a-z-]+) /g))
+      expect(src, f[1]).toMatch(new RegExp(`fs\\.\\w+\\("${f[1]}"`));
+    for (const v of ['0.1.2', '0.2.0', '1.0.0', '0.10.0'])
+      expect(dbSetupCommand('postgresql', inst, 'linux', v), v).not.toBeNull();
+    for (const v of ['0.1.0', '0.0.0-dev', '0.1.1-rc.1', '', 'x', null, undefined])
+      expect(dbSetupCommand('postgresql', inst, 'linux', v), String(v)).toBeNull();
+    expect(dbSetupCommand('postgresql', inst, 'windows', '1.0.0')).toBeNull();
+    expect(dbSetupCommand('sqlserver', inst, 'linux', '1.0.0')).toBeNull();
+    expect(dbSetupCommand('oracle', inst, 'linux', '1.0.0')).toBeNull();
   });
 
   it('cada comando da tela usa só flags e versões que o agente aceita', () => {

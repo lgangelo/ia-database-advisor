@@ -123,6 +123,7 @@ export function Databases(props: {
                       open={open}
                       onToggle={() => setOpenSteps(open ? null : i.id)}
                       os={osOf(i)}
+                      agentVersion={agents.find((a) => a.id === i.agentId)?.agentVersion}
                       manage={manage}
                       editing={editing === i.id}
                       onEdit={() => setEditing(editing === i.id ? null : i.id)}
@@ -150,6 +151,7 @@ function DatabaseRow(props: {
   open: boolean;
   onToggle: () => void;
   os: 'linux' | 'windows';
+  agentVersion?: string | null;
   manage: boolean;
   editing: boolean;
   onEdit: () => void;
@@ -230,7 +232,7 @@ function DatabaseRow(props: {
       {pending && open && (
         <tr id={`passos-${i.id}`}>
           <td colSpan={cols}>
-            <GrantSteps instance={i} os={props.os} />
+            <GrantSteps instance={i} os={props.os} agentVersion={props.agentVersion} />
           </td>
         </tr>
       )}

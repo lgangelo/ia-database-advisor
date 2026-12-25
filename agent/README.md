@@ -197,6 +197,13 @@ no banco informado: todas as visões usadas cobrem a instância inteira. O texto
 | `postgresql.table_stats`   | `table_stats.sql` (só o banco da conexão, top 20)             | `db_table_stats_modified_rows`, `db_table_live_rows`, `db_table_stats_age_ms` (T-99)                                        | lento  |
 | `postgresql.table_scans`   | `table_scans.sql` (só o banco da conexão, top 20)             | `db_table_seq_scans_total`, `db_table_seq_rows_read_total`, `db_table_index_scans_total`, `db_table_unused_indexes` (T-100) | lento  |
 
+### `db setup` (T-122)
+
+`sudo advisor-agent db setup -engine postgresql -instance-ref <uuid> -name ERP` conecta um PostgreSQL
+do mesmo servidor, só no Linux: acha o socket, roda o script de GRANT como o dono do servidor, gera a
+senha, testa e cadastra. Código em `cmd/advisor-agent/db_setup*.go` e `internal/dbsetup`; passo a passo
+em [docs/ONBOARDING.md §2.2](../docs/ONBOARDING.md).
+
 ## Coletor Oracle
 
 Versões: 19c, 21c e 26ai (23.26) (D-17); a 23ai sem o RU 23.26 é recusada. **Instância única**:

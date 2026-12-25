@@ -301,6 +301,15 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
 - **Senhas dos bancos** (E09-22, T-63): digitadas sem eco no servidor do agente, nunca por argumento
   nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com AES-256-GCM e chave local `credentials.key` em arquivo separado, ambos 0600 (T-93); erros do driver
   passam por um filtro que remove a senha; `db list` não mostra senha.
+- **`db setup` do PostgreSQL** (T-122): o privilégio vem de quem roda o comando com sudo; o serviço do
+  agente continua sem privilégio, sem sudoers. Só o `psql` roda como o dono do servidor, com ambiente
+  mínimo, e nenhuma credencial administrativa é pedida ou guardada; socket do root é recusado. A senha
+  gerada (256 bits) não vai para tela, log, argumento ou histórico: o servidor recebe pela entrada
+  padrão do `psql` só o verificador SCRAM, que é o que aparece no log com `log_statement = ddl` ou `all`.
+  O verificador não serve para entrar, e adivinhar a senha a partir dele é inviável. Papel existente nunca tem a
+  senha trocada sem `-reuse-role`. **Limite:** qualquer usuário local pode criar um socket falso em
+  `/tmp`; o `psql` roda então como esse usuário, sem ganho de privilégio, e o plano mostra o diretório
+  e o dono antes da confirmação (com `-yes`, não há essa conferência).
 - **Autenticação integrada do Windows** (T-96): com `db add -auth windows` nenhuma senha é guardada;
   o serviço usa a conta virtual `NT SERVICE\AdvisorAgent` ou a conta da máquina, que recebem só as
   permissões do script de monitoramento (nunca sysadmin). Recusada fora do Windows.

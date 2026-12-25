@@ -208,6 +208,40 @@ function quoteName(name: string): string {
 }
 
 /**
+ * Primeira versão do agente com o `db setup` (T-122). A 0.1.0 publicada não o tem: a tela só o
+ * oferece quando o agente do banco informou esta versão ou uma mais nova no heartbeat.
+ */
+export const DB_SETUP_MIN_AGENT_VERSION = '0.1.1';
+
+/** versão >= mínimo. Sem versão, formato desconhecido ou pré-lançamento do mínimo: false. */
+export function agentVersionAtLeast(version: string | null | undefined, min: string): boolean {
+  const parse = (v: string) => /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(v);
+  const a = parse(version ?? '');
+  const b = parse(min);
+  if (!a || !b) return false;
+  for (const i of [1, 2, 3]) {
+    const d = Number(a[i]) - Number(b[i]);
+    if (d !== 0) return d > 0;
+  }
+  return !a[4];
+}
+
+/**
+ * Comando único que conecta um banco no mesmo servidor do agente (T-122). null quando ainda não
+ * existe: hoje só PostgreSQL, no Linux, com agente a partir de DB_SETUP_MIN_AGENT_VERSION.
+ */
+export function dbSetupCommand(
+  engine: DatabaseEngine,
+  instance: { id: string; name: string },
+  os: AgentOs,
+  agentVersion: string | null | undefined,
+): string | null {
+  if (engine !== 'postgresql' || os !== 'linux') return null;
+  if (!agentVersionAtLeast(agentVersion, DB_SETUP_MIN_AGENT_VERSION)) return null;
+  return `${AGENT_BINARY[os]} db setup -engine postgresql -instance-ref ${instance.id} -name ${quoteName(instance.name)}`;
+}
+
+/**
  * Instruções da versão escolhida (E08-02), para o sistema do servidor do agente. null para engine
  * sem coletor na tela ou versão fora da D-17: a tela diz isso em vez de mostrar comando que não
  * funcionaria. O `-instance-ref <uuid>` é o único UUID do `db add` (scripts/vm/agent.sh o procura).
