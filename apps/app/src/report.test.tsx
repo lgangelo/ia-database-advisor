@@ -192,8 +192,8 @@ describe('laudo técnico — apresentação (T-114)', () => {
     preview('laudo-0-achados', html);
     expect(html).toContain('<h1>ERP produção</h1>');
     expect(html).toContain('Acme Indústria');
-    expect(html).toContain('Nenhum achado em aberto.');
-    expect(html).toContain('Nenhum achado resolvido no período.');
+    expect(html).toContain('Nenhum problema em aberto.');
+    expect(html).toContain('Nenhum problema resolvido no período.');
     expect(html).toContain('Boa');
     expect(html).toContain('Regra DB-007 (Regressão SQL) não pôde ser avaliada.');
     expect(html).toContain('24/12/2026');

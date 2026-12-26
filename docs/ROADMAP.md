@@ -203,6 +203,10 @@ Sprint 1 acima. Sprint 2:
 - E10-28 Janela de manutenção por banco ou servidor, única ou semanal, com fuso (T-158). Código pronto, Aguardando VM.
 - E10-29 Limite diário de e-mails de aviso por organização e por pessoa, com resumo no dia seguinte (T-159). Código pronto, Aguardando VM; os números dependem de P-64.
 - E10-30 Canal Microsoft Teams por webhook dos Fluxos de trabalho, com endereço cifrado e teste (T-160, T-161). Código pronto, Aguardando VM e um teste num Teams de verdade.
+- E10-31 Menu em grupos (T-163) e vocabulário comum com o termo técnico ao lado (T-164,
+  [GLOSSARIO](GLOSSARIO.md)). Código pronto, Aguardando VM.
+- E10-32 Tabelas em cartões no celular e borda dos campos com contraste (T-165) e diálogo único das
+  ações perigosas (T-166). Código pronto, Aguardando VM. Falta trocar a confirmação da tela Avisos.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

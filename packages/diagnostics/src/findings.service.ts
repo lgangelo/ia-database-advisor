@@ -124,7 +124,7 @@ function toSummary(r: FindingRow): FindingSummary {
   };
 }
 
-const notFound = () => new AppError('not_found', ErrorCodes.NOT_FOUND, 'Achado não encontrado.');
+const notFound = () => new AppError('not_found', ErrorCodes.NOT_FOUND, 'Problema não encontrado.');
 
 /** Transições manuais permitidas (a resolução é só automática). */
 const MANUAL: Record<UpdateFindingStatusRequest['status'], readonly FindingStatus[]> = {
@@ -458,7 +458,7 @@ export class FindingsService {
           'conflict',
           ErrorCodes.FINDING_STATUS_INVALID,
           row.status === 'RESOLVED'
-            ? 'Achado resolvido não muda de status; se o problema voltar, um novo achado é aberto.'
+            ? 'Problema resolvido não muda de situação; se ele voltar, um novo é aberto.'
             : `Não é possível passar de ${row.status} para ${body.status}.`,
         );
       }

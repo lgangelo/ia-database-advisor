@@ -216,7 +216,7 @@ export function TechnicalReportView({
           {r.coverage.firstSampleAt && (
             <>
               {' '}
-              · primeira amostra {date(r.coverage.firstSampleAt)}, última{' '}
+              · primeiro dado {date(r.coverage.firstSampleAt)}, último{' '}
               {date(r.coverage.lastSampleAt)}
             </>
           )}
@@ -227,25 +227,33 @@ export function TechnicalReportView({
               <tr>
                 <th>Coletor</th>
                 <th>Ciclo</th>
-                <th className="num">Amostras</th>
+                <th className="num">Coletas</th>
                 <th className="num">Cobertura</th>
                 <th className="num">Lacunas</th>
                 <th>Maior lacuna</th>
-                <th>Estado</th>
+                <th>Situação</th>
               </tr>
             </thead>
             <tbody>
               {r.coverage.collectors.map((c) => (
                 <tr key={c.collector}>
                   <td>{collectorLabel(c.collector)}</td>
-                  <td>
+                  <td data-label="Ciclo">
                     {c.cycle === 'fast' ? 'rápido' : 'lento'} ({formatDurationMs(c.intervalMs)})
                   </td>
-                  <td className="num">{c.samples.toLocaleString('pt-BR')}</td>
-                  <td className="num">{pct(c.coveredRatio)}</td>
-                  <td className="num">{c.gapCount}</td>
-                  <td>{c.longestGapMs ? formatDurationMs(c.longestGapMs) : '—'}</td>
-                  <td>{c.state ? STATE_LABELS[c.state] : 'não informado'}</td>
+                  <td data-label="Coletas" className="num">
+                    {c.samples.toLocaleString('pt-BR')}
+                  </td>
+                  <td data-label="Cobertura" className="num">
+                    {pct(c.coveredRatio)}
+                  </td>
+                  <td data-label="Lacunas" className="num">
+                    {c.gapCount}
+                  </td>
+                  <td data-label="Maior lacuna">
+                    {c.longestGapMs ? formatDurationMs(c.longestGapMs) : '—'}
+                  </td>
+                  <td data-label="Situação">{c.state ? STATE_LABELS[c.state] : 'não informado'}</td>
                 </tr>
               ))}
             </tbody>
@@ -292,19 +300,19 @@ export function TechnicalReportView({
       </section>
 
       <section className="report-section">
-        <h2>4. Achados</h2>
+        <h2>4. Problemas</h2>
         <FindingGroup
           title="Em aberto, ainda não reconhecidos"
           items={f.open}
           total={f.totals.open}
-          empty="Nenhum achado em aberto."
+          empty="Nenhum problema em aberto."
           date={date}
         />
         <FindingGroup
           title="Em aberto, já reconhecidos"
           items={f.acknowledged}
           total={f.totals.acknowledged}
-          empty="Nenhum achado reconhecido."
+          empty="Nenhum problema reconhecido."
           date={date}
         />
         {f.totals.suppressed > 0 && (
@@ -320,7 +328,7 @@ export function TechnicalReportView({
           title="Resolvidos no período"
           items={f.resolved}
           total={f.totals.resolved}
-          empty="Nenhum achado resolvido no período."
+          empty="Nenhum problema resolvido no período."
           date={date}
         />
       </section>
@@ -341,12 +349,14 @@ export function TechnicalReportView({
               {r.capacity.databases.map((d) => (
                 <tr key={d.database}>
                   <td>{d.database}</td>
-                  <td className="num">{formatBytes(d.lastBytes)}</td>
-                  <td className="num">
+                  <td data-label="Tamanho no fim" className="num">
+                    {formatBytes(d.lastBytes)}
+                  </td>
+                  <td data-label="Variação no período" className="num">
                     {d.growthBytes < 0 ? '−' : '+'}
                     {formatBytes(Math.abs(d.growthBytes))}
                   </td>
-                  <td className="num">
+                  <td data-label="Por dia" className="num">
                     {d.growthPerDayBytes === null
                       ? 'dados insuficientes'
                       : `${d.growthPerDayBytes < 0 ? '−' : '+'}${formatBytes(Math.abs(d.growthPerDayBytes))}`}
@@ -356,7 +366,7 @@ export function TechnicalReportView({
             </tbody>
           </table>
         ) : (
-          <p className="report-meta">Nenhuma amostra de tamanho dos bancos no período.</p>
+          <p className="report-meta">Nenhum dado de tamanho dos bancos no período.</p>
         )}
         {r.capacity.databasesTruncated && (
           <p className="report-meta">Listados os {r.capacity.databases.length} maiores.</p>
@@ -364,7 +374,7 @@ export function TechnicalReportView({
         <p>
           <span className="report-label">Conexões:</span>{' '}
           {r.capacity.connections.peak === null
-            ? 'sem amostras no período.'
+            ? 'sem dados no período.'
             : `pico de ${r.capacity.connections.peak.toLocaleString('pt-BR')} em ${date(r.capacity.connections.peakAt)}` +
               (r.capacity.connections.usableMax
                 ? ` de ${r.capacity.connections.usableMax.toLocaleString('pt-BR')} utilizáveis (${pct(r.capacity.connections.peakUsageRatio)}).`
@@ -383,8 +393,10 @@ export function TechnicalReportView({
               {r.capacity.tablespaces.map((t) => (
                 <tr key={t.subject}>
                   <td>{t.subject}</td>
-                  <td className="num">{pct(t.usedRatio)}</td>
-                  <td>{date(t.at)}</td>
+                  <td data-label="Uso do máximo" className="num">
+                    {pct(t.usedRatio)}
+                  </td>
+                  <td data-label="Medido em">{date(t.at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -408,8 +420,10 @@ export function TechnicalReportView({
                 <td>
                   {x.id} v{x.version} · {x.title}
                 </td>
-                <td>{x.evaluable ? 'sim' : 'não'}</td>
-                <td className="report-break">{x.missingMetrics.join(', ') || '—'}</td>
+                <td data-label="Avaliável">{x.evaluable ? 'sim' : 'não'}</td>
+                <td data-label="Métricas sem dados recentes" className="report-break">
+                  {x.missingMetrics.join(', ') || '—'}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -426,8 +440,8 @@ export function TechnicalReportView({
       </section>
 
       <footer className="report-footer">
-        Montado automaticamente, por regras fixas e sem IA, a partir da telemetria coletada pelo
-        agente e dos achados do rule engine. Esta versão não tem nota de saúde (Health Score).
+        Montado automaticamente, por regras fixas e sem IA, a partir dos dados coletados pelo agente
+        e dos problemas que as regras encontraram. Esta versão não tem nota de saúde (Health Score).
       </footer>
     </article>
   );

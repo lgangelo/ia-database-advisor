@@ -8,6 +8,7 @@ import {
   supportedEngine,
 } from '@advisor/contracts';
 import { type FormEvent, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
 import { FleetEmpty, FleetTools, Pager } from '@/components/FleetTools';
 import { Field, Notice } from '@/components/ui';
@@ -30,6 +31,7 @@ export function Databases(props: {
   onChanged: () => void;
 }) {
   const { base, agents, live, manage } = props;
+  const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
   const [openSteps, setOpenSteps] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -40,9 +42,14 @@ export function Databases(props: {
   const [error, setError] = useState<string | null>(null);
 
   async function remove(s: InstanceLiveStatus) {
-    const ok = window.confirm(
-      `Remover o banco "${s.instance.name}"? Ele some dos painéis e o agente para de coletá-lo na próxima atualização da configuração. Os dados já coletados não são apagados.`,
-    );
+    const ok = await confirm({
+      title: `Remover o banco "${s.instance.name}"?`,
+      effect:
+        'Ele some das listas, dos painéis e dos diagnósticos, e o agente para de coletá-lo na próxima atualização da configuração. Nada muda dentro do seu banco.',
+      undo: 'Não por esta tela. Os dados já coletados não são apagados, mas cadastrar de novo cria outro banco, sem o histórico.',
+      affected: 'Toda a organização: ninguém mais vê este banco aqui.',
+      action: 'Remover banco',
+    });
     if (!ok) return;
     setError(null);
     try {
@@ -121,7 +128,7 @@ export function Databases(props: {
               <thead>
                 <tr>
                   <th scope="col">Banco</th>
-                  <th scope="col">Engine</th>
+                  <th scope="col">Tipo de banco</th>
                   <th scope="col">Ambiente</th>
                   <th scope="col">Servidor</th>
                   <th scope="col">Coleta</th>
@@ -189,16 +196,16 @@ function DatabaseRow(props: {
             <strong>{i.name}</strong>
           </a>
         </td>
-        <td>{supportedEngine(i.engine).label}</td>
-        <td>{ENVIRONMENT_LABELS[i.environment]}</td>
-        <td>
+        <td data-label="Tipo de banco">{supportedEngine(i.engine).label}</td>
+        <td data-label="Ambiente">{ENVIRONMENT_LABELS[i.environment]}</td>
+        <td data-label="Servidor">
           {s.agentName}
           <br />
           <span className={`agent-status agent-status-${s.agentStatus}`}>
             {AGENT_STATUS_LABELS[s.agentStatus]}
           </span>
         </td>
-        <td>
+        <td data-label="Coleta">
           {s.lastCollectionAt ? (
             <>
               última <time dateTime={s.lastCollectionAt}>{timeAgo(s.lastCollectionAt)}</time>
@@ -229,7 +236,7 @@ function DatabaseRow(props: {
           )}
         </td>
         {props.manage && (
-          <td className="actions">
+          <td data-label="Ações" className="actions">
             {s.agentStatus === 'revoked' ? (
               <span className="muted">Agente revogado: este banco não é mais coletado.</span>
             ) : (
@@ -313,7 +320,7 @@ function EditForm(props: { s: InstanceLiveStatus; base: string; onSaved: () => v
         error={apiErr?.fieldError('name')}
       />
       <div className="field">
-        <label htmlFor={id('engine')}>Engine</label>
+        <label htmlFor={id('engine')}>Tipo de banco</label>
         <select id={id('engine')} name="engine" defaultValue={i.engine} disabled={engineLocked}>
           {ENGINE_OPTIONS.map((o) => (
             <option key={o.engine} value={o.engine} disabled={o.disabled && o.engine !== i.engine}>
@@ -323,7 +330,7 @@ function EditForm(props: { s: InstanceLiveStatus; base: string; onSaved: () => v
         </select>
         {engineLocked && (
           <span className="muted">
-            Já houve coleta: para trocar a engine, remova e cadastre de novo.
+            Já houve coleta: para trocar o tipo de banco, remova e cadastre de novo.
           </span>
         )}
       </div>

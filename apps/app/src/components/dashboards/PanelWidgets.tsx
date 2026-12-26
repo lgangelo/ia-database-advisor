@@ -25,6 +25,7 @@ import { api, ApiError, errorMessage } from '@/lib/api';
 import { useNewestOnly } from '@/lib/latest';
 import { collectorStates } from '@/lib/coverage';
 import {
+  collectorsFailingText,
   CONNECTION_USAGE_NOTE,
   connectionCapacityText,
   formatBytes,
@@ -244,7 +245,7 @@ function WidgetView({ widget, data }: { widget: PanelWidget; data: PanelData }) 
   if (!id) {
     return (
       <Widget title={entry.title}>
-        <p className="muted empty">Nenhum banco para mostrar neste widget.</p>
+        <p className="muted empty">Nenhum banco para mostrar neste bloco.</p>
       </Widget>
     );
   }
@@ -302,7 +303,7 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
           title={entry.title}
           items={severityRows(g.totals.findingsBySeverity)}
           format={(v) => String(v)}
-          empty="Nenhum achado aberto."
+          empty="Nenhum problema aberto."
           note={<a href={`${base}/diagnosticos`}>Ver diagnósticos →</a>}
         />
       );
@@ -325,11 +326,11 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
               <thead>
                 <tr>
                   <th scope="col">Banco</th>
-                  <th scope="col">Estado</th>
+                  <th scope="col">Situação</th>
                   <th scope="col">Sessões ativas</th>
                   <th scope="col">Conexões</th>
-                  <th scope="col">Achados abertos</th>
-                  <th scope="col">Última amostra</th>
+                  <th scope="col">Problemas abertos</th>
+                  <th scope="col">Último dado</th>
                 </tr>
               </thead>
               <tbody>
@@ -349,18 +350,24 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                         <strong>{r.instance.name}</strong>
                       </a>
                     </td>
-                    <td>
+                    <td data-label="Situação">
                       {HEALTH_LABELS[r.health]}
                       {r.collectorsFailing > 0 && (
                         <>
                           <br />
-                          <span className="muted">{r.collectorsFailing} coletor(es) com falha</span>
+                          <span className="muted">
+                            {collectorsFailingText(r.collectorsFailing)}
+                          </span>
                         </>
                       )}
                     </td>
-                    <td>{formatValue(r.stats.activeSessions.current, 'sessions')}</td>
-                    <td>{formatValue(r.stats.connections.current, 'connections')}</td>
-                    <td>
+                    <td data-label="Sessões ativas">
+                      {formatValue(r.stats.activeSessions.current, 'sessions')}
+                    </td>
+                    <td data-label="Conexões">
+                      {formatValue(r.stats.connections.current, 'connections')}
+                    </td>
+                    <td data-label="Problemas abertos">
                       {r.findings.open === 0 ? (
                         <span className="muted">nenhum</span>
                       ) : (
@@ -371,7 +378,7 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                         ))
                       )}
                     </td>
-                    <td>
+                    <td data-label="Último dado">
                       {r.lastSampleAt ? (
                         <time dateTime={r.lastSampleAt}>{timeAgo(r.lastSampleAt)}</time>
                       ) : (
@@ -423,12 +430,13 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                           <strong>{r.instance.name}</strong>
                         </td>
                         <td
+                          data-label="Situação"
                           className={`tone-${st.level === 'ok' ? 'ok' : st.level === 'problem' ? 'bad' : 'warn'}`}
                         >
                           {st.label}
                         </td>
-                        <td>{plainAttention(r)}</td>
-                        <td>
+                        <td data-label="Pede atenção">{plainAttention(r)}</td>
+                        <td data-label="Última notícia">
                           {r.lastSampleAt ? (
                             <time dateTime={r.lastSampleAt}>{timeAgo(r.lastSampleAt)}</time>
                           ) : (
@@ -463,7 +471,7 @@ function InstanceWidget(props: {
   if (!d.hasData && widget.type !== 'db.findings') {
     return (
       <Widget title={title}>
-        <p className="muted empty">Ainda não há telemetria deste banco no intervalo.</p>
+        <p className="muted empty">Ainda não há dados deste banco no intervalo.</p>
       </Widget>
     );
   }
@@ -480,8 +488,8 @@ function InstanceWidget(props: {
           trail={statTrails(d).blocked}
           detail={
             d.stats.deadlocks.total === null
-              ? 'Deadlocks: sem dado'
-              : `Deadlocks no intervalo: ${d.stats.deadlocks.total}`
+              ? 'Conflitos (deadlocks): sem dado'
+              : `Conflitos (deadlocks) no intervalo: ${d.stats.deadlocks.total}`
           }
         />
       );

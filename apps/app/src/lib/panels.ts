@@ -58,7 +58,7 @@ export const ROLE_PANELS: readonly RolePanel[] = [
     key: 'dba',
     title: 'DBA',
     description:
-      'Estado, capacidade e achados de todos os bancos, e sessões, waits e coletores de um banco por vez.',
+      'Situação, capacidade e problemas de todos os bancos, e sessões, esperas (waits) e coletores de um banco por vez.',
     layout: {
       version: PANEL_LAYOUT_VERSION,
       widgets: [
@@ -83,7 +83,7 @@ export const ROLE_PANELS: readonly RolePanel[] = [
   {
     key: 'desenvolvedor',
     title: 'Desenvolvimento',
-    description: 'Esperas, bloqueios e achados de um banco por vez: onde a aplicação espera.',
+    description: 'Esperas, bloqueios e problemas de um banco por vez: onde a aplicação espera.',
     layout: {
       version: PANEL_LAYOUT_VERSION,
       widgets: [

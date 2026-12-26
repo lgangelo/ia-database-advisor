@@ -130,7 +130,7 @@ describe('formatação dos widgets (E10-06)', () => {
           connectionsUsableMax: stat({ current: 0, unit: 'connections' }),
         }),
       ),
-    ).toBe('sem limite configurado na instância');
+    ).toBe('sem limite configurado no banco');
     expect(
       connectionCapacityText(dashboard({ connections: stat({ current: 3, unit: 'connections' }) })),
     ).toBe('3 abertas; limite ainda não informado');
@@ -146,7 +146,7 @@ describe('formatação dos widgets (E10-06)', () => {
         ratio: 0.5,
       }),
     ).toBe('1 de 2 métricas recebidas no intervalo (50%).');
-    expect(collectorLabel('sqlserver.waits')).toBe('Waits (sqlserver.waits)');
+    expect(collectorLabel('sqlserver.waits')).toBe('Esperas (sqlserver.waits)');
     expect(collectorLabel('postgresql.statements')).toBe(
       'Duração média das consultas (postgresql.statements)',
     );
@@ -255,13 +255,13 @@ describe('widgets (render)', () => {
     expect(html).toContain('>7<');
     expect(html).toContain('trend-up');
     expect(html).toContain('+4 desde o início do intervalo');
-    expect(html).not.toContain('Última amostra');
+    expect(html).not.toContain('Último dado');
     const old = new Date(Date.now() - 12 * 60_000).toISOString();
     expect(
       renderToStaticMarkup(
         <StatWidget title="Sessões ativas" stat={stat({ current: 7, lastSampleAt: old })} />,
       ),
-    ).toMatch(/Última amostra.*há 12 min/);
+    ).toMatch(/Último dado.*há 12 min/);
   });
 
   it('TopNWidget lista itens com barras ou mostra o texto vazio', () => {
@@ -293,7 +293,7 @@ describe('widgets (render)', () => {
       'Carregando',
     );
     expect(renderToStaticMarkup(<FindingsListWidget items={[]} base={base} />)).toContain(
-      'Nenhum achado aberto',
+      'Nenhum problema aberto',
     );
     const f: FindingSummary = {
       id: '00000000-0000-4000-8000-0000000000f1',

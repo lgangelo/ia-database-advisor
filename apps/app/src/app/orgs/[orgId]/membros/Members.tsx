@@ -2,6 +2,7 @@
 
 import type { Invitation, Member, OrganizationWithRole, Role } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { useWorkspace } from '@/components/AppShell';
 import { Field, Notice } from '@/components/ui';
 import { allPages } from '@/lib/all-pages';
@@ -12,6 +13,7 @@ const INVITABLE: Role[] = ['admin', 'member', 'viewer', 'billing'];
 
 /** Membros e convites da organização (convidar só para proprietário e administrador). */
 export function Members() {
+  const confirm = useConfirm();
   const ws = useWorkspace();
   const orgId = ws.org?.id ?? '';
   const [org, setOrg] = useState<OrganizationWithRole | null>(null);
@@ -189,8 +191,8 @@ export function Members() {
                 return (
                   <tr key={m.membershipId}>
                     <td>{m.user.name}</td>
-                    <td>{m.user.email}</td>
-                    <td>
+                    <td data-label="E-mail">{m.user.email}</td>
+                    <td data-label="Papel">
                       {editable ? (
                         <div className="row">
                           <select
@@ -242,13 +244,21 @@ export function Members() {
                       )}
                     </td>
                     {manage && (
-                      <td>
+                      <td data-label="Ações">
                         {editable && (
                           <button
                             className="danger"
                             disabled={busy}
-                            onClick={() => {
-                              if (window.confirm(`Remover ${m.user.name} da organização?`)) {
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: `Remover ${m.user.name} da organização?`,
+                                effect:
+                                  'A pessoa perde o acesso na hora. Os convites e os comandos de instalação que ela criou e ainda não foram usados deixam de valer.',
+                                undo: 'Em parte. Você pode convidar a pessoa de novo, mas os convites e comandos dela precisam ser refeitos.',
+                                affected: `${m.user.name}. Os outros membros e o monitoramento continuam iguais.`,
+                                action: 'Remover pessoa',
+                              });
+                              if (ok) {
                                 void act(
                                   () => api.delete(`${base}/members/${m.membershipId}`),
                                   `${m.user.name} removido.`,
@@ -290,18 +300,28 @@ export function Members() {
                     {invitations.map((i) => (
                       <tr key={i.id}>
                         <td>{i.email}</td>
-                        <td>{ROLE_LABELS[i.role]}</td>
-                        <td>{new Date(i.expiresAt).toLocaleString('pt-BR')}</td>
-                        <td>
+                        <td data-label="Papel">{ROLE_LABELS[i.role]}</td>
+                        <td data-label="Expira em">
+                          {new Date(i.expiresAt).toLocaleString('pt-BR')}
+                        </td>
+                        <td data-label="Ações">
                           <button
                             className="danger"
                             disabled={busy}
-                            onClick={() =>
-                              act(
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: `Revogar o convite de ${i.email}?`,
+                                effect: 'O link enviado por e-mail deixa de funcionar na hora.',
+                                undo: 'Não para este link. Você pode enviar um convite novo.',
+                                affected: `${i.email}, que ainda não entrou na organização.`,
+                                action: 'Revogar convite',
+                              });
+                              if (!ok) return;
+                              await act(
                                 () => api.delete(`${base}/invitations/${i.id}`),
                                 'Convite revogado.',
-                              )
-                            }
+                              );
+                            }}
                           >
                             Revogar
                           </button>
