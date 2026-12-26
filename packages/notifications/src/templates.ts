@@ -1,5 +1,5 @@
 import { AppError } from '@advisor/core';
-import type { EmailJob, EmailTemplate } from '@advisor/contracts';
+import { type EmailJob, type EmailTemplate, monthLabel } from '@advisor/contracts';
 import type { EmailMessage } from './email-sender';
 
 /** Escapa texto para uso em HTML (conteúdo e atributos entre aspas). */
@@ -159,6 +159,21 @@ const TEMPLATES: Readonly<Record<EmailTemplate, TemplateDefinition>> = {
         footer: 'Você recebe este aviso por ser proprietário ou responsável financeiro.',
       };
     },
+  },
+  monthly_summary: {
+    required: ['month', 'organizationName', 'summaryUrl'],
+    urls: ['summaryUrl'],
+    render: (d) => ({
+      subject: `Resumo de ${monthLabel(d.month!)}: ${d.organizationName}`,
+      paragraphs: [
+        'Olá!',
+        `O resumo de ${monthLabel(d.month!)} da organização ${d.organizationName} está pronto. A leitura leva cerca de dois minutos.`,
+        'Por segurança, os números ficam só no sistema: é preciso entrar para ver.',
+      ],
+      action: { label: 'Ver o resumo', url: d.summaryUrl! },
+      footer:
+        'Você recebe este e-mail porque pediu. Para parar, desligue o envio na página do resumo.',
+    }),
   },
 };
 

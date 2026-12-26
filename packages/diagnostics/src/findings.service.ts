@@ -17,6 +17,7 @@ import {
 import { AppError, isUuid } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type pg from 'pg';
+import type { MonthProblems, OpenProblem } from './monthly/build';
 import type { ReportFindings } from './report/build';
 
 interface FindingRow {
@@ -248,6 +249,72 @@ export class FindingsService {
         [orgId, new Date(sinceMs)],
       );
       return rows.map(toSummary);
+    });
+  }
+
+  /**
+   * Contas do resumo mensal (T-168), de `fromMs` até antes de `toMs`. Tudo pelas datas gravadas:
+   * fechar o mês dias depois dá o mesmo número. Mesmo recorte do painel Gestão (média ou maior, sem
+   * os silenciados).
+   */
+  async monthProblems(orgId: string, fromMs: number, toMs: number): Promise<MonthProblems> {
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<{
+        opened: number;
+        resolved: number;
+        open_at_end: number;
+        suppressed: number;
+        mean_ms: number | null;
+      }>(
+        `SELECT count(*) FILTER (WHERE shown AND first_seen_at >= $2)::int AS opened,
+                count(*) FILTER (WHERE shown AND resolved_at < $3)::int AS resolved,
+                count(*) FILTER (WHERE shown AND still_open)::int AS open_at_end,
+                count(*) FILTER (WHERE NOT shown AND still_open)::int AS suppressed,
+                (extract(epoch FROM avg(resolved_at - first_seen_at)
+                   FILTER (WHERE shown AND resolved_at < $3)) * 1000)::float8 AS mean_ms
+           FROM (SELECT f.first_seen_at, f.resolved_at, f.status <> 'SUPPRESSED' AS shown,
+                        (f.resolved_at IS NULL OR f.resolved_at >= $3) AS still_open
+                   FROM findings f
+                  WHERE f.organization_id = $1 AND f.severity IN ('CRITICAL', 'HIGH', 'MEDIUM')
+                    AND f.first_seen_at < $3 AND (f.resolved_at IS NULL OR f.resolved_at >= $2)
+                    AND ${NOT_REMOVED.replaceAll('findings.', 'f.')}) x`,
+        [orgId, new Date(fromMs), new Date(toMs)],
+      );
+      const r = rows[0]!;
+      return {
+        opened: r.opened,
+        resolved: r.resolved,
+        openAtEnd: r.open_at_end,
+        meanResolveMs: r.mean_ms,
+        suppressed: r.suppressed,
+      };
+    });
+  }
+
+  /** O que estava aberto em `atMs`, do mais grave ao mais antigo (resumo mensal, T-168). */
+  async openAt(orgId: string, atMs: number): Promise<OpenProblem[]> {
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<FindingRow>(
+        `${SELECT} AND f.severity IN ('CRITICAL', 'HIGH', 'MEDIUM') AND f.status <> 'SUPPRESSED'
+            AND f.first_seen_at < $2 AND (f.resolved_at IS NULL OR f.resolved_at >= $2)
+            AND ${NOT_REMOVED.replaceAll('findings.', 'f.')}
+          ORDER BY CASE f.severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 ELSE 2 END,
+                   f.first_seen_at, f.id
+          LIMIT 5000`,
+        [orgId, new Date(atMs)],
+      );
+      return rows.map((r) => ({
+        id: r.id,
+        ruleId: r.rule_id,
+        title: r.title,
+        summary: r.summary,
+        subject: r.subject,
+        recommendation: r.recommendation,
+        severity: r.severity,
+        where: SERVER_RULES.includes(r.rule_id) ? `servidor ${r.agent_name}` : r.instance_name,
+        firstSeenAt: r.first_seen_at.toISOString(),
+        acknowledged: r.status === 'ACKNOWLEDGED',
+      }));
     });
   }
 

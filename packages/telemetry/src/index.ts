@@ -6,4 +6,5 @@ export * from './query.service';
 export * from './dashboard';
 export * from './latest-data';
 export * from './management';
+export { backupStatus } from './usage';
 export * from './host-dashboard';

@@ -243,6 +243,11 @@
 }
 
 @media print {
+  /* Sem isto o tema escuro do app pinta de preto as margens da folha. */
+  :root {
+    color-scheme: light;
+  }
+
   html,
   body {
     background: #fff !important;

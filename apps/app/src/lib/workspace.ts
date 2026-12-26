@@ -23,6 +23,7 @@ export type NavKey =
   | 'painel'
   | 'paineis'
   | 'coletas'
+  | 'resumo'
   | 'servidores'
   | 'diagnosticos'
   | 'avisos'
@@ -59,6 +60,7 @@ export function orgNav(orgId: string, role: Role, onboardingDone: boolean | null
       : []),
     { key: 'painel', label: 'Painel geral', href: `${base}/painel` },
     { key: 'paineis', label: 'Meus painéis', href: `${base}/paineis` },
+    { key: 'resumo', label: 'Resumo do mês', href: `${base}/resumo` },
     { key: 'coletas', label: 'Últimas coletas', href: `${base}/coletas` },
     { key: 'servidores', label: 'Servidores e agentes', href: `${base}/servidores` },
     { key: 'diagnosticos', label: 'Diagnósticos', href: `${base}/diagnosticos` },
@@ -85,6 +87,7 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
     'diagnosticos',
     'avisos',
     'coletas',
+    'resumo',
     'membros',
     'atividade',
     'configuracoes',
@@ -118,6 +121,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'alert_destination.updated': 'Destino de aviso alterado',
   'alert_destination.removed': 'Destino de aviso removido',
   'report.generated': 'Laudo técnico gerado',
+  'monthly_summary.email_enabled': 'Resumo mensal por e-mail ligado',
+  'monthly_summary.email_disabled': 'Resumo mensal por e-mail desligado',
   'panel.created': 'Painel criado',
   'panel.shared': 'Painel compartilhado com a organização',
   'panel.unshared': 'Painel deixou de ser compartilhado',
