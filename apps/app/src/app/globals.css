@@ -8,6 +8,7 @@
 }
 
 html {
+  scroll-padding-top: 5rem;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -966,6 +967,20 @@ td.mono {
 }
 
 /* Menu */
+.nav-groups {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.nav-group-title {
+  margin: 0 0 var(--space-1);
+  padding: 0 0.65rem;
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
 .nav-list {
   display: grid;
   gap: 2px;
@@ -995,29 +1010,42 @@ a.nav-item:hover {
 }
 
 .nav-item[aria-current='page'] {
-  background: var(--color-overlay-hover);
+  background: var(--color-accent-soft);
   color: var(--color-text);
-  box-shadow: inset 2px 0 0 var(--color-accent);
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+/* Celular: o menu acompanha a rolagem, cabe na tela e tem alvo de toque de 44 px. */
+@media (max-width: 59.99rem) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    max-height: 100dvh;
+    overflow-y: auto;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .sidebar .nav-item,
+  .org-switcher-menu a {
+    min-height: 2.75rem;
+  }
+
+  .sidebar .menu-toggle,
+  .user-card button {
+    min-height: 2.75rem;
+  }
+}
+
+/* O contorno do foco fica por dentro: a barra lateral corta o que passa da borda. */
+.sidebar :focus-visible {
+  outline-offset: -2px;
 }
 
 .nav-item.is-soon {
   color: var(--color-text-subtle);
   cursor: default;
-}
-
-.nav-icon {
-  width: 0.5rem;
-  height: 0.5rem;
-  flex-shrink: 0;
-  border-radius: 2px;
-  border: 1.5px solid currentColor;
-  opacity: 0.7;
-}
-
-.nav-item[aria-current='page'] .nav-icon {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  opacity: 1;
 }
 
 .soon {
