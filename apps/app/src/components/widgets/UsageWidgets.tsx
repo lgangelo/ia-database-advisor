@@ -89,14 +89,14 @@ export function StatementsWidget({ d, empty }: { d: InstanceDashboard; empty: st
                     <br />
                     <span className="muted">{q.database || '(instância)'}</span>
                   </td>
-                  <td>
+                  <td data-label="Parte do tempo">
                     {formatValue(q.share, 'ratio')}
                     <span className="topn-bar" aria-hidden="true">
                       <span style={{ width: `${Math.max(2, Math.round(q.share * 100))}%` }} />
                     </span>
                   </td>
-                  <td>{formatCount(q.executions)}</td>
-                  <td>{formatDurationMs(q.avgMs)}</td>
+                  <td data-label="Vezes">{formatCount(q.executions)}</td>
+                  <td data-label="Média">{formatDurationMs(q.avgMs)}</td>
                 </tr>
               ))}
             </tbody>
@@ -140,7 +140,9 @@ function TablesWidget(props: {
                     <span className="muted">{t.database}</span>
                   </td>
                   {props.columns.map((c) => (
-                    <td key={c.head}>{c.cell(t)}</td>
+                    <td data-label={c.head} key={c.head}>
+                      {c.cell(t)}
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -209,14 +211,14 @@ export function DatabaseStatesWidget({ d }: { d: InstanceDashboard }) {
     <Widget
       title="Quais bancos não estão no ar?"
       wide
-      note="A instância responde, mas estes bancos não. Os outros números desta página não incluem eles."
+      note="O servidor de banco (instância) responde, mas estes bancos não. Os outros números desta página não incluem eles."
     >
       <div className="table-wrap">
         <table className="usage-table">
           <thead>
             <tr>
               <th scope="col">Banco</th>
-              <th scope="col">Estado</th>
+              <th scope="col">Situação</th>
               <th scope="col">O que quer dizer</th>
             </tr>
           </thead>
@@ -226,8 +228,8 @@ export function DatabaseStatesWidget({ d }: { d: InstanceDashboard }) {
                 <td>
                   <code>{r.database}</code>
                 </td>
-                <td>{r.serious ? <strong>{r.state}</strong> : r.state}</td>
-                <td>{r.text}</td>
+                <td data-label="Situação">{r.serious ? <strong>{r.state}</strong> : r.state}</td>
+                <td data-label="O que quer dizer">{r.text}</td>
               </tr>
             ))}
           </tbody>
@@ -278,11 +280,11 @@ export function BackupsWidget({ d, empty }: { d: InstanceDashboard; empty: strin
                   <td>
                     <code>{r.database}</code>
                   </td>
-                  <td>
+                  <td data-label="Situação">
                     {r.state === 'ok' || r.state === 'new' ? r.status : <strong>{r.status}</strong>}
                   </td>
-                  <td>{r.last}</td>
-                  <td>{r.loss}</td>
+                  <td data-label="Último backup">{r.last}</td>
+                  <td data-label="Perda possível">{r.loss}</td>
                 </tr>
               ))}
             </tbody>

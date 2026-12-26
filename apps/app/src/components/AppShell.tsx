@@ -4,14 +4,15 @@ import type { MeResponse, OnboardingResponse, Role } from '@advisor/contracts';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   createContext,
-  Fragment,
   type MouseEvent,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
+import { ConfirmProvider } from '@/components/ConfirmDialog';
 import { api, errorMessage } from '@/lib/api';
 import { rememberOnboardingDone, useOnboardingDone } from '@/lib/onboarding-nav';
 import { PRODUCT_NAME } from '@/lib/product';
@@ -20,6 +21,7 @@ import { softPath } from '@/lib/soft-nav';
 import {
   activeNav,
   LAST_ORG_KEY,
+  navGroups,
   orgNav,
   pickCurrentOrg,
   readableMemberships,
@@ -63,6 +65,7 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -171,7 +174,10 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
         className={menuOpen ? 'shell menu-open' : 'shell'}
         onClick={followLink}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') setMenuOpen(false);
+          if (e.key !== 'Escape' || !menuOpen) return;
+          setMenuOpen(false);
+          // O item com foco some junto com o menu: o foco volta para o botão que o abriu.
+          menuButton.current?.focus();
         }}
       >
         <aside className="sidebar" aria-label="Navegação">
@@ -181,13 +187,14 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
               {PRODUCT_NAME}
             </a>
             <button
+              ref={menuButton}
               type="button"
               className="secondary menu-toggle"
               aria-expanded={menuOpen}
               aria-controls="menu-app"
               onClick={() => setMenuOpen((v) => !v)}
             >
-              Menu
+              {menuOpen ? 'Fechar menu' : 'Menu'}
             </button>
           </div>
 
@@ -228,31 +235,34 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
             )}
 
             {nav.length > 0 && (
-              <nav aria-label="Organização">
-                <ul className="nav-list">
-                  {nav.map((item) =>
-                    item.href ? (
-                      <li key={item.key}>
-                        <a
-                          className="nav-item"
-                          href={item.href}
-                          aria-current={active === item.key ? 'page' : undefined}
-                        >
-                          <span className={`nav-icon nav-icon-${item.key}`} aria-hidden="true" />
-                          {item.label}
-                        </a>
-                      </li>
-                    ) : (
-                      <li key={item.key}>
-                        <span className="nav-item is-soon" aria-disabled="true">
-                          <span className={`nav-icon nav-icon-${item.key}`} aria-hidden="true" />
-                          {item.label}
-                          <span className="soon">em breve</span>
-                        </span>
-                      </li>
-                    ),
-                  )}
-                </ul>
+              <nav aria-label="Organização" className="nav-groups">
+                {navGroups(nav).map((g) => (
+                  <div key={g.key} className="nav-group">
+                    <h2 className="nav-group-title" id={`menu-${g.key}`}>
+                      {g.label}
+                    </h2>
+                    <ul className="nav-list" aria-labelledby={`menu-${g.key}`}>
+                      {g.items.map((item) => (
+                        <li key={item.key}>
+                          {item.href ? (
+                            <a
+                              className="nav-item"
+                              href={item.href}
+                              aria-current={active === item.key ? 'page' : undefined}
+                            >
+                              {item.label}
+                            </a>
+                          ) : (
+                            <span className="nav-item is-soon" aria-disabled="true">
+                              {item.label}
+                              <span className="soon">em breve</span>
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </nav>
             )}
 
@@ -264,7 +274,6 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
                     href="/organizacoes"
                     aria-current={pathname === '/organizacoes' ? 'page' : undefined}
                   >
-                    <span className="nav-icon nav-icon-orgs" aria-hidden="true" />
                     Organizações
                   </a>
                 </li>
@@ -274,8 +283,7 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
                     href="/conta/sessoes"
                     aria-current={pathname === '/conta/sessoes' ? 'page' : undefined}
                   >
-                    <span className="nav-icon nav-icon-sessoes" aria-hidden="true" />
-                    Sessões
+                    Aparelhos conectados
                   </a>
                 </li>
               </ul>
@@ -310,7 +318,7 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
             <>
               {org && !onBillingScreen && <AccessBanner orgId={org.id} role={org.role} />}
               {/* Endereço novo, tela nova: nada da tela anterior fica à mostra. */}
-              <Fragment key={pathname}>{children}</Fragment>
+              <ConfirmProvider key={pathname}>{children}</ConfirmProvider>
             </>
           )}
         </main>

@@ -44,7 +44,7 @@ export function InstanceForm(props: {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!engine) {
-      setError(new Error('Escolha a engine do banco.'));
+      setError(new Error('Escolha o tipo de banco.'));
       return;
     }
     const f = new FormData(e.currentTarget);
@@ -71,7 +71,7 @@ export function InstanceForm(props: {
     <section className="panel panel-accent" aria-labelledby="banco-form-titulo">
       <h2 id="banco-form-titulo">{props.title ?? 'Adicionar banco'}</h2>
       <p className="muted">
-        Só o nome, a engine e o ambiente. Endereço, usuário e senha ficam no servidor, com o agente:
+        Só o nome, o tipo e o ambiente. Endereço, usuário e senha ficam no servidor, com o agente:
         nunca vêm para a plataforma.
       </p>
       {agents.length === 0 ? (
@@ -86,7 +86,7 @@ export function InstanceForm(props: {
             error={apiErr?.fieldError('name')}
           />
           <div className="field">
-            <label htmlFor="engine">Engine</label>
+            <label htmlFor="engine">Tipo de banco</label>
             <select
               id="engine"
               required

@@ -137,18 +137,18 @@ export function describePosition(w: PanelWidget): string {
 /** Confere no navegador o que o servidor vai conferir de novo; null = pode salvar. */
 export function layoutProblem(layout: PanelLayout, maxWidgets: number | null): string | null {
   if (maxWidgets !== null && layout.widgets.length > maxWidgets) {
-    return `Este painel tem ${layout.widgets.length} widgets; o máximo é ${maxWidgets}. Remova alguns para salvar.`;
+    return `Este painel tem ${layout.widgets.length} blocos; o máximo é ${maxWidgets}. Remova alguns para salvar.`;
   }
   return panelLayoutSchema.safeParse(layout).success
     ? null
-    : 'O painel ficou alto demais ou com um tamanho não aceito. Remova ou reduza algum widget.';
+    : 'O painel ficou alto demais ou com um tamanho não aceito. Remova ou reduza algum bloco.';
 }
 
 /** Mensagens dos painéis: o limite é técnico (E10-10), não do plano; o resto usa o padrão. */
 export function panelErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'ENTITLEMENT_LIMIT_EXCEEDED') {
-      return 'O limite de painéis da organização ou de widgets por painel foi atingido.';
+      return 'O limite de painéis da organização ou de blocos por painel foi atingido.';
     }
     if (err.code === 'NOT_FOUND') return 'Painel não encontrado, ou ele não é compartilhado.';
     if (err.code === 'VALIDATION_FAILED') {

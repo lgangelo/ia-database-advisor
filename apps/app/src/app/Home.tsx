@@ -71,7 +71,7 @@ const STEPS = [
   {
     key: 'diag',
     title: 'Ver o primeiro diagnóstico',
-    text: 'Achados com evidências e explicação clara.',
+    text: 'O problema em palavras comuns, com as evidências.',
   },
 ] as const;
 

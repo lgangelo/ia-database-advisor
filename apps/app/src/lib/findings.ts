@@ -68,7 +68,7 @@ export const STATUS_LABELS: Record<FindingStatus, string> = {
 
 export const DIMENSION_LABELS: Record<FindingDimension, string> = {
   disponibilidade: 'Disponibilidade',
-  performance: 'Performance',
+  performance: 'Desempenho',
   concorrencia: 'Concorrência',
   capacidade: 'Capacidade',
   saude_operacional: 'Saúde operacional',
@@ -76,7 +76,7 @@ export const DIMENSION_LABELS: Record<FindingDimension, string> = {
 
 export const EVIDENCE_ROLE_LABELS: Record<FindingEvidence['role'], string> = {
   detected: 'Detectado',
-  escalated: 'Severidade aumentou',
+  escalated: 'Gravidade aumentou',
   resolved: 'Resolvido',
 };
 
@@ -129,7 +129,7 @@ export function formatParam(name: string, value: number): string {
   return value.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 }
 
-/** Legenda do card "Achados abertos": diz de onde vem o número (ou por que não há). */
+/** Legenda do card "Problemas abertos": diz de onde vem o número (ou por que não há). */
 export function findingsNote(counts: FindingsCounts | null, agents: AgentSummary[] | null): string {
   if (!counts) return 'Ver diagnósticos →';
   if (counts.open > 0) {

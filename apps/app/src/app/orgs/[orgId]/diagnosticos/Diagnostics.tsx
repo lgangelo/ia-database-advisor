@@ -110,16 +110,16 @@ export function Diagnostics() {
           <p className="eyebrow">{ws.org?.name}</p>
           <h1>Diagnósticos</h1>
           <p className="muted">
-            Problemas detectados nos seus bancos a partir das métricas que os agentes enviam. Cada
-            achado traz as evidências que o geraram e só é resolvido quando uma nova avaliação
-            mostra que o problema passou.
+            Problemas encontrados nos seus bancos a partir das métricas que os agentes enviam. Cada
+            um traz as medidas que o comprovam (evidências) e só é resolvido quando uma nova
+            verificação mostra que passou.
           </p>
         </div>
       </div>
       {error && <Notice kind="error">{error}</Notice>}
 
       {counts && counts.open > 0 && (
-        <ul className="severity-summary" aria-label="Achados abertos por severidade">
+        <ul className="severity-summary" aria-label="Problemas abertos por gravidade">
           {SEVERITY_ORDER.filter((s) => counts.bySeverity[s] > 0).map((s) => (
             <li key={s}>
               <span className={`severity severity-${s.toLowerCase()}`}>{SEVERITY_LABELS[s]}</span>{' '}
@@ -129,7 +129,7 @@ export function Diagnostics() {
         </ul>
       )}
 
-      <div className="segmented" role="tablist" aria-label="Filtrar achados">
+      <div className="segmented" role="tablist" aria-label="Filtrar problemas">
         {STATES.map((s) => (
           <button
             key={s.key}
@@ -146,7 +146,7 @@ export function Diagnostics() {
 
       <div className="filter-bar" role="group" aria-label="Filtros dos problemas">
         <div className="field">
-          <label htmlFor="filtro-gravidade">Severidade</label>
+          <label htmlFor="filtro-gravidade">Gravidade</label>
           <select
             id="filtro-gravidade"
             value={filter.severity ?? ''}
@@ -179,17 +179,17 @@ export function Diagnostics() {
         )}
         {list && (
           <p className="muted fleet-count" role="status">
-            {list.total === 1 ? '1 achado' : `${list.total} achados`}
+            {list.total === 1 ? '1 problema' : `${list.total} problemas`}
           </p>
         )}
       </div>
 
-      <section className="panel panel-flush" aria-label="Lista de achados">
+      <section className="panel panel-flush" aria-label="Lista de problemas">
         {!list ? (
           <p className="loading">Carregando…</p>
         ) : list.items.length === 0 && (filtered || filter.page > 1) ? (
           <p className="muted empty">
-            Nenhum achado com esses filtros.{' '}
+            Nenhum problema com esses filtros.{' '}
             <button type="button" className="text-link" onClick={clear}>
               Limpar filtros
             </button>
@@ -206,8 +206,8 @@ export function Diagnostics() {
             <table>
               <thead>
                 <tr>
-                  <th scope="col">Severidade</th>
-                  <th scope="col">Achado</th>
+                  <th scope="col">Gravidade</th>
+                  <th scope="col">Problema</th>
                   <th scope="col">Situação</th>
                   <th scope="col">Última detecção</th>
                 </tr>
@@ -220,7 +220,7 @@ export function Diagnostics() {
                         {SEVERITY_LABELS[f.severity]}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Problema">
                       <a href={`${base}/diagnosticos/${f.id}`}>
                         <strong>{plainFinding(f).title}</strong>
                       </a>
@@ -229,16 +229,16 @@ export function Diagnostics() {
                         {whereOf(f)} · {DIMENSION_LABELS[f.dimension]} · {f.ruleId} {f.title}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Situação">
                       {STATUS_LABELS[f.status]}
                       {f.occurrences > 1 && (
                         <>
                           <br />
-                          <span className="muted">{f.occurrences} avaliações seguidas</span>
+                          <span className="muted">{f.occurrences} verificações seguidas</span>
                         </>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Última detecção">
                       <time dateTime={f.resolvedAt ?? f.lastSeenAt}>
                         {timeAgo(f.resolvedAt ?? f.lastSeenAt)}
                       </time>
@@ -254,7 +254,7 @@ export function Diagnostics() {
         page={filter.page}
         pages={pages}
         goTo={(p) => setParams({ pagina: p > 1 ? String(p) : null })}
-        label="Páginas de achados"
+        label="Páginas de problemas"
       />
     </>
   );
@@ -278,12 +278,12 @@ function EmptyState(props: { state: State; hasAgents: boolean; connected: boolea
     );
   }
   if (props.state === 'resolved') {
-    return <p className="muted empty">Nenhum achado resolvido até agora.</p>;
+    return <p className="muted empty">Nenhum problema resolvido até agora.</p>;
   }
   return (
     <p className="muted empty">
-      Nenhum problema detectado pelas regras atuais nos bancos monitorados. As regras avaliam a
-      telemetria a cada minuto; os limites ainda são provisórios e podem mudar.
+      Nenhum problema detectado pelas regras atuais nos bancos monitorados. As regras verificam os
+      dados a cada minuto; os limites ainda são provisórios e podem mudar.
     </p>
   );
 }

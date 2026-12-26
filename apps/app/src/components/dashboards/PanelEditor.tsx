@@ -137,14 +137,14 @@ export function PanelEditor(props: {
     <section aria-label="Editor do painel">
       <form
         className="filter-bar"
-        aria-label="Adicionar widget"
+        aria-label="Adicionar bloco"
         onSubmit={(e) => {
           e.preventDefault();
           if (!full) add();
         }}
       >
         <div className="field">
-          <label htmlFor="novo-widget">Widget</label>
+          <label htmlFor="novo-widget">Bloco</label>
           <select
             id="novo-widget"
             value={type}
@@ -164,7 +164,7 @@ export function PanelEditor(props: {
         </div>
         {WIDGET_CATALOG[type].scope === 'instance' && (
           <div className="field">
-            <label htmlFor="novo-widget-banco">Banco do widget</label>
+            <label htmlFor="novo-widget-banco">Banco do bloco</label>
             <select id="novo-widget-banco" value={bank} onChange={(e) => setBank(e.target.value)}>
               <option value="">O escolhido no filtro</option>
               {instances.map((i) => (
@@ -182,7 +182,7 @@ export function PanelEditor(props: {
         </div>
         <p id="novo-widget-dica" className="muted panel-edit-hint">
           {WIDGET_CATALOG[type].description}{' '}
-          {maxWidgets !== null && `${widgets.length} de ${maxWidgets} widgets.`}
+          {maxWidgets !== null && `${widgets.length} de ${maxWidgets} blocos.`}
           {full && ' Remova um para adicionar outro.'}
         </p>
       </form>
@@ -196,7 +196,7 @@ export function PanelEditor(props: {
       </p>
       <div ref={containerRef} className="panel-editor">
         {widgets.length === 0 && (
-          <p className="muted empty">Painel vazio. Escolha um widget acima e use “Adicionar”.</p>
+          <p className="muted empty">Painel vazio. Escolha um bloco acima e use “Adicionar”.</p>
         )}
         {mounted && narrow && (
           <div className="panel-grid">

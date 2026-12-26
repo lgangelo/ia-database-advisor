@@ -134,8 +134,8 @@ export const STATUS_TONE: Record<LatestDataStatus, string> = {
 
 /** Rótulo curto do motivo; o texto completo vem da API. */
 export const REASON_LABELS: Record<LatestDataReasonCode, string> = {
-  not_in_engine: 'Não existe nesta engine',
-  not_collected_by_agent: 'Ainda não coletada nesta engine',
+  not_in_engine: 'Não existe neste tipo de banco',
+  not_collected_by_agent: 'Ainda não coletada neste tipo de banco',
   database_unreachable: 'Banco inacessível',
   collector_error: 'Coletor falhou',
   collector_disabled: 'Coletor desativado',
@@ -143,7 +143,7 @@ export const REASON_LABELS: Record<LatestDataReasonCode, string> = {
   query_store_off: 'Query Store desligado',
   collector_starting: 'Coletor iniciando',
   agent_offline: 'Agente parado',
-  no_series: 'Coletor sem esta série',
+  no_series: 'Coletor não trouxe esta métrica',
   unknown: 'Motivo desconhecido',
 };
 
@@ -167,7 +167,7 @@ export function primaryValue(item: LatestDataItem): string {
   if (item.value === null) return NO_DATA;
   if (item.type === 'counter') {
     return item.ratePerSecond === null
-      ? 'aguardando 2ª amostra'
+      ? 'aguardando o 2º dado'
       : `${formatValue(item.ratePerSecond, item.unit)}/s`;
   }
   return formatValue(item.value, item.unit);

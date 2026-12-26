@@ -53,8 +53,8 @@ export function PanelBankNotice(props: {
   if (bank.single || !bank.automatic || banks.length === 1) return null;
   return (
     <Notice kind="info">
-      Os widgets de um banco só mostram <strong>{banks.find((b) => b.id === bank.id)?.name}</strong>
-      . Para ver outro, escolha no filtro acima.
+      Os blocos de um banco só mostram <strong>{banks.find((b) => b.id === bank.id)?.name}</strong>.
+      Para ver outro, escolha no filtro acima.
     </Notice>
   );
 }

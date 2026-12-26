@@ -125,7 +125,7 @@ describe('nomes legíveis', () => {
       />,
     );
     expect(html).toContain('title="postgresql.table_scans"');
-    expect(html).toContain('Varreduras e uso de índices');
+    expect(html).toContain('Leituras completas e uso de índices');
     expect(html).not.toContain('>postgresql.table_scans');
   });
 });
