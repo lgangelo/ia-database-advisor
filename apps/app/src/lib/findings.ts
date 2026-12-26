@@ -21,6 +21,41 @@ export const SEVERITY_LABELS: Record<FindingSeverity, string> = {
   INFO: 'Informativo',
 };
 
+/** Problemas por página em Diagnósticos (a API aceita até 100). */
+export const FINDINGS_PAGE = 50;
+
+export type FindingsState = 'open' | 'resolved' | 'all';
+export interface FindingsFilter {
+  state: FindingsState;
+  severity: FindingSeverity | null;
+  instanceId: string | null;
+  page: number;
+}
+
+const STATE_PARAM: Record<string, FindingsState> = { resolvidos: 'resolved', todos: 'all' };
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Filtro da URL; valor inválido volta ao padrão, nunca vira erro. */
+export function findingsFilter(q: URLSearchParams): FindingsFilter {
+  const severity = q.get('gravidade')?.toUpperCase();
+  const bank = q.get('banco');
+  return {
+    state: STATE_PARAM[q.get('situacao') ?? ''] ?? 'open',
+    severity: SEVERITY_ORDER.find((s) => s === severity) ?? null,
+    instanceId: bank && UUID.test(bank) ? bank : null,
+    page: Math.min(200, Math.max(1, Math.trunc(Number(q.get('pagina'))) || 1)),
+  };
+}
+
+/** O filtro e a página valem no servidor: a lista cobre todos os problemas, não os primeiros. */
+export function findingsQuery(f: FindingsFilter): string {
+  const q = new URLSearchParams({ state: f.state, limit: String(FINDINGS_PAGE) });
+  if (f.severity) q.set('severity', f.severity);
+  if (f.instanceId) q.set('instanceId', f.instanceId);
+  if (f.page > 1) q.set('offset', String((f.page - 1) * FINDINGS_PAGE));
+  return q.toString();
+}
+
 export const SEVERITY_ORDER: FindingSeverity[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'];
 
 export const STATUS_LABELS: Record<FindingStatus, string> = {

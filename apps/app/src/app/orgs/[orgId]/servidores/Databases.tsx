@@ -9,9 +9,12 @@ import {
 } from '@advisor/contracts';
 import { type FormEvent, useState } from 'react';
 import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
+import { FleetEmpty, FleetTools, Pager } from '@/components/FleetTools';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { AGENT_STATUS_LABELS, timeAgo } from '@/lib/agents';
+import { useFleetList } from '@/lib/fleet';
+import { collectionIssue, DATABASE_LIST } from '@/lib/fleet-specs';
 import { ENGINE_OPTIONS, ENVIRONMENT_LABELS } from '@/lib/onboarding';
 
 /**
@@ -30,6 +33,9 @@ export function Databases(props: {
   const [adding, setAdding] = useState(false);
   const [openSteps, setOpenSteps] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  /** Recém-adicionado: fica no topo, com os passos abertos, mesmo com filtro ligado. */
+  const [added, setAdded] = useState<string | null>(null);
+  const list = useFleetList(live ?? [], DATABASE_LIST, added);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,6 +61,8 @@ export function Databases(props: {
   function created(i: DatabaseInstance) {
     setAdding(false);
     setOpenSteps(i.id);
+    setAdded(i.id);
+    list.goTo(1);
     props.onChanged();
   }
 
@@ -86,6 +94,13 @@ export function Databases(props: {
       )}
       {notice && <Notice>{notice}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
+      <FleetTools
+        list={list}
+        spec={DATABASE_LIST}
+        items={live ?? []}
+        noun="bancos"
+        placeholder="Nome, servidor, tipo ou ambiente"
+      />
       <section className="panel panel-flush" aria-labelledby="bancos-titulo">
         {live === null ? (
           <p className="loading">Carregando os bancos…</p>
@@ -98,6 +113,8 @@ export function Databases(props: {
                 ? ' Cadastre um servidor antes.'
                 : ''}
           </p>
+        ) : list.found === 0 ? (
+          <FleetEmpty noun="bancos" clear={list.clear} />
         ) : (
           <div className="table-wrap">
             <table>
@@ -112,7 +129,7 @@ export function Databases(props: {
                 </tr>
               </thead>
               <tbody>
-                {live.map((s) => {
+                {list.items.map((s) => {
                   const i = s.instance;
                   const open = openSteps === i.id;
                   return (
@@ -141,6 +158,7 @@ export function Databases(props: {
           </div>
         )}
       </section>
+      <Pager {...list} label="Páginas de bancos" />
     </>
   );
 }
@@ -161,6 +179,7 @@ function DatabaseRow(props: {
   const { s, base, open } = props;
   const i = s.instance;
   const pending = !s.firstCollectionAt && s.agentStatus !== 'revoked';
+  const issue = collectionIssue(s);
   const cols = props.manage ? 6 : 5;
   return (
     <>
@@ -186,6 +205,13 @@ function DatabaseRow(props: {
             </>
           ) : (
             <span className="muted">nenhuma ainda</span>
+          )}
+          {/* As outras pendências já aparecem no servidor ou em "nenhuma ainda". */}
+          {(s.connection.state === 'failed' || s.permissionErrors.length > 0) && issue && (
+            <>
+              <br />
+              <span className="tone-attention">{issue}</span>
+            </>
           )}
           {pending && (
             <>

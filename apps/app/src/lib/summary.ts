@@ -16,7 +16,7 @@ import { PLAIN_FINDINGS, plainFinding } from '@advisor/contracts/dist/plain-find
 export { plainFinding };
 
 export type Level = 'problem' | 'attention' | 'unknown' | 'ok';
-const LEVEL_ORDER: Record<Level, number> = { problem: 0, attention: 1, unknown: 2, ok: 3 };
+export const LEVEL_ORDER: Record<Level, number> = { problem: 0, attention: 1, unknown: 2, ok: 3 };
 
 export interface FindingsList {
   items: FindingSummary[];

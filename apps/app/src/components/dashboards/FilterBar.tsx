@@ -2,6 +2,7 @@
 
 import type { DashboardFilterOption, DashboardRange } from '@advisor/contracts';
 import { useState } from 'react';
+import { BankPicker } from '@/components/BankPicker';
 import { RANGE_OPTIONS } from '@/lib/dashboard';
 import type { DashboardFilters } from '@/lib/filters';
 import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
@@ -35,22 +36,13 @@ export function FilterBar(props: {
       {visible && (
         <div className="field">
           <label htmlFor="filtro-banco">Banco</label>
-          <select
+          <BankPicker
             id="filtro-banco"
-            value={selected ?? ''}
-            onChange={(e) => onChange({ instanceId: e.target.value || null })}
-          >
-            {!props.singleBank && <option value="">Todos</option>}
-            {props.singleBank && !selected && <option value="">Nenhum banco</option>}
-            {selected && !visible.some((i) => i.id === selected) && (
-              <option value={selected}>Banco não encontrado</option>
-            )}
-            {visible.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.name} · {ENVIRONMENT_LABELS[i.environment]}
-              </option>
-            ))}
-          </select>
+            options={visible}
+            value={selected}
+            none={props.singleBank ? null : 'Todos'}
+            onChange={(instanceId) => onChange({ instanceId })}
+          />
         </div>
       )}
       {!props.hideEnvironment && !props.singleBank && (

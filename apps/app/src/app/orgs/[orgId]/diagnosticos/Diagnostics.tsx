@@ -1,20 +1,36 @@
 'use client';
 
-import type { AgentSummary, FindingSummary, FindingsCounts } from '@advisor/contracts';
+import type {
+  AgentSummary,
+  DatabaseInstance,
+  FindingsCounts,
+  FindingSeverity,
+} from '@advisor/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import { BankPicker } from '@/components/BankPicker';
+import { Pager } from '@/components/FleetTools';
 import { Notice } from '@/components/ui';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useNewestOnly } from '@/lib/latest';
-import { DIMENSION_LABELS, SEVERITY_LABELS, SEVERITY_ORDER, STATUS_LABELS } from '@/lib/findings';
-import { plainFinding, whereOf } from '@/lib/summary';
+import { useUrlParams } from '@/lib/fleet';
+import {
+  DIMENSION_LABELS,
+  FINDINGS_PAGE,
+  findingsFilter,
+  findingsQuery,
+  type FindingsState as State,
+  SEVERITY_LABELS,
+  SEVERITY_ORDER,
+  STATUS_LABELS,
+} from '@/lib/findings';
+import { type FindingsList, plainFinding, whereOf } from '@/lib/summary';
 
-type State = 'open' | 'resolved' | 'all';
-const STATES: { key: State; label: string }[] = [
-  { key: 'open', label: 'Abertos' },
-  { key: 'resolved', label: 'Resolvidos' },
-  { key: 'all', label: 'Todos' },
+const STATES: { key: State; label: string; param: string | null }[] = [
+  { key: 'open', label: 'Abertos', param: null },
+  { key: 'resolved', label: 'Resolvidos', param: 'resolvidos' },
+  { key: 'all', label: 'Todos', param: 'todos' },
 ];
 /** A avaliação roda a cada minuto no servidor; a lista acompanha sem recarregar a página. */
 const POLL_MS = 30_000;
@@ -27,9 +43,14 @@ export function Diagnostics() {
   const ws = useWorkspace();
   const orgId = ws.org?.id ?? '';
   const base = `/orgs/${encodeURIComponent(orgId)}`;
-  const [state, setState] = useState<State>('open');
-  const [items, setItems] = useState<FindingSummary[] | null>(null);
-  const [total, setTotal] = useState(0);
+  // O filtro fica na URL: voltar de um problema traz a mesma lista (T-153).
+  const [params, setParams] = useUrlParams();
+  const filter = findingsFilter(params);
+  const { state } = filter;
+  const query = findingsQuery(filter);
+  /** Lista e o filtro que a trouxe: resultado de outro filtro não aparece como se fosse deste. */
+  const [loaded, setLoaded] = useState<{ query: string; list: FindingsList } | null>(null);
+  const [banks, setBanks] = useState<DatabaseInstance[]>([]);
   const [counts, setCounts] = useState<FindingsCounts | null>(null);
   const [agents, setAgents] = useState<AgentSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,18 +58,15 @@ export function Diagnostics() {
   const newest = useNewestOnly();
   const load = useCallback(async () => {
     if (!orgId) return;
-    const isNewest = newest(state);
+    const isNewest = newest(query);
     try {
       const [list, c, a] = await Promise.all([
-        api.get<{ items: FindingSummary[]; total: number }>(
-          `${base}/findings?state=${state}&limit=100`,
-        ),
+        api.get<FindingsList>(`${base}/findings?${query}`),
         api.get<FindingsCounts>(`${base}/findings/counts`),
         api.get<{ items: AgentSummary[] }>(`${base}/agents`),
       ]);
       if (!isNewest()) return;
-      setItems(list.items);
-      setTotal(list.total);
+      setLoaded({ query, list });
       setCounts(c);
       setAgents(a.items.filter((x) => x.status !== 'revoked'));
       setError(null);
@@ -60,7 +78,7 @@ export function Diagnostics() {
           : errorMessage(err),
       );
     }
-  }, [base, newest, orgId, state]);
+  }, [base, newest, orgId, query]);
 
   useEffect(() => {
     void load();
@@ -68,8 +86,21 @@ export function Diagnostics() {
     return () => window.clearInterval(t);
   }, [load]);
 
-  if (error && items === null) return <Notice kind="error">{error}</Notice>;
-  if (items === null || agents === null) return <p className="loading">Carregando…</p>;
+  // Só alimenta o filtro: se falhar, a lista de problemas continua.
+  useEffect(() => {
+    if (!orgId) return;
+    api.get<{ items: DatabaseInstance[] }>(`${base}/instances`).then(
+      (r) => setBanks(r.items),
+      () => undefined,
+    );
+  }, [base, orgId]);
+
+  if (error && loaded === null) return <Notice kind="error">{error}</Notice>;
+  if (loaded === null || agents === null) return <p className="loading">Carregando…</p>;
+  const list = loaded.query === query ? loaded.list : null;
+  const pages = list ? Math.max(1, Math.ceil(list.total / FINDINGS_PAGE)) : 1;
+  const filtered = filter.severity !== null || filter.instanceId !== null;
+  const clear = () => setParams({ gravidade: null, banco: null, pagina: null });
   const connected = agents.some((a) => a.lastHeartbeatAt !== null);
 
   return (
@@ -106,18 +137,64 @@ export function Diagnostics() {
             role="tab"
             aria-selected={state === s.key}
             className={state === s.key ? 'is-active' : 'secondary'}
-            onClick={() => {
-              setItems(null);
-              setState(s.key);
-            }}
+            onClick={() => setParams({ situacao: s.param, pagina: null })}
           >
             {s.label}
           </button>
         ))}
       </div>
 
+      <div className="filter-bar" role="group" aria-label="Filtros dos problemas">
+        <div className="field">
+          <label htmlFor="filtro-gravidade">Severidade</label>
+          <select
+            id="filtro-gravidade"
+            value={filter.severity ?? ''}
+            onChange={(e) =>
+              setParams({
+                gravidade: (e.target.value as FindingSeverity).toLowerCase() || null,
+                pagina: null,
+              })
+            }
+          >
+            <option value="">Todas</option>
+            {SEVERITY_ORDER.map((s) => (
+              <option key={s} value={s}>
+                {SEVERITY_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </div>
+        {(banks.length > 1 || filter.instanceId) && (
+          <div className="field">
+            <label htmlFor="filtro-banco">Banco</label>
+            <BankPicker
+              id="filtro-banco"
+              options={banks}
+              value={filter.instanceId}
+              none="Todos"
+              onChange={(id) => setParams({ banco: id, pagina: null })}
+            />
+          </div>
+        )}
+        {list && (
+          <p className="muted fleet-count" role="status">
+            {list.total === 1 ? '1 achado' : `${list.total} achados`}
+          </p>
+        )}
+      </div>
+
       <section className="panel panel-flush" aria-label="Lista de achados">
-        {items.length === 0 ? (
+        {!list ? (
+          <p className="loading">Carregando…</p>
+        ) : list.items.length === 0 && (filtered || filter.page > 1) ? (
+          <p className="muted empty">
+            Nenhum achado com esses filtros.{' '}
+            <button type="button" className="text-link" onClick={clear}>
+              Limpar filtros
+            </button>
+          </p>
+        ) : list.items.length === 0 ? (
           <EmptyState
             state={state}
             hasAgents={agents.length > 0}
@@ -136,7 +213,7 @@ export function Diagnostics() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((f) => (
+                {list.items.map((f) => (
                   <tr key={f.id}>
                     <td>
                       <span className={`severity severity-${f.severity.toLowerCase()}`}>
@@ -170,14 +247,15 @@ export function Diagnostics() {
                 ))}
               </tbody>
             </table>
-            {total > items.length && (
-              <p className="muted empty">
-                Mostrando {items.length} de {total} achados.
-              </p>
-            )}
           </div>
         )}
       </section>
+      <Pager
+        page={filter.page}
+        pages={pages}
+        goTo={(p) => setParams({ pagina: p > 1 ? String(p) : null })}
+        label="Páginas de achados"
+      />
     </>
   );
 }

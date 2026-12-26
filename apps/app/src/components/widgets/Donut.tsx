@@ -4,6 +4,7 @@ import type { GlobalDashboardInstance } from '@advisor/contracts';
 import { EChart } from '@/components/widgets/EChart';
 import { formatValue } from '@/lib/dashboard';
 import { bankSlices, donutOption, type Slice, sum } from '@/lib/management';
+import type { FindingsList } from '@/lib/summary';
 
 /** Rosca com o total no meio e a legenda em texto: a cor nunca é a única informação. */
 export function Donut(props: {
@@ -44,10 +45,17 @@ export function Donut(props: {
 }
 
 /** Bancos por situação, com as mesmas regras da Visão geral. */
-export function BankStateDonut({ rows }: { rows: readonly GlobalDashboardInstance[] }) {
+export function BankStateDonut({
+  rows,
+  open = null,
+}: {
+  rows: readonly GlobalDashboardInstance[];
+  /** Problemas abertos, para não contar os silenciados; null = usa as contagens do banco. */
+  open?: FindingsList | null;
+}) {
   return (
     <Donut
-      slices={bankSlices(rows)}
+      slices={bankSlices(rows, open)}
       format={String}
       center={String(rows.length)}
       caption={rows.length === 1 ? 'banco' : 'bancos'}

@@ -1,8 +1,9 @@
 'use client';
 
 import type { GlobalDashboard } from '@advisor/contracts';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import { FleetEmpty, FleetTools, Pager } from '@/components/FleetTools';
 import { FilterBar } from '@/components/dashboards/FilterBar';
 import { Notice } from '@/components/ui';
 import { BankStateDonut } from '@/components/widgets/Donut';
@@ -10,10 +11,13 @@ import { TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, errorMessage } from '@/lib/api';
 import { CONNECTION_USAGE_NOTE, ENGINE_LABELS, formatValue, NO_DATA } from '@/lib/dashboard';
+import { useFleetList } from '@/lib/fleet';
+import { BANK_LIST } from '@/lib/fleet-specs';
 import { globalDashboardQuery, useDashboardFilters } from '@/lib/filters';
 import { SEVERITY_LABELS, SEVERITY_ORDER } from '@/lib/findings';
 import { useNewestOnly } from '@/lib/latest';
-import { capacityRows, HEALTH_LABELS, severityRows } from '@/lib/onboarding';
+import { capacityRows, ENVIRONMENT_LABELS, HEALTH_LABELS, severityRows } from '@/lib/onboarding';
+import { bankState, type FindingsList } from '@/lib/summary';
 
 const POLL_MS = 30_000;
 
@@ -27,6 +31,8 @@ export function GlobalDashboardView() {
   const [filters, setFilters] = useDashboardFilters('15m');
   const query = globalDashboardQuery(filters);
   const [data, setData] = useState<GlobalDashboard | null>(null);
+  /** Problemas abertos: a situação daqui é a mesma da Visão geral, sem os silenciados. */
+  const [open, setOpen] = useState<FindingsList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const base = org ? `/orgs/${encodeURIComponent(org.id)}` : '';
 
@@ -35,8 +41,12 @@ export function GlobalDashboardView() {
     if (!base) return;
     const isNewest = newest(query);
     try {
-      const next = await api.get<GlobalDashboard>(`${base}/dashboard?${query}`);
+      const [next, findings] = await Promise.all([
+        api.get<GlobalDashboard>(`${base}/dashboard?${query}`),
+        api.get<FindingsList>(`${base}/findings?state=open&limit=100`).catch(() => null),
+      ]);
       if (!isNewest()) return;
+      setOpen(findings);
       setData(next);
       setError(null);
     } catch (err) {
@@ -50,6 +60,12 @@ export function GlobalDashboardView() {
     const t = window.setInterval(() => void load(), POLL_MS);
     return () => window.clearInterval(t);
   }, [load]);
+
+  const banks = useMemo(
+    () => (data?.instances ?? []).map((row) => ({ row, state: bankState(row, open) })),
+    [data, open],
+  );
+  const list = useFleetList(banks, BANK_LIST);
 
   if (!org) return null;
   return (
@@ -94,7 +110,7 @@ export function GlobalDashboardView() {
           )}
           <div className="widget-grid">
             <Widget title="Bancos por situação">
-              <BankStateDonut rows={data.instances} />
+              <BankStateDonut rows={data.instances} open={open} />
             </Widget>
             <TopNWidget
               title="Achados abertos por severidade"
@@ -117,77 +133,96 @@ export function GlobalDashboardView() {
             <h2 id="bancos-painel" className="panel-pad">
               Bancos
             </h2>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Banco</th>
-                    <th scope="col">Estado</th>
-                    <th scope="col">Sessões ativas</th>
-                    <th scope="col">Conexões</th>
-                    <th scope="col">Achados abertos</th>
-                    <th scope="col">Última amostra</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.instances.map((r) => (
-                    <tr key={r.instance.id}>
-                      <td>
-                        <a
-                          href={`${base}/servidores/bancos/${r.instance.id}?intervalo=${filters.range}`}
-                        >
-                          <strong>{r.instance.name}</strong>
-                        </a>
-                        <br />
-                        <span className="muted">{ENGINE_LABELS[r.instance.engine]}</span>
-                      </td>
-                      <td>
-                        <span
-                          className={`dot ${r.health === 'up' ? 'dot-ok' : r.health === 'down' ? 'dot-fail' : ''}`}
-                          aria-hidden="true"
-                        />{' '}
-                        {HEALTH_LABELS[r.health]}
-                        {r.collectorsFailing > 0 && (
-                          <>
-                            <br />
-                            <span className="muted">
-                              {r.collectorsFailing} coletor(es) com falha
-                            </span>
-                          </>
-                        )}
-                      </td>
-                      <td>{formatValue(r.stats.activeSessions.current, 'sessions')}</td>
-                      <td>
-                        {r.stats.connections.current === null
-                          ? NO_DATA
-                          : r.stats.connectionsUsableMax.current
-                            ? `${formatValue(r.stats.connections.current, 'connections')} de ${formatValue(r.stats.connectionsUsableMax.current, 'connections')}`
-                            : formatValue(r.stats.connections.current, 'connections')}
-                      </td>
-                      <td>
-                        {r.findings.open === 0 ? (
-                          <span className="muted">nenhum</span>
-                        ) : (
-                          SEVERITY_ORDER.filter((s) => r.findings.bySeverity[s] > 0).map((s) => (
-                            <span key={s} className={`severity severity-${s.toLowerCase()}`}>
-                              {r.findings.bySeverity[s]} {SEVERITY_LABELS[s]}
-                            </span>
-                          ))
-                        )}
-                      </td>
-                      <td>
-                        {r.lastSampleAt ? (
-                          <time dateTime={r.lastSampleAt}>{timeAgo(r.lastSampleAt)}</time>
-                        ) : (
-                          <span className="muted">{NO_DATA}</span>
-                        )}
-                      </td>
+            <FleetTools
+              list={list}
+              spec={BANK_LIST}
+              items={banks}
+              noun="bancos"
+              placeholder="Nome, tipo ou ambiente"
+            />
+            {list.found === 0 && list.filtered ? (
+              <FleetEmpty noun="bancos" clear={list.clear} />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Banco</th>
+                      <th scope="col">Situação</th>
+                      <th scope="col">Sessões ativas</th>
+                      <th scope="col">Conexões</th>
+                      <th scope="col">Achados abertos</th>
+                      <th scope="col">Última amostra</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {list.items.map(({ row: r, state }) => (
+                      <tr key={r.instance.id}>
+                        <td>
+                          <a
+                            href={`${base}/servidores/bancos/${r.instance.id}?intervalo=${filters.range}`}
+                          >
+                            <strong>{r.instance.name}</strong>
+                          </a>
+                          <br />
+                          <span className="muted">
+                            {ENGINE_LABELS[r.instance.engine]} ·{' '}
+                            {ENVIRONMENT_LABELS[r.instance.environment]}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`tone-${state.level}`}>{state.label}</span>
+                          {state.level === 'problem' &&
+                            r.health !== 'up' &&
+                            r.health !== 'down' && (
+                              <>
+                                <br />
+                                <span className="muted">{HEALTH_LABELS[r.health]}</span>
+                              </>
+                            )}
+                          {r.collectorsFailing > 0 && (
+                            <>
+                              <br />
+                              <span className="muted">
+                                {r.collectorsFailing} coletor(es) com falha
+                              </span>
+                            </>
+                          )}
+                        </td>
+                        <td>{formatValue(r.stats.activeSessions.current, 'sessions')}</td>
+                        <td>
+                          {r.stats.connections.current === null
+                            ? NO_DATA
+                            : r.stats.connectionsUsableMax.current
+                              ? `${formatValue(r.stats.connections.current, 'connections')} de ${formatValue(r.stats.connectionsUsableMax.current, 'connections')}`
+                              : formatValue(r.stats.connections.current, 'connections')}
+                        </td>
+                        <td>
+                          {r.findings.open === 0 ? (
+                            <span className="muted">nenhum</span>
+                          ) : (
+                            SEVERITY_ORDER.filter((s) => r.findings.bySeverity[s] > 0).map((s) => (
+                              <span key={s} className={`severity severity-${s.toLowerCase()}`}>
+                                {r.findings.bySeverity[s]} {SEVERITY_LABELS[s]}
+                              </span>
+                            ))
+                          )}
+                        </td>
+                        <td>
+                          {r.lastSampleAt ? (
+                            <time dateTime={r.lastSampleAt}>{timeAgo(r.lastSampleAt)}</time>
+                          ) : (
+                            <span className="muted">{NO_DATA}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
+          <Pager {...list} label="Páginas de bancos" />
           <p className="muted">Atualiza sozinho a cada {POLL_MS / 1000} segundos.</p>
         </>
       )}

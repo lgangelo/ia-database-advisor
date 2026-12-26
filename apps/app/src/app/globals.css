@@ -2732,3 +2732,48 @@ td.actions > * + * {
 .tone-unknown {
   color: var(--color-warning, var(--color-accent));
 }
+
+/* T-153: busca, ordem e páginas das listas longas. */
+.fleet-tools {
+  align-items: flex-end;
+}
+.panel-flush > .fleet-tools {
+  padding: 0 var(--space-4);
+}
+.fleet-tools select {
+  max-width: 13rem;
+}
+.fleet-search {
+  flex: 1 1 11rem;
+  max-width: 28rem;
+}
+.fleet-search input,
+.filter-bar .field > input {
+  width: 100%;
+}
+.fleet-count {
+  margin: 0 0 0.6rem auto;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 var(--space-4);
+}
+.pager button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (max-width: 40rem) {
+  .fleet-tools select {
+    max-width: none;
+  }
+  .fleet-search {
+    flex-basis: auto;
+    max-width: none;
+  }
+  .fleet-count {
+    margin-left: 0;
+  }
+}

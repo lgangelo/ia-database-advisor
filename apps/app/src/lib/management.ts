@@ -122,8 +122,11 @@ export interface Slice {
   tone: 'ok' | 'warn' | 'bad' | 'muted' | 'c1' | 'c2' | 'c3';
 }
 
-export function bankSlices(rows: readonly GlobalDashboardInstance[]): Slice[] {
-  const levels = rows.map((r) => bankState(r, null).level);
+export function bankSlices(
+  rows: readonly GlobalDashboardInstance[],
+  open: FindingsList | null = null,
+): Slice[] {
+  const levels = rows.map((r) => bankState(r, open).level);
   const slice = (level: Level, label: string, tone: Slice['tone']): Slice => ({
     key: level,
     label,

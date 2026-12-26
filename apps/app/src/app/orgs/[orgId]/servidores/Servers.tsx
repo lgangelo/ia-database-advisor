@@ -10,10 +10,13 @@ import type {
 } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import { FleetEmpty, FleetTools, Pager } from '@/components/FleetTools';
 import { Field, Notice } from '@/components/ui';
 import { Databases } from './Databases';
 import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { useFleetList } from '@/lib/fleet';
+import { SERVER_LIST } from '@/lib/fleet-specs';
 
 /** Atualiza a lista sozinha: o status muda quando o agente se conecta. */
 const POLL_MS = 15_000;
@@ -43,6 +46,8 @@ export function Servers() {
   const [formError, setFormError] = useState<Error | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const list = useFleetList(agents, SERVER_LIST);
 
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   const load = useCallback(async () => {
@@ -200,12 +205,21 @@ export function Servers() {
 
       {issued && <InstallCommand issued={issued} onClose={() => setIssued(null)} />}
 
+      <FleetTools
+        list={list}
+        spec={SERVER_LIST}
+        items={agents}
+        noun="servidores"
+        placeholder="Nome, máquina ou versão do agente"
+      />
       <section className="panel panel-flush" aria-label="Lista de servidores">
         {agents.length === 0 ? (
           <p className="muted empty">
             Nenhum servidor cadastrado.
             {manage ? ' Use "Cadastrar servidor" para gerar o comando de instalação.' : ''}
           </p>
+        ) : list.found === 0 ? (
+          <FleetEmpty noun="servidores" clear={list.clear} />
         ) : (
           <div className="table-wrap">
             <table>
@@ -219,7 +233,7 @@ export function Servers() {
                 </tr>
               </thead>
               <tbody>
-                {agents.map((a) => (
+                {list.items.map((a) => (
                   <tr key={a.id}>
                     <td>
                       {/* Página do servidor (E09-25, T-121): CPU, memória, disco e rede. */}
@@ -307,6 +321,7 @@ export function Servers() {
           </div>
         )}
       </section>
+      <Pager {...list} label="Páginas de servidores" />
       {active.length > 0 && (
         <p className="muted">A lista se atualiza sozinha a cada {POLL_MS / 1000} segundos.</p>
       )}
