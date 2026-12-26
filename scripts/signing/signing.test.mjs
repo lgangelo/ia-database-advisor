@@ -165,6 +165,7 @@ $AdvisorReleaseSigning = 'required'  # @advisor-signing-mode@
 $AdvisorPublisher = ''  # @advisor-authenticode-publisher@
 $AdvisorPublisherThumbprint = ''  # @advisor-authenticode-thumbprint@
 $AdvisorPublisherIssuer = ''  # @advisor-authenticode-issuer@
+$AdvisorExeSha256 = ''  # @advisor-exe-sha256@
 # @advisor-verify-release@
 Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Thumbprint $AdvisorPublisherThumbprint -Issuer $AdvisorPublisherIssuer -Directory $Dir -Files @('advisor-agent_windows_amd64.exe')
 Write-Host INSTALADO
@@ -774,6 +775,84 @@ describe.skipIf(!haveBash)('sign-release.sh e verify-release.sh', { timeout: 30_
     });
   });
 
+  // Versão de teste do Windows (D-24): sem Authenticode, com o SHA-256 do .exe gravado no install.ps1.
+  describe('release com Windows de teste', () => {
+    const REPO = 'dono-teste/advisor-agent-releases';
+    const TESTE = { ADVISOR_RELEASE_TARGETS: 'windows-teste' };
+    const EXE = 'advisor-agent_windows_amd64.exe';
+    const openpgpOnly = () => ({ ADVISOR_RELEASE: '1', ADVISOR_GPG_KEY_FPR: fpr, ...TESTE });
+    const publish = (d, env = {}) =>
+      bash('bash "$1" "$2"', [fwd(PUBLISH), fwd(d)], {
+        GNUPGHOME: gnupghome,
+        ADVISOR_RELEASE: '1',
+        ADVISOR_PUBLISH_DRY_RUN: '1',
+        VERSION: REL,
+        ADVISOR_RELEASE_REPO: REPO,
+        ADVISOR_GPG_KEY_FPR: fpr,
+        ...TESTE,
+        ...env,
+      });
+    let d;
+    beforeAll(() => {
+      d = dist();
+      const url = `https://github.com/${REPO}/releases`;
+      writeFileSync(join(d, 'advisor-agent_linux_arm64'), Buffer.from('\x7fELF arm64 de teste'));
+      writeFileSync(
+        join(d, 'install.sh'),
+        FAKE_INSTALL_SH.replace(
+          'set -euo pipefail\n',
+          `set -euo pipefail\nDEFAULT_DOWNLOAD_URL="${url}"\n`,
+        ),
+      );
+      writeFileSync(
+        join(d, 'install.ps1'),
+        FAKE_INSTALL_PS1.replace(
+          'param([string]$Dir)\n',
+          `param([string]$Dir)\n$DefaultDownloadUrl = '${url}'\n`,
+        ),
+      );
+      const r = run(d, openpgpOnly());
+      expect(r.status, r.err).toBe(0);
+      expect(r.err).toMatch(/Windows SEM Authenticode/);
+    }, 60_000);
+
+    it('grava o SHA-256 do .exe no install.ps1 e assina os dois na lista', () => {
+      const sha = createHash('sha256')
+        .update(readFileSync(join(d, EXE)))
+        .digest('hex');
+      const ps1 = readFileSync(join(d, 'install.ps1'), 'utf8');
+      expect(ps1).toContain("$AdvisorReleaseSigning = 'teste'");
+      expect(ps1).toContain(`$AdvisorExeSha256 = '${sha}'`);
+      expect(readFileSync(join(d, 'install.sh'), 'utf8')).toContain(
+        "ADVISOR_RELEASE_SIGNING='required'",
+      );
+      const sums = readFileSync(join(d, 'SHA256SUMS'), 'utf8');
+      expect(sums).toContain(`${sha}  ${EXE}`);
+      expect(sums).toMatch(/ {2}install\.ps1\n/);
+    });
+
+    it('publica o .exe dizendo que é teste, sem os scripts de instalação', () => {
+      const r = publish(d);
+      expect(r.status, r.err).toBe(0);
+      const cmd = r.out.split('\n').find((l) => l.startsWith('gh ')) ?? '';
+      expect(cmd).toContain(EXE);
+      expect(cmd).not.toMatch(/install\.(sh|ps1)/);
+      expect(cmd).toMatch(/sem.{0,4}certificado/);
+    });
+
+    it('nunca passa por release completa (all), que exige Authenticode', () => {
+      const r = publish(d, { ADVISOR_RELEASE_TARGETS: 'all' });
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/install\.ps1 não está em modo required/);
+    });
+
+    it('com assinador Authenticode configurado, manda usar all', () => {
+      const r = run(dist(), { ...requiredEnv(), ...TESTE });
+      expect(r.status).toBe(1);
+      expect(r.err).toMatch(/use ADVISOR_RELEASE_TARGETS=all/);
+    });
+  });
+
   describe('modo de desenvolvimento (explícito e visível)', () => {
     const devEnv = { ADVISOR_SIGNING_MODE: 'dev', ADVISOR_ALLOW_DEV_SIGNING: '1' };
     const install = (d, env = { ADVISOR_ALLOW_DEV_SIGNING: '1' }) =>
@@ -906,6 +985,22 @@ describe.skipIf(!isWindows)('verify-release.ps1 (Windows PowerShell)', { timeout
     const r = ps('dev', '', undefined, { env: {} });
     expect(r.status).toBe(1);
     expect(r.err).toMatch(/so instala com ADVISOR_ALLOW_DEV_SIGNING=1/);
+  }, 30_000);
+
+  it('teste (D-24): só aceita o arquivo do SHA-256 gravado no instalador, e avisa', () => {
+    const exe = 'advisor-agent_windows_amd64.exe';
+    const sha = createHash('sha256')
+      .update(readFileSync(join(d, exe)))
+      .digest('hex');
+    const ok = ps('teste', '', [exe], { args: `-ExeSha256 '${sha}'`, env: {} });
+    expect(ok.status, ok.err).toBe(0);
+    expect(ok.out).toContain('VERSAO DE TESTE');
+    const trocado = ps('teste', '', [exe], { args: `-ExeSha256 '${'0'.repeat(64)}'`, env: {} });
+    expect(trocado.status).toBe(1);
+    expect(trocado.err).toMatch(/nao e o arquivo desta versao/);
+    const vazio = ps('teste', '', [exe], { env: {} });
+    expect(vazio.status).toBe(1);
+    expect(vazio.err).toMatch(/nao tem o SHA-256 do agente/);
   }, 30_000);
 
   it('thumbprint fixado em formato inválido: falha antes de qualquer verificação', () => {

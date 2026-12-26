@@ -28,6 +28,7 @@
 # o MESMO valor nos quatro passos. Com linux, o build não gera o .exe nem o install.ps1, e
 # assinatura, layout e publicação recusam qualquer artefato Windows (release só Linux enquanto
 # não há certificado Authenticode, P-25). Com all, faltando o Windows, layout e publicação recusam.
+# Com windows-teste, o Windows sai sem Authenticode, como versão de teste (D-24).
 #
 # Hospedagem (D-15): binários no GitHub Releases de um repositório só de releases; os scripts no
 # domínio da plataforma. ADVISOR_RELEASE_REPO=<dono>/<repo> grava nos instaladores

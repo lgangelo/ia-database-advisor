@@ -16,7 +16,7 @@ const hasBash =
 const SCRIPT = resolve(root, 'scripts/vm/enable-installer-assemble.test.sh');
 
 describe.skipIf(!hasBash)('enable-installer.sh: assemble', () => {
-  it('remonta o install.sh igual ao da release assinada, com a versão embutida', () => {
+  it('remonta o install.sh e o install.ps1 iguais aos da release assinada, com a versão embutida', () => {
     const r = spawnSync('bash', [SCRIPT, root], { encoding: 'utf8' });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain('IGUAL');

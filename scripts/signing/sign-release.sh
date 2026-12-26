@@ -38,10 +38,12 @@
 #
 #   ADVISOR_REQUIRE_VERSION_INFO      1 = falha se o .exe não tiver recurso de versão (VERSIONINFO)
 #
-#   ADVISOR_RELEASE_TARGETS           all (padrão) | linux (agent/installer/release-targets.sh).
+#   ADVISOR_RELEASE_TARGETS           all (padrão) | linux | windows-teste (agent/installer/release-targets.sh).
 #                                     linux: recusa qualquer artefato Windows no dist, antes de
 #                                     tocar em arquivos (release só Linux sem certificado, P-25).
-#                                     A assinatura OpenPGP continua obrigatória.
+#                                     windows-teste: o Windows sai SEM Authenticode, como versão de
+#                                     teste (D-24): o SHA-256 do .exe vai gravado no install.ps1.
+#                                     A assinatura OpenPGP continua obrigatória nos três.
 #
 # Entrada obrigatória: RELEASE ("version=<semver>", do build-release.sh), com a mesma versão
 # embutida nos instaladores (P-31, requisito 3); ele entra no SHA256SUMS assinado.
@@ -117,7 +119,10 @@ if [[ "$MODE" == required ]]; then
   FPR="$(printf '%s' "${ADVISOR_GPG_KEY_FPR:-}" | tr -d ' ' | tr '[:lower:]' '[:upper:]')"
   [[ "$FPR" =~ ^[0-9A-F]{40}$ ]] || die 'ADVISOR_GPG_KEY_FPR ausente ou inválido (40 dígitos hex)'
   command -v gpg >/dev/null || die 'gpg não encontrado'
-  if [[ ${#WINDOWS[@]} -gt 0 ]]; then
+  if [[ "$TARGETS" == windows-teste ]]; then
+    [[ -f advisor-agent_windows_amd64.exe && -f install.ps1 ]] || die 'windows-teste sem advisor-agent_windows_amd64.exe ou install.ps1'
+    [[ -z "${ADVISOR_AUTHENTICODE_SIGN_CMD:-}" ]] || die 'há assinador Authenticode configurado: use ADVISOR_RELEASE_TARGETS=all, não windows-teste'
+  elif [[ ${#WINDOWS[@]} -gt 0 ]]; then
     [[ -n "${ADVISOR_AUTHENTICODE_SIGN_CMD:-}" ]] || die 'ADVISOR_AUTHENTICODE_SIGN_CMD ausente: há artefatos Windows e o certificado Authenticode não está configurado (P-25)'
     [[ -n "${ADVISOR_AUTHENTICODE_VERIFY_CMD:-}" ]] || die 'ADVISOR_AUTHENTICODE_VERIFY_CMD ausente: assinatura Windows sem verificação completa não é aceita'
     [[ -n "${ADVISOR_AUTHENTICODE_PUBLISHER:-}" ]] || die 'ADVISOR_AUTHENTICODE_PUBLISHER ausente: o install.ps1 precisa do editor fixado'
@@ -180,8 +185,15 @@ if [[ -f install.sh ]]; then
     "@advisor-release-fpr@${TAB}ADVISOR_RELEASE_FPR='$FPR'"
 fi
 if [[ -f install.ps1 ]]; then
+  # Versão de teste (D-24): o install.ps1 só aceita este .exe. Nada altera o .exe depois daqui.
+  PS1_MODE="$MODE" EXE_SHA=''
+  if [[ "$MODE" == required && "$TARGETS" == windows-teste ]]; then
+    PS1_MODE=teste
+    EXE_SHA="$(advisor_sha256 advisor-agent_windows_amd64.exe)"
+  fi
   embed install.ps1 "$HERE/verify-release.ps1" \
-    "@advisor-signing-mode@${TAB}\$AdvisorReleaseSigning = '$MODE'" \
+    "@advisor-signing-mode@${TAB}\$AdvisorReleaseSigning = '$PS1_MODE'" \
+    "@advisor-exe-sha256@${TAB}\$AdvisorExeSha256 = '$EXE_SHA'" \
     "@advisor-authenticode-publisher@${TAB}\$AdvisorPublisher = '${ADVISOR_AUTHENTICODE_PUBLISHER:-}'" \
     "@advisor-authenticode-thumbprint@${TAB}\$AdvisorPublisherThumbprint = '${THUMBPRINT:-}'" \
     "@advisor-authenticode-issuer@${TAB}\$AdvisorPublisherIssuer = '${ADVISOR_AUTHENTICODE_ISSUER:-}'"
@@ -191,7 +203,7 @@ fi
 CHECK_ARGS=()
 [[ "${ADVISOR_REQUIRE_VERSION_INFO:-0}" == 1 ]] && CHECK_ARGS+=(--require-version-info)
 if [[ ${#WINDOWS[@]} -gt 0 ]]; then
-  if [[ "$MODE" == required ]]; then
+  if [[ "$MODE" == required && "$TARGETS" != windows-teste ]]; then
     read -r -a SIGN_CMD <<<"$ADVISOR_AUTHENTICODE_SIGN_CMD"
     read -r -a VERIFY_CMD <<<"$ADVISOR_AUTHENTICODE_VERIFY_CMD"
     for f in "${WINDOWS[@]}"; do
@@ -236,6 +248,7 @@ if [[ "$MODE" == required && -f install.sh ]]; then
 fi
 
 if [[ "$MODE" == required ]]; then
+  [[ "$TARGETS" != windows-teste ]] || log 'AVISO: Windows SEM Authenticode (versão de teste, D-24)'
   log "pronto: versão $RELEASE_VERSION, ${#ARTIFACTS[@]} artefato(s) assinados e verificados (OpenPGP $FPR)"
 else
   log "pronto (MODO DE DESENVOLVIMENTO): ${#ARTIFACTS[@]} artefato(s) SEM assinatura"

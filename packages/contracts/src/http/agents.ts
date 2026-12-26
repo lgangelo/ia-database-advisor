@@ -58,7 +58,12 @@ export type AgentSummary = z.infer<typeof agentSummarySchema>;
  * disponível) e `installer.message` ficam por compatibilidade. Comando indisponível: a tela
  * avisa e não finge que ele funciona.
  */
-export const installerPlatformSchema = z.object({ available: z.boolean(), message: z.string() });
+export const installerPlatformSchema = z.object({
+  available: z.boolean(),
+  message: z.string(),
+  /** Versão de teste, sem certificado de assinatura de código (D-24): a tela avisa. */
+  test: z.boolean().optional(),
+});
 export type InstallerPlatform = z.infer<typeof installerPlatformSchema>;
 
 export const agentEnrollmentResponseSchema = z.object({

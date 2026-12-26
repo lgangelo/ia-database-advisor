@@ -323,7 +323,7 @@ function InstallCommand({ issued, onClose }: { issued: IssuedCommand; onClose: (
   const [copied, setCopied] = useState(false);
   const { enrollment } = issued;
   const command = enrollment.installCommands[os];
-  // Por sistema: uma release pode sair só para Linux (Windows aguarda o certificado Authenticode).
+  // Por sistema: uma release pode sair só para Linux ou com o Windows em versão de teste, sem certificado (D-24).
   const installer = enrollment.installer.platforms[os];
 
   async function copy() {
@@ -346,6 +346,11 @@ function InstallCommand({ issued, onClose }: { issued: IssuedCommand; onClose: (
               : 'Instalador ainda não disponível.'}
           </strong>{' '}
           {installer.message}
+        </Notice>
+      )}
+      {installer.available && installer.test && (
+        <Notice kind="warning">
+          <strong>Versão de teste para Windows.</strong> {installer.message}
         </Notice>
       )}
       <p className="muted">

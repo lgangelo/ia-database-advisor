@@ -61,12 +61,16 @@ export function buildInstallCommands(input: InstallCommandInput): {
 export interface InstallerPlatforms {
   linux: boolean;
   windows: boolean;
+  /** O Windows publicado é a versão de teste, sem certificado Authenticode (D-24). */
+  windowsTest?: boolean;
 }
 
 const NOT_PUBLISHED =
   'O instalador já existe, mas a versão assinada do agente ainda não foi publicada para download. O comando já está no formato final; até a publicação, ele não instala nada.';
 const WINDOWS_PENDING =
   'O instalador para Windows ainda não foi publicado: falta o certificado de assinatura de código (Authenticode). O comando já está no formato final, mas ainda não instala nada. No Linux, o comando já funciona.';
+const WINDOWS_TEST =
+  'Versão de teste, ainda sem o certificado que o Windows reconhece. O Windows ou o antivírus pode avisar ou bloquear. Use só em servidor de teste e, se bloquear, não desligue a proteção: nos envie a mensagem. Cole o comando no PowerShell aberto como administrador.';
 
 /** Disponibilidade do instalador para a tela do comando, por sistema e no geral (compatibilidade). */
 export function installerStatus(p: InstallerPlatforms): AgentEnrollmentResponse['installer'] {
@@ -77,7 +81,9 @@ export function installerStatus(p: InstallerPlatforms): AgentEnrollmentResponse[
       }
     : { available: false, message: NOT_PUBLISHED };
   const windows = p.windows
-    ? { available: true, message: 'Cole o comando no PowerShell aberto como administrador.' }
+    ? p.windowsTest
+      ? { available: true, message: WINDOWS_TEST, test: true }
+      : { available: true, message: 'Cole o comando no PowerShell aberto como administrador.' }
     : { available: false, message: p.linux ? WINDOWS_PENDING : NOT_PUBLISHED };
   let message = NOT_PUBLISHED;
   if (p.linux && p.windows)

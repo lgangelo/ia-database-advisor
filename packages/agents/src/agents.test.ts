@@ -159,6 +159,16 @@ describe('disponibilidade do instalador por sistema', () => {
     expect(st.message).toMatch(/Disponível para Linux/);
   });
 
+  it('Windows de teste (D-24): disponível, marcado como teste e com o aviso', () => {
+    const st = installerStatus({ linux: true, windows: true, windowsTest: true });
+    expect(st.platforms.windows).toEqual({
+      available: true,
+      test: true,
+      message: expect.stringMatching(/Versão de teste.*bloquear.*servidor de teste/),
+    });
+    expect(st.platforms.linux).not.toHaveProperty('test');
+  });
+
   it('release completa: os dois disponíveis', () => {
     const st = installerStatus({ linux: true, windows: true });
     expect(st.available).toBe(true);

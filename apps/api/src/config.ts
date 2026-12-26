@@ -83,8 +83,9 @@ const apiEnvObject = baseEnvSchema.extend({
     .default('false')
     .transform((v) => v === 'true'),
   /** Sistemas da release publicada (ADVISOR_RELEASE_TARGETS do build). `linux`: só install.sh;
-   * o comando Windows aparece como ainda não publicado e /agent/install.ps1 responde 404. */
-  AGENT_INSTALLER_TARGETS: z.enum(['all', 'linux']).default('all'),
+   * o comando Windows aparece como ainda não publicado e /agent/install.ps1 responde 404.
+   * `windows-teste`: Windows disponível, marcado como versão de teste sem certificado (D-24). */
+  AGENT_INSTALLER_TARGETS: z.enum(['all', 'linux', 'windows-teste']).default('all'),
   /**
    * Avisos de problema (T-127): a API só precisa saber se cada canal está ligado; quem envia (e tem
    * a senha do SMTP e o token do bot) é o worker.

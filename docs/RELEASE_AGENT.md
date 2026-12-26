@@ -214,6 +214,21 @@ Windows como "ainda não publicado". Use o **mesmo** valor em todos os passos (p
     No app, gere o comando de um servidor Linux de teste e rode-o lá. Na aba Windows, a tela deve
     avisar "Instalador para Windows ainda não publicado".
 
+## Windows em versão de teste, sem certificado (D-24, T-139)
+
+O workflow **Release do agente** usa `ADVISOR_RELEASE_TARGETS=windows-teste`: publica o Linux como
+antes e o `advisor-agent_windows_amd64.exe` **sem Authenticode**. Só para teste, não para clientes.
+
+- **O que garante o arquivo:** o `install.ps1` traz gravado o SHA-256 do `.exe` e recusa qualquer
+  outro. O `install.ps1` consta do `SHA256SUMS` assinado com OpenPGP, e o
+  `scripts/vm/enable-installer.sh` só o publica na plataforma se conferir.
+- **O que não resolve:** o Windows não conhece essa assinatura. SmartScreen, Smart App Control,
+  AppLocker, WDAC ou antivírus podem avisar ou bloquear. Não desligue a proteção para instalar.
+- **Na plataforma:** atualize a API antes; depois rode `bash scripts/vm/enable-installer.sh`, que
+  grava `AGENT_INSTALLER_TARGETS=windows-teste` e confere os dois scripts no ar.
+- **Antes de publicar:** o workflow **Agente no Windows** precisa estar verde (instala, confere e
+  remove o agente em Windows Server 2022 e 2025).
+
 Quando o certificado chegar, a versão seguinte sai com `ADVISOR_RELEASE_TARGETS=all` (seção 4,
 com as variáveis Authenticode), e o `.env` passa a `AGENT_INSTALLER_TARGETS=all` com o
 `install.ps1` no diretório.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Liga na plataforma da VM o instalador da última versão publicada do agente (D-15), só Linux.
+# Liga na plataforma da VM o instalador da última versão publicada do agente (D-15): Linux e, se a versão tiver, Windows de teste (D-24).
 # Uso, como root, na raiz do repositório (nada para baixar ou copiar à mão):
 #   bash scripts/vm/enable-installer.sh
 #   bash scripts/vm/enable-installer.sh --check   # só confere, não muda nada
 #
-# O install.sh não fica no GitHub Releases (D-15: script e binários em servidores diferentes). Aqui ele é
+# O install.sh (e o install.ps1) não fica no GitHub Releases (D-15: script e binários em servidores diferentes). Aqui ele é
 # remontado a partir deste repositório, como no build da release, e só é aceito se o SHA-256 for o que
 # está no SHA256SUMS da versão, assinado pela chave de release. Depois vai para
 # /srv/advisor/agent-installer, a opção é ligada no .env e só a api é recriada. Se ela não subir, desliga.
@@ -51,6 +51,42 @@ assemble() {
       { print }'
 }
 
+# assemble_ps1 <commit>: o mesmo para o install.ps1 de uma versão de teste (windows-teste). Os .ps1 saem do
+# checkout com CRLF (.gitattributes); as linhas de constantes que o sign-release.sh troca saem com LF.
+assemble_ps1() {
+  local exe
+  exe="$(awk '$2 == "advisor-agent_windows_amd64.exe" { print $1 }' "$TMP/SHA256SUMS")"
+  git -C "$ROOT" show "$1:scripts/signing/verify-release.ps1" 2>/dev/null | sed 's/$/\r/' >"$TMP/lib.ps1" || return 1
+  git -C "$ROOT" show "$1:agent/installer/install.ps1" 2>/dev/null |
+    sed -e "s|__ADVISOR_DOWNLOAD_URL__|$RELEASES|" -e "s|__ADVISOR_RELEASE_VERSION__|$VERSION|" -e 's/$/\r/' |
+    awk -v lib="$TMP/lib.ps1" -v exe="$exe" '
+      function konst(nome, valor, marca) { print "$" nome " = \047" valor "\047  # " marca }
+      BEGIN { while ((getline line < lib) > 0) { if (line ~ /@fim-embutivel@/) break; code = code line "\n" } }
+      /^[[:space:]]*# @advisor-verify-release@[[:space:]]*$/ { printf "%s", code; next }
+      index($0, "# @advisor-signing-mode@") { konst("AdvisorReleaseSigning", "teste", "@advisor-signing-mode@"); next }
+      index($0, "# @advisor-exe-sha256@") { konst("AdvisorExeSha256", exe, "@advisor-exe-sha256@"); next }
+      index($0, "# @advisor-authenticode-publisher@") { konst("AdvisorPublisher", "", "@advisor-authenticode-publisher@"); next }
+      index($0, "# @advisor-authenticode-thumbprint@") { konst("AdvisorPublisherThumbprint", "", "@advisor-authenticode-thumbprint@"); next }
+      index($0, "# @advisor-authenticode-issuer@") { konst("AdvisorPublisherIssuer", "", "@advisor-authenticode-issuer@"); next }
+      { print }'
+}
+
+# find_signed <arquivo> <função> <fontes…>: acha o commit cujo resultado é o arquivo assinado (a main
+# pode ter andado depois da release) e deixa o arquivo em $TMP.
+find_signed() {
+  local file="$1" fn="$2" want commit; shift 2
+  want="$(awk -v f="$file" '$2 == f { print $1 }' "$TMP/SHA256SUMS")"
+  [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "o SHA256SUMS da versão não traz o $file"
+  while read -r commit; do
+    "$fn" "$commit" "$TMP/release-key.gpg.b64" >"$TMP/$file" || continue
+    if [[ "$(sha256sum "$TMP/$file" | cut -d' ' -f1)" == "$want" ]]; then
+      echo "$file idêntico ao assinado (código de ${commit:0:7})."
+      return 0
+    fi
+  done < <(git -C "$ROOT" log -30 --format=%H -- "$@")
+  die "nenhum commit recente gera o $file assinado: rode git pull e tente de novo"
+}
+
 set_env() { # set_env <NOME> <valor>
   sed -i -e "/^$1=/d" -e '$a\' "$ENV_FILE" # o segundo -e garante a quebra de linha no fim
   echo "$1=$2" >>"$ENV_FILE"
@@ -80,27 +116,23 @@ if awk '$2 == "RELEASE" { f = 1 } END { exit !f }' "$TMP/SHA256SUMS"; then
   [[ -n "$VERSION" ]] || die "RELEASE em formato inválido"
   echo "Versão publicada: $VERSION."
 fi
-want="$(awk '$2 == "install.sh" { print $1 }' "$TMP/SHA256SUMS")"
-[[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "o SHA256SUMS da versão não traz o install.sh"
 echo "Assinatura da versão publicada confere (chave $FPR)."
-
-# A main pode ter andado depois da release: procura o commit cujo resultado é o arquivo assinado.
-found=""
-while read -r commit; do
-  assemble "$commit" "$TMP/release-key.gpg.b64" >"$TMP/install.sh" || continue
-  if [[ "$(sha256sum "$TMP/install.sh" | cut -d' ' -f1)" == "$want" ]]; then found="$commit"; break; fi
-done < <(git -C "$ROOT" log -30 --format=%H -- agent/installer/install.sh scripts/signing/verify-release.sh)
-[[ -n "$found" ]] || die "nenhum commit recente gera o install.sh assinado: rode git pull e tente de novo"
-echo "install.sh idêntico ao assinado (código de ${found:0:7})."
+find_signed install.sh assemble agent/installer/install.sh scripts/signing/verify-release.sh
+TARGETS=linux
+if awk '$2 == "install.ps1" { f = 1 } END { exit !f }' "$TMP/SHA256SUMS"; then
+  find_signed install.ps1 assemble_ps1 agent/installer/install.ps1 scripts/signing/verify-release.ps1
+  TARGETS=windows-teste
+fi
 [[ $CHECK -eq 0 ]] || exit 0
 
 [[ $(id -u) -eq 0 ]] || die "rode como root"
 [[ -f "$ENV_FILE" ]] || die "falta $ENV_FILE"
 install -d -m 0755 "$DEST"
 install -m 0644 "$TMP/install.sh" "$DEST/install.sh"
+if [[ "$TARGETS" != linux ]]; then install -m 0644 "$TMP/install.ps1" "$DEST/install.ps1"; fi
 
 set_env AGENT_INSTALLER_HOST_DIR "$DEST"
-set_env AGENT_INSTALLER_TARGETS linux
+set_env AGENT_INSTALLER_TARGETS "$TARGETS"
 set_env AGENT_INSTALLER_AVAILABLE true
 echo "Recriando a api..."
 if ! "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api; then
@@ -121,4 +153,9 @@ for _ in {1..30}; do
 done
 [[ $served -eq 1 ]] || die "a api subiu, mas $APP_URL/agent/install.sh não entrega o arquivo esperado"
 echo "Pronto: $APP_URL/agent/install.sh está no ar."
+if [[ "$TARGETS" != linux ]]; then
+  curl -fsSL --max-time 10 "$APP_URL/agent/install.ps1" -o "$TMP/servido.ps1" && cmp -s "$TMP/servido.ps1" "$DEST/install.ps1" ||
+    die "$APP_URL/agent/install.ps1 não entrega o arquivo esperado"
+  echo "Pronto: $APP_URL/agent/install.ps1 está no ar (Windows, versão de teste sem certificado)."
+fi
 echo "Agora gere um comando NOVO no app (cada um vale 15 min) e cole aqui no servidor."

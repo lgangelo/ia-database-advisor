@@ -171,7 +171,8 @@ function agentGatewayServices(deps: AppDeps) {
       apiUrl: config.AGENT_API_URL ?? config.APP_URL,
       installerPlatforms: {
         linux: config.AGENT_INSTALLER_AVAILABLE,
-        windows: config.AGENT_INSTALLER_AVAILABLE && config.AGENT_INSTALLER_TARGETS === 'all',
+        windows: config.AGENT_INSTALLER_AVAILABLE && config.AGENT_INSTALLER_TARGETS !== 'linux',
+        windowsTest: config.AGENT_INSTALLER_TARGETS === 'windows-teste',
       },
     },
   });

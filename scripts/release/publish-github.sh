@@ -23,7 +23,8 @@
 # o servidor dos binários (P-31, requisito 1).
 #
 # ADVISOR_RELEASE_TARGETS=linux publica uma release só Linux (sem .exe nem install.ps1; recusa o
-# dist se houver qualquer artefato Windows). Padrão: all, que exige o Windows assinado.
+# dist se houver qualquer artefato Windows). windows-teste publica o Windows sem Authenticode, como
+# versão de teste (D-24). Padrão: all, que exige o Windows assinado.
 #
 # ADVISOR_PUBLISH_DRY_RUN=1 faz todas as conferências e só imprime o comando do gh (testes e
 # ensaio antes da primeira publicação).
@@ -82,9 +83,19 @@ advisor_release_check_dist "$targets" "$dist" || die "dist não confere com ADVI
 url="https://github.com/$repo/releases"
 grep -qxF "DEFAULT_DOWNLOAD_URL=\"$url\"" "$dist/install.sh" ||
   die "install.sh foi gerado para outra URL de download (esperado $url): refaça o build com ADVISOR_RELEASE_REPO=$repo"
-if [[ "$targets" == all ]]; then
+if [[ "$targets" != linux ]]; then
   tr -d '\r' <"$dist/install.ps1" | grep -xF "\$DefaultDownloadUrl = '$url'" >/dev/null ||
     die "install.ps1 foi gerado para outra URL de download (esperado $url)"
+  # O modo do install.ps1 é o desta release; em teste, o SHA-256 gravado nele é o do .exe que sai.
+  ps1_mode=required
+  if [[ "$targets" == windows-teste ]]; then
+    ps1_mode=teste
+    tr -d '\r' <"$dist/install.ps1" |
+      grep -F "\$AdvisorExeSha256 = '$(advisor_sha256 "$dist/advisor-agent_windows_amd64.exe")'" >/dev/null ||
+      die 'install.ps1 não tem gravado o SHA-256 do .exe deste dist'
+  fi
+  tr -d '\r' <"$dist/install.ps1" | grep -F "\$AdvisorReleaseSigning = '$ps1_mode'" >/dev/null ||
+    die "install.ps1 não está em modo $ps1_mode (ADVISOR_RELEASE_TARGETS=$targets)"
 fi
 
 # Assinatura e checksums: o mesmo código que roda dentro do install.sh, com o fingerprint
@@ -102,6 +113,7 @@ grep -qxF "ADVISOR_RELEASE_VERSION='$version'" "$dist/install.sh" ||
 tag="v$version"
 notes_os=""
 [[ "$targets" == linux ]] && notes_os=" Só Linux: o Windows ainda não foi publicado."
+[[ "$targets" == windows-teste ]] && notes_os=" Windows: versão de teste, sem certificado de assinatura de código."
 args=(release create "$tag" --repo "$repo" --title "Agente $version"
   --notes "Agente do AI Database Advisor $version.$notes_os Confira o SHA256SUMS.asc com a chave de fingerprint $fpr (publicado fora deste repositório).")
 if [[ "$version" == *-* ]]; then args+=(--prerelease --latest=false); else args+=(--latest); fi

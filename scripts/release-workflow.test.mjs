@@ -134,12 +134,13 @@ describe('release-agent.yml', () => {
     const p = passos(jobs.assinar).at(-1);
     expect(p).toContain('dist/install.sh\n');
     expect(p).toContain('dist/install.sh.asc\n');
+    expect(p).toContain('dist/install.ps1\n');
     expect(p).toContain("'ensaio-nao-instalar'");
   });
 
-  it('só Linux até haver certificado Authenticode (P-25), igual em todos os jobs que usam', () => {
+  it('Windows só como versão de teste até haver certificado (D-24, P-25), igual em todos os jobs que usam', () => {
     for (const nome of ['preparo', 'build', 'assinar']) {
-      expect(jobs[nome], nome).toMatch(/^ {6}ADVISOR_RELEASE_TARGETS: linux$/m);
+      expect(jobs[nome], nome).toMatch(/^ {6}ADVISOR_RELEASE_TARGETS: windows-teste$/m);
       expect(jobs[nome], nome).toMatch(
         /^ {6}ADVISOR_RELEASE_REPO: lgangelo\/agent-advisor-releases$/m,
       );

@@ -6,14 +6,17 @@
 #   linux release só Linux, enquanto não há certificado Authenticode. O build não gera .exe nem
 #         install.ps1, e assinatura, layout e publicação recusam qualquer artefato Windows: nada
 #         do Windows sai sem assinatura. A assinatura OpenPGP continua obrigatória.
+#   windows-teste  Linux e Windows, com o Windows SEM certificado Authenticode (D-24): versão de
+#         teste. O SHA-256 do .exe vai gravado no install.ps1, e os dois constam do SHA256SUMS
+#         assinado com OpenPGP. O instalador e o app avisam que é teste.
 
-# advisor_release_targets: imprime all ou linux; recusa outro valor.
+# advisor_release_targets: imprime all, linux ou windows-teste; recusa outro valor.
 advisor_release_targets() {
   local t="${ADVISOR_RELEASE_TARGETS:-all}"
   case "$t" in
-    all | linux) printf '%s' "$t" ;;
+    all | linux | windows-teste) printf '%s' "$t" ;;
     *)
-      printf 'ADVISOR_RELEASE_TARGETS inválido: %s (use all ou linux)\n' "$t" >&2
+      printf 'ADVISOR_RELEASE_TARGETS inválido: %s (use all, linux ou windows-teste)\n' "$t" >&2
       return 1
       ;;
   esac
@@ -22,13 +25,13 @@ advisor_release_targets() {
 # advisor_release_binaries <targets>: binários do agente na release.
 advisor_release_binaries() {
   printf '%s\n' advisor-agent_linux_amd64 advisor-agent_linux_arm64
-  if [[ "$1" == all ]]; then printf '%s\n' advisor-agent_windows_amd64.exe; fi
+  if [[ "$1" != linux ]]; then printf '%s\n' advisor-agent_windows_amd64.exe; fi
 }
 
 # advisor_release_installers <targets>: instaladores servidos pela plataforma.
 advisor_release_installers() {
   printf '%s\n' install.sh
-  if [[ "$1" == all ]]; then printf '%s\n' install.ps1; fi
+  if [[ "$1" != linux ]]; then printf '%s\n' install.ps1; fi
 }
 
 # advisor_release_no_windows <dist>: falha se houver artefato Windows (release só Linux).

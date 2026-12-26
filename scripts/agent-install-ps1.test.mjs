@@ -41,7 +41,7 @@ describe('agent/installer/install.ps1', () => {
     expect(ps1).toMatch(/^\$AdvisorPublisher = '' +# @advisor-authenticode-publisher@$/m);
     expect(ps1).toMatch(/^# @advisor-verify-release@$/m);
     expect(ps1).toContain(
-      'Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Thumbprint $AdvisorPublisherThumbprint -Issuer $AdvisorPublisherIssuer -Directory $tmp -Files @($name)',
+      'Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Thumbprint $AdvisorPublisherThumbprint -Issuer $AdvisorPublisherIssuer -ExeSha256 $AdvisorExeSha256 -Directory $tmp -Files @($name)',
     );
     expect(ps1).toContain('Get-Command Test-AdvisorRelease');
     expect(ps1).not.toMatch(/RequireSignature|ExpectedSigner/);

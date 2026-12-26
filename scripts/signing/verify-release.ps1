@@ -2,13 +2,16 @@
 # instalador Windows (P-25, ADR-0006). FONTE ÚNICA: o sign-release.sh embute este código no
 # install.ps1 publicado (no lugar da linha "# @advisor-verify-release@").
 #
-#   Test-AdvisorRelease -Mode <required|dev> -Publisher <Subject> -Directory <dir> -Files <nomes>
+#   Test-AdvisorRelease -Mode <required|teste|dev> -Publisher <Subject> -Directory <dir> -Files <nomes>
 #
 #   required  cada .exe/.ps1/.msi/.dll precisa de assinatura Authenticode VÁLIDA (cadeia até uma
 #             raiz confiável do Windows), com carimbo de tempo, emitida exatamente para o editor
 #             fixado em -Publisher, por certificado com EKU de assinatura de código
 #             (1.3.6.1.5.5.7.3.3) e, se fixados, com o -Thumbprint e o -Issuer dados.
 #             Qualquer falha lança exceção: FALHA FECHADO.
+#   teste     VERSAO DE TESTE publicada sem certificado Authenticode (D-24): o SHA-256 do arquivo
+#             tem de ser o de -ExeSha256, gravado no install.ps1 pelo build. O install.ps1 vem do
+#             dominio da plataforma e consta do SHA256SUMS assinado com OpenPGP. Aviso visível.
 #   dev       MODO DE DESENVOLVIMENTO: assinatura NÃO verificada, aviso visível. Checksum continua.
 #             Só vale com ADVISOR_ALLOW_DEV_SIGNING=1 no ambiente; sem ela, falha.
 #
@@ -24,6 +27,15 @@ function Write-AdvisorDevBanner {
     Write-Host $line -ForegroundColor Yellow
 }
 
+function Write-AdvisorTesteBanner {
+    $line = '#' * 80
+    Write-Host $line -ForegroundColor Yellow
+    Write-Host '#  VERSAO DE TESTE: sem o certificado de assinatura de codigo do Windows.' -ForegroundColor Yellow
+    Write-Host '#  O arquivo foi conferido pelo SHA-256, mas o Windows ou o antivirus pode avisar' -ForegroundColor Yellow
+    Write-Host '#  ou bloquear. Use so em servidor de teste.' -ForegroundColor Yellow
+    Write-Host $line -ForegroundColor Yellow
+}
+
 function Test-AdvisorRelease {
     [CmdletBinding()]
     param(
@@ -34,7 +46,8 @@ function Test-AdvisorRelease {
         # Opcionais, vazios hoje: fixam o certificado (thumbprint SHA-1) ou a AC emissora (Issuer
         # exato) quando o certificado de assinatura existir (P-25).
         [AllowEmptyString()][string]$Thumbprint = '',
-        [AllowEmptyString()][string]$Issuer = ''
+        [AllowEmptyString()][string]$Issuer = '',
+        [AllowEmptyString()][string]$ExeSha256 = ''
     )
     $ErrorActionPreference = 'Stop'
     $CodeSigningEku = '1.3.6.1.5.5.7.3.3'
@@ -42,8 +55,14 @@ function Test-AdvisorRelease {
     if ($Thumbprint -and $Thumbprint -notmatch '^[0-9A-F]{40}$') {
         throw "Thumbprint fixado invalido: '$Thumbprint' (40 digitos hex)."
     }
-    if ($Mode -ne 'required' -and $Mode -ne 'dev') {
-        throw "Modo de assinatura desconhecido: '$Mode' (use required ou dev)."
+    if (@('required', 'teste', 'dev') -notcontains $Mode) {
+        throw "Modo de assinatura desconhecido: '$Mode' (use required, teste ou dev)."
+    }
+    if ($Mode -eq 'teste') {
+        if ($ExeSha256 -notmatch '^[0-9a-f]{64}$') {
+            throw 'Este instalador de teste nao tem o SHA-256 do agente gravado pelo build. Nada foi instalado.'
+        }
+        Write-AdvisorTesteBanner
     }
     if ($Mode -eq 'dev') {
         # Trava explicita tambem na instalacao: pacote de desenvolvimento nao instala em cliente.
@@ -108,10 +127,16 @@ function Test-AdvisorRelease {
         if ($actual -ne $sums[$name]) {
             throw "Checksum de $name nao confere (esperado $($sums[$name]), obtido $actual). Nada foi instalado."
         }
+        # Quem controla o servidor de download troca o arquivo E o SHA256SUMS; o valor deste script, nao.
+        if ($Mode -eq 'teste' -and $actual -ne $ExeSha256) {
+            throw "$name nao e o arquivo desta versao (esperado $ExeSha256, obtido $actual). Nada foi instalado."
+        }
     }
 
     if ($Mode -eq 'required') {
         Write-Host "Assinaturas Authenticode e checksums conferidos (editor: $Publisher)."
+    } elseif ($Mode -eq 'teste') {
+        Write-Host 'SHA-256 do agente conferido com o deste instalador (versao de teste, sem Authenticode).'
     } else {
         Write-Host 'Checksums conferidos; assinatura NAO verificada (modo de desenvolvimento).'
     }

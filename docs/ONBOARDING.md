@@ -25,7 +25,8 @@ App ─ Agentes ─ [ Novo agente ]
 > GitHub Releases; a opção só é ligada depois da primeira release assinada (`docs/RELEASE_AGENT.md`).
 > A disponibilidade é por sistema (`installer.platforms`, T-109): uma release só Linux
 > (`AGENT_INSTALLER_TARGETS=linux`) libera o comando Linux, e a aba Windows avisa que o instalador
-> para Windows ainda não foi publicado (falta o certificado Authenticode, P-25).
+> para Windows ainda não foi publicado (falta o certificado Authenticode, P-25). Com
+> `AGENT_INSTALLER_TARGETS=windows-teste`, a aba Windows funciona e avisa que é versão de teste (D-24).
 
 **Linux** (systemd; x86_64 e arm64):
 

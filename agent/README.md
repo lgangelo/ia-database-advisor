@@ -49,7 +49,7 @@ linux/arm64 e windows/amd64 e os instaladores com a URL de download gravada) →
 Hospedagem (D-15, [RELEASE_AGENT.md](../docs/RELEASE_AGENT.md)): binários no GitHub Releases de um
 repositório só de releases (`ADVISOR_RELEASE_REPO`), scripts servidos pela plataforma em
 `/agent/install.sh` e `/agent/install.ps1` (diretório montado só leitura na API, `AGENT_INSTALLER_HOST_DIR`).
-Release só Linux, enquanto não há certificado Authenticode: `ADVISOR_RELEASE_TARGETS=linux` em
+Windows de teste, sem certificado: `ADVISOR_RELEASE_TARGETS=windows-teste` (D-24). Release só Linux: `ADVISOR_RELEASE_TARGETS=linux` em
 todos os passos (roteiro em RELEASE_AGENT.md, "Primeira release, só Linux"). O app gera o comando:
 
 ```bash

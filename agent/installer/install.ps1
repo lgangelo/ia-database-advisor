@@ -15,7 +15,10 @@
        ADVISOR_ALLOW_DEV_SIGNING=1 no build E na instalacao) confere so o checksum, mostra a
        faixa "MODO DE DESENVOLVIMENTO" e so instala de file:, localhost ou *.localhost;
        depois confere a versao que o proprio .exe verificado informa (-version): recusa versao
-       mais antiga que a deste instalador ou, com -Version, diferente da pedida (P-31);
+       mais antiga que a deste instalador ou, com -Version, diferente da pedida (P-31).
+       Versao de TESTE (D-24, sem certificado Authenticode): em vez da assinatura do Windows,
+       confere o SHA-256 do .exe gravado NESTE script pelo build, mostra a faixa "VERSAO DE
+       TESTE" e so instala a propria versao;
     3. instala em "%ProgramFiles%\AdvisorAgent" e cria o servico AdvisorAgent com a conta
        virtual "NT SERVICE\AdvisorAgent" (sem senha, sem privilegio de administrador);
     4. restringe "%ProgramData%\AdvisorAgent" (configuracao, credencial, buffer e logs) a SYSTEM,
@@ -78,6 +81,7 @@ $AdvisorReleaseSigning = 'required'  # @advisor-signing-mode@
 $AdvisorPublisher = ''               # @advisor-authenticode-publisher@
 $AdvisorPublisherThumbprint = ''     # @advisor-authenticode-thumbprint@
 $AdvisorPublisherIssuer = ''         # @advisor-authenticode-issuer@
+$AdvisorExeSha256 = ''               # @advisor-exe-sha256@
 # @advisor-verify-release@
 
 $ServiceName = 'AdvisorAgent'
@@ -300,6 +304,14 @@ if ($AdvisorReleaseSigning -eq 'dev' -and -not $DownloadUrl.StartsWith('file:'))
   }
 }
 
+# Versao de teste (sem certificado): o SHA-256 gravado neste script so vale para um binario.
+if ($AdvisorReleaseSigning -eq 'teste') {
+  if ($Version -ne 'latest' -and $Version -ne $AdvisorReleaseVersion) {
+    Stop-Install "este instalador de teste so instala a versao $AdvisorReleaseVersion"
+  }
+  $Version = $AdvisorReleaseVersion
+}
+
 $identityExists = Test-Path (Join-Path $DataDir 'identity.json')
 if (-not $identityExists -and -not $Token) { Stop-Install 'informe -Token (gerado no app, em Servidores e agentes)' }
 if ($Token -and $Token -notmatch '^aet_[A-Za-z0-9_-]{43}$') { Stop-Install 'token em formato invalido; copie o comando de novo no app' }
@@ -337,13 +349,18 @@ try {
     Stop-Install 'este install.ps1 nao passou pelo build de distribuicao (sem editor nem verificacao de assinatura); nada foi instalado. Use o comando gerado no app'
   }
   try {
-    Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Thumbprint $AdvisorPublisherThumbprint -Issuer $AdvisorPublisherIssuer -Directory $tmp -Files @($name)
+    Test-AdvisorRelease -Mode $AdvisorReleaseSigning -Publisher $AdvisorPublisher -Thumbprint $AdvisorPublisherThumbprint -Issuer $AdvisorPublisherIssuer -ExeSha256 $AdvisorExeSha256 -Directory $tmp -Files @($name)
   } catch {
     Stop-Install "verificacao de integridade falhou: $($_.Exception.Message)"
   }
   # Versao informada pelo proprio .exe, ja verificado acima (P-31, requisito 3).
+  # E a primeira execucao do arquivo: se o Windows for barrar, e aqui.
   try {
     $reported = (& (Join-Path $tmp $name) -version 2>$null | Select-Object -First 1)
+  } catch {
+    Stop-Install "o Windows nao deixou executar o agente: $($_.Exception.Message) Causas comuns: antivirus, Smart App Control ou politica da empresa (AppLocker, WDAC). Nada foi instalado; nao desligue a protecao, fale com quem administra o servidor"
+  }
+  try {
     $reported = ([string]$reported).Trim() -replace '^advisor-agent\s+', ''
     Test-AdvisorMinVersion -Version $reported -Minimum $AdvisorReleaseVersion -Wanted $Version
   } catch {

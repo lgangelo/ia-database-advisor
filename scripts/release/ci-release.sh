@@ -141,7 +141,9 @@ case "$cmd" in
   conferir-binarios)
     dir="${1:?informe o diretório}" n=0
     while read -r hash arquivo; do
-      [[ "$arquivo" == dist/advisor-agent_linux_* ]] || continue
+      # Sem Authenticode (windows-teste), o .exe também sai igual ao do build.
+      [[ "$arquivo" == dist/advisor-agent_linux_* ||
+        ("${ADVISOR_RELEASE_TARGETS:-}" == windows-teste && "$arquivo" == dist/advisor-agent_windows_*) ]] || continue
       [[ -f "$dir/$arquivo" && "$(advisor_sha256 "$dir/$arquivo")" == "$hash" ]] ||
         die "$arquivo mudou depois do build"
       grep -qxF "$hash  ${arquivo#dist/}" "$dir/dist/SHA256SUMS" ||

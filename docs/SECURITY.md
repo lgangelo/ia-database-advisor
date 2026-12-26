@@ -360,6 +360,10 @@ Ainda **não há certificado nem chave de release**: nenhum artefato publicado �
   `Get-AuthenticodeSignature` = `Valid`, carimbo de tempo e o *Subject* do editor fixado. Assinatura
   ausente, inválida, de outra chave, checksum divergente, arquivo fora da lista ou instalador sem
   chave configurada → nada é instalado.
+- **Windows de teste** (D-24): publicado sem Authenticode, com faixa "VERSAO DE TESTE". O
+  `install.ps1` só aceita o `.exe` cujo SHA-256 foi gravado nele no build, e ele próprio consta do
+  `SHA256SUMS` assinado com OpenPGP. O sistema operacional não confere essa origem: não é para
+  clientes.
 - **Fonte única**: a verificação vive em `scripts/signing/verify-release.sh` e `verify-release.ps1`,
   é embutida nos instaladores pelo `sign-release.sh` e reaproveitada por ele para conferir o
   resultado do build (T-70).

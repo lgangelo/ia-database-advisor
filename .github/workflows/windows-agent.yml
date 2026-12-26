@@ -1,0 +1,82 @@
+# Agente e instalador num Windows Server de verdade (D-24): testes do Go no Windows e a instalação
+# completa (scripts/windows/install-e2e.ps1), com chave descartável. Sem segredos; nada é publicado.
+name: Agente no Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'agent/**'
+      - 'scripts/signing/**'
+      - 'scripts/windows/**'
+      - '.github/workflows/windows-agent.yml'
+  pull_request:
+    paths:
+      - 'agent/**'
+      - 'scripts/signing/**'
+      - 'scripts/windows/**'
+      - '.github/workflows/windows-agent.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  testes-go:
+    name: Testes do agente
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: agent/go.sum
+      - run: go vet ./...
+        working-directory: agent
+      - run: go test ./...
+        working-directory: agent
+
+  instalador:
+    name: Instalação (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    env:
+      VERSION: 0.0.1-ci
+      ADVISOR_RELEASE_TARGETS: windows-teste
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: agent/go.sum
+      - name: Compilar e assinar com chave descartável
+        shell: bash
+        run: |
+          export GNUPGHOME; GNUPGHOME="$(mktemp -d)"
+          gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'CI Windows <ci@exemplo.test>' ed25519 sign 1d
+          fpr="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          bash agent/installer/build-release.sh build dist-e2e
+          ADVISOR_GPG_KEY_FPR="$fpr" bash scripts/signing/sign-release.sh dist-e2e
+          bash agent/installer/build-release.sh layout dist-e2e saida-e2e
+      # O Windows PowerShell 5.1 é o que o usuário abre; a plataforma falsa vive só neste passo.
+      - name: Instalar, conferir e remover
+        shell: powershell
+        env:
+          ADVISOR_E2E_DESCARTAVEL: '1'
+        run: |
+          $mock = Start-Process node -ArgumentList 'scripts/windows/mock-platform.mjs', 'saida-e2e', '3999' -PassThru -NoNewWindow
+          try {
+            foreach ($i in 1..20) { try { irm http://localhost:3999/estado | Out-Null; break } catch { Start-Sleep -Milliseconds 500 } }
+            & ./scripts/windows/install-e2e.ps1 -Base http://localhost:3999 -Layout (Resolve-Path saida-e2e).Path
+          } finally { Stop-Process -Id $mock.Id -Force }
