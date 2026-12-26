@@ -155,7 +155,7 @@ Sprint 1 acima. Sprint 2:
 - E09-07 Agente: esqueleto Go (config, logging sem segredos, scheduler com jitter, graceful shutdown).
 - E09-08 Agente: buffer persistente (SQLite Go puro) com limite de tamanho e descarte controlado → sobrevive a restart e a 24 h sem rede.
 - E09-09 Agente: transporte com retry, backoff, circuit breaker.
-- E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**. SQL Server: código pronto (T-60, T-64), ✔ validado na VM (07c2764).
+- E09-10 Adapter SQL Server com scripts próprios (sessões, requests, waits, locks/bloqueios, tamanho/crescimento, Query Store quando habilitado, deadlocks via `system_health`) → **primeiro adapter (D-04)**. SQL Server: código pronto (T-60, T-64), ✔ validado na VM (07c2764). Estado dos bancos, desempenho, latência, memória, CPU, log e volumes (T-149, T-150): código pronto, Aguardando CI e VM.
 - E09-11 Spike Oracle: `go-ora` × `godror` → relatório e decisão. ✔ `go-ora` (T-103, [relatório](pesquisas/oracle-driver-e-conteiner.md)); contêiner de teste 26ai Free (T-104).
 - E09-12 Adapter Oracle com scripts próprios: `V$SESSION`, `V$SQL`, `V$SYSTEM_EVENT`, `V$SYSSTAT`, `V$LOCK`, tablespaces, CDB/PDB; **amostragem própria de sessões** no lugar de ASH (D-02) → ⛔ política RAC. Código pronto para instância única, RAC recusado (T-107).
 - E09-13 Adapter PostgreSQL (activity, locks, database, tamanho, `pg_stat_statements` opcional, redaction) → segundo adapter (D-14: antes do Oracle). Código pronto (T-68, T-69), ✔ validado na VM (a539751).
@@ -191,6 +191,7 @@ Sprint 1 acima. Sprint 2:
 - E10-16 Painel Gestão para quem decide (T-132): risco, prazo, tendência, backup, dia a dia e espaço em 7 ou 30 dias, com a mesma situação da Visão geral. Código pronto, Aguardando VM.
 - E10-17 Consultas personalizadas com modelo YAML (P-35). Desenho pronto, aguardando decisão.
 - E10-18 Banco do produto pronto para crescer (T-133): índices, consultas, agenda e expurgo sem limite silencioso, com teste que cobra índice em toda consulta. ✔ Validado na VPS (157dac0). Sessões e códigos vencidos há mais de 30 dias são apagados (T-134).
+- E10-19 Gráficos do SQL Server com a coleta nova (T-150): comandos, vida útil da página, latência de disco, log, memória, volumes e bancos fora do ar. Cada cartão só aparece no motor que coleta a métrica. Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.
@@ -203,6 +204,7 @@ Sprint 1 acima. Sprint 2:
 - E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55). DB-003: ✔ código pronto (T-84). DB-004: ✔ código pronto (T-56). DB-005: ✔ código pronto (T-85). DB-006: ✔ código pronto (T-86; PostgreSQL desde a v2, com a métrica de T-98; Oracle desde a v4, T-107). DB-007: ✔ código pronto (T-89; Oracle desde a v3). DB-008: ✔ código pronto (T-88). DB-009: ✔ código pronto, só PostgreSQL (T-87). No SQL Server, DB-009 e o uso de índices existentes aguardam a permissão de metadados ([DIAGNOSTICS.md](DIAGNOSTICS.md) §6).
 - DB-012 Tablespace quase cheia (Oracle; regra nova aprovada pelo responsável). ✔ código pronto (T-108): 85%/97% (padrões do Oracle), histerese em 80%, projeção de quando enche, TEMP e UNDO fora pelo rótulo `contents="permanent"`, que o coletor envia desde c1c2ad9. Ainda não rodou contra um Oracle real (passo Oracle do vm-test). Conjunto de regras v16.
 - DB-013 Banco sem backup recente (SQL Server; T-131). Código pronto, Aguardando VM. Falta: PostgreSQL (só o arquivamento do WAL deixa registro; `pg_dump` não) e Oracle.
+- DB-016 Banco fora do ar dentro da instância (SQL Server; T-149). Código pronto, Aguardando VM. Regras para disco, log e latência: P-62.
   - Backup por script na cron, PostgreSQL e Oracle (P-36, T-135): comando na frente do script, com descoberta no cron. Código pronto, Aguardando VM e nova versão do agente. Faltam as fontes arquivo/log e registro da ferramenta (pgBackRest, Barman, RMAN).
   - Descoberta de bancos na máquina do agente (P-38). Desenho pronto, aguardando decisão.
 - E11-11 Deduplicação e lifecycle (resolução automática só com evidência). Código pronto (T-58, T-59), ✔ validado na VM (a539751).
