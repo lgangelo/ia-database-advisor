@@ -100,6 +100,16 @@ const apiEnvObject = baseEnvSchema.extend({
   VICTORIAMETRICS_URL: z.string().url().optional(),
   /** Sobrescritas da política piloto de entitlements (JSON; ver packages/entitlements). */
   ENTITLEMENTS_PILOT_POLICY: z.string().optional(),
+  // --- Cobrança (docs/BILLING.md) ---
+  /** Organização nova: `pilot` (sem assinatura) ou `trial` (exige plano de teste no catálogo). */
+  BILLING_NEW_ORGS: z.enum(['pilot', 'trial']).default('pilot'),
+  /** `none`: contratação pelo app desligada. `fake`: simulação, nenhum dinheiro circula (P-02). */
+  BILLING_PROVIDER: z.enum(['none', 'fake']).default('none'),
+  /** Em produção, a simulação dá acesso sem pagamento: só liga com esta confirmação explícita. */
+  BILLING_ALLOW_SIMULATED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 /** Hosts que só resolvem para a própria máquina: http neles não expõe nada na rede. */
@@ -136,6 +146,14 @@ export const apiEnvSchema = apiEnvObject.superRefine((env, ctx) => {
     });
   }
   if (env.NODE_ENV !== 'production') return;
+  if (env.BILLING_PROVIDER === 'fake' && !env.BILLING_ALLOW_SIMULATED) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['BILLING_PROVIDER'],
+      message:
+        '"fake" libera planos sem pagamento: em produção exige BILLING_ALLOW_SIMULATED=true (só ambiente de teste)',
+    });
+  }
   if (env.COOKIE_SECURE === false) {
     ctx.addIssue({
       code: 'custom',

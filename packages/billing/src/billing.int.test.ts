@@ -498,7 +498,6 @@ describe('isolamento entre organizações', () => {
 
 it('toda consulta usa índice', async () => {
   expect(plans.seen()).toBeGreaterThan(10);
-  const catalogTables = /^(plans|plan_versions|plan_prices|plan_features|plan_limits) \(/;
-  expect((await plans.unindexed()).filter((p) => !catalogTables.test(p))).toEqual([]);
+  expect(await plans.unindexed()).toEqual([]);
   expect(await withTenant(app, {}, ({ client }) => currentPlans(client, T0))).toHaveLength(2);
 });

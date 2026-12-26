@@ -134,6 +134,10 @@ services:
       # Avisos (T-127): a api só sabe se o canal existe; senha e token ficam no worker.
       SMTP_HOST: ${SMTP_HOST:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      # Cobrança (docs/BILLING.md): por padrão, organizações novas são piloto e nada é contratado pelo app.
+      BILLING_NEW_ORGS: ${BILLING_NEW_ORGS:-pilot}
+      BILLING_PROVIDER: ${BILLING_PROVIDER:-none}
+      BILLING_ALLOW_SIMULATED: ${BILLING_ALLOW_SIMULATED:-false}
       CORS_ORIGINS: ${APP_PUBLIC_URL:-http://app.staging.localhost}
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
       TRUST_PROXY: 'loopback, uniquelocal'

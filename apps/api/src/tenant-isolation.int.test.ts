@@ -201,6 +201,27 @@ describe('isolamento entre organizações', () => {
       { revision: 1, name: 'x' },
     ],
     ['delete', `/api/v1/orgs/${orgId}/panels/0193f6c2-0000-7000-8000-000000000001`],
+    // Assinatura e faturas (E03 a E07).
+    ['get', `/api/v1/orgs/${orgId}/billing/access`],
+    ['get', `/api/v1/orgs/${orgId}/billing/entitlements`],
+    ['get', `/api/v1/orgs/${orgId}/billing/overview`],
+    ['get', `/api/v1/orgs/${orgId}/billing/plans`],
+    ['get', `/api/v1/orgs/${orgId}/billing/invoices`],
+    [
+      'post',
+      `/api/v1/orgs/${orgId}/billing/checkout`,
+      { priceId: '0193f6c2-0000-7000-8000-000000000001' },
+    ],
+    ['get', `/api/v1/orgs/${orgId}/billing/checkout/0193f6c2-0000-7000-8000-000000000001`],
+    ['post', `/api/v1/orgs/${orgId}/billing/checkout/0193f6c2-0000-7000-8000-000000000001/cancel`],
+    [
+      'post',
+      `/api/v1/orgs/${orgId}/billing/checkout/0193f6c2-0000-7000-8000-000000000001/simulate`,
+      { outcome: 'confirmed' },
+    ],
+    ['post', `/api/v1/orgs/${orgId}/billing/subscription/cancel`, { when: 'now' }],
+    ['post', `/api/v1/orgs/${orgId}/billing/subscription/reactivate`],
+    ['post', `/api/v1/orgs/${orgId}/billing/subscription/change-plan`, { priceId: null }],
   ];
 
   it('nenhum papel da org A acessa nada da org B (sempre 404)', async () => {

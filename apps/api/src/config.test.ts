@@ -33,6 +33,20 @@ describe('config da API em produção', () => {
     ]);
   });
 
+  it('pagamento simulado só com confirmação explícita; o padrão é tudo desligado', () => {
+    const prod = { ...base, NODE_ENV: 'production' };
+    expect(loadApiConfig(prod)).toMatchObject({
+      BILLING_PROVIDER: 'none',
+      BILLING_NEW_ORGS: 'pilot',
+    });
+    expect(problems({ ...prod, BILLING_PROVIDER: 'fake' })).toEqual([
+      { variable: 'BILLING_PROVIDER', problem: expect.stringContaining('BILLING_ALLOW_SIMULATED') },
+    ]);
+    expect(
+      problems({ ...prod, BILLING_PROVIDER: 'fake', BILLING_ALLOW_SIMULATED: 'true' }),
+    ).toEqual([]);
+  });
+
   it('recusa origem CORS em http fora do loopback, sem ecoar o valor', () => {
     const issues = problems({
       ...base,
