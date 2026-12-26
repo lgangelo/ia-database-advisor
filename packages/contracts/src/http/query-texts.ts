@@ -1,7 +1,5 @@
 import { z } from 'zod';
-
-/** Identificador de consulta nos três bancos: `0x…`, inteiro com sinal ou `sql_id`. */
-export const QUERY_ID_PATTERN = /^[A-Za-z0-9-]{1,32}$/;
+import { QUERY_ID_PATTERN } from '../agent/query-text';
 
 /** Quantas consultas a tela pede de uma vez. */
 export const MAX_QUERY_TEXT_IDS = 50;

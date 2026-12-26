@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"advisor/agent/internal/collectors/postgresql"
+	"advisor/agent/internal/collectors/querytext"
 )
 
 // PgError imita o *pgconn.PgError (código SQLSTATE).
@@ -42,6 +43,9 @@ type result struct {
 
 // O schema do pg_stat_statements é trocado no texto antes da consulta; o replay desfaz a troca.
 var schemaRef = regexp.MustCompile(`"(?:[^"]|"")+"\.pg_stat_statements\(`)
+
+// Os identificadores de query_text.sql também.
+var queryIDs = regexp.MustCompile(`'\{[-0-9,]+\}'`)
 
 // Replay é um postgresql.Querier com resultados gravados.
 type Replay struct {
@@ -100,7 +104,8 @@ func Load(path string) (*Replay, error) {
 func (r *Replay) Query(_ context.Context, _ string, query string) ([]postgresql.Row, error) {
 	id, ok := r.byText[query]
 	if !ok {
-		id, ok = r.byText[schemaRef.ReplaceAllString(query, "@pgss_schema@.pg_stat_statements(")]
+		text := schemaRef.ReplaceAllString(query, "@pgss_schema@.pg_stat_statements(")
+		id, ok = r.byText[queryIDs.ReplaceAllString(text, "'{"+querytext.Placeholder+"}'")]
 	}
 	if !ok {
 		return nil, fmt.Errorf("replay: consulta que não é um script de coleta")

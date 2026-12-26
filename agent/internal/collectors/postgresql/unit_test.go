@@ -110,7 +110,7 @@ func TestScriptsAreReadOnlyAndHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	slow := slices.DeleteFunc(slices.Clone(SlowCollectors), func(id string) bool { return id == CollectorBackups }) // não usa SQL
-	want := append(append([]string{CollectorInstance, CollectorBlocking, "postgresql.databases"}, FastCollectors...), slow...)
+	want := append(append([]string{CollectorInstance, CollectorBlocking, CollectorQueryText, "postgresql.databases"}, FastCollectors...), slow...)
 	if len(all) != len(want) {
 		t.Errorf("scripts: %d, esperados %d", len(all), len(want))
 	}
@@ -127,7 +127,7 @@ func TestScriptsAreReadOnlyAndHeaders(t *testing.T) {
 		if m := writeRe.FindString(body); m != "" {
 			t.Errorf("%s: comando proibido %q", sc.File, m)
 		}
-		if m := queryRe.FindString(body); m != "" {
+		if m := queryRe.FindString(body); m != "" && id != CollectorQueryText { // só ele lê, e só com autorização (D-25)
 			t.Errorf("%s: não pode ler o texto das queries (%q)", sc.File, m)
 		}
 		if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(body)), "SELECT") && !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(body)), "WITH") {

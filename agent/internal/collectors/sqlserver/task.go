@@ -29,7 +29,14 @@ func (c *Collector) Tasks(sink Sink, agentVersion string, interval time.Duration
 		return c.emit(ctx, sink, agentVersion, items, c.blockingSnapshot(ctx, items))
 	}
 	slowTask := scheduler.Task{Name: "sqlserver.slow/" + c.ref, Interval: slow, IntervalFn: collect.SlowInterval(current, MinSlowInterval)}
-	slowTask.Run = func(ctx context.Context) error { return c.emit(ctx, sink, agentVersion, c.CollectSlow(ctx), nil) }
+	slowTask.Run = func(ctx context.Context) error {
+		items := c.CollectSlow(ctx)
+		if err := c.emit(ctx, sink, agentVersion, items, nil); err != nil {
+			return err
+		}
+		c.texts.Send(ctx, sink, agentVersion, items)
+		return nil
+	}
 	return []scheduler.Task{fast, slowTask}
 }
 

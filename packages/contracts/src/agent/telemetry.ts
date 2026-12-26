@@ -8,6 +8,7 @@ import {
   utcDateTimeSchema,
   uuidSchema,
 } from './common';
+import { queryTextSetSchema } from './query-text';
 import { MAX_LABEL_VALUE_LENGTH, metricTypeSchema, metricUnitSchema } from '../metrics/catalog';
 
 const reserved: ReadonlySet<string> = new Set(RESERVED_METRIC_LABELS);
@@ -79,15 +80,17 @@ export const telemetryBatchSchema = z
     batchId: uuidSchema,
     sentAt: utcDateTimeSchema,
     agentVersion: semverSchema,
-    /** Itens dos bancos. Pode vir vazio só quando `host` tem algo (T-121). */
+    /** Itens dos bancos. Pode vir vazio só quando `host` (T-121) ou `queryTexts` (D-25) tem algo. */
     items: z.array(telemetryItemSchema).max(AGENT_LIMITS.maxItemsPerBatch),
     /** Itens do servidor (T-121). Ausente nos agentes até 0.1.x. */
     host: z.array(telemetryHostItemSchema).max(AGENT_LIMITS.maxItemsPerBatch).optional(),
     /** Quem causa os bloqueios (T-123). Sempre junto de `items`; não conta amostras. */
     blocking: blockingListSchema.optional(),
+    /** Texto das consultas, sem valores (D-25). O agente manda num lote à parte; não conta amostras. */
+    queryTexts: z.array(queryTextSetSchema).min(1).max(10).optional(),
   })
-  .refine((b) => b.items.length + (b.host?.length ?? 0) >= 1, {
-    message: 'o lote precisa de pelo menos um item em items ou em host',
+  .refine((b) => b.items.length + (b.host?.length ?? 0) + (b.queryTexts?.length ?? 0) >= 1, {
+    message: 'o lote precisa de pelo menos um item em items, host ou queryTexts',
     path: ['items'],
   })
   .refine((b) => b.items.length + (b.host?.length ?? 0) <= AGENT_LIMITS.maxItemsPerBatch, {
@@ -99,6 +102,7 @@ export const telemetryBatchSchema = z
     anyOf: [
       { properties: { items: { minItems: 1 } } },
       { required: ['host'], properties: { host: { minItems: 1 } } },
+      { required: ['queryTexts'], properties: { queryTexts: { minItems: 1 } } },
     ],
   });
 export type TelemetryBatch = z.infer<typeof telemetryBatchSchema>;

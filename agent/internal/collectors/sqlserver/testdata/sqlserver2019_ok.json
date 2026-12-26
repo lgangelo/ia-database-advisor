@@ -493,6 +493,12 @@
         "started_ms": "900",
         "cpu_count": 4
       }
+    ],
+    "sqlserver.query_text": [
+      {
+        "query_id": "0x1A2B3C4D5E6F7081",
+        "sql_text": "SELECT nome FROM dbo.clientes WHERE nome = N'Zulmira' AND id = 42"
+      }
     ]
   }
 }

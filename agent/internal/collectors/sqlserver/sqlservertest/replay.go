@@ -21,8 +21,10 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"sync"
 
+	"advisor/agent/internal/collectors/querytext"
 	"advisor/agent/internal/collectors/sqlserver"
 )
 
@@ -39,6 +41,9 @@ type result struct {
 	rows []sqlserver.Row
 	err  error
 }
+
+// Os identificadores de query_text.sql são trocados no texto; o replay desfaz a troca.
+var queryIDs = regexp.MustCompile(`IN \(0x[0-9A-Fx,]+\)`)
 
 // Replay é um sqlserver.Querier com resultados gravados.
 type Replay struct {
@@ -104,6 +109,9 @@ func MustLoad(path string) *Replay {
 // Query implementa sqlserver.Querier.
 func (r *Replay) Query(_ context.Context, database, query string) ([]sqlserver.Row, error) {
 	id, ok := r.byText[query]
+	if !ok {
+		id, ok = r.byText[queryIDs.ReplaceAllString(query, "IN ("+querytext.Placeholder+")")]
+	}
 	if !ok {
 		return nil, fmt.Errorf("replay: consulta que não é um script de coleta")
 	}

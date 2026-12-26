@@ -517,3 +517,20 @@ func TestLockedOptionalFeatureDoesNotSuspendDelivery(t *testing.T) {
 		t.Errorf("agente revogado: %+v, circuito %s; precisa suspender e guardar tudo", st, state)
 	}
 }
+
+func TestForwarderDropsUnauthorizedBatches(t *testing.T) {
+	p := &platform{statuses: []int{202, 202}}
+	f, store, _ := setup(t, p)
+	enqueue(t, store, "a", "b", "c")
+	f.Allow = func(it buffer.Item) bool { return it.ID != "b" }
+	st, err := f.Flush(bg)
+	if err != nil || st.Delivered != 2 || st.Rejected != 1 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if got := p.got(); strings.Join(got, ",") != "a,c" {
+		t.Fatalf("o lote não autorizado não pode sair: %v", got)
+	}
+	if s, _ := store.Stats(bg); s.Items != 0 {
+		t.Fatal("o lote não autorizado deve sair do buffer")
+	}
+}

@@ -30,6 +30,7 @@ func registerCollectors(a *app.App, cfg config.Config, log *slog.Logger, version
 	// Texto das consultas (D-25): decide a cada ciclo, então ligar ou desligar não pede reinício.
 	gate := &consent.Gate{Store: consent.Open(cfg.DataDir), Config: a.Session().Config, Log: log}
 	a.Session().QueryTextConsents = gate.Report
+	a.AllowQueryTexts(gate.AllowItem)
 	var closers []func() error
 	for _, e := range entries {
 		// Antes de abrir a conexão: um banco com problema continua com a autorização declarada no
@@ -43,11 +44,11 @@ func registerCollectors(a *app.App, cfg config.Config, log *slog.Logger, version
 		)
 		switch e.Engine {
 		case "sqlserver":
-			closeDB, tasks, status, err = sqlServerTasks(a, e, log, version)
+			closeDB, tasks, status, err = sqlServerTasks(a, e, gate, log, version)
 		case "postgresql":
-			closeDB, tasks, status, err = postgreSQLTasks(a, e, log, version)
+			closeDB, tasks, status, err = postgreSQLTasks(a, e, gate, log, version)
 		case "oracle":
-			closeDB, tasks, status, err = oracleTasks(a, e, log, version)
+			closeDB, tasks, status, err = oracleTasks(a, e, gate, log, version)
 		default:
 			log.Warn("engine ainda não suportada; banco ignorado", "instance_ref", e.InstanceRef, "engine", e.Engine)
 			continue
@@ -73,12 +74,12 @@ func registerCollectors(a *app.App, cfg config.Config, log *slog.Logger, version
 	return closers
 }
 
-func sqlServerTasks(a *app.App, e credentials.Entry, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
+func sqlServerTasks(a *app.App, e credentials.Entry, gate *consent.Gate, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
 	db, err := sqlserver.Open(targetOf(e))
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	col, err := sqlserver.New(sqlserver.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Blocking: a.Session().BlockingSessions})
+	col, err := sqlserver.New(sqlserver.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Blocking: a.Session().BlockingSessions, QueryTexts: queryTexts(gate, e)})
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, nil, err
@@ -91,17 +92,22 @@ func readBackups() ([]backupjobs.Reading, error) {
 	return backupjobs.Read(backupjobs.Dir(), time.Now())
 }
 
+// queryTexts: autorização vigente do banco para o texto das consultas, lida a cada ciclo lento.
+func queryTexts(gate *consent.Gate, e credentials.Entry) func() string {
+	return func() string { return gate.Allowed(e.InstanceRef) }
+}
+
 // intervalFn: intervalo vigente do banco, lido a cada agendamento.
 func intervalFn(a *app.App, e credentials.Entry) func() time.Duration {
 	return func() time.Duration { return a.Session().CollectionInterval(e.InstanceRef, e.Interval()) }
 }
 
-func postgreSQLTasks(a *app.App, e credentials.Entry, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
+func postgreSQLTasks(a *app.App, e credentials.Entry, gate *consent.Gate, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
 	db, err := postgresql.Open(pgTargetOf(e))
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	col, err := postgresql.New(postgresql.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Backups: readBackups, Blocking: a.Session().BlockingSessions})
+	col, err := postgresql.New(postgresql.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Backups: readBackups, Blocking: a.Session().BlockingSessions, QueryTexts: queryTexts(gate, e)})
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, nil, err
@@ -109,12 +115,12 @@ func postgreSQLTasks(a *app.App, e credentials.Entry, log *slog.Logger, version 
 	return db.Close, col.Tasks(a.Store(), version, e.Interval(), intervalFn(a, e)), col.HeartbeatStatuses, nil
 }
 
-func oracleTasks(a *app.App, e credentials.Entry, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
+func oracleTasks(a *app.App, e credentials.Entry, gate *consent.Gate, log *slog.Logger, version string) (func() error, []scheduler.Task, func() []payload.CollectorStatus, error) {
 	db, err := oracle.Open(oraTargetOf(e))
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	col, err := oracle.New(oracle.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Backups: readBackups})
+	col, err := oracle.New(oracle.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Backups: readBackups, QueryTexts: queryTexts(gate, e)})
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, nil, err

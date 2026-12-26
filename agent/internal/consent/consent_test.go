@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"advisor/agent/internal/buffer"
 	"advisor/agent/internal/credentials"
 	"advisor/agent/internal/payload"
 )
@@ -160,5 +161,37 @@ func TestGateRevokedErasesLocalConsent(t *testing.T) {
 	}
 	if r := g.Report(); len(r) != 1 || strings.EqualFold(r[0].ConsentID, c.ID) {
 		t.Errorf("consentimento novo: %+v", r)
+	}
+}
+
+func TestAllowItemRechecksConsent(t *testing.T) {
+	cfg := &payload.QueryTextConfig{}
+	g, c := gateWith(t, cfg)
+	cfg.AcceptedConsentID = &c.ID
+	text := "SELECT ?"
+	item := func(id string) buffer.Item {
+		b, err := payload.NewQueryTextBatch(now, "0.5.0", payload.QueryTextSet{InstanceRef: ref, ConsentID: id,
+			Texts: []payload.QueryText{{Database: "erp", QueryID: "1", Text: &text}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		it, err := payload.ToItem(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	mine := item(c.ID)
+	if !g.AllowItem(mine) {
+		t.Error("autorizado")
+	}
+	if g.AllowItem(item("0193f6a0-1111-7222-8333-0000000000ff")) || g.AllowItem(buffer.Item{Body: []byte("x")}) {
+		t.Error("outro id ou lote ilegível não sai")
+	}
+	if _, err := g.Store.Disable(ref); err != nil {
+		t.Fatal(err)
+	}
+	if g.AllowItem(mine) {
+		t.Error("texto parado no buffer não sai depois de desligar")
 	}
 }

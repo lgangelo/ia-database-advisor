@@ -2,7 +2,8 @@
 // agent/scripts/postgresql, somente leitura, e normaliza para o catálogo E10-01.
 //
 // O agente nunca instala extensão nem muda configuração: pg_stat_statements só é lido quando o
-// cliente já o instalou. O texto das queries dos clientes nunca é lido.
+// cliente já o instalou. O texto das consultas só é lido por query_text.sql, com o envio ligado neste
+// servidor (D-25).
 package postgresql
 
 import (

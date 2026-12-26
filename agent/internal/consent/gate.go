@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"advisor/agent/internal/buffer"
 	"advisor/agent/internal/payload"
 )
 
@@ -106,4 +107,19 @@ func (g *Gate) Report() []payload.QueryTextConsent {
 		}
 	}
 	return out
+}
+
+// AllowItem confere de novo a autorização de um lote que esperava no buffer: texto lido antes de o
+// envio ser desligado não sai depois. Lote ilegível também não sai.
+func (g *Gate) AllowItem(it buffer.Item) bool {
+	sets, err := payload.QueryTextSets(it)
+	if err != nil || len(sets) == 0 {
+		return false
+	}
+	for _, s := range sets {
+		if id := g.Allowed(s.InstanceRef); id == "" || !strings.EqualFold(id, s.ConsentID) {
+			return false
+		}
+	}
+	return true
 }

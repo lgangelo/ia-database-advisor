@@ -60,6 +60,8 @@ type Forwarder struct {
 
 	// OnDelivered (opcional) recebe cada lote entregue com a resposta da plataforma.
 	OnDelivered func(it buffer.Item, res Result)
+	// Allow (opcional) é conferida logo antes do envio. false: o lote é apagado do buffer sem sair.
+	Allow func(it buffer.Item) bool
 	// Optional são os tipos de um recurso que a plataforma pode desligar. Se ela responder
 	// FeatureLockedCode, só o lote é descartado: não é problema de credencial, e suspender os
 	// envios seguraria também os lotes dos bancos.
@@ -121,6 +123,15 @@ func (f *Forwarder) Flush(ctx context.Context) (FlushStats, error) {
 		if ctx.Err() != nil {
 			f.Breaker.Release()
 			return st, ctx.Err()
+		}
+		if f.Allow != nil && !f.Allow(it) {
+			f.Breaker.Release()
+			f.Log.Info("lote não autorizado; apagado do buffer sem envio", "kind", it.Kind, "batch_id", it.ID)
+			if err := f.Queue.Ack(bk, it.ID); err != nil {
+				return st, err
+			}
+			st.Rejected++
+			continue
 		}
 		path, ok := f.Router.Path(it.Kind)
 		if !ok {

@@ -1,8 +1,33 @@
-import type { DatabaseEngine } from './common';
+import { z } from 'zod';
+import { AGENT_LIMITS, type DatabaseEngine, uuidSchema } from './common';
 
 /** Tamanho máximo do comando já limpo. O agente corta entre duas peças e termina com ` …`. */
 export const MAX_QUERY_TEXT_LENGTH = 4000;
 const ELLIPSIS = ' …';
+
+/** Identificador de consulta nos três bancos: `0x…`, inteiro com sinal ou `sql_id`. */
+export const QUERY_ID_PATTERN = /^[A-Za-z0-9-]{1,32}$/;
+
+/**
+ * Texto das consultas de um banco (D-25, T-178). `consentId` tem de ser o consentimento em vigor.
+ * `text: null` = o agente não garantiu a limpeza e mandou só o identificador. O contrato confere só
+ * a forma; se sobrou valor, quem recusa é a ingestão, texto por texto (`queryTextProblem`).
+ */
+export const queryTextSetSchema = z.strictObject({
+  instanceRef: uuidSchema,
+  consentId: uuidSchema,
+  texts: z
+    .array(
+      z.strictObject({
+        database: z.string().min(1).max(256),
+        queryId: z.string().regex(QUERY_ID_PATTERN),
+        text: z.string().min(1).max(MAX_QUERY_TEXT_LENGTH).nullable(),
+      }),
+    )
+    .min(1)
+    .max(AGENT_LIMITS.maxQueryTextsPerInstance),
+});
+export type QueryTextSet = z.infer<typeof queryTextSetSchema>;
 
 /**
  * Confere, na plataforma, se um texto de consulta chegou sem valores (D-25, T-177). Quem limpa é o
