@@ -70,7 +70,7 @@ describe('mensagem para quem cuida do servidor', () => {
   });
   it('leva o comando, o que não sai do servidor, o prazo e o cuidado com o código', () => {
     expect(text).toContain('curl exemplo');
-    expect(text).toContain('texto das consultas e a senha do banco');
+    expect(text).toContain('a menos que alguém ligue essa opção no próprio servidor');
     expect(text).toContain('vale uma vez');
     expect(text).toContain('não repasse');
   });

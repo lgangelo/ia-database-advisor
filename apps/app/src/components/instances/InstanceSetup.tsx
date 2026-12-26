@@ -337,13 +337,16 @@ function ManualSteps({ instance, os }: { instance: DatabaseInstance; os: AgentOs
   );
 }
 
-function CommandBlock({
+export function CommandBlock({
   text,
   copyable = true,
+  stacked = false,
   message,
 }: {
   text: string;
   copyable?: boolean;
+  /** Botão embaixo: o texto fica com a linha inteira. */
+  stacked?: boolean;
   /** Texto pronto para repassar a quem tem acesso ao servidor. */
   message?: string;
 }) {
@@ -354,7 +357,7 @@ function CommandBlock({
       () => setCopied(null),
     );
   return (
-    <div className={message ? 'command-block with-message' : 'command-block'}>
+    <div className={message || stacked ? 'command-block with-message' : 'command-block'}>
       <pre className="command">
         <code>{text}</code>
       </pre>

@@ -1,4 +1,5 @@
 import type {
+  QueryTextsResponse,
   BackupStatus,
   DashboardSeries,
   DatabaseEngine,
@@ -139,7 +140,7 @@ export const unusedIndexRows = (tables: readonly TableUsage[]) =>
     .filter((t) => (t.unusedIndexes ?? 0) > 0)
     .sort((a, b) => b.unusedIndexes! - a.unusedIndexes! || a.table.localeCompare(b.table));
 
-/** Onde achar o texto da consulta: o Advisor só recebe o identificador. */
+/** Onde achar o texto da consulta no próprio banco, quando ele não veio para cá. */
 export function queryTextHint(engine: DatabaseEngine): string {
   const where =
     engine === 'postgresql'
@@ -147,8 +148,27 @@ export function queryTextHint(engine: DatabaseEngine): string {
       : engine === 'sqlserver'
         ? 'na coluna query_hash da sys.dm_exec_query_stats'
         : 'na coluna SQL_ID da V$SQL';
-  return `O texto das consultas não sai do seu servidor. Para ver qual é, procure o número ${where}.`;
+  return `Para ver qual é a consulta, procure o número ${where}.`;
 }
+
+/**
+ * Quebra o comando antes das partes principais, só para leitura. O texto já vem sem valores nem
+ * comentários; o que já tem quebra de linha fica como está.
+ */
+export function formatSql(text: string): string {
+  if (text.includes('\n')) return text;
+  return text.replace(
+    / (?=(?:FROM|WHERE|(?:(?:LEFT|RIGHT|FULL|INNER|CROSS)(?: OUTER)? )?JOIN|GROUP BY|ORDER BY|HAVING|UNION|VALUES|SET|LIMIT|OFFSET|RETURNING)\b)/gi,
+    (_, at: number) =>
+      /\b(?:LEFT|RIGHT|FULL|INNER|CROSS|OUTER)$/i.test(text.slice(0, at)) ? ' ' : '\n',
+  );
+}
+
+/** O texto guardado de uma consulta da tabela. O rótulo da métrica corta o nome do banco em 128. */
+export const textOfQuery = (
+  items: QueryTextsResponse['items'],
+  q: { database: string; queryId: string },
+) => items.find((t) => t.queryId === q.queryId && t.database.slice(0, 128) === q.database);
 
 const DATABASE_STATE_TEXT: Record<Exclude<SqlServerDatabaseState, 'ONLINE'>, string> = {
   SUSPECT: 'Fora do ar: os arquivos podem estar danificados.',
