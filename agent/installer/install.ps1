@@ -374,12 +374,16 @@ try {
   Copy-Item -LiteralPath (Join-Path $tmp $name) -Destination $Exe -Force
 
   $binPath = "`"$Exe`" -config `"$Config`""
+  # O caminho tem aspas (espaco em "Program Files"), e o Windows PowerShell 5.1 as perde ao chamar
+  # sc.exe: quem grava o binPath e o New-Service ou o CIM. Conta e inicio vao pelo sc.exe, sem aspas.
   if (-not $svc) {
-    Invoke-Sc @('create', $ServiceName, 'binPath=', $binPath, 'start=', 'delayed-auto', 'obj=', $ServiceAccount, 'DisplayName=', 'AI Database Advisor Agent')
+    New-Service -Name $ServiceName -BinaryPathName $binPath -DisplayName 'AI Database Advisor Agent' -StartupType Manual | Out-Null
     Write-Step "servico $ServiceName criado (conta virtual $ServiceAccount)"
   } else {
-    Invoke-Sc @('config', $ServiceName, 'binPath=', $binPath, 'start=', 'delayed-auto', 'obj=', $ServiceAccount)
+    $change = Invoke-CimMethod -Query "SELECT * FROM Win32_Service WHERE Name='$ServiceName'" -MethodName Change -Arguments @{ PathName = $binPath }
+    if ($change.ReturnValue -ne 0) { Stop-Install "nao foi possivel atualizar o servico $ServiceName (codigo $($change.ReturnValue))" }
   }
+  Invoke-Sc @('config', $ServiceName, 'start=', 'delayed-auto', 'obj=', $ServiceAccount)
   Invoke-Sc @('description', $ServiceName, 'Agente local do AI Database Advisor: coleta metricas com usuario somente leitura e envia por HTTPS de saida.')
   # Reinicia apos falha (10 s, 10 s, 60 s); zera a contagem depois de um dia.
   Invoke-Sc @('failure', $ServiceName, 'reset=', '86400', 'actions=', 'restart/10000/restart/10000/restart/60000')
