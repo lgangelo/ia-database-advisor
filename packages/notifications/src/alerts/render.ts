@@ -10,7 +10,7 @@ const LABEL: Record<FindingSeverity, string> = {
   LOW: 'Baixo',
   INFO: 'Informativo',
 };
-const ICON: Record<FindingSeverity, string> = {
+export const ICON: Record<FindingSeverity, string> = {
   CRITICAL: '🔴',
   HIGH: '🟠',
   MEDIUM: '🟡',
@@ -19,7 +19,7 @@ const ICON: Record<FindingSeverity, string> = {
 };
 
 /** Teto por seção: cabe no limite de 4096 caracteres do Telegram e ninguém lê mais que isso. */
-const MAX_ITEMS = 6;
+export const MAX_ITEMS = 6;
 
 export interface RenderContext {
   /** Padrão: agora. */
@@ -43,20 +43,21 @@ export function durationText(ms: number): string {
 
 const SINCE_FROM_MS = 5 * 60_000;
 const whereName = (i: AlertItem) => i.serverName ?? i.instanceName;
-const whereLine = (i: AlertItem) => `${i.serverName ? 'Servidor' : 'Banco'}: ${whereName(i)}`;
-const listUrl = (c: RenderContext) => `${c.appUrl}/orgs/${c.orgId}/diagnosticos`;
-const itemUrl = (c: RenderContext, i: AlertItem) => `${listUrl(c)}/${i.findingId}`;
-const heading = (i: AlertItem) =>
+export const whereLine = (i: AlertItem) =>
+  `${i.serverName ? 'Servidor' : 'Banco'}: ${whereName(i)}`;
+export const listUrl = (c: RenderContext) => `${c.appUrl}/orgs/${c.orgId}/diagnosticos`;
+export const itemUrl = (c: RenderContext, i: AlertItem) => `${listUrl(c)}/${i.findingId}`;
+export const heading = (i: AlertItem) =>
   `${LABEL[i.severity]}${i.escalated ? ' (ficou mais grave)' : ''}: ${i.title}`;
-const closedLine = (i: AlertItem) =>
+export const closedLine = (i: AlertItem) =>
   `Resolvido: ${i.title}${i.durationMs === undefined ? '' : ` (ficou aberto por ${durationText(i.durationMs)})`}`;
 /** Um aviso que demorou a sair (canal fora do ar) diz desde quando o problema existe. */
-const sinceLine = (i: AlertItem, c: RenderContext): string[] => {
+export const sinceLine = (i: AlertItem, c: RenderContext): string[] => {
   const ms = i.since ? (c.now ?? new Date()).getTime() - Date.parse(i.since) : 0;
   return ms >= SINCE_FROM_MS ? [`Começou há ${durationText(ms)}`] : [];
 };
-const more = (n: number) => `E mais ${n}. Veja todos no Advisor.`;
-const TEST_TEXT = 'Teste do Advisor: os avisos estão chegando aqui.';
+export const more = (n: number) => `E mais ${n}. Veja todos no Advisor.`;
+export const TEST_TEXT = 'Teste do Advisor: os avisos estão chegando aqui.';
 
 export function renderTelegram(m: AlertMessage, c: RenderContext): string {
   const org = escapeHtml(m.organizationName);

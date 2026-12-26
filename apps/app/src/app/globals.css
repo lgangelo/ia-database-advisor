@@ -2405,6 +2405,10 @@ td.actions > * + * {
   list-style: none;
 }
 
+.panel-accent + .alert-list {
+  margin-top: var(--space-3);
+}
+
 .alert-list > li {
   display: flex;
   flex-wrap: wrap;

@@ -6,7 +6,7 @@ import {
   redisUrlSchema,
   z,
 } from '@advisor/config';
-import { QUEUE_PREFIX } from '@advisor/notifications';
+import { isWebhookKey, QUEUE_PREFIX } from '@advisor/notifications';
 
 /** Variável repassada vazia pelo compose vale como ausente. */
 const optionalText = z
@@ -55,6 +55,12 @@ export const workerEnvSchema = baseEnvSchema.extend({
   TELEGRAM_BOT_TOKEN: optionalText.refine(
     (v) => v === undefined || /^\d+:[A-Za-z0-9_-]{30,}$/.test(v),
     'formato de token inválido',
+  ),
+  /** Chave que cifra o endereço dos canais do Microsoft Teams (T-161): 32 bytes em base64. A mesma na
+   * api e no worker. Para trocar: nova,antiga. Ausente = canal desligado. */
+  ALERT_WEBHOOK_KEY: optionalText.refine(
+    (v) => v === undefined || isWebhookKey(v),
+    'precisa ser 32 bytes em base64',
   ),
   /** SMTP de qualquer provedor (P-08). Sem SMTP_HOST, e-mails vão para EMAIL_OUTBOX_DIR. */
   SMTP_HOST: optionalText,

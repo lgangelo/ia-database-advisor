@@ -255,7 +255,7 @@ Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances
 
 | Tabela | Colunas principais | Regras |
 |---|---|---|
-| alert_destinations | `kind` (`email`/`telegram`), `user_id` ou `telegram_chat_id`, `link_token_hash` (uso único, com prazo), `min_severity`, `notify_resolved`, `enabled`, `last_error` | RLS (`FORCE`); um e-mail por membro e uma vez cada conversa por organização; remoção física |
+| alert_destinations | `kind` (`email`/`telegram`/`teams`), `user_id`, `telegram_chat_id` ou `webhook_ciphertext` (cifrado, com `webhook_hash` para não repetir), `link_token_hash` (uso único, com prazo), `min_severity`, `notify_resolved`, `enabled`, `last_error` | RLS (`FORCE`); um e-mail por membro e uma vez cada conversa por organização; remoção física |
 | alert_events | `finding_id`, `kind` (`opened`/`escalated`/`resolved`), `severity`, `processed_at`, `held_until` (espera o fim da janela de manutenção) | gravada na transação do achado; apagada 90 dias depois de processada |
 | alert_deliveries | `destination_id`, `status` (`pending`/`held`/`sent`/`failed`; `held` espera o resumo do dia seguinte), `announced` (achados anunciados), `message` (jsonb), `attempts`, `next_attempt_at`, `error` | uma mensagem por destino; guardada 90 dias |
 | maintenance_windows | `instance_id` ou `agent_id`, `name`, `kind` (`once`/`weekly`), `timezone`, `starts_at`/`ends_at` ou `weekdays`/`start_time`/`end_time` | RLS (`FORCE`); migration `0017_alerts_enterprise.sql` (T-158); apagada com o banco, o servidor ou a organização |

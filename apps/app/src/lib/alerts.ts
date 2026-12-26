@@ -1,4 +1,15 @@
-import type { AlertDestination, AlertDestinationState, FindingSeverity } from '@advisor/contracts';
+import type {
+  AlertChannel,
+  AlertDestination,
+  AlertDestinationState,
+  FindingSeverity,
+} from '@advisor/contracts';
+
+export const CHANNEL_LABELS: Record<AlertChannel, string> = {
+  email: 'E-mail',
+  telegram: 'Telegram',
+  teams: 'Microsoft Teams',
+};
 
 /** Escolhas de gravidade, da mais quieta para a que avisa de tudo. */
 export const ALERT_LEVELS: { value: FindingSeverity; label: string }[] = [
@@ -27,6 +38,10 @@ const ERRORS: Record<string, string> = {
   telegram_chat_migrated: 'O grupo mudou no Telegram. Tentaremos de novo.',
   email_recipient_refused: 'O servidor de e-mail recusou este endereço.',
   email_send_failed: 'O servidor de e-mail não aceitou o envio. Tentaremos de novo.',
+  teams_webhook_rejected:
+    'O Teams recusou a mensagem. O fluxo pode ter sido desligado ou apagado. Crie outro e troque o endereço.',
+  teams_rate_limited: 'O Teams pediu para esperar. Tentaremos de novo.',
+  alert_webhook_unreadable: 'O endereço guardado não pôde ser lido. Troque o endereço.',
   email_daily_limit: 'O teste não saiu: o limite de e-mails do dia já tinha sido atingido.',
   alert_recipient_unavailable: 'Não havia quem recebesse este aviso.',
 };

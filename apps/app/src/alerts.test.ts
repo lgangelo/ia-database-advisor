@@ -31,6 +31,14 @@ describe('avisos', () => {
     expect(
       alertProblem({ ...base, state: 'failing', lastError: 'telegram_chat_unreachable' }),
     ).toContain('bloqueado');
+    expect(
+      alertProblem({
+        ...base,
+        channel: 'teams',
+        state: 'failing',
+        lastError: 'teams_webhook_rejected',
+      }),
+    ).toContain('troque o endereço');
     expect(alertProblem({ ...base, state: 'failing', lastError: 'codigo_novo' })).toBe(
       'O último envio falhou. Tentaremos de novo.',
     );

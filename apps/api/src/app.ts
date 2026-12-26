@@ -38,7 +38,11 @@ import type { Clock, Logger } from '@advisor/core';
 import { FakePaymentProvider, type PaymentProvider } from '@advisor/payments';
 import { FindingsService, TechnicalReportService } from '@advisor/diagnostics';
 import { OnboardingService } from '@advisor/onboarding';
-import { AlertDestinationsService, MaintenanceWindowsService } from '@advisor/notifications';
+import {
+  AlertDestinationsService,
+  MaintenanceWindowsService,
+  webhookCipher,
+} from '@advisor/notifications';
 import { PanelsService } from '@advisor/panels';
 import type { HttpMetrics } from '@advisor/monitoring';
 import { type DynamicModule, Module, type Type } from '@nestjs/common';
@@ -283,6 +287,7 @@ function agentGatewayServices(deps: AppDeps) {
     entitlements,
     emailAvailable: Boolean(config.SMTP_HOST),
     telegramBot: config.TELEGRAM_BOT_USERNAME,
+    webhookCipher: config.ALERT_WEBHOOK_KEY ? webhookCipher(config.ALERT_WEBHOOK_KEY) : undefined,
   });
   const maintenance = new MaintenanceWindowsService({ pool: deps.pool });
   return {

@@ -339,7 +339,7 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     response: null,
   },
   'GET /api/v1/orgs/:orgId/alerts': {
-    summary: 'Destinos de aviso (e-mail e Telegram) e canais disponíveis',
+    summary: 'Destinos de aviso (e-mail, Telegram e Microsoft Teams) e canais disponíveis',
     tag: ALERTS,
     response: listAlertDestinationsResponseSchema,
   },
@@ -349,7 +349,7 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     response: createAlertDestinationResponseSchema,
   },
   'PATCH /api/v1/orgs/:orgId/alerts/:destinationId': {
-    summary: 'Alterar gravidade mínima, nome, avisos de resolução ou pausar',
+    summary: 'Alterar gravidade mínima, nome, avisos de resolução, endereço do Teams ou pausar',
     tag: ALERTS,
     response: alertDestinationSchema,
   },

@@ -1,4 +1,4 @@
-import { type FindingSeverity, SERVER_RULES } from '@advisor/contracts';
+import { type AlertChannel, type FindingSeverity, SERVER_RULES } from '@advisor/contracts';
 import { AppError, type Logger, newId } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type pg from 'pg';
@@ -12,7 +12,9 @@ import {
 } from './email-quota';
 import { type AlertEvent, type AlertMessage, planDeliveries } from './plan';
 import { renderAlertEmail, renderTelegram } from './render';
+import { renderTeams, type TeamsSender } from './teams';
 import type { TelegramApi } from './telegram';
+import type { WebhookCipher } from './webhook-cipher';
 
 /** Espera depois do primeiro evento, para problemas simultâneos virarem uma mensagem só. */
 export const ALERT_GROUP_SECONDS = 30;
@@ -32,6 +34,7 @@ export interface AlertDispatcherDeps {
   /** Ausente = sem limite diário (T-159). */
   emailLimits?: EmailDailyLimits | undefined;
   telegram?: TelegramApi | undefined;
+  teams?: { cipher: WebhookCipher; sender: TeamsSender } | undefined;
 }
 
 /** Problema da máquina: janela de um banco não vale para ele. Valores do código, não do usuário. */
@@ -43,8 +46,9 @@ interface ClaimedDelivery {
   created_at: Date;
   attempts: number;
   message: AlertMessage;
-  kind: 'email' | 'telegram';
+  kind: AlertChannel;
   telegram_chat_id: string | null;
+  webhook_ciphertext: Buffer | null;
   user_id: string | null;
   email: string | null;
 }
@@ -157,7 +161,8 @@ export class AlertDispatcher {
                          AND a.id = ANY($1::uuid[])) AS announced
            FROM alert_destinations d JOIN organizations o ON o.id = d.organization_id
           WHERE d.enabled
-            AND (d.telegram_chat_id IS NOT NULL OR EXISTS (${EMAIL_RECIPIENT_SQL}))`,
+            AND (d.telegram_chat_id IS NOT NULL OR d.webhook_ciphertext IS NOT NULL
+              OR EXISTS (${EMAIL_RECIPIENT_SQL}))`,
         [findingIds],
       );
       const planned = planDeliveries(
@@ -227,7 +232,8 @@ export class AlertDispatcher {
                 next_attempt_at = now() + interval '${LEASE_SECONDS} seconds'
            FROM due, alert_destinations d
           WHERE x.id = due.id AND d.id = x.destination_id
-         RETURNING x.id, x.created_at, x.destination_id, x.attempts, x.message, d.kind, d.telegram_chat_id, d.user_id,
+         RETURNING x.id, x.created_at, x.destination_id, x.attempts, x.message, d.kind, d.telegram_chat_id,
+                   d.webhook_ciphertext, d.user_id,
                    (${EMAIL_RECIPIENT_SQL}) AS email`,
       );
       return rows.sort(
@@ -275,6 +281,15 @@ export class AlertDispatcher {
         if (!this.deps.telegram) throw unavailable();
         if (!d.telegram_chat_id) throw notReady();
         await this.deps.telegram.sendMessage(d.telegram_chat_id, renderTelegram(d.message, ctx));
+      } else if (d.kind === 'teams') {
+        if (!this.deps.teams) throw unavailable();
+        if (!d.webhook_ciphertext) throw notReady();
+        const { cipher, sender } = this.deps.teams;
+        const url = cipher.decrypt(d.webhook_ciphertext, {
+          organizationId: orgId,
+          destinationId: d.destination_id,
+        });
+        await sender.send(url, renderTeams(d.message, ctx));
       } else {
         if (!this.deps.email) throw unavailable();
         if (!d.email || !d.user_id) throw notReady();

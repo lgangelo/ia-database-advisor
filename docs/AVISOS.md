@@ -18,6 +18,25 @@ O Advisor avisa quando um problema abre, fica mais grave ou se resolve (decisõe
 
 Use um bot por ambiente: o Telegram não deixa dois sistemas lerem o mesmo bot. Se o token vazar, envie `/revoke` ao BotFather e troque o valor. O servidor só precisa de saída HTTPS para `api.telegram.org`.
 
+## Microsoft Teams
+
+No servidor, uma vez só: gere uma chave com `openssl rand -base64 32`, acrescente ao `.env` e recrie `api` e `worker` com o mesmo comando do Telegram:
+
+```
+ALERT_WEBHOOK_KEY=chave-gerada
+```
+
+Ela cifra o endereço dos canais. Guarde uma cópia: sem ela, cada canal precisa ser cadastrado de novo. Para trocar, use `nova,antiga`.
+
+Depois, quem administra a organização:
+
+1. No Teams, abra o menu **(…)** do canal e escolha **Fluxos de trabalho** (Workflows).
+2. Escolha o modelo que envia alertas de webhook para um canal ("Send webhook alerts to a channel") e salve. O acesso ao gatilho precisa ser "Qualquer pessoa" (Anyone).
+3. Copie o endereço que aparece no fim.
+4. No app, em **Avisos → Conectar Teams**, cole o endereço, salve e use **Enviar teste**.
+
+Confira no Teams se o teste apareceu: a Microsoft confirma que recebeu o pedido, não que publicou. Se nada chegar, veja o histórico de execuções do fluxo. O endereço é uma senha: quem o tiver escreve no canal. O fluxo pertence a quem o criou; se a conta dessa pessoa for desligada, os avisos podem parar. O servidor precisa de saída HTTPS para `*.api.powerplatform.com` e `*.logic.azure.com`.
+
 ## E-mail
 
 Serve qualquer provedor com SMTP e TLS:

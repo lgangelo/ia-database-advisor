@@ -88,7 +88,7 @@ export const ErrorCodes = {
   PANEL_INSTANCE_UNKNOWN: 'PANEL_INSTANCE_UNKNOWN',
   /** Esta pessoa ou conversa já recebe avisos desta organização. */
   ALERT_DESTINATION_EXISTS: 'ALERT_DESTINATION_EXISTS',
-  /** O canal (e-mail ou Telegram) não está configurado nesta plataforma. */
+  /** O canal (e-mail, Telegram ou Teams) não está configurado nesta plataforma. */
   ALERT_CHANNEL_UNAVAILABLE: 'ALERT_CHANNEL_UNAVAILABLE',
   /** O destino ainda não pode receber (Telegram não conectado, pausado ou membro fora). */
   ALERT_DESTINATION_NOT_READY: 'ALERT_DESTINATION_NOT_READY',

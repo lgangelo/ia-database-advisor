@@ -99,6 +99,7 @@ services:
       # Avisos de problema (T-127). Vazio = canal desligado; e-mail sem SMTP fica só na pasta acima.
       APP_URL: ${APP_PUBLIC_URL:-http://app.localhost}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      ALERT_WEBHOOK_KEY: ${ALERT_WEBHOOK_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -153,6 +154,8 @@ services:
       # Avisos (T-127): a api só sabe se o canal existe; senha e token ficam no worker.
       SMTP_HOST: ${SMTP_HOST:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      # Microsoft Teams (T-161): cifra o endereço dos canais; a mesma chave na api e no worker.
+      ALERT_WEBHOOK_KEY: ${ALERT_WEBHOOK_KEY:-}
       # Cobrança (docs/BILLING.md): por padrão, organizações novas são piloto e nada é contratado pelo app.
       BILLING_NEW_ORGS: ${BILLING_NEW_ORGS:-pilot}
       BILLING_PROVIDER: ${BILLING_PROVIDER:-none}

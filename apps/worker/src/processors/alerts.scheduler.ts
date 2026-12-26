@@ -3,8 +3,10 @@ import { createPool } from '@advisor/database';
 import {
   AlertDispatcher,
   type EmailSender,
+  TeamsWebhookClient,
   TelegramClient,
   TelegramLinker,
+  webhookCipher,
 } from '@advisor/notifications';
 import {
   Inject,
@@ -38,8 +40,14 @@ export class AlertsScheduler implements OnApplicationBootstrap, OnApplicationShu
   }
 
   onApplicationBootstrap(): void {
-    const { DATABASE_URL, APP_URL, TELEGRAM_BOT_TOKEN, SMTP_HOST, ALERTS_INTERVAL_MS } =
-      this.config;
+    const {
+      DATABASE_URL,
+      APP_URL,
+      TELEGRAM_BOT_TOKEN,
+      ALERT_WEBHOOK_KEY,
+      SMTP_HOST,
+      ALERTS_INTERVAL_MS,
+    } = this.config;
     if (!DATABASE_URL || !APP_URL) {
       this.logger.warn('DATABASE_URL ou APP_URL ausente: avisos de problema desligados');
       return;
@@ -61,6 +69,9 @@ export class AlertsScheduler implements OnApplicationBootstrap, OnApplicationShu
         perRecipient: this.config.ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT,
       },
       telegram,
+      teams: ALERT_WEBHOOK_KEY
+        ? { cipher: webhookCipher(ALERT_WEBHOOK_KEY), sender: new TeamsWebhookClient() }
+        : undefined,
     });
     if (telegram) {
       this.linker = new TelegramLinker({ pool: this.pool, telegram, logger: this.logger });
@@ -69,7 +80,12 @@ export class AlertsScheduler implements OnApplicationBootstrap, OnApplicationShu
     this.timer = setInterval(() => void this.runOnce(), ALERTS_INTERVAL_MS);
     this.timer.unref();
     this.logger.info(
-      { email: Boolean(SMTP_HOST), telegram: Boolean(telegram), intervalMs: ALERTS_INTERVAL_MS },
+      {
+        email: Boolean(SMTP_HOST),
+        telegram: Boolean(telegram),
+        teams: Boolean(ALERT_WEBHOOK_KEY),
+        intervalMs: ALERTS_INTERVAL_MS,
+      },
       'avisos de problema iniciados',
     );
   }
