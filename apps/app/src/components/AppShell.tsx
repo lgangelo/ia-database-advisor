@@ -14,6 +14,8 @@ import {
   pickCurrentOrg,
   readableMemberships,
 } from '@/lib/workspace';
+import { billingPath } from '@/lib/billing';
+import { AccessBanner } from './AccessBanner';
 import { BrandMark } from './Brand';
 import { Notice } from './ui';
 
@@ -71,7 +73,7 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
   useEffect(() => setMenuOpen(false), [pathname]);
 
   const urlMembership = orgId
-    ? me?.memberships.find((m) => m.organization.id === orgId && m.role !== 'billing')
+    ? me?.memberships.find((m) => m.organization.id === orgId)
     : undefined;
   const current =
     urlMembership ??
@@ -81,7 +83,10 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
           me,
           typeof window === 'undefined' ? null : window.localStorage.getItem(LAST_ORG_KEY),
         ));
-  const navOrgId = current?.organization.id ?? null;
+  // O papel Financeiro não lê a organização: das telas dela, só abre a assinatura.
+  const financeOnly = urlMembership?.role === 'billing';
+  const onBillingScreen = Boolean(orgId) && pathname === billingPath(orgId!);
+  const navOrgId = current && current.role !== 'billing' ? current.organization.id : null;
   const onboardingDone = useOnboardingDone(navOrgId);
   useEffect(() => {
     if (!navOrgId) return;
@@ -260,8 +265,16 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
               Organização não encontrada ou sem acesso.{' '}
               <a href="/organizacoes">Ver suas organizações</a>
             </Notice>
+          ) : financeOnly && !onBillingScreen ? (
+            <Notice>
+              O papel Financeiro dá acesso só à assinatura.{' '}
+              <a href={billingPath(orgId!)}>Ver assinatura</a>
+            </Notice>
           ) : (
-            children
+            <>
+              {org && !onBillingScreen && <AccessBanner orgId={org.id} role={org.role} />}
+              {children}
+            </>
           )}
         </main>
       </div>

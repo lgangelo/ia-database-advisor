@@ -1,11 +1,12 @@
 import type { MeResponse, Role } from '@advisor/contracts';
+import { billingPath } from './billing';
 
 /** Guarda a última organização aberta, para o app voltar direto para ela. */
 export const LAST_ORG_KEY = 'adv:ultima-org';
 
 type Membership = MeResponse['memberships'][number];
 
-/** O papel Financeiro não lê a organização (o faturamento ainda não existe, D-01). */
+/** O papel Financeiro não lê a organização: só abre a assinatura. */
 export function readableMemberships(me: MeResponse): Membership[] {
   return me.memberships.filter((m) => m.role !== 'billing');
 }
@@ -42,6 +43,9 @@ export interface NavItem {
  */
 export function orgNav(orgId: string, role: Role, onboardingDone: boolean | null): NavItem[] {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
+  if (role === 'billing') {
+    return [{ key: 'configuracoes', label: 'Configurações', href: billingPath(orgId) }];
+  }
   const items: NavItem[] = [
     { key: 'visao-geral', label: 'Visão geral', href: base },
     ...(onboardingDone === false
@@ -114,6 +118,20 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'alert_destination.updated': 'Destino de aviso alterado',
   'alert_destination.removed': 'Destino de aviso removido',
   'report.generated': 'Laudo técnico gerado',
+  'subscription.trial_started': 'Período de teste iniciado',
+  'subscription.trial_ended': 'Período de teste encerrado',
+  'subscription.contract_started': 'Contratação iniciada',
+  'subscription.payment_confirmed': 'Assinatura ativada',
+  'subscription.payment_overdue': 'Fatura em atraso',
+  'subscription.grace_ended': 'Assinatura suspensa por falta de pagamento',
+  'subscription.cancelled': 'Assinatura cancelada',
+  'subscription.cancel_scheduled': 'Cancelamento da assinatura agendado',
+  'subscription.cancel_undone': 'Cancelamento da assinatura desfeito',
+  'subscription.period_ended': 'Assinatura encerrada no fim do período',
+  'subscription.plan_change_scheduled': 'Troca de plano agendada',
+  'subscription.plan_change_undone': 'Troca de plano desfeita',
+  'billing.checkout_started': 'Pagamento iniciado',
+  'billing.payment_review': 'Pagamento aguardando conferência',
 };
 
 export function auditActionLabel(action: string): string {
