@@ -197,6 +197,7 @@ Sprint 1 acima. Sprint 2:
 - E10-22 Busca, situação, ordem e páginas em Servidores, Bancos, Painel geral e Diagnósticos (T-153). Código pronto, Aguardando VM.
 - E10-23 Primeiros passos numa tela só, mensagem para quem cuida do servidor, convite com prévia, senha visível e reenvio da confirmação (T-154). Código pronto, Aguardando VM.
 - E10-24 `db setup` oferece acrescentar a linha do agente no `pg_hba.conf` (T-155). Código pronto, aguarda VM e a versão 0.3.1 do agente.
+- E10-25 Banco que nunca mandou dados mostra o que falta (instalar o agente, agente sem sinal ou ligar o banco) e o comando, na própria tela. Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

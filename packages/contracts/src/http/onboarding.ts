@@ -133,7 +133,7 @@ export const SUPPORTED_ENGINES: readonly SupportedEngine[] = [
     collectorAvailable: true,
     preview: true,
     notices: [
-      'Prévia: o coletor Oracle passou nos testes com respostas gravadas de 19c, 21c e 26ai, mas ainda não rodou na VM de testes contra o contêiner 26ai Free. Confira a primeira coleta com atenção.',
+      'Prévia: a coleta foi testada num Oracle 26ai Free de verdade. Na 19c e na 21c, só com respostas gravadas. Confira a primeira coleta com atenção.',
       'Só instância única: RAC é recusado pelo agente até a política de suporte a RAC (P-12).',
       'Nenhum recurso dos Diagnostics Pack e Tuning Pack (AWR, ASH, SQL Monitor) é usado: só views V$ e CDB_ gratuitas. O histórico de sessões é amostragem do próprio agente.',
       'Qual serviço usar: o do CDB$ROOT (ex.: ORCLCDB; no Oracle Free, FREE) faz o agente coletar o root e todas as PDBs abertas, uma série por contêiner; o de uma PDB (ex.: FREEPDB1) limita a coleta a ela. Nos dois casos o script roda no CDB$ROOT e o usuário é o comum C##ADVISOR_MONITOR. Banco não-CDB (19c e 21c): o serviço do banco, e qualquer nome de usuário serve.',

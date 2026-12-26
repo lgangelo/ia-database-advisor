@@ -6,10 +6,12 @@ import type {
   FindingSummary,
   InstanceDashboard,
   MetricName,
+  OnboardingResponse,
 } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import { ConnectBank } from '@/components/instances/ConnectBank';
 import { FilterBar } from '@/components/dashboards/FilterBar';
 import { SituationPanel } from '@/components/overview/SituationPanel';
 import { Notice } from '@/components/ui';
@@ -30,7 +32,7 @@ import {
   UnusedIndexesWidget,
 } from '@/components/widgets/UsageWidgets';
 import { FindingsListWidget, StatWidget, TopNWidget } from '@/components/widgets/Widgets';
-import { timeAgo } from '@/lib/agents';
+import { canManageAgents, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { collectorStates, isCollected, missingReason } from '@/lib/coverage';
 import {
@@ -41,7 +43,7 @@ import {
   statTrails,
 } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
-import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
+import { bankLink, ENVIRONMENT_LABELS } from '@/lib/onboarding';
 import { useNewestOnly } from '@/lib/latest';
 import { bankSituation } from '@/lib/situation';
 import { comparisonText, growthText, markText, problemMarks } from '@/lib/usage';
@@ -116,6 +118,19 @@ export function InstanceDashboardView() {
     );
   }, [base, orgId]);
 
+  // Só para o banco sem nenhum dado: descobre se ele já foi ligado algum dia.
+  const [live, setLive] = useState<OnboardingResponse['instances'][number] | null>(null);
+  const silent = data !== null && !data.hasData && data.availability.lastSampleAt === null;
+  const checkedAt = silent ? data.generatedAt : null;
+  useEffect(() => {
+    if (!checkedAt || !base) return;
+    api.get<OnboardingResponse>(`${base}/onboarding`).then(
+      (r) => setLive(r.instances.find((i) => i.instance.id === params.instanceId) ?? null),
+      () => undefined, // Sem o relato, fica a mensagem geral.
+    );
+  }, [base, checkedAt, params.instanceId]);
+  const link = silent && live ? bankLink(live) : null;
+
   useEffect(() => {
     void load();
     const t = window.setInterval(() => void load(), POLL_MS);
@@ -168,7 +183,7 @@ export function InstanceDashboardView() {
           <h1>{instance.name}</h1>
           <p className="muted">
             {data.availability.up === null
-              ? 'O agente ainda não informou se o banco está no ar.'
+              ? 'Ainda não sabemos se o banco está no ar.'
               : data.availability.up
                 ? 'No ar'
                 : 'Fora do ar'}
@@ -190,28 +205,37 @@ export function InstanceDashboardView() {
           Laudo técnico
         </a>
       </div>
-      {(findings || findingsError) && (
+      {link && live && (
+        <ConnectBank
+          link={link}
+          live={live}
+          agent={agents.find((a) => a.id === instance.agentId)}
+          manage={ws.org ? canManageAgents(ws.org.role) : false}
+          base={base}
+        />
+      )}
+      {!link && (findings || findingsError) && (
         <SituationPanel
           situation={bankSituation(data, findingsError ? null : findings)}
           base={base}
         />
       )}
-      <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
+      {!link && <FilterBar filters={filters} onChange={setFilters} hideEnvironment />}
       {error && <Notice kind="error">{error}</Notice>}
 
-      {!data.hasData ? (
+      {!data.hasData && !link ? (
         <section className="panel" aria-labelledby="sem-dados">
-          <h2 id="sem-dados">Ainda não há telemetria deste banco no intervalo</h2>
+          <h2 id="sem-dados">Nenhum dado deste banco neste período</h2>
           <p className="muted">
-            O painel mostra só o que o agente enviou. Confira se o agente do servidor está online e
-            se o banco foi adicionado a ele; a primeira coleta aparece aqui em até um minuto.
+            Escolha um período maior para ver dados antigos. Se o banco deveria estar mandando dados
+            agora, confira se o agente do servidor está no ar.
           </p>
           <p>
             <a href={`${base}/servidores`}>Ver servidores e agentes →</a>
           </p>
         </section>
       ) : null}
-      {!data.hasData ? (
+      {link ? null : !data.hasData ? (
         <div className="widget-grid">
           <FindingsListWidget items={findings} base={base} error={findingsError} />
         </div>

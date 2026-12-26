@@ -120,3 +120,48 @@ export const ENVIRONMENT_LABELS: Record<DatabaseInstance['environment'], string>
   development: 'Desenvolvimento',
   other: 'Outro',
 };
+
+/** O que falta para um banco que nunca mandou dado. */
+export interface BankLink {
+  step: 'install' | 'agent' | 'connect';
+  title: string;
+  text: string;
+}
+
+/** null: o banco já mandou dados algum dia, então a falta de agora é outra coisa. */
+export function bankLink(live: OnboardingResponse['instances'][number]): BankLink | null {
+  if (live.firstCollectionAt) return null;
+  if (live.agentStatus === 'pending_install') {
+    return {
+      step: 'install',
+      title: 'Falta instalar o agente',
+      text: `O servidor ${live.agentName} está cadastrado, mas o agente ainda não foi instalado nele. É ele que lê o banco.`,
+    };
+  }
+  if (live.agentStatus !== 'online') {
+    return {
+      step: 'agent',
+      title: 'O agente está sem sinal',
+      text: `O agente do servidor ${live.agentName} não está respondendo, então este banco ainda não mandou dados.`,
+    };
+  }
+  if (live.connection.state === 'failed') {
+    return {
+      step: 'connect',
+      title: 'O agente não conseguiu entrar no banco',
+      text: 'O agente está no ar, mas o banco recusou a conexão. Confira os passos abaixo no servidor do agente.',
+    };
+  }
+  if (live.connection.state === 'ok') {
+    return {
+      step: 'agent',
+      title: 'Os primeiros dados estão chegando',
+      text: 'O agente já entrou no banco. Os dados aparecem aqui em 1 a 2 minutos.',
+    };
+  }
+  return {
+    step: 'connect',
+    title: 'Falta ligar o agente a este banco',
+    text: 'O agente está no ar, mas ainda não tem acesso de leitura ao banco. Siga os passos abaixo no servidor do agente. Os dados aparecem aqui em 1 a 2 minutos.',
+  };
+}

@@ -6,6 +6,7 @@ import { PasswordField } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { databaseHandoff, installHandoff } from '@/lib/handoff';
 import { currentUser, inviteStep, inviteText } from '@/lib/invite';
+import { bankLink } from '@/lib/onboarding';
 import { expiringStorage } from '@/lib/link-token';
 
 const invite: InvitationPreview = {
@@ -117,4 +118,33 @@ it('senha começa escondida e o botão não envia o formulário', () => {
   const html = renderToStaticMarkup(<PasswordField label="Senha" name="password" />);
   expect(html).toContain('type="password"');
   expect(html).toMatch(/<button type="button"[^>]*aria-pressed="false"[^>]*>Mostrar senha/);
+});
+
+describe('banco que nunca mandou dado', () => {
+  const live = (x: object) =>
+    ({
+      agentName: 'ERP',
+      agentStatus: 'online',
+      firstCollectionAt: null,
+      connection: { state: 'unknown', error: null },
+      ...x,
+    }) as unknown as Parameters<typeof bankLink>[0];
+
+  it('diz o próximo passo certo para cada situação', () => {
+    expect(bankLink(live({}))).toMatchObject({
+      step: 'connect',
+      title: 'Falta ligar o agente a este banco',
+    });
+    expect(bankLink(live({ agentStatus: 'pending_install' }))?.step).toBe('install');
+    expect(bankLink(live({ agentStatus: 'offline' }))?.step).toBe('agent');
+    const failed = bankLink(live({ connection: { state: 'failed', error: null } }));
+    expect(failed?.title).toContain('não conseguiu entrar');
+    expect(bankLink(live({ connection: { state: 'ok', error: null } }))?.title).toContain(
+      'estão chegando',
+    );
+  });
+
+  it('banco que já mandou dados não volta para o começo', () => {
+    expect(bankLink(live({ firstCollectionAt: '2026-12-26T12:00:00.000Z' }))).toBeNull();
+  });
 });
