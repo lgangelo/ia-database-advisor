@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,7 +109,8 @@ func TestScriptsAreReadOnlyAndHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := append(append([]string{CollectorInstance, CollectorBlocking, "postgresql.databases"}, FastCollectors...), SlowCollectors...)
+	slow := slices.DeleteFunc(slices.Clone(SlowCollectors), func(id string) bool { return id == CollectorBackups }) // não usa SQL
+	want := append(append([]string{CollectorInstance, CollectorBlocking, "postgresql.databases"}, FastCollectors...), slow...)
 	if len(all) != len(want) {
 		t.Errorf("scripts: %d, esperados %d", len(all), len(want))
 	}

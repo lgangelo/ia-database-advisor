@@ -1,6 +1,6 @@
 # Consultas personalizadas e backup por script (proposta)
 
-**Status:** proposta, nada implementado. Decisões pendentes: P-35 e P-36 em [DECISIONS.md](../DECISIONS.md). Pesquisa de 2026-12-25; itens marcados **(a confirmar)** não foram achados em fonte oficial.
+**Status:** a fonte B do backup (§2) está pronta (T-135, comandos em [agent/README.md](../../agent/README.md)); o resto é proposta. Decisões pendentes: P-35 e P-36 em [DECISIONS.md](../DECISIONS.md). Pesquisa de 2026-12-25; itens marcados **(a confirmar)** não foram achados em fonte oficial.
 
 ## 1. Consultas personalizadas (P-35)
 

@@ -18,6 +18,8 @@ export const BACKUP_LIMITS = {
   maxLossMs: 26 * HOUR,
   /** Modelo FULL ou BULK_LOGGED sem backup do log: a perda e o tamanho do log crescem. */
   maxLogAgeMs: 24 * HOUR,
+  /** Rotina por script: atraso tolerado além do intervalo esperado dela. */
+  slackMs: 2 * HOUR,
 } as const;
 
 export interface BackupReading {
@@ -27,18 +29,27 @@ export interface BackupReading {
   ageMs: number;
   /** null = modelo SIMPLE, que não tem backup de log. */
   logAgeMs: number | null;
+  /** Rotina por script (PostgreSQL, Oracle): maior espera normal entre execuções. */
+  intervalMs?: number | null;
+  /** Rotina por script: a última execução terminou bem. */
+  lastRunOk?: boolean | null;
 }
 
-export type BackupState = 'ok' | 'new' | 'missing' | 'old' | 'late' | 'log';
+export type BackupState = 'ok' | 'new' | 'missing' | 'old' | 'failed' | 'late' | 'log';
 
 export function backupState(
   b: BackupReading,
   limits: { readonly [K in keyof typeof BACKUP_LIMITS]: number } = BACKUP_LIMITS,
 ): BackupState {
+  // A rotina por script traz o próprio prazo; sem ela, vale a rotina diária.
+  const maxLossMs = b.intervalMs ? b.intervalMs + limits.slackMs : limits.maxLossMs;
+  const failed = b.lastRunOk === false;
   // Banco recém-criado: a rotina ainda não teve tempo de passar por ele.
-  if (!b.recorded) return b.ageMs >= limits.maxLossMs ? 'missing' : 'new';
-  if (b.ageMs >= limits.highAgeMs) return 'old';
-  if (Math.min(b.ageMs, b.logAgeMs ?? Infinity) >= limits.maxLossMs) return 'late';
+  if (!b.recorded) return b.ageMs >= maxLossMs ? 'missing' : failed ? 'failed' : 'new';
+  // Backup mensal não é antigo com 8 dias: o prazo dele manda.
+  if (b.ageMs >= Math.max(limits.highAgeMs, b.intervalMs ? maxLossMs : 0)) return 'old';
+  if (failed) return 'failed';
+  if (Math.min(b.ageMs, b.logAgeMs ?? Infinity) >= maxLossMs) return 'late';
   if (b.logAgeMs !== null && b.logAgeMs >= limits.maxLogAgeMs) return 'log';
   return 'ok';
 }

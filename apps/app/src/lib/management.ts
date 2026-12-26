@@ -148,7 +148,12 @@ export function protection(m: ManagementOverview): Protection {
   const count = (...states: string[]) => all.filter((x) => states.includes(x.state)).length;
   const slices: Slice[] = [
     { key: 'ok', label: 'Em dia', value: count('ok'), tone: 'ok' },
-    { key: 'late', label: 'Atrasado', value: count('late', 'log'), tone: 'warn' },
+    {
+      key: 'late',
+      label: 'Atrasado ou com falha',
+      value: count('failed', 'late', 'log'),
+      tone: 'warn',
+    },
     {
       key: 'missing',
       label: 'Sem backup ou há mais de 7 dias',
@@ -157,7 +162,7 @@ export function protection(m: ManagementOverview): Protection {
     },
     { key: 'new', label: 'Banco novo, ainda no prazo', value: count('new'), tone: 'muted' },
   ];
-  const order = ['missing', 'old', 'late', 'log'];
+  const order = ['missing', 'old', 'failed', 'late', 'log'];
   return {
     slices: slices.filter((x) => x.value > 0),
     total: all.length,

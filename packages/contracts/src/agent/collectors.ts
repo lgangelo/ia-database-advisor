@@ -31,6 +31,7 @@ export const COLLECTOR_CYCLES: Readonly<Record<string, CollectorCycle>> = {
   'postgresql.query_stats': 'slow',
   'postgresql.table_stats': 'slow',
   'postgresql.table_scans': 'slow',
+  'postgresql.backups': 'slow',
   'oracle.instance': 'fast',
   'oracle.sessions': 'fast',
   'oracle.locks': 'fast',
@@ -41,6 +42,7 @@ export const COLLECTOR_CYCLES: Readonly<Record<string, CollectorCycle>> = {
   'oracle.tablespaces': 'slow',
   'oracle.statements': 'slow',
   'oracle.query_stats': 'slow',
+  'oracle.backups': 'slow',
 };
 
 /**

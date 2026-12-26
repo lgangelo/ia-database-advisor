@@ -144,6 +144,34 @@ describe('backup por banco (DB-013)', () => {
     ],
   });
 
+  it('rotina por script: prazo próprio e resultado da última execução', () => {
+    const one = (metric: MetricName, v: number) => ({
+      metric,
+      labels: { routine: 'noturno' },
+      samples: [{ t: NOW - MIN, v }],
+    });
+    expect(
+      backupStatus(
+        [
+          one('db_backup_age_ms', HOUR),
+          one('db_backup_recorded', 1),
+          one('db_backup_interval_ms', DAY),
+          one('db_backup_last_run_ok', 0),
+        ],
+        NOW,
+      ),
+    ).toEqual([
+      {
+        database: 'noturno',
+        recorded: true,
+        ageMs: HOUR + MIN,
+        logAgeMs: null,
+        intervalMs: DAY,
+        lastRunOk: false,
+      },
+    ]);
+  });
+
   it('última leitura, com a idade trazida para agora; leitura velha não conta', () => {
     const r = backupStatus(
       [
@@ -158,9 +186,10 @@ describe('backup por banco (DB-013)', () => {
       ],
       NOW,
     );
+    const sql = { intervalMs: null, lastRunOk: null };
     expect(r).toEqual([
-      { database: 'erp', recorded: true, ageMs: 2 * HOUR + 4 * MIN, logAgeMs: 14 * MIN },
-      { database: 'site', recorded: false, ageMs: 35 * DAY, logAgeMs: null },
+      { database: 'erp', recorded: true, ageMs: 2 * HOUR + 4 * MIN, logAgeMs: 14 * MIN, ...sql },
+      { database: 'site', recorded: false, ageMs: 35 * DAY, logAgeMs: null, ...sql },
     ]);
   });
 });

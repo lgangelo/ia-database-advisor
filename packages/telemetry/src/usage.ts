@@ -165,18 +165,19 @@ const BACKUP_FRESH_MS = 2 * 60 * 60_000;
 
 /** Última leitura de backup de cada banco, com a idade trazida para agora. */
 export function backupStatus(raw: readonly RawSeries[], nowMs: number): BackupStatus[] {
+  // SQL Server mede por banco; PostgreSQL e Oracle, por rotina de backup.
+  const subject = (s: RawSeries) => s.labels.database ?? s.labels.routine ?? '';
   const last = (metric: MetricName, database: string) =>
     raw
-      .filter((s) => s.metric === metric && s.labels.database === database)
+      .filter((s) => s.metric === metric && subject(s) === database)
       .flatMap((s) => s.samples)
       .reduce<{ t: number; v: number } | null>((x, y) => (!x || y.t >= x.t ? y : x), null);
-  const names = new Set(
-    raw.filter((s) => s.metric === 'db_backup_age_ms').map((s) => s.labels.database ?? ''),
-  );
+  const names = new Set(raw.filter((s) => s.metric === 'db_backup_age_ms').map(subject));
   return [...names].sort().flatMap((database) => {
     const age = last('db_backup_age_ms', database);
     if (!age || nowMs - age.t > BACKUP_FRESH_MS) return [];
     const log = last('db_backup_log_age_ms', database);
+    const ok = last('db_backup_last_run_ok', database);
     const elapsed = Math.max(0, nowMs - age.t);
     return [
       {
@@ -185,6 +186,8 @@ export function backupStatus(raw: readonly RawSeries[], nowMs: number): BackupSt
         ageMs: age.v + elapsed,
         // Mudou para SIMPLE: a série do log parou e não vale mais.
         logAgeMs: log && log.t >= age.t ? log.v + elapsed : null,
+        intervalMs: last('db_backup_interval_ms', database)?.v ?? null,
+        lastRunOk: ok ? ok.v === 1 : null,
       },
     ];
   });

@@ -208,7 +208,7 @@ function limitationsOf(
     text:
       input.instance.engine === 'sqlserver'
         ? 'O laudo não avalia o sistema operacional, o espaço em disco do servidor nem a replicação. O backup é avaliado só pelas datas no histórico do SQL Server: o laudo não testa se a restauração funciona.'
-        : 'O laudo não avalia o sistema operacional, o espaço em disco do servidor, os backups nem a replicação: o agente não coleta esses dados.',
+        : 'O laudo não avalia o sistema operacional, o espaço em disco do servidor nem a replicação. O backup só é avaliado nas rotinas por script cadastradas no agente, pelo resultado de cada execução: o laudo não testa se a restauração funciona.',
   });
   if (input.instance.engine === 'oracle') {
     out.push({

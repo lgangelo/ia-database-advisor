@@ -318,7 +318,7 @@ export function InstanceDashboardView() {
                 <BackupsWidget
                   d={data}
                   empty={
-                    states?.some((c) => c.id === 'sqlserver.backups' && c.state === 'ok')
+                    states?.some((c) => c.id.endsWith('.backups') && c.state === 'ok')
                       ? null
                       : why('db_backup_age_ms')
                   }

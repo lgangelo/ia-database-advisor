@@ -149,9 +149,10 @@ const MAX_BACKUP_ROWS = 10;
 const BACKUP_TEXT = {
   missing: 'Sem backup',
   old: 'Muito atrasado',
+  failed: 'Falhou na última vez',
   late: 'Atrasado',
   log: 'Falta backup do log',
-  new: 'Banco novo: aguardando o primeiro',
+  new: 'Aguardando o primeiro',
   ok: 'Em dia',
 } as const;
 const BACKUP_ORDER = Object.keys(BACKUP_TEXT);
@@ -184,9 +185,11 @@ export function backupRows(list: readonly BackupStatus[]): {
     status: BACKUP_TEXT[state],
     last: b.recorded
       ? `há ${formatUptime(b.ageMs)}`
-      : beyondBackupHistory(b.ageMs)
+      : b.intervalMs === null && beyondBackupHistory(b.ageMs)
         ? 'nenhum em 35 dias'
-        : 'nenhum desde a criação',
+        : b.intervalMs === null
+          ? 'nenhum desde a criação'
+          : 'nenhum desde o cadastro',
     loss: b.recorded ? formatUptime(Math.min(b.ageMs, b.logAgeMs ?? Infinity)) : 'tudo',
   }));
   return { rows, hidden: all.length - rows.length, late };

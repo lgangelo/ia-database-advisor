@@ -177,7 +177,7 @@ Versões: 2017–2025 (D-17). Detalhes de permissões e do `db add` em
 Intervalo de heartbeat vindo da plataforma (enroll, heartbeat ou config remota): só vale entre 15 s e 1 h (`AGENT_LIMITS`); fora disso é ignorado com aviso no log, e o agente segue no intervalo atual (padrão 30 s).
 
 Coletor desligado sempre vai no heartbeat com um código de motivo. Além de `UNSUPPORTED` e
-`PERMISSION_NOT_GRANTED`: `BACKUP_HISTORY_DENIED` (sem leitura de `msdb.dbo.backupset`), `EXTENSION_MISSING` (sem `pg_stat_statements` no banco da conexão) e
+`PERMISSION_NOT_GRANTED`: `BACKUP_HISTORY_DENIED` (sem leitura de `msdb.dbo.backupset`), `BACKUP_NOT_CONFIGURED` (PostgreSQL e Oracle sem rotina de backup cadastrada), `EXTENSION_MISSING` (sem `pg_stat_statements` no banco da conexão) e
 `QUERY_STORE_OFF` (nenhum banco acessível com o Query Store ligado).
 
 Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco (o da config remota, limitado a 15 s–1 h; sem ela, o `-interval` do `db add`, T-95); lento = `max(intervalo, 5 min)`.
@@ -271,6 +271,29 @@ usuário comum (`C##…`, com `CONTAINER_DATA=ALL`) coleta root e PDBs, uma sér
 | `oracle.tablespaces`   | `tablespaces.sql` (CDB_TABLESPACE_USAGE_METRICS, só PERMANENT, top 20) | `db_tablespace_used_ratio`, `db_tablespace_used_bytes` (`contents="permanent"`)                            | lento  |
 | `oracle.statements`    | `statements.sql` (V$SQLSTATS por contêiner)                            | `db_query_duration_ms`                                                                                     | lento  |
 | `oracle.query_stats`   | `query_stats.sql` (V$SQLSTATS por SQL_ID, sem texto)                   | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_cpu_ms`, `db_statement_logical_reads` | lento  |
+
+## Backup por script (Linux, T-135)
+
+Para PostgreSQL e Oracle, cujo backup costuma ser um script no cron. Código em `internal/backupjobs`.
+
+```bash
+sudo advisor-agent backup setup    # acha os backups no cron, cadastra e mostra a linha nova
+advisor-agent backup list          # rotinas e último resultado
+```
+
+O `setup` lê `/etc/crontab`, `/etc/cron.d` e as tabelas dos usuários, e olha o script chamado para reconhecer a ferramenta (`pg_dump`, `expdp`…). O prazo sai do horário do cron. **Ele não altera o cron:** mostra a linha pronta, e a troca é de quem administra o servidor. Timer do systemd, `/etc/cron.daily` e outros agendadores entram com `backup add`.
+
+No cron, a linha fica assim:
+
+```text
+0 2 * * * /opt/advisor-agent/bin/advisor-agent backup run noturno -- /opt/scripts/backup.sh
+```
+
+- O backup roda igual, com a mesma saída e o mesmo código de saída. Se o acompanhamento falhar, sai um aviso e o backup roda assim mesmo.
+- O sucesso é o código de saída. Script que falha e devolve 0 engana o acompanhamento: use `set -euo pipefail`.
+- Vão para a plataforma o nome da rotina, o tempo desde o último sucesso, o intervalo esperado e se a última execução deu certo. Comando, saída e caminhos não são gravados nem enviados.
+- Cada rotina tem uma pasta em `/var/lib/advisor-agent-backups`: cadastro do root, resultado do usuário do backup, leitura pelo serviço. Resultado de outro dono, link ou data no futuro é recusado e vira falha de coleta, nunca "em dia".
+- Ao desinstalar com a linha ainda no cron, fica um script simples no lugar do binário, que só roda o comando.
 
 ## Testes
 

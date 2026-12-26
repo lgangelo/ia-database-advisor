@@ -77,6 +77,12 @@ export const METRIC_SOURCES: Readonly<
       'db_table_index_scans_total',
       'db_table_unused_indexes',
     ],
+    'postgresql.backups': [
+      'db_backup_recorded',
+      'db_backup_age_ms',
+      'db_backup_interval_ms',
+      'db_backup_last_run_ok',
+    ],
   },
   oracle: {
     'oracle.instance': ['db_up'],
@@ -97,6 +103,12 @@ export const METRIC_SOURCES: Readonly<
       'db_statement_duration_ms',
       'db_statement_cpu_ms',
       'db_statement_logical_reads',
+    ],
+    'oracle.backups': [
+      'db_backup_recorded',
+      'db_backup_age_ms',
+      'db_backup_interval_ms',
+      'db_backup_last_run_ok',
     ],
   },
 };

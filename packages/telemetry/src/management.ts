@@ -32,6 +32,8 @@ const BACKUP_METRICS: readonly MetricName[] = [
   'db_backup_age_ms',
   'db_backup_recorded',
   'db_backup_log_age_ms',
+  'db_backup_interval_ms',
+  'db_backup_last_run_ok',
 ];
 
 export interface ManagementServiceDeps {
@@ -234,13 +236,11 @@ export class ManagementService {
             ...window,
             stepMs: 6 * HOUR,
           }),
-          i.engine === 'sqlserver'
-            ? metrics.rawSeries(scope, {
-                metrics: BACKUP_METRICS,
-                startMs: nowMs - 2 * HOUR,
-                endMs: nowMs,
-              })
-            : [],
+          metrics.rawSeries(scope, {
+            metrics: BACKUP_METRICS,
+            startMs: nowMs - 2 * HOUR,
+            endMs: nowMs,
+          }),
         ]);
         out.metrics.set(i.id, { up, size, backup });
       } catch (err) {

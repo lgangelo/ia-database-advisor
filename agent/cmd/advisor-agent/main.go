@@ -8,6 +8,7 @@
 //	advisor-agent -check-config                   valida a configuração e sai
 //	advisor-agent -version                        mostra a versão
 //	advisor-agent db <comando>                    cadastra e testa bancos (db add|test|list|remove|grants)
+//	advisor-agent backup <comando>                acompanha backups feitos por script (backup setup|add|run|list|remove)
 //	advisor-agent host                            mostra as métricas deste servidor, sem enviar (Linux)
 //
 // O token do enroll também pode vir de ADVISOR_AGENT_ENROLLMENT_TOKEN (é o que os instaladores
@@ -62,6 +63,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "db" {
 		return runDB(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "backup" {
+		return runBackup(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "host" {
 		return runHost(args[1:], stdout, stderr)

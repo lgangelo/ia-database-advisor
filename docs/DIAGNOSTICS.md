@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as regras DB-001 a DB-010, DB-012 (tablespace, só Oracle) e DB-013 (backup, só SQL Server) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v21, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010, DB-012 (tablespace, só Oracle) e DB-013 (backup) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v22, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -286,9 +286,9 @@ Tablespace cuja última coleta é mais velha que `maxRecentAgeMs` não é avalia
 
 As severidades são provisórias. Bordas: exatamente 85% nas 2 últimas coletas dispara e uma coleta só não dispara. Com achado aberto, 82% mantém e 79% resolve; sem achado aberto, 82% não abre.
 
-### DB-013 — Banco sem backup recente (v1) · dimensão: saúde operacional
+### DB-013 — Banco sem backup recente (v2) · dimensão: saúde operacional
 
-Só **SQL Server** (T-131). Lê as datas do histórico que o próprio SQL Server grava em `msdb.dbo.backupset`, dos últimos 35 dias. Um achado por banco, com o pior caso:
+**SQL Server** (T-131). Lê as datas do histórico que o próprio SQL Server grava em `msdb.dbo.backupset`, dos últimos 35 dias. Um achado por banco, com o pior caso:
 - **HIGH:** nenhum backup completo ou diferencial no histórico (depois de `maxLossMs` da criação do banco), ou o último tem `highAgeMs` ou mais.
 - **MEDIUM:** sem backup de nenhum tipo (dados ou log) há `maxLossMs`; ou modelo de recuperação FULL/BULK_LOGGED sem backup do log há `maxLogAgeMs`.
 
@@ -298,11 +298,18 @@ A conta é uma só (`backupState`, em `packages/contracts/src/backup.ts`), usada
 
 **Permissão:** `SELECT` em `msdb.dbo.backupset`, no script de permissões desde T-131. Sem ela o coletor `sqlserver.backups` fica desligado com o código `BACKUP_HISTORY_DENIED` (não é falha de coleta, não abre DB-010) e a regra responde `insufficient_data`.
 
+**PostgreSQL e Oracle** (T-135). Avalia as rotinas de backup por script cadastradas no agente (`advisor-agent backup setup`), uma por achado:
+- **MEDIUM:** a última execução devolveu erro; ou a rotina passou do intervalo esperado dela mais `slackMs` sem terminar com sucesso; ou nunca deu sinal desde o cadastro, passado esse prazo (pode ser só a linha do cron que não foi trocada).
+- **HIGH:** `highAgeMs` ou mais sem sucesso. Rotina semanal ou mensal só conta depois do prazo dela.
+
+O intervalo esperado sai do horário do cron: é a maior espera normal entre duas execuções. Backup só em dias úteis tem 72 h, por causa do fim de semana; nesse caso, uma falha de cron na terça só aparece depois de 74 h (a falha do script aparece na hora). Sem rotina cadastrada, a regra responde `insufficient_data` e o coletor fica desligado com `BACKUP_NOT_CONFIGURED`. **O que ela não vê:** tamanho e conteúdo do arquivo, script que falha e devolve 0, e se a restauração funciona.
+
 | Parâmetro | Padrão | Provisório | Fonte |
 |---|---|---|---|
 | `highAgeMs` | 7 dias | não | [sp_Blitz](https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit) e [Straight Path](https://straightpathsql.com/check/recovery-point-objective/): backup completo na última semana |
 | `maxLossMs` | 26 h | **sim** | convenção nossa: rotina diária, com 2 h de folga |
 | `maxLogAgeMs` | 24 h | **sim** | convenção nossa. O mercado vai de 1 h (Straight Path) a 7 dias (sp_Blitz); a [Microsoft](https://learn.microsoft.com/en-us/sql/relational-databases/policy-based-management/outdated-backup) não fixa idade |
+| `slackMs` | 2 h | **sim** | convenção nossa: a mesma folga da rotina diária do SQL Server |
 | `maxRecentAgeMs` | 30 min | **sim** | convenção nossa (ciclo lento do agente) |
 
 ## 4. Achados persistidos e ciclo de vida (E11-11)

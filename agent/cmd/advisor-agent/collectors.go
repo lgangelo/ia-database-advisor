@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"advisor/agent/internal/app"
+	"advisor/agent/internal/backupjobs"
 	"advisor/agent/internal/collectors/oracle"
 	"advisor/agent/internal/collectors/postgresql"
 	"advisor/agent/internal/collectors/sqlserver"
@@ -78,6 +79,11 @@ func sqlServerTasks(a *app.App, e credentials.Entry, log *slog.Logger, version s
 	return db.Close, col.Tasks(a.Store(), version, e.Interval(), intervalFn(a, e)), col.HeartbeatStatuses, nil
 }
 
+// readBackups lê as rotinas de backup a cada ciclo lento: cadastrar uma não exige reiniciar.
+func readBackups() ([]backupjobs.Reading, error) {
+	return backupjobs.Read(backupjobs.Dir(), time.Now())
+}
+
 // intervalFn: intervalo vigente do banco, lido a cada agendamento.
 func intervalFn(a *app.App, e credentials.Entry) func() time.Duration {
 	return func() time.Duration { return a.Session().CollectionInterval(e.InstanceRef, e.Interval()) }
@@ -88,7 +94,7 @@ func postgreSQLTasks(a *app.App, e credentials.Entry, log *slog.Logger, version 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	col, err := postgresql.New(postgresql.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Blocking: a.Session().BlockingSessions})
+	col, err := postgresql.New(postgresql.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Backups: readBackups, Blocking: a.Session().BlockingSessions})
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, nil, err
@@ -101,7 +107,7 @@ func oracleTasks(a *app.App, e credentials.Entry, log *slog.Logger, version stri
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	col, err := oracle.New(oracle.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log})
+	col, err := oracle.New(oracle.Options{InstanceRef: e.InstanceRef, Querier: db, Log: log, Backups: readBackups})
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, nil, err

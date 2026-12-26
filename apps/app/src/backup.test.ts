@@ -7,6 +7,8 @@ const b = (database: string, ageMs: number, logAgeMs: number | null = null, reco
   recorded,
   ageMs,
   logAgeMs,
+  intervalMs: null,
+  lastRunOk: null,
 });
 
 describe('backup por banco (DB-013)', () => {
@@ -25,8 +27,21 @@ describe('backup por banco (DB-013)', () => {
       ['parado', 'Muito atrasado', 'há 9 d', '9 d'],
       ['ontem', 'Atrasado', 'há 1 d 6 h', '1 d 6 h'],
       ['sem_log', 'Falta backup do log', 'há 6 h', '6 h'],
-      ['novo', 'Banco novo: aguardando o primeiro', 'nenhum desde a criação', 'tudo'],
+      ['novo', 'Aguardando o primeiro', 'nenhum desde a criação', 'tudo'],
       ['em_dia', 'Em dia', 'há 6 h', '15 min'],
+    ]);
+  });
+
+  it('rotina por script: falha aparece antes de atraso, com o prazo dela', () => {
+    const r = backupRows([
+      { ...b('semanal', 6 * 24 * H), intervalMs: 7 * 24 * H, lastRunOk: true },
+      { ...b('noturno', 20 * H), intervalMs: 24 * H, lastRunOk: false },
+      { ...b('novo', 40 * 24 * H, null, false), intervalMs: 24 * H, lastRunOk: true },
+    ]);
+    expect(r.rows.map((x) => [x.database, x.status, x.last])).toEqual([
+      ['novo', 'Sem backup', 'nenhum desde o cadastro'],
+      ['noturno', 'Falhou na última vez', 'há 20 h'],
+      ['semanal', 'Em dia', 'há 6 d'],
     ]);
   });
 

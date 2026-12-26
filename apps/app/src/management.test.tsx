@@ -73,6 +73,8 @@ const item = (key: string, level: 'problem' | 'attention') => ({
   href: '',
 });
 
+const sql = { intervalMs: null, lastRunOk: null };
+
 describe('painel de gestão', () => {
   it('backup: pior primeiro, e sistema sem verificação não entra como em dia', () => {
     const p = protection(
@@ -80,10 +82,10 @@ describe('painel de gestão', () => {
         systems: [
           system('erp', {
             backups: [
-              { database: 'ok', recorded: true, ageMs: HOUR, logAgeMs: null },
-              { database: 'velho', recorded: true, ageMs: 9 * DAY, logAgeMs: null },
-              { database: 'nunca', recorded: false, ageMs: 35 * DAY, logAgeMs: null },
-              { database: 'novo', recorded: false, ageMs: HOUR, logAgeMs: null },
+              { database: 'ok', recorded: true, ageMs: HOUR, logAgeMs: null, ...sql },
+              { database: 'velho', recorded: true, ageMs: 9 * DAY, logAgeMs: null, ...sql },
+              { database: 'nunca', recorded: false, ageMs: 35 * DAY, logAgeMs: null, ...sql },
+              { database: 'novo', recorded: false, ageMs: HOUR, logAgeMs: null, ...sql },
             ],
           }),
           system('folha'),

@@ -87,7 +87,7 @@ function backupNote(banks: OrgSummary['banks'], agents: AgentSummary[] | null): 
   const checked = new Set(
     (agents ?? []).flatMap((a) =>
       (a.heartbeat?.collectors ?? [])
-        .filter((c) => c.id === 'sqlserver.backups' && c.state === 'ok')
+        .filter((c) => c.id.endsWith('.backups') && c.state === 'ok')
         .map((c) => c.instanceRef),
     ),
   );

@@ -77,7 +77,7 @@ describe('DB-013 — banco sem backup recente', () => {
     expect(run([backup('ERP', { age: 9 * DAY })[0]!]).status).toBe('insufficient_data');
   });
 
-  it('só SQL Server', () => {
+  it('PostgreSQL sem rotina cadastrada: não dá para avaliar, nunca "em dia"', () => {
     const r = evaluate(
       input({
         instance: { instanceId: 'inst-1', engine: 'postgresql', capabilities: [] },
@@ -85,6 +85,56 @@ describe('DB-013 — banco sem backup recente', () => {
       }),
       SET,
     );
-    expect(r.results[0]!.status).toBe('not_applicable');
+    expect(r.results[0]!.status).toBe('insufficient_data');
+  });
+});
+
+describe('DB-013 — rotina por script (PostgreSQL e Oracle)', () => {
+  const routine = (o: { age: number; every?: number; ok?: boolean; recorded?: boolean }) => {
+    const opts = { labels: { routine: 'noturno' }, stepMs: 5 * MIN };
+    const flat = (v: number) => [v, v, v];
+    return evaluate(
+      input({
+        instance: { instanceId: 'inst-1', engine: 'postgresql', capabilities: [] },
+        series: [
+          series('db_backup_age_ms', flat(o.age), opts),
+          series('db_backup_recorded', flat(o.recorded === false ? 0 : 1), opts),
+          series('db_backup_interval_ms', flat(o.every ?? DAY), opts),
+          series('db_backup_last_run_ok', flat(o.ok === false ? 0 : 1), opts),
+        ],
+      }),
+      SET,
+    ).results[0]!;
+  };
+
+  it('atrasou além do intervalo dela e 2 h → MEDIUM; no prazo, nada', () => {
+    expect(routine({ age: 26 * H - MIN }).status).toBe('ok');
+    const f = routine({ age: 26 * H }).findings[0]!;
+    expect(f).toMatchObject({ severity: 'MEDIUM', dedupKey: 'DB-013:inst-1:noturno' });
+    expect(f.summary).toMatch(/^A rotina de backup noturno está há .* sem terminar com sucesso/);
+    expect(f.evidence[0]?.labels).toEqual({ routine: 'noturno' });
+    expect(routine({ age: 3 * H, every: H }).findings[0]?.severity).toBe('MEDIUM');
+  });
+
+  it('o prazo vem do cron: semanal e mensal não viram problema antes da hora', () => {
+    expect(routine({ age: 7 * DAY + H, every: 7 * DAY }).status).toBe('ok');
+    expect(routine({ age: 20 * DAY, every: 31 * DAY }).status).toBe('ok');
+    expect(routine({ age: 32 * DAY, every: 31 * DAY }).findings[0]?.severity).toBe('HIGH');
+    expect(routine({ age: 7 * DAY }).findings[0]?.severity).toBe('HIGH');
+  });
+
+  it('última execução com erro avisa na hora, mesmo com backup de ontem', () => {
+    const f = routine({ age: 20 * H, ok: false }).findings[0]!;
+    expect(f.severity).toBe('MEDIUM');
+    expect(f.summary).toBe('A rotina de backup noturno falhou na última execução.');
+    expect(f.evidence[0]?.values).toMatchObject({ lastRunOk: false });
+  });
+
+  it('nunca deu sinal: lembra da linha do cron; só vira HIGH depois de 7 dias', () => {
+    expect(routine({ age: 5 * H, recorded: false }).status).toBe('ok');
+    const f = routine({ age: 27 * H, recorded: false }).findings[0]!;
+    expect(f.severity).toBe('MEDIUM');
+    expect(f.recommendation).toContain('advisor-agent backup run noturno --');
+    expect(routine({ age: 8 * DAY, recorded: false }).findings[0]?.severity).toBe('HIGH');
   });
 });

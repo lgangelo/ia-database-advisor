@@ -16,6 +16,13 @@ const (
 	StateDisabled = "disabled"
 )
 
+// Motivos do coletor de rotinas de backup (T-135).
+const (
+	CodeBackupNotConfigured = "BACKUP_NOT_CONFIGURED"
+	CodeBackupUnreadable    = "BACKUP_STATE_UNREADABLE"
+	MsgBackupNotConfigured  = "nenhuma rotina de backup cadastrada para este banco; no servidor do agente, rode: sudo advisor-agent backup setup"
+)
+
 // MaxErrorMessage é o limite da mensagem de erro no contrato (agentErrorSchema).
 const MaxErrorMessage = 500
 

@@ -1466,13 +1466,33 @@ agent_installer_linux() {
     # 5. Reinstalar sem token mantém a credencial; desinstalar remove tudo com --purge.
     bash /release/install.sh --download-url file:///release/releases --no-start >/tmp/re.log 2>&1 || fail "reinstalação sem token" /tmp/re.log
     grep -q "credencial existente mantida" /tmp/re.log || fail "reinstalação não manteve a credencial" /tmp/re.log
+    # Backup por script (T-135): usuário comum roda, o agente (outro usuário) lê, e a desinstalação
+    # não pode parar o backup que está no cron.
+    useradd -m rotina
+    bk=/var/lib/advisor-agent-backups/noturno
+    install -d -m 0755 /var/lib/advisor-agent-backups "$bk"
+    install -d -m 0755 -o rotina "$bk/run"
+    printf "{\"name\":\"noturno\",\"instanceRef\":\"x\",\"intervalSeconds\":86400,\"registeredAt\":\"%s\",\"uid\":%s}" \
+      "$(date -u +%FT%TZ)" "$(id -u rotina)" >"$bk/job.json"
+    chmod 0644 "$bk/job.json"
+    rcb=0; runuser -u rotina -- /opt/advisor-agent/bin/advisor-agent backup run noturno -- /bin/sh -c "exit 9" >/tmp/bk.log 2>&1 || rcb=$?
+    want "código de saída do backup" "$rcb" 9
+    runuser -u rotina -- /opt/advisor-agent/bin/advisor-agent backup run noturno -- true >>/tmp/bk.log 2>&1 || fail "backup run" /tmp/bk.log
+    if grep -q AVISO /tmp/bk.log; then fail "backup run não anotou o resultado" /tmp/bk.log; fi
+    runuser -u advisor-agent -- /opt/advisor-agent/bin/advisor-agent backup list >/tmp/bl.log 2>&1 || fail "backup list" /tmp/bl.log
+    grep -q "código de saída 0" /tmp/bl.log || fail "o agente não leu o resultado do backup" /tmp/bl.log
+    mkdir -p /etc/cron.d
+    echo "0 2 * * * rotina /opt/advisor-agent/bin/advisor-agent backup run noturno -- /bin/echo copiado" >/etc/cron.d/rotina
     bash /release/install.sh --uninstall >/tmp/un.log 2>&1 || fail "--uninstall" /tmp/un.log
+    want "backup do cron depois da desinstalação" "$(runuser -u rotina -- /opt/advisor-agent/bin/advisor-agent backup run noturno -- /bin/echo copiado)" copiado
+    rm -f /etc/cron.d/rotina
+    echo "backup por script: anotado como usuário comum, lido pelo agente e vivo após --uninstall"
     want "identity.json após --uninstall" "$(stat -c "%U" /var/lib/advisor-agent/identity.json)" root
     want "agent.json após --uninstall" "$(stat -c "%U:%G" /etc/advisor-agent/agent.json)" root:root
     echo "--uninstall sem --purge: dados mantidos passam para root antes do userdel"
     bash /release/install.sh --uninstall --purge >/tmp/purge.log 2>&1 || fail "--uninstall --purge" /tmp/purge.log
     if id advisor-agent >/dev/null 2>&1; then fail "usuário não removido" /tmp/purge.log; fi
-    for f in /opt/advisor-agent /var/lib/advisor-agent /etc/advisor-agent /etc/systemd/system/advisor-agent.service; do
+    for f in /opt/advisor-agent /var/lib/advisor-agent /var/lib/advisor-agent-backups /etc/advisor-agent /etc/systemd/system/advisor-agent.service; do
       [[ ! -e "$f" ]] || fail "$f ficou após --uninstall --purge" /tmp/purge.log
     done
     echo "reinstalação mantém a credencial; --uninstall --purge remove usuário, binário e dados"' || rc=1

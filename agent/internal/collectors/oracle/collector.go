@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"advisor/agent/internal/backupjobs"
 	"advisor/agent/internal/buffer"
 	"advisor/agent/internal/collectors/collect"
 	"advisor/agent/internal/payload"
@@ -19,8 +20,11 @@ import (
 // e estatísticas por SQL) nunca abaixo de 5 min.
 var (
 	FastCollectors = []string{"oracle.sessions", "oracle.locks", "oracle.waits", "oracle.sysstat", "oracle.con_sysstat"}
-	SlowCollectors = []string{"oracle.database_size", "oracle.tablespaces", "oracle.statements", "oracle.query_stats"}
+	SlowCollectors = []string{"oracle.database_size", "oracle.tablespaces", "oracle.statements", "oracle.query_stats", "oracle.backups"}
 )
+
+// CollectorBackups lê as rotinas de backup por script cadastradas neste servidor (DB-013, T-135).
+const CollectorBackups = "oracle.backups"
 
 // CollectorInstance é o coletor que testa a conexão e lê as capacidades (db_up).
 const CollectorInstance = "oracle.instance"
@@ -42,6 +46,8 @@ type Options struct {
 	Querier     Querier
 	Log         *slog.Logger
 	Now         func() time.Time // nil = time.Now
+	// Backups lê as rotinas de backup deste servidor. nil = coletor desligado.
+	Backups func() ([]backupjobs.Reading, error)
 }
 
 // Collector coleta uma instância Oracle. Seguro para uso concorrente (ciclos rápido e lento).
@@ -52,6 +58,7 @@ type Collector struct {
 	log     *slog.Logger
 	now     func() time.Time
 	status  *collect.Tracker
+	backups func() ([]backupjobs.Reading, error) // Options.Backups
 
 	mu        sync.Mutex
 	caps      *Capabilities
@@ -74,7 +81,7 @@ func New(o Options) (*Collector, error) {
 		now = time.Now
 	}
 	ids := append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...)
-	return &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now,
+	return &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now, backups: o.Backups,
 		status: collect.NewTracker(o.InstanceRef, ids)}, nil
 }
 
@@ -157,7 +164,34 @@ func (c *Collector) CollectSlow(ctx context.Context) []payload.TelemetryItem {
 			out = append(out, *it)
 		}
 	}
+	if it := c.backupRoutines(); it != nil {
+		out = append(out, *it)
+	}
 	return out
+}
+
+// backupRoutines envia a situação das rotinas de backup. Sem nenhuma cadastrada, o coletor fica
+// desligado com o motivo: cobertura parcial, não falha.
+func (c *Collector) backupRoutines() *payload.TelemetryItem {
+	at := c.now()
+	var rs []backupjobs.Reading
+	if c.backups != nil {
+		var err error
+		if rs, err = c.backups(); err != nil {
+			c.status.Set(CollectorBackups, StateError, collect.CodeBackupUnreadable, err.Error(), time.Time{})
+			c.log.Warn("rotinas de backup ilegíveis", "instance_ref", c.ref, "err", err)
+			it := c.item(CollectorBackups, at, sample("db_collector_up", 0, nil))
+			return &it
+		}
+	}
+	samples := backupjobs.Samples(rs, c.ref, at)
+	if len(samples) == 0 {
+		c.status.Set(CollectorBackups, StateDisabled, collect.CodeBackupNotConfigured, collect.MsgBackupNotConfigured, time.Time{})
+		return nil
+	}
+	c.status.OK(CollectorBackups, at.UTC())
+	it := c.item(CollectorBackups, at, append(samples, sample("db_collector_up", 1, nil))...)
+	return &it
 }
 
 func (c *Collector) instance(ctx context.Context) (Capabilities, payload.TelemetryItem, bool) {

@@ -7,7 +7,7 @@ import { METRIC_SOURCES, metricSource } from './metric-sources';
 
 const AGENT = join(__dirname, '..', '..', '..', '..', 'agent', 'internal', 'collectors');
 
-/** Métricas que o pacote Go da engine emite (literais + as de collect.QueryDeltas, se usar). */
+/** Métricas que o pacote Go da engine emite (literais + as de collect.QueryDeltas e backupjobs.Samples, se usar). */
 function emittedByGo(engine: string): Set<string> {
   const dir = join(AGENT, engine);
   const src = readdirSync(dir)
@@ -18,6 +18,10 @@ function emittedByGo(engine: string): Set<string> {
   if (src.includes('collect.QueryDeltas(')) {
     const q = readFileSync(join(AGENT, 'collect', 'queries.go'), 'utf8');
     for (const m of q.matchAll(/"(db_[a-z_]+)"/g)) names.add(m[1]!);
+  }
+  if (src.includes('backupjobs.Samples(')) {
+    const jobs = readFileSync(join(AGENT, '..', 'backupjobs', 'jobs.go'), 'utf8');
+    for (const m of jobs.matchAll(/"(db_[a-z_]+)"/g)) names.add(m[1]!);
   }
   const allowed = new Set(
     METRIC_CATALOG.filter((d) => (d.engines as readonly string[]).includes(engine)).map(

@@ -1,6 +1,7 @@
 import {
   BACKUP_HISTORY_MS,
   BACKUP_LIMITS,
+  type BackupState,
   backupState,
   beyondBackupHistory,
 } from '@advisor/contracts';
@@ -38,6 +39,13 @@ const params = {
     provisional: true,
     description: 'Modelo FULL ou BULK_LOGGED sem backup do log há este tempo → MEDIUM.',
   },
+  slackMs: {
+    value: BACKUP_LIMITS.slackMs,
+    unit: 'ms',
+    provisional: true,
+    description:
+      'Rotina por script (PostgreSQL, Oracle): atraso tolerado além do intervalo esperado dela, tirado do horário do cron.',
+  },
   maxRecentAgeMs: {
     value: 30 * 60_000,
     unit: 'ms',
@@ -53,49 +61,121 @@ function since(ms: number): string {
   return formatDuration(Math.floor(ms / 60_000) * 60_000);
 }
 
-const byDatabase = (list: readonly Series[]) => {
+/** SQL Server mede por banco; PostgreSQL e Oracle, por rotina de backup do cron. */
+const bySubject = (list: readonly Series[]) => {
   const groups = new Map<string, Series[]>();
   for (const s of list) {
-    const db = s.labels.database;
-    if (db) groups.set(db, [...(groups.get(db) ?? []), s]);
+    const subject = s.labels.database ?? s.labels.routine;
+    if (subject) groups.set(subject, [...(groups.get(subject) ?? []), s]);
   }
-  return new Map([...groups].map(([db, g]) => [db, combineByTime(g, (v) => Math.max(...v))]));
+  return new Map(
+    [...groups].map(([subject, g]) => [subject, combineByTime(g, (v) => Math.max(...v))]),
+  );
 };
 
-/** Amostra da mesma coleta (as três métricas saem juntas). */
+/** Amostra da mesma coleta (as métricas de backup saem juntas). */
 const at = (points: readonly Point[] | undefined, t: number) =>
   points?.find((p) => p.t === t)?.v ?? null;
 
+interface Reading {
+  subject: string;
+  ageMs: number;
+  logAgeMs: number | null;
+  intervalMs: number | null;
+}
+type Bad = Exclude<BackupState, 'ok' | 'new'>;
+
+/** Problema e ação para o SQL Server (histórico do msdb, por banco). */
+function sqlServerText(b: Reading): Record<Exclude<Bad, 'failed'>, [string, string]> {
+  const check = `Se o backup é feito por fora do SQL Server (cópia da máquina virtual, por exemplo), ele não aparece aqui: confirme com quem cuida dele e teste uma restauração.`;
+  return {
+    missing: [
+      `não tem nenhum backup registrado há ${since(b.ageMs)}`,
+      `Faça um backup completo de ${b.subject} agora e agende uma rotina diária, com cópia fora deste servidor. ${check}`,
+    ],
+    old: [
+      `está sem backup completo ou diferencial há ${since(b.ageMs)}`,
+      `Veja por que a rotina de backup de ${b.subject} parou (job do SQL Server Agent, espaço no destino, senha vencida) e faça um backup completo agora. ${check}`,
+    ],
+    late: [
+      `está sem backup há ${since(Math.min(b.ageMs, b.logAgeMs ?? Infinity))}: o que mudou depois disso se perderia`,
+      `Confira se a rotina diária de backup de ${b.subject} rodou e se há espaço no destino. ${check}`,
+    ],
+    log: [
+      `tem backup, mas o log de transações está sem backup há ${since(b.logAgeMs ?? 0)}`,
+      `Escolha um dos dois: agendar o backup do log de ${b.subject} ao longo do dia (a perda possível cai para o intervalo entre eles), ou, se perder até um dia de dados é aceitável, mudar o modelo de recuperação para SIMPLE. Do jeito atual, o arquivo de log só cresce.`,
+    ],
+  };
+}
+
+/** Problema e ação para a rotina por script (PostgreSQL e Oracle). */
+function routineText(b: Reading): Record<Exclude<Bad, 'log'>, [string, string]> {
+  const expected = b.intervalMs ? ` (o esperado é uma a cada ${since(b.intervalMs)})` : '';
+  const check = 'Depois, teste uma restauração: só ela prova que o backup serve.';
+  return {
+    missing: [
+      `não terminou nenhuma vez com sucesso desde o cadastro, há ${since(b.ageMs)}${expected}`,
+      `Confira se a linha do cron já tem "advisor-agent backup run ${b.subject} --" na frente do comando e se o cron está rodando. Sem isso, o agente não fica sabendo do backup. ${check}`,
+    ],
+    old: [
+      `está há ${since(b.ageMs)} sem terminar com sucesso${expected}`,
+      `Veja no servidor por que a rotina ${b.subject} parou (cron, espaço no destino, senha vencida) e faça um backup agora. ${check}`,
+    ],
+    failed: [
+      'falhou na última execução',
+      `Veja a saída da rotina ${b.subject} no servidor (o log do script ou o e-mail do cron), corrija e rode de novo. ${check}`,
+    ],
+    late: [
+      `está há ${since(b.ageMs)} sem terminar com sucesso${expected}`,
+      `Confira no servidor se o cron rodou a rotina ${b.subject} e se ela não ficou presa. ${check}`,
+    ],
+  };
+}
+
 /**
- * DB-013 — Banco sem backup recente (SQL Server), pelo histórico do msdb. Um achado por banco,
+ * DB-013 — Banco sem backup recente. PostgreSQL e Oracle (v2, T-135): rotina de backup por script
+ * que o agente acompanha. Falhou na última execução ou passou do intervalo esperado mais
+ * `slackMs` → MEDIUM; há `highAgeMs` ou mais sem sucesso → HIGH (nunca antes do prazo dela).
+ *
+ * SQL Server: pelo histórico do msdb. Um achado por banco,
  * com o pior caso: sem nenhum ou acima de `highAgeMs` → HIGH; sem backup de nenhum tipo há
  * `maxLossMs`, ou modelo FULL sem backup do log há `maxLogAgeMs` → MEDIUM. Backup que não passa
  * pelo SQL Server (cópia da máquina virtual, por exemplo) não aparece no msdb: o texto diz isso.
  */
 export const db013 = defineRule({
   id: 'DB-013',
-  version: 1,
+  version: 2,
   resolveAfter: { ms: 0, cycle: 'slow' },
   title: 'Banco sem backup recente',
   dimension: 'saude_operacional',
-  engines: ['sqlserver'],
+  engines: ['sqlserver', 'postgresql', 'oracle'],
   minEngineVersion: null,
   requiredCapabilities: [],
-  metrics: ['db_backup_age_ms', 'db_backup_recorded', 'db_backup_log_age_ms'],
+  metrics: [
+    'db_backup_age_ms',
+    'db_backup_recorded',
+    'db_backup_log_age_ms',
+    'db_backup_interval_ms',
+    'db_backup_last_run_ok',
+  ],
   params,
   defaultSeverity: 'HIGH',
   severityProvisional: true,
-  findingTemplate: 'O banco {database} {problem}.',
+  findingTemplate: '{who} {problem}.',
   recommendationTemplate: '{action}',
   evaluate(ctx): RuleEvaluation {
-    const ages = byDatabase(ctx.series('db_backup_age_ms'));
-    const recorded = byDatabase(ctx.series('db_backup_recorded'));
-    const logs = byDatabase(ctx.series('db_backup_log_age_ms'));
+    const ages = bySubject(ctx.series('db_backup_age_ms'));
+    const recorded = bySubject(ctx.series('db_backup_recorded'));
+    const logs = bySubject(ctx.series('db_backup_log_age_ms'));
+    const intervals = bySubject(ctx.series('db_backup_interval_ms'));
+    const runs = bySubject(ctx.series('db_backup_last_run_ok'));
+    const sqlServer = ctx.instance.engine === 'sqlserver';
     if (ages.size === 0) {
       return {
         status: 'insufficient_data',
-        reason:
-          'nenhuma amostra de db_backup_age_ms na janela (agente antigo ou sem leitura de msdb.dbo.backupset)',
+        reason: sqlServer
+          ? 'nenhuma amostra de db_backup_age_ms na janela (agente antigo ou sem leitura de msdb.dbo.backupset)'
+          : 'nenhuma amostra de db_backup_age_ms na janela (agente antigo ou nenhuma rotina de backup cadastrada nele)',
       };
     }
     const maxAgeMs = Math.max(
@@ -105,59 +185,59 @@ export const db013 = defineRule({
     const findings: FindingDraft[] = [];
     const cleared: ClearedSubject[] = [];
     let measured = 0;
-    for (const [database, points] of [...ages].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [subject, points] of [...ages].sort(([a], [b]) => a.localeCompare(b))) {
       const last = points[points.length - 1];
       if (!last || last.t < ctx.windowEnd - maxAgeMs) continue;
-      const has = at(recorded.get(database), last.t);
+      const has = at(recorded.get(subject), last.t);
       if (has === null) continue;
       measured++;
-      const log = at(logs.get(database), last.t);
-      const state = backupState({ recorded: has === 1, ageMs: last.v, logAgeMs: log }, ctx.params);
+      const log = at(logs.get(subject), last.t);
+      const intervalMs = at(intervals.get(subject), last.t);
+      const ok = at(runs.get(subject), last.t);
+      const reading = { subject, ageMs: last.v, logAgeMs: log, intervalMs };
+      const state = backupState(
+        { ...reading, recorded: has === 1, lastRunOk: ok === null ? null : ok === 1 },
+        ctx.params,
+      );
       if (state === 'ok' || state === 'new') {
         cleared.push({
-          subject: database,
+          subject,
           reason:
             state === 'new'
-              ? `${database} criado há ${since(last.v)}, ainda dentro do prazo do primeiro backup`
-              : `${database} com backup de ${since(last.v)} atrás`,
+              ? `${subject} ${sqlServer ? 'criado' : 'cadastrada'} há ${since(last.v)}, ainda dentro do prazo do primeiro backup`
+              : `${subject} com backup de ${since(last.v)} atrás`,
         });
         continue;
       }
-      const check = `Se o backup é feito por fora do SQL Server (cópia da máquina virtual, por exemplo), ele não aparece aqui: confirme com quem cuida dele e teste uma restauração.`;
-      const text = {
-        missing: [
-          `não tem nenhum backup registrado há ${since(last.v)}`,
-          `Faça um backup completo de ${database} agora e agende uma rotina diária, com cópia fora deste servidor. ${check}`,
-        ],
-        old: [
-          `está sem backup completo ou diferencial há ${since(last.v)}`,
-          `Veja por que a rotina de backup de ${database} parou (job do SQL Server Agent, espaço no destino, senha vencida) e faça um backup completo agora. ${check}`,
-        ],
-        late: [
-          `está sem backup há ${since(Math.min(last.v, log ?? Infinity))}: o que mudou depois disso se perderia`,
-          `Confira se a rotina diária de backup de ${database} rodou e se há espaço no destino. ${check}`,
-        ],
-        log: [
-          `tem backup, mas o log de transações está sem backup há ${since(log ?? 0)}`,
-          `Escolha um dos dois: agendar o backup do log de ${database} ao longo do dia (a perda possível cai para o intervalo entre eles), ou, se perder até um dia de dados é aceitável, mudar o modelo de recuperação para SIMPLE. Do jeito atual, o arquivo de log só cresce.`,
-        ],
-      }[state] as [string, string];
+      const text = sqlServer
+        ? sqlServerText(reading)[state as Exclude<Bad, 'failed'>]
+        : routineText(reading)[state as Exclude<Bad, 'log'>];
+      // Rotina recém-cadastrada sem sinal pode ser só a linha do cron que ninguém trocou.
+      const high =
+        state === 'old' || (state === 'missing' && (sqlServer || last.v >= ctx.params.highAgeMs));
       findings.push({
-        subject: database,
-        severity: state === 'missing' || state === 'old' ? 'HIGH' : 'MEDIUM',
-        vars: { database, problem: text[0], action: text[1] },
+        subject,
+        severity: high ? 'HIGH' : 'MEDIUM',
+        vars: {
+          who: sqlServer ? `O banco ${subject}` : `A rotina de backup ${subject}`,
+          problem: text[0],
+          action: text[1],
+        },
         evidence: [
           {
             kind: 'series',
-            description:
-              'Tempo desde o último backup completo ou diferencial, pelo histórico do msdb (últimos 35 dias).',
+            description: sqlServer
+              ? 'Tempo desde o último backup completo ou diferencial, pelo histórico do msdb (últimos 35 dias).'
+              : 'Tempo desde a última execução com sucesso da rotina de backup, anotada pelo agente.',
             metric: 'db_backup_age_ms',
-            labels: { database },
+            labels: sqlServer ? { database: subject } : { routine: subject },
             points,
             values: {
               backupRecorded: has === 1,
               ...(has === 1 ? { lastBackupAt: isoUtc(last.t - last.v) } : {}),
               ...(log === null ? {} : { logAgeMs: Math.round(log) }),
+              ...(intervalMs === null ? {} : { expectedEveryMs: intervalMs }),
+              ...(ok === null ? {} : { lastRunOk: ok === 1 }),
               lastAt: isoUtc(last.t),
             },
           },
@@ -166,8 +246,9 @@ export const db013 = defineRule({
             description: 'Limites aplicados.',
             values: {
               highAgeMs: ctx.params.highAgeMs,
-              maxLossMs: ctx.params.maxLossMs,
-              maxLogAgeMs: ctx.params.maxLogAgeMs,
+              ...(sqlServer
+                ? { maxLossMs: ctx.params.maxLossMs, maxLogAgeMs: ctx.params.maxLogAgeMs }
+                : { slackMs: ctx.params.slackMs }),
             },
           },
         ],
@@ -175,8 +256,11 @@ export const db013 = defineRule({
     }
     if (findings.length) return { status: 'triggered', findings, cleared };
     if (measured === 0) {
-      return { status: 'insufficient_data', reason: 'nenhum banco com coleta de backup recente' };
+      return { status: 'insufficient_data', reason: 'nenhuma coleta de backup recente' };
     }
-    return { status: 'ok', reason: `${measured} banco(s) com backup em dia` };
+    return {
+      status: 'ok',
+      reason: `${measured} ${sqlServer ? 'banco(s)' : 'rotina(s)'} com backup em dia`,
+    };
   },
 });

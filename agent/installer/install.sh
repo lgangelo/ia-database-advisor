@@ -66,6 +66,7 @@ BIN="$PREFIX/bin/advisor-agent"
 ETC=/etc/advisor-agent
 CONFIG="$ETC/agent.json"
 DATA=/var/lib/advisor-agent
+BACKUPS=/var/lib/advisor-agent-backups
 UNIT=/etc/systemd/system/advisor-agent.service
 
 say() { printf '==> %s\n' "$*"; }
@@ -104,6 +105,31 @@ done
 [[ "$(uname -s)" == Linux ]] || die "este instalador é para Linux; no Windows use install.ps1"
 [[ $EUID -eq 0 ]] || die "rode como root (sudo)"
 
+# Alguma linha do cron ainda chama o agente antes do backup?
+cron_uses_agent() {
+  grep -rqsE 'advisor-agent["'\'']? +backup +run' /etc/crontab /etc/cron.d /var/spool/cron
+}
+# Backup agendado com "advisor-agent backup run <rotina> --" não pode parar porque o agente saiu:
+# no lugar do binário fica um script que só roda o comando.
+keep_backup_command() {
+  install -d -m 0755 -o root -g root "$PREFIX" "$PREFIX/bin"
+  cat >"$BIN" <<'EOF'
+#!/bin/sh
+# O AI Database Advisor foi removido deste servidor. Este arquivo só mantém funcionando os backups
+# do cron que usam "advisor-agent backup run <rotina> -- <comando>". Tire esse trecho das linhas do
+# cron e apague /opt/advisor-agent.
+if [ "$1" != backup ] || [ "$2" != run ]; then
+  echo "o agente do AI Database Advisor foi removido deste servidor" >&2
+  exit 1
+fi
+shift 2
+[ "$1" = -- ] || shift
+[ "$1" != -- ] || shift
+exec "$@"
+EOF
+  chmod 0755 "$BIN"
+}
+
 have_systemd() { [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null; }
 
 if [[ $uninstall -eq 1 ]]; then
@@ -113,8 +139,12 @@ if [[ $uninstall -eq 1 ]]; then
     have_systemd && systemctl daemon-reload
   fi
   rm -rf "$PREFIX"
+  if cron_uses_agent; then
+    keep_backup_command
+    warn "há backup no cron com 'advisor-agent backup run'. Ele continua rodando por $BIN, agora um script simples. Tire esse trecho das linhas do cron e depois apague $PREFIX"
+  fi
   if [[ $purge -eq 1 ]]; then
-    rm -rf "$ETC" "$DATA"
+    rm -rf "$ETC" "$DATA" "$BACKUPS"
     say "configuração, credencial e buffer removidos"
   else
     # O usuário vai embora; um usuário criado depois pode receber o mesmo UID e herdaria a

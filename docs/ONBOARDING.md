@@ -193,6 +193,10 @@ Passo a passo no servidor do agente:
 
 ---
 
+### 2.4 Backup de PostgreSQL e Oracle (T-135; Linux)
+
+Com o banco já cadastrado, um comando acha os backups do cron e mostra a linha nova de cada um: `sudo advisor-agent backup setup`. Depois é só trocar a linha com `crontab -e`. Detalhes em [agent/README.md](../agent/README.md).
+
 ## 3. Onde a credencial do banco é digitada (D-08 — aprovada)
 
 O documento mestre exige que as credenciais de banco fiquem locais (§28). Há dois jeitos de cumprir isso:

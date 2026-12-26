@@ -56,6 +56,8 @@ export const metricLabelSchema = z.enum([
   'query_id',
   'tablespace',
   'contents',
+  // Rotina de backup por script (T-135): nome dado no servidor, nunca o comando.
+  'routine',
   // Servidor (escopo host, T-121): ponto de montagem, disco e interface de rede.
   'mount',
   'device',
@@ -307,18 +309,34 @@ export const METRIC_CATALOG = [
   metric('db_backup_recorded', {
     type: 'gauge',
     unit: 'bool',
-    labels: ['database'],
-    engines: ['sqlserver'],
+    labels: ['database', 'routine'],
+    engines: ['sqlserver', 'postgresql', 'oracle'],
     description:
-      '1 se há backup completo ou diferencial do banco nos últimos 35 dias do histórico do SQL Server (msdb.dbo.backupset); 0 se não há (DB-013).',
+      '1 se há backup (DB-013). SQL Server, por banco (database): completo ou diferencial nos últimos 35 dias do histórico (msdb.dbo.backupset). PostgreSQL e Oracle, por rotina (routine): alguma execução com sucesso do script acompanhado pelo agente.',
   }),
   metric('db_backup_age_ms', {
     type: 'gauge',
     unit: 'ms',
-    labels: ['database'],
-    engines: ['sqlserver'],
+    labels: ['database', 'routine'],
+    engines: ['sqlserver', 'postgresql', 'oracle'],
     description:
-      'Tempo desde o último backup completo ou diferencial do banco. Sem nenhum (db_backup_recorded = 0), conta desde a criação do banco ou o início dos 35 dias. Bancos de sistema, somente leitura e em Always On não entram.',
+      'Tempo desde o último backup. SQL Server: completo ou diferencial do banco; sem nenhum (db_backup_recorded = 0), conta desde a criação do banco ou o início dos 35 dias; bancos de sistema, somente leitura e em Always On não entram. PostgreSQL e Oracle: desde o fim da última execução com sucesso da rotina; sem nenhuma, desde o cadastro dela.',
+  }),
+  metric('db_backup_interval_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['routine'],
+    engines: ['postgresql', 'oracle'],
+    description:
+      'Maior espera normal entre duas execuções da rotina de backup, tirada do horário do cron (ex.: só em dias úteis = 72 h, por causa do fim de semana).',
+  }),
+  metric('db_backup_last_run_ok', {
+    type: 'gauge',
+    unit: 'bool',
+    labels: ['routine'],
+    engines: ['postgresql', 'oracle'],
+    description:
+      '0 se a última execução terminada da rotina de backup devolveu código de saída diferente de zero; 1 se deu certo ou se ainda não houve nenhuma.',
   }),
   metric('db_backup_log_age_ms', {
     type: 'gauge',

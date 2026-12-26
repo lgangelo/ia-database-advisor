@@ -206,6 +206,8 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_backup_recorded: 'Backup registrado',
   db_backup_age_ms: 'Tempo desde o último backup',
   db_backup_log_age_ms: 'Tempo desde o último backup do log',
+  db_backup_interval_ms: 'Intervalo esperado do backup',
+  db_backup_last_run_ok: 'Última execução do backup deu certo',
   db_tablespace_used_ratio: 'Uso das tablespaces',
   db_tablespace_used_bytes: 'Espaço usado nas tablespaces',
   // Servidor do agente (escopo host, T-121).
