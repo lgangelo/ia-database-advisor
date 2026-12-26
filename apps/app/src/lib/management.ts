@@ -39,7 +39,9 @@ export function filteredSummary(
   const servers = new Set(data.instances.map((r) => r.instance.agentId));
   // Lista cortada pela paginação continua cortada: `summarize` usa as contagens da API.
   const cut = open !== null && open.total > open.items.length;
-  const items = open?.items.filter((f) => ids.has(f.instanceId)) ?? [];
+  const items =
+    open?.items.filter((f) => (f.server ? servers.has(f.server.agentId) : ids.has(f.instanceId))) ??
+    [];
   return summarize(
     data,
     open && { items, total: items.length + (cut ? 1 : 0) },
@@ -65,7 +67,7 @@ export interface Decision {
   href: string;
 }
 
-/** A regra DB-012 escreve a previsão no resumo do achado. */
+/** As regras DB-012 e DB-014 escrevem a previsão no resumo do achado. */
 export const deadlineOf = (f: Pick<FindingSummary, 'summary'>): string | null =>
   /enche em cerca de (\d[^.;)]*)/.exec(f.summary)?.[1]?.trim() ?? null;
 
@@ -91,6 +93,11 @@ export function decisions(
   });
   for (const d of m?.disks ?? []) {
     if (d.fullInMs === null || d.fullInMs > DECISION_HORIZON) continue;
+    // A DB-014 já trouxe este disco como problema, com a previsão dela.
+    const known = open?.items.some(
+      (f) => f.ruleId === 'DB-014' && f.server?.agentId === d.agentId && f.subject === d.mount,
+    );
+    if (known) continue;
     list.push({
       key: `disco-${d.agentId}-${d.mount}`,
       level: 'attention',

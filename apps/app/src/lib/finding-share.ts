@@ -2,7 +2,7 @@ import type { FindingDetail } from '@advisor/contracts';
 import type { DashboardRange } from '@advisor/contracts';
 import { liveText, startedAt } from './finding-time';
 import { SEVERITY_LABELS, STATUS_LABELS } from './findings';
-import { plainFinding } from './summary';
+import { plainFinding, whereOf } from './summary';
 
 /**
  * Texto pronto para colar num chamado ou grupo. Não leva usuário, programa nem outro dado de
@@ -16,7 +16,7 @@ export function shareText(f: FindingDetail, link: string, now: Date = new Date()
   const owner =
     f.status === 'ACKNOWLEDGED' && f.statusChangedBy ? `${f.statusChangedBy} está cuidando.` : null;
   return [
-    `${f.instanceName}: ${plain.title}`,
+    `${whereOf(f)}: ${plain.title}`,
     `Gravidade: ${SEVERITY_LABELS[f.severity]} · ${STATUS_LABELS[f.status]} · ${state}`,
     plain.meaning === f.summary ? null : plain.meaning,
     owner,

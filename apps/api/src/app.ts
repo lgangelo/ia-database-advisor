@@ -249,6 +249,7 @@ function agentGatewayServices(deps: AppDeps) {
     dashboard,
     clock: deps.clock,
     findingsByInstance: (orgId) => findings.countsByInstance(orgId),
+    findingsByServer: (orgId) => findings.countsByServer(orgId),
   });
   // Painel de gestão (T-132): 7 ou 30 dias, achados gravados e métricas com o mesmo escopo.
   const management = new ManagementService({

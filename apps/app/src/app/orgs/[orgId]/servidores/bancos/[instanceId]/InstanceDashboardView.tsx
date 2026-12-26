@@ -101,7 +101,7 @@ export function InstanceDashboardView() {
       setFindingsError(null);
     } catch (err) {
       // Papel sem leitura de achados (ex.: billing) ou falha: o resto do painel continua.
-      setFindingsError(errorMessage(err));
+      if (isNewest()) setFindingsError(errorMessage(err));
     }
   }, [base, instanceUrl, newest, orgId, params.instanceId, range]);
 
@@ -188,10 +188,12 @@ export function InstanceDashboardView() {
           Laudo técnico
         </a>
       </div>
-      <SituationPanel
-        situation={bankSituation(data, findingsError ? null : findings)}
-        base={base}
-      />
+      {(findings || findingsError) && (
+        <SituationPanel
+          situation={bankSituation(data, findingsError ? null : findings)}
+          base={base}
+        />
+      )}
       <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
       {error && <Notice kind="error">{error}</Notice>}
 

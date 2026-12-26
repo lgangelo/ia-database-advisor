@@ -205,6 +205,16 @@ export function evaluate(
       continue;
     }
 
+    if (def.scope === 'host' && !parsed.server) {
+      results.push({
+        ...base,
+        status: 'not_applicable',
+        reason: 'regra do servidor: sem métricas dele ou avaliada em outro banco do mesmo servidor',
+        findings: [],
+      });
+      continue;
+    }
+
     const overrides = options.params?.[def.id] ?? {};
     const params = resolveParams(def, overrides);
     const windowEnd = parsed.windowEnd;
@@ -212,6 +222,7 @@ export function evaluate(
     const cache = new Map<MetricName, Series[]>();
     const ctx: RuleContext = {
       instance: parsed.instance,
+      server: parsed.server ?? null,
       windowStart,
       windowEnd,
       params,

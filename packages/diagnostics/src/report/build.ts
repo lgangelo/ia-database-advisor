@@ -5,6 +5,7 @@ import {
   type MetricName,
   REPORT_COVERAGE,
   REPORT_VERSION,
+  SERVER_RULES,
   type ReportCollector,
   type ReportDatabaseSize,
   type ReportFinding,
@@ -48,6 +49,8 @@ export interface ReportBuildInput {
   lastHeartbeatAt: Date | null;
   findings: ReportFindings;
   ruleSet: RuleSet;
+  /** Métricas do servidor do agente que chegaram há pouco; vazio = servidor não avaliado (T-148). */
+  hostPresent: ReadonlySet<MetricName>;
 }
 
 const MAX_GAPS = 10;
@@ -121,7 +124,8 @@ function rulesOf(input: ReportBuildInput): ReportRule[] {
   return input.ruleSet.rules
     .filter((r) => r.engines.includes(input.instance.engine))
     .map((r) => {
-      const missing = r.metrics.filter((m) => !input.digest.present.has(m as MetricName));
+      const present = r.scope === 'host' ? input.hostPresent : input.digest.present;
+      const missing = r.metrics.filter((m) => !present.has(m));
       return {
         id: r.id,
         version: r.version,
@@ -179,8 +183,10 @@ function limitationsOf(
       });
     }
   }
+  const serverRules = new Set<string>(SERVER_RULES);
   for (const r of rules) {
-    if (r.evaluable) continue;
+    // As do servidor são explicadas uma vez só, no escopo.
+    if (r.evaluable || serverRules.has(r.id)) continue;
     const statements =
       input.instance.engine === 'postgresql' &&
       r.missingMetrics.some((m) => STATEMENT_METRICS.has(m));
@@ -202,13 +208,23 @@ function limitationsOf(
       text: `O banco foi cadastrado em ${new Date(input.observedFromMs).toISOString()}: o período antes disso não foi monitorado.`,
     });
   }
+  const has = (id: string) => rules.some((r) => r.id === id && r.evaluable);
+  const server =
+    has('DB-014') || has('DB-015')
+      ? `Do servidor do agente, o laudo avalia só ${[
+          ...(has('DB-014') ? ['o espaço em disco'] : []),
+          ...(has('DB-015') ? ['a folga de memória e CPU'] : []),
+        ].join(
+          ' e ',
+        )}. Se o banco fica em outra máquina, ela não é avaliada. O laudo não avalia o restante do sistema operacional, a velocidade dos discos nem a replicação.`
+      : 'O laudo não avalia o sistema operacional, o espaço em disco do servidor nem a replicação.';
   out.push({
     kind: 'scope',
     subject: 'escopo',
     text:
       input.instance.engine === 'sqlserver'
-        ? 'O laudo não avalia o sistema operacional, o espaço em disco do servidor nem a replicação. O backup é avaliado só pelas datas no histórico do SQL Server: o laudo não testa se a restauração funciona.'
-        : 'O laudo não avalia o sistema operacional, o espaço em disco do servidor nem a replicação. O backup só é avaliado nas rotinas por script cadastradas no agente, pelo resultado de cada execução: o laudo não testa se a restauração funciona.',
+        ? `${server} O backup é avaliado só pelas datas no histórico do SQL Server: o laudo não testa se a restauração funciona.`
+        : `${server} O backup só é avaliado nas rotinas por script cadastradas no agente, pelo resultado de cada execução: o laudo não testa se a restauração funciona.`,
   });
   if (input.instance.engine === 'oracle') {
     out.push({

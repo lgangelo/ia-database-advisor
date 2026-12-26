@@ -1,6 +1,11 @@
 'use client';
 
-import type { AgentSummary, GlobalDashboard, HostDashboard } from '@advisor/contracts';
+import type {
+  AgentSummary,
+  FindingSummary,
+  GlobalDashboard,
+  HostDashboard,
+} from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
@@ -13,6 +18,7 @@ import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { formatBytes, formatUptime, seriesSummary, timeSeriesOption } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
+import { SEVERITY_LABELS } from '@/lib/findings';
 import {
   filesystemText,
   formatLoad,
@@ -23,9 +29,10 @@ import {
   rateSeriesOption,
   withData,
 } from '@/lib/host';
+import { readableText } from '@/lib/finding-text';
 import { useNewestOnly } from '@/lib/latest';
 import { type ServerBank, serverBanks, serverSituation } from '@/lib/situation';
-import type { FindingsList } from '@/lib/summary';
+import { type FindingsList, plainFinding } from '@/lib/summary';
 
 const POLL_MS = 30_000;
 
@@ -74,6 +81,34 @@ function HostCollectorsWidget(props: { agent: AgentSummary }) {
     </Widget>
   );
 }
+
+/** Problemas abertos do servidor (DB-014, DB-015, T-148). `null` = não carregou: a tela diz isso. */
+export function HostFindings(props: { items: FindingSummary[] | null; base: string }) {
+  if (props.items === null) {
+    return <Notice kind="error">Não deu para carregar os problemas deste servidor.</Notice>;
+  }
+  if (props.items.length === 0) return null;
+  return (
+    <section className="panel" aria-labelledby="problemas-servidor">
+      <h2 id="problemas-servidor">Problemas deste servidor</h2>
+      <ul>
+        {props.items.map((f) => (
+          <li key={f.id}>
+            <span className={`severity severity-${f.severity.toLowerCase()}`}>
+              {SEVERITY_LABELS[f.severity]}
+            </span>{' '}
+            <a href={`${props.base}/diagnosticos/${f.id}`}>
+              <strong>{plainFinding(f).title}</strong>
+            </a>
+            <br />
+            <span className="muted">{readableText(f.summary)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 type Theme = Parameters<typeof timeSeriesOption>[1];
 
 /**
@@ -90,6 +125,9 @@ export function HostDashboardView() {
   const range = filters.range;
   const [data, setData] = useState<HostDashboard | null>(null);
   const [banks, setBanks] = useState<ServerBank[] | null>(null);
+  const [findings, setFindings] = useState<FindingSummary[] | null>([]);
+  /** Antes da primeira leitura completa não se diz nada sobre a situação. */
+  const [checked, setChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const newest = useNewestOnly();
@@ -111,16 +149,20 @@ export function HostDashboardView() {
           : errorMessage(err),
       );
     }
-    // Complemento: se falhar, a página diz que não dá para confirmar a situação dos bancos.
-    try {
-      const [all, open] = await Promise.all([
-        api.get<GlobalDashboard>(`${base}/dashboard?range=15m`),
-        api.get<FindingsList>(`${base}/findings?state=open&limit=100`).catch(() => null),
-      ]);
-      setBanks(serverBanks(params.agentId, all, open));
-    } catch {
-      setBanks(null);
-    }
+    // Complemento: se falhar, a página diz que não dá para confirmar a situação.
+    const [all, open, own] = await Promise.all([
+      api.get<GlobalDashboard>(`${base}/dashboard?range=15m`).catch(() => null),
+      api.get<FindingsList>(`${base}/findings?state=open&limit=100`).catch(() => null),
+      api
+        .get<{ items: FindingSummary[] }>(
+          `${base}/findings?state=open&agentId=${encodeURIComponent(params.agentId)}`,
+        )
+        .catch(() => null),
+    ]);
+    if (!isNewest()) return;
+    setBanks(all && serverBanks(params.agentId, all, open));
+    setFindings(own && own.items.filter((f) => f.status !== 'SUPPRESSED'));
+    setChecked(true);
   }, [base, newest, orgId, params.agentId, range]);
 
   useEffect(() => {
@@ -177,7 +219,10 @@ export function HostDashboardView() {
           </p>
         </div>
       </div>
-      <SituationPanel situation={serverSituation(agent, banks)} base={base} />
+      {checked && (
+        <SituationPanel situation={serverSituation(agent, banks, findings)} base={base} />
+      )}
+      <HostFindings items={findings} base={base} />
       {banks && banks.length > 0 && (
         <section className="panel situation" aria-labelledby="bancos">
           <h2 id="bancos">Bancos neste servidor</h2>

@@ -10,6 +10,7 @@ import {
   type ListFindingsQuery,
   REPORT_MAX_EVIDENCE,
   REPORT_MAX_FINDINGS,
+  SERVER_RULES,
   type ReportFinding,
   type UpdateFindingStatusRequest,
 } from '@advisor/contracts';
@@ -22,6 +23,8 @@ interface FindingRow {
   id: string;
   instance_id: string;
   instance_name: string;
+  agent_id: string;
+  agent_name: string;
   engine: FindingSummary['engine'];
   rule_id: string;
   rule_version: number;
@@ -55,12 +58,14 @@ interface EvidenceRow {
   window_end: Date;
 }
 
-const SELECT = `SELECT f.id, f.instance_id, d.name AS instance_name, d.engine, f.rule_id, f.rule_version,
+const SELECT = `SELECT f.id, f.instance_id, d.name AS instance_name, d.engine,
+       a.id AS agent_id, a.name AS agent_name, f.rule_id, f.rule_version,
        f.rule_set_version, f.title, f.summary, f.recommendation, f.subject, f.severity, f.dimension,
        f.status, f.params, f.first_seen_at, f.last_seen_at, f.occurrences, f.resolved_at,
        f.status_changed_at
   FROM findings f
   JOIN database_instances d ON d.id = f.instance_id AND d.organization_id = f.organization_id
+  JOIN agents a ON a.id = d.agent_id AND a.organization_id = d.organization_id
  WHERE f.organization_id = $1 AND d.deleted_at IS NULL`;
 /**
  * Banco removido (deleted_at) some de listas e contagens; os achados ficam guardados. Com o agente
@@ -75,6 +80,16 @@ const NOT_REMOVED = `findings.instance_id <> ALL (ARRAY(SELECT r.id FROM databas
      WHERE r.organization_id = $1 AND a.revoked_at IS NOT NULL)))`;
 // Defesa em profundidade: toda consulta filtra organization_id ($1) explicitamente, além do RLS.
 
+/**
+ * Problema do servidor fica gravado no banco que responde por ele (T-148), mas é de todos os
+ * bancos do mesmo agente. $1 é a organização; os valores vêm do código, não do usuário.
+ */
+const SERVER_RULE = `f.rule_id IN (${SERVER_RULES.map((r) => `'${r}'`).join(', ')})`;
+const ofInstance = (n: number) => `(f.instance_id = $${n} OR (${SERVER_RULE} AND f.instance_id IN (
+    SELECT s.id FROM database_instances s
+      JOIN database_instances me ON me.agent_id = s.agent_id AND me.organization_id = s.organization_id
+     WHERE me.organization_id = $1 AND me.id = $${n} AND s.deleted_at IS NULL)))`;
+
 /** Gravidade primeiro, depois o mais recente. */
 const ORDER = `ORDER BY CASE f.severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2
   WHEN 'LOW' THEN 3 ELSE 4 END, f.last_seen_at DESC, f.id`;
@@ -84,6 +99,9 @@ function toSummary(r: FindingRow): FindingSummary {
     id: r.id,
     instanceId: r.instance_id,
     instanceName: r.instance_name,
+    ...(SERVER_RULES.includes(r.rule_id) && {
+      server: { agentId: r.agent_id, name: r.agent_name },
+    }),
     engine: r.engine,
     ruleId: r.rule_id,
     ruleVersion: r.rule_version,
@@ -137,7 +155,12 @@ export class FindingsService {
     if (q.state === 'resolved') where.push(`f.status = 'RESOLVED'`);
     if (q.instanceId) {
       params.push(q.instanceId);
-      where.push(`f.instance_id = $${params.length}`);
+      where.push(ofInstance(params.length));
+    }
+    if (q.agentId) {
+      params.push(q.agentId);
+      where.push(`${SERVER_RULE} AND f.instance_id IN (SELECT s.id FROM database_instances s
+        WHERE s.organization_id = $1 AND s.agent_id = $${params.length})`);
     }
     if (q.severity) {
       params.push(q.severity);
@@ -228,7 +251,10 @@ export class FindingsService {
     });
   }
 
-  /** Achados não resolvidos por banco e severidade (painel global, E10-04). */
+  /**
+   * Achados não resolvidos por banco e severidade (painel global, E10-04). Os do servidor ficam
+   * de fora: `countsByServer`.
+   */
   async countsByInstance(orgId: string): Promise<Map<string, InstanceFindingsCounts>> {
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<{
@@ -238,6 +264,7 @@ export class FindingsService {
       }>(
         `SELECT instance_id, severity, count(*) AS n FROM findings
           WHERE organization_id = $1 AND status <> 'RESOLVED' AND ${NOT_REMOVED}
+            AND NOT ${SERVER_RULE.replace('f.', '')}
           GROUP BY instance_id, severity`,
         [orgId],
       );
@@ -247,6 +274,32 @@ export class FindingsService {
         c.bySeverity[r.severity] = Number(r.n);
         c.open += Number(r.n);
         out.set(r.instance_id, c);
+      }
+      return out;
+    });
+  }
+
+  /** Problemas não resolvidos de cada servidor, por agente (T-148). */
+  async countsByServer(orgId: string): Promise<Map<string, InstanceFindingsCounts>> {
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<{
+        agent_id: string;
+        severity: FindingSeverity;
+        n: string;
+      }>(
+        `SELECT d.agent_id, f.severity, count(*) AS n FROM findings f
+           JOIN database_instances d ON d.id = f.instance_id AND d.organization_id = f.organization_id
+          WHERE f.organization_id = $1 AND f.status <> 'RESOLVED'
+            AND ${NOT_REMOVED.replaceAll('findings.', 'f.')} AND ${SERVER_RULE}
+          GROUP BY d.agent_id, f.severity`,
+        [orgId],
+      );
+      const out = new Map<string, InstanceFindingsCounts>();
+      for (const r of rows) {
+        const c = out.get(r.agent_id) ?? { open: 0, bySeverity: emptySeverityCounts() };
+        c.bySeverity[r.severity] = Number(r.n);
+        c.open += Number(r.n);
+        out.set(r.agent_id, c);
       }
       return out;
     });
@@ -302,7 +355,7 @@ export class FindingsService {
     };
     if (!isUuid(instanceId)) return empty;
     const since = new Date(sinceMs);
-    const inScope = `f.instance_id = $2 AND (f.status <> 'RESOLVED' OR f.resolved_at >= $3)`;
+    const inScope = `${ofInstance(2)} AND (f.status <> 'RESOLVED' OR f.resolved_at >= $3)`;
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows: counts } = await client.query<{ status: FindingStatus; n: string }>(
         `SELECT f.status, count(*) AS n FROM findings f

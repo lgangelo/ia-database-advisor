@@ -84,6 +84,33 @@ const agent = (status: AgentSummary['status']) =>
   ({ id: uuid(900), name: 'Servidor 1', status, lastHeartbeatAt: ago(2) }) as AgentSummary;
 const online = [agent('online')];
 
+describe('Visão geral: problema do servidor (T-148)', () => {
+  const server = { agentId: uuid(900), name: 'srv-01' };
+  const disk = (over: Partial<FindingSummary> = {}) =>
+    finding(1, { ruleId: 'DB-014', subject: '/dados', severity: 'HIGH', server, ...over });
+
+  it('fala do servidor uma vez, sem culpar um banco', () => {
+    const s = summarize(dashboard([bank(1), bank(2)]), list(disk()), list(), online, NOW);
+    expect(s).toMatchObject({ level: 'problem', headline: '1 servidor precisa de você agora' });
+    expect(s.items).toHaveLength(1);
+    expect(s.items[0]).toMatchObject({
+      where: 'Servidor srv-01',
+      title: 'O disco do servidor está enchendo',
+    });
+    expect(s.banks.every((b) => b.state.level === 'ok')).toBe(true);
+  });
+
+  it('médio vira atenção; silenciado não conta; banco com problema vem primeiro', () => {
+    const at = (...f: FindingSummary[]) =>
+      summarize(dashboard([bank(1)]), list(...f), list(), online, NOW);
+    expect(at(disk({ severity: 'MEDIUM' })).headline).toBe('1 servidor merece atenção');
+    expect(at(disk({ status: 'SUPPRESSED' })).level).toBe('ok');
+    expect(at(disk(), finding(2, { severity: 'HIGH' })).headline).toBe(
+      '1 banco precisa de você agora',
+    );
+  });
+});
+
 describe('Visão geral: situação', () => {
   it('tudo certo só com dado, sem achado e com o agente respondendo', () => {
     const s = summarize(dashboard([bank(1)]), list(), list(), online, NOW);

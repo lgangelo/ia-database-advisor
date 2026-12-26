@@ -70,10 +70,17 @@ describe('situação do servidor (T-147)', () => {
   });
   it('sem sinal vence os bancos; sem lista não confirma', () => {
     const banks = serverBanks('s1', data, null);
-    expect(serverSituation(agent('online'), banks, at).level).toBe('problem');
-    expect(serverSituation(agent('offline'), banks, at).headline).toBe('Servidor sem sinal');
-    expect(serverSituation(agent('online'), null, at).level).toBe('unknown');
-    expect(serverSituation(agent('online'), [banks[1]!], at).level).toBe('ok');
-    expect(serverSituation(agent('online'), [], at).detail).toContain('Nenhum banco');
+    expect(serverSituation(agent('online'), banks, [], at).level).toBe('problem');
+    expect(serverSituation(agent('offline'), banks, [], at).headline).toBe('Servidor sem sinal');
+    expect(serverSituation(agent('online'), [banks[1]!], [f('d', 'HIGH')], at).headline).toBe(
+      'Este servidor precisa de você agora',
+    );
+    expect(serverSituation(agent('online'), [banks[1]!], [f('d', 'MEDIUM')], at).level).toBe(
+      'attention',
+    );
+    expect(serverSituation(agent('online'), [banks[1]!], null, at).level).toBe('unknown');
+    expect(serverSituation(agent('online'), null, [], at).level).toBe('unknown');
+    expect(serverSituation(agent('online'), [banks[1]!], [], at).level).toBe('ok');
+    expect(serverSituation(agent('online'), [], [], at).detail).toContain('Nenhum banco');
   });
 });

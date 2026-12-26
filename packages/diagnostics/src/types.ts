@@ -21,7 +21,9 @@ export type RuleId =
   | 'DB-010'
   // DB-011 reservada: conformidade com a homologação do ERP (D-07).
   | 'DB-012'
-  | 'DB-013';
+  | 'DB-013'
+  | 'DB-014'
+  | 'DB-015';
 
 /** Instante em milissegundos desde a época Unix (UTC). */
 export type EpochMs = number;
@@ -44,6 +46,11 @@ export interface InstanceInfo {
   readonly engine: Engine;
   readonly engineVersion?: string | undefined;
   readonly capabilities: readonly string[];
+}
+
+/** Servidor do agente, quando este banco é o que responde por ele (T-148). */
+export interface ServerInfo {
+  readonly name: string;
 }
 
 export interface ExpectedCollector {
@@ -172,6 +179,8 @@ export interface BaselineSpec {
 
 export interface RuleContext<K extends string = string> {
   readonly instance: InstanceInfo;
+  /** Só nas regras de escopo `host`. */
+  readonly server: ServerInfo | null;
   readonly windowStart: EpochMs;
   readonly windowEnd: EpochMs;
   readonly params: Readonly<Record<K | 'windowMs', number>>;
@@ -210,6 +219,11 @@ export interface RuleDefinition<P extends ParamSpecs = ParamSpecs> {
   /** Sobe a cada mudança de lógica, limiar padrão ou template. */
   readonly version: number;
   readonly title: string;
+  /**
+   * `host`: o problema é do servidor do agente, não do banco. Roda uma vez por servidor, na
+   * avaliação do banco que responde por ele (T-148). Ausente = do banco.
+   */
+  readonly scope?: 'host';
   readonly dimension: HealthDimension;
   readonly engines: readonly Engine[];
   /** null = sem versão mínima definida (pendência P-27). */

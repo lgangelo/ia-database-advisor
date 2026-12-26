@@ -33,6 +33,8 @@ export const findingSummarySchema = z.object({
   id: z.uuid(),
   instanceId: z.uuid(),
   instanceName: z.string(),
+  /** Só em problema do servidor (DB-014, DB-015, T-148): vale para todos os bancos dele. */
+  server: z.object({ agentId: z.uuid(), name: z.string() }).optional(),
   engine: z.enum(['sqlserver', 'oracle', 'postgresql']),
   ruleId: z.string(),
   ruleVersion: z.number().int(),
@@ -78,7 +80,10 @@ export type FindingDetail = z.infer<typeof findingDetailSchema>;
 export const listFindingsQuerySchema = z.object({
   /** `open` (padrão) = não resolvidos; `resolved`; `all`. */
   state: z.enum(['open', 'resolved', 'all']).default('open'),
+  /** Problemas do banco e os do servidor dele. */
   instanceId: z.uuid().optional(),
+  /** Só os problemas do servidor deste agente (T-148). */
+  agentId: z.uuid().optional(),
   severity: findingSeveritySchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(10_000).default(0),

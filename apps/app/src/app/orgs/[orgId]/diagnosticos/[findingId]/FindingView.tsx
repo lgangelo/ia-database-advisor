@@ -27,7 +27,7 @@ import { closingProof, liveText } from '@/lib/finding-time';
 import { rangeShowing, shareText } from '@/lib/finding-share';
 import { nextSteps } from '@/lib/next-steps';
 import { TimeChartWidget } from '@/components/widgets/UsageWidgets';
-import { plainFinding } from '@/lib/summary';
+import { plainFinding, whereOf } from '@/lib/summary';
 import { WhoIsBlocking } from './WhoIsBlocking';
 
 /** A tela acompanha o problema sozinha, até ele se resolver. */
@@ -126,7 +126,7 @@ export function FindingView() {
   }
 
   // Aba do navegador com o nome do problema, para achar entre várias abertas.
-  const tab = finding ? `${plainFinding(finding).title} · ${finding.instanceName}` : null;
+  const tab = finding ? `${plainFinding(finding).title} · ${whereOf(finding)}` : null;
   useEffect(() => {
     if (tab) document.title = tab;
   }, [tab]);
@@ -173,6 +173,10 @@ export function FindingContent(props: {
   const plain = plainFinding(finding);
   const proof = closingProof(finding);
   const range = rangeShowing(finding);
+  // Problema da máquina abre a página do servidor, não a do banco que o guarda.
+  const place = finding.server
+    ? `/servidores/agentes/${encodeURIComponent(finding.server.agentId)}`
+    : `/servidores/bancos/${encodeURIComponent(finding.instanceId)}`;
   const resolved = finding.status === 'RESOLVED';
   const steps = resolved ? null : nextSteps(finding, props.blocking ?? null);
   const chart = useMemo(() => evidenceChart(finding), [finding]);
@@ -185,7 +189,7 @@ export function FindingContent(props: {
       <div className="page-head">
         <div>
           <p className="eyebrow">
-            {finding.instanceName} · {DIMENSION_LABELS[finding.dimension]} · {finding.ruleId}{' '}
+            {whereOf(finding)} · {DIMENSION_LABELS[finding.dimension]} · {finding.ruleId}{' '}
             {finding.title}
           </p>
           <h1>{plain.title}</h1>
@@ -249,12 +253,10 @@ export function FindingContent(props: {
           <p>{finding.recommendation}</p>
         )}
         <p>
-          <a
-            href={`${base}/servidores/bancos/${finding.instanceId}${range ? `?intervalo=${range}` : ''}`}
-          >
+          <a href={`${base}${place}${range ? `?intervalo=${range}` : ''}`}>
             {range
-              ? `Ver ${finding.instanceName} desde o começo do problema →`
-              : `Ver o painel de ${finding.instanceName} →`}
+              ? `Ver ${whereOf(finding)} desde o começo do problema →`
+              : `Ver o painel de ${whereOf(finding)} →`}
           </a>
         </p>
         {!resolved && (

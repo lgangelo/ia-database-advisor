@@ -289,13 +289,22 @@ export function buildManagement(
   );
   const ids = new Set(instances.map((i) => i.id));
   // Silenciado pelo usuário não é problema em nenhuma tela.
-  const findings = snap.findings.filter((f) => ids.has(f.instanceId) && f.status !== 'SUPPRESSED');
+  const servers = new Set(instances.map((i) => i.agentId));
+  const findings = snap.findings.filter(
+    (f) =>
+      (f.server ? servers.has(f.server.agentId) : ids.has(f.instanceId)) &&
+      f.status !== 'SUPPRESSED',
+  );
+  // Problema do servidor conta nos totais, mas não vira tempo ruim de um banco só (T-148).
+  const ofBank = (id: string) => findings.filter((f) => f.instanceId === id && !f.server);
   const serious = (id: string, only: (f: FindingSummary) => boolean) =>
-    findings.filter((f) => f.instanceId === id && only(f)).map((f) => intervalOf(f, nowMs));
+    ofBank(id)
+      .filter(only)
+      .map((f) => intervalOf(f, nowMs));
 
   const systems: ManagementSystem[] = instances.map((i) => {
     const m = snap.metrics.get(i.id) ?? null;
-    const own = findings.filter((f) => f.instanceId === i.id);
+    const own = ofBank(i.id);
     const sizes = m ? storageByDay(m.size, startMs, days) : [];
     const backups = m ? backupStatus(m.backup, nowMs) : [];
     return {

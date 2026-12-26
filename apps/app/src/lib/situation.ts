@@ -38,7 +38,7 @@ export function bankSituation(
   const problems = issues.slice(0, SHOWN).map((f) => ({
     key: f.id,
     title: plainFinding(f).title,
-    note: `detectado ${timeAgo(f.firstSeenAt, now)}${f.status === 'ACKNOWLEDGED' ? ' · em tratamento' : ''}`,
+    note: `${f.server ? 'no servidor · ' : ''}detectado ${timeAgo(f.firstSeenAt, now)}${f.status === 'ACKNOWLEDGED' ? ' · em tratamento' : ''}`,
     href: `/diagnosticos/${f.id}`,
   }));
   const more =
@@ -115,6 +115,8 @@ export function serverSituation(
   agent: Pick<AgentSummary, 'status' | 'lastHeartbeatAt'>,
   /** null = não carregou. */
   banks: readonly ServerBank[] | null,
+  /** Problemas da própria máquina (disco, memória, CPU); null = não carregou. */
+  own: readonly FindingSummary[] | null,
   now: Date = new Date(),
 ): Situation {
   const none = { problems: [] };
@@ -142,6 +144,16 @@ export function serverSituation(
       ...none,
     };
   }
+  const issues = (own ?? []).filter((f) => active(f) && (grave(f) || f.severity === 'MEDIUM'));
+  if (issues.some(grave)) {
+    return {
+      level: 'problem',
+      headline: 'Este servidor precisa de você agora',
+      detail:
+        'O problema é na máquina e pode afetar todos os bancos dela. Comece pelo primeiro da lista.',
+      ...none,
+    };
+  }
   const bad = (banks ?? []).filter((b) => b.state.level === 'problem').length;
   const warn = (banks ?? []).filter((b) => b.state.level === 'attention').length;
   if (bad > 0) {
@@ -149,6 +161,14 @@ export function serverSituation(
       level: 'problem',
       headline: `${plural(bad, 'banco precisa', 'bancos precisam')} de você agora`,
       detail: 'O agente está enviando dados. Comece pelo primeiro banco da lista abaixo.',
+      ...none,
+    };
+  }
+  if (issues.length > 0) {
+    return {
+      level: 'attention',
+      headline: 'Este servidor merece atenção',
+      detail: 'Nada crítico, mas vale olhar antes que afete os bancos daqui.',
       ...none,
     };
   }
@@ -160,19 +180,19 @@ export function serverSituation(
       ...none,
     };
   }
-  if (banks === null || banks.some((b) => b.state.level === 'unknown')) {
+  if (own === null || banks === null || banks.some((b) => b.state.level === 'unknown')) {
     return {
       level: 'unknown',
       headline: 'Não dá para confirmar se está tudo bem',
-      detail: 'O agente está enviando dados, mas parte da situação dos bancos não carregou.',
+      detail: 'O agente está enviando dados, mas parte da situação não carregou.',
       ...none,
     };
   }
   return {
     level: 'ok',
-    headline: banks.length ? 'Bancos deste servidor sem problema' : 'Servidor enviando dados',
+    headline: banks.length ? 'Tudo certo com este servidor' : 'Servidor enviando dados',
     detail: banks.length
-      ? 'O agente está enviando dados e nenhum banco daqui tem problema aberto. O uso da máquina está nos gráficos abaixo.'
+      ? 'O agente está enviando dados e não há problema aberto na máquina nem nos bancos dela.'
       : 'Nenhum banco foi adicionado a este servidor ainda. O uso da máquina está nos gráficos abaixo.',
     ...none,
   };

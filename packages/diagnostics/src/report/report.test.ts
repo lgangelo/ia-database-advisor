@@ -137,6 +137,7 @@ function build(
     lastHeartbeatAt: new Date(END - MIN),
     findings: noFindings(),
     ruleSet: DEFAULT_RULE_SET,
+    hostPresent: new Set(),
     ...over,
   });
   // O laudo sempre respeita o contrato publicado.
@@ -372,8 +373,24 @@ function baseInput(): Parameters<typeof buildTechnicalReport>[0] {
     lastHeartbeatAt: null,
     findings: noFindings(),
     ruleSet: DEFAULT_RULE_SET,
+    hostPresent: new Set(),
   };
 }
+
+it('escopo do laudo: o servidor só entra quando as métricas dele chegam (T-148)', () => {
+  const scope = (hostPresent: Parameters<typeof buildTechnicalReport>[0]['hostPresent']) =>
+    buildTechnicalReport({ ...baseInput(), hostPresent });
+  const text = (r: ReturnType<typeof scope>) =>
+    r.limitations.find((l) => l.subject === 'escopo')!.text;
+  const without = scope(new Set());
+  expect(text(without)).toContain('não avalia o sistema operacional, o espaço em disco');
+  expect(without.limitations.some((l) => l.subject === 'DB-014')).toBe(false);
+  const withDisk = scope(
+    new Set(['host_filesystem_available_bytes', 'host_filesystem_size_bytes']),
+  );
+  expect(text(withDisk)).toContain('avalia só o espaço em disco. Se o banco fica em outra máquina');
+  expect(withDisk.rules.find((r) => r.id === 'DB-014')!.evaluable).toBe(true);
+});
 
 // ---------------------------------------------------------------------------------------------
 
@@ -421,6 +438,7 @@ function service(opts: { created?: string; foreign?: boolean } = {}) {
       },
     },
     metrics: {
+      hostSampledSeries: async () => [],
       rawSeries: async (scope, q) => {
         reads.push({ ...scope, startMs: q.startMs, endMs: q.endMs, metrics: q.metrics });
         return regular(q.startMs, q.endMs);
@@ -498,6 +516,7 @@ describe('TechnicalReportService (T-114)', () => {
       pool,
       instances: { get: async () => instance() },
       metrics: {
+        hostSampledSeries: async () => [],
         rawSeries: async () => {
           throw new Error('ECONNREFUSED');
         },

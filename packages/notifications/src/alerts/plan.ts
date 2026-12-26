@@ -13,6 +13,8 @@ export interface AlertEvent {
   ruleId: string;
   subject: string;
   instanceName: string;
+  /** Só em problema do servidor (T-148): a mensagem cita o servidor, não o banco. */
+  serverName?: string | undefined;
   firstSeenAt: Date;
   resolvedAt: Date | null;
 }
@@ -23,6 +25,7 @@ export interface AlertItem {
   title: string;
   meaning: string;
   instanceName: string;
+  serverName?: string;
   /** Só nos abertos: quando começou (ISO). */
   since?: string;
   /** Só nos resolvidos. */
@@ -52,14 +55,20 @@ export interface PlannedDelivery {
 }
 
 /**
- * Só o texto em linguagem comum e o nome do banco saem da plataforma. O texto técnico do achado
+ * Só o texto em linguagem comum e o nome do banco ou do servidor saem da plataforma. O texto técnico do achado
  * pode citar tabela, consulta ou usuário, então nunca é usado, nem para regra sem texto próprio.
  */
 function toItem(e: AlertEvent): AlertItem {
   const text = Object.hasOwn(PLAIN_FINDINGS, e.ruleId)
     ? plainFinding({ ruleId: e.ruleId, subject: e.subject, title: '', summary: '' })
     : { title: 'Novo problema encontrado', meaning: 'Abra o Advisor para ver os detalhes.' };
-  return { findingId: e.findingId, severity: e.severity, instanceName: e.instanceName, ...text };
+  return {
+    findingId: e.findingId,
+    severity: e.severity,
+    instanceName: e.instanceName,
+    ...(e.serverName && { serverName: e.serverName }),
+    ...text,
+  };
 }
 
 /**

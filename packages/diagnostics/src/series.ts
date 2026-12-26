@@ -13,6 +13,8 @@ export const evaluationInputSchema = z.object({
     engineVersion: z.string().min(1).optional(),
     capabilities: z.array(z.string().min(1)).default([]),
   }),
+  /** Servidor do agente; ausente = as regras de escopo `host` não rodam neste banco (T-148). */
+  server: z.object({ name: z.string().min(1) }).optional(),
   /** Fim da janela de avaliação (epoch ms, UTC). Cada regra olha `windowMs` para trás. */
   windowEnd: z.number().int().nonnegative(),
   series: z.array(
@@ -231,4 +233,22 @@ export function formatBytes(bytes: number): string {
   }
   const text = Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ',');
   return `${text} ${units[i]}`;
+}
+
+/** true se o trecho que termina na última amostra satisfaz `predicate` por `durationMs` ou mais. */
+export function sustainedAtEnd(
+  points: readonly Point[],
+  predicate: (p: Point) => boolean,
+  durationMs: number,
+  maxGapMs: number,
+): boolean {
+  const last = points[points.length - 1];
+  const run = runs(points, predicate, maxGapMs).at(-1);
+  return run !== undefined && run.end === last?.t && run.durationMs >= durationMs;
+}
+
+/** No máximo `max` pontos espalhados por todo o período; a última amostra sempre fica. */
+export function thin(points: readonly Point[], max: number): Point[] {
+  const step = Math.ceil(points.length / max);
+  return points.filter((_, i) => (points.length - 1 - i) % step === 0);
 }

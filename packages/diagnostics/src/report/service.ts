@@ -36,7 +36,7 @@ export interface TechnicalReportServiceDeps {
   pool: pg.Pool;
   /** Lê o banco sob RLS na organização (InstancesService.get): 404 se for de outra. */
   instances: { get(orgId: string, instanceId: string): Promise<DatabaseInstance> };
-  metrics: Pick<MetricsQueryService, 'rawSeries'>;
+  metrics: Pick<MetricsQueryService, 'rawSeries' | 'hostSampledSeries'>;
   findings: {
     forReport(orgId: string, instanceId: string, sinceMs: number): Promise<ReportFindings>;
   };
@@ -110,6 +110,20 @@ export class TechnicalReportService {
       digest.add(await this.read(orgId, instance.id, last ? all : REPORT_CORE_METRICS, s, e));
     }
 
+    // Só para saber quais métricas do servidor chegaram na última hora cheia do período (T-148).
+    const ruleSet = this.deps.ruleSet ?? DEFAULT_RULE_SET;
+    const hostMetrics = [
+      ...new Set(ruleSet.rules.filter((r) => r.scope === 'host').flatMap((r) => r.metrics)),
+    ];
+    const host = hostMetrics.length
+      ? await this.unavailable(() =>
+          this.deps.metrics.hostSampledSeries(
+            { orgId, agentId: instance.agentId },
+            { metrics: hostMetrics, startMs: endMs, endMs, stepMs: 60 * 60_000 },
+          ),
+        )
+      : [];
+
     const findings = await this.deps.findings.forReport(orgId, instance.id, startMs);
     const report = buildTechnicalReport({
       generatedAt: now,
@@ -124,7 +138,8 @@ export class TechnicalReportService {
       collectors,
       lastHeartbeatAt: ctx.last_heartbeat_at,
       findings,
-      ruleSet: this.deps.ruleSet ?? DEFAULT_RULE_SET,
+      ruleSet,
+      hostPresent: new Set(host.filter((s) => s.samples.length).map((s) => s.metric)),
     });
 
     await withTenant(this.deps.pool, { orgId }, async ({ client }) => {
@@ -155,8 +170,14 @@ export class TechnicalReportService {
     startMs: number,
     endMs: number,
   ): Promise<RawSeries[]> {
+    return this.unavailable(() =>
+      this.deps.metrics.rawSeries({ orgId, instanceId }, { metrics, startMs, endMs }),
+    );
+  }
+
+  private async unavailable(read: () => Promise<RawSeries[]>): Promise<RawSeries[]> {
     try {
-      return await this.deps.metrics.rawSeries({ orgId, instanceId }, { metrics, startMs, endMs });
+      return await read();
     } catch (err) {
       if (isAppError(err)) throw err;
       throw new AppError(

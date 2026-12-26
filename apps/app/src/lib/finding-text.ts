@@ -161,6 +161,34 @@ const LABELS: Record<string, string> = {
   highUsedRatio: 'Uso alto',
   minSamples: 'Coletas seguidas mínimas',
   highIfFullWithinMs: 'Alto se encher em menos de',
+  mediumIfFullWithinMs: 'Médio se encher em menos de',
+  freeBytes: 'Espaço livre',
+  sizeBytes: 'Tamanho do disco',
+  freeRatio: 'Parte livre',
+  fullInMs: 'Enche em cerca de',
+  usualLowBytes: 'Menor espaço livre dos dias anteriores',
+  limitUsedRatio: 'Ocupação: limite neste disco',
+  limitHighUsedRatio: 'Ocupação: alto neste disco',
+  lowFreeRatio: 'Parte livre: mínimo',
+  lowFreeBytes: 'Espaço livre: mínimo',
+  highFreeRatio: 'Parte livre: alto abaixo de',
+  highFreeBytes: 'Espaço livre: alto abaixo de',
+  criticalFreeRatio: 'Parte livre: crítico abaixo de',
+  criticalFreeBytes: 'Espaço livre: crítico abaixo de',
+  forecastMaxFreeRatio: 'Previsão só com parte livre abaixo de',
+  forecastNoHistoryFreeRatio: 'Previsão sem histórico: parte livre abaixo de',
+  forecastSpanMs: 'Período usado na previsão',
+  belowUsualRatio: 'Parte do menor espaço livre habitual',
+  resolveMargin: 'Folga para resolver (vezes)',
+  memoryUsed: 'Memória em uso',
+  swapUsed: 'Swap em uso',
+  cpuUsed: 'CPU em uso',
+  loadPerCpuNow: 'Tarefas por CPU',
+  limitRatio: 'Limite de uso',
+  memoryUsedRatio: 'Memória em uso: limite',
+  swapUsedRatio: 'Swap em uso: limite',
+  cpuUsedRatio: 'CPU em uso: limite',
+  loadPerCpu: 'Tarefas por CPU: limite',
 };
 
 /** Nome sem tradução (nome de banco, classe de espera, regra nova) aparece como veio. */
@@ -169,7 +197,7 @@ export const valueLabel = (key: string): string =>
 
 /** Proporções de 0 a 1. Outros "Ratio" são multiplicadores ("3 vezes mais lenta"). */
 const PERCENT =
-  /^(saturation|critical|resolveBelow|peak|growth|minGrowth|highGrowth|minImpact|highImpact|minModified|highModified|minUsed|highUsed)Ratio$|^minSeqShare$/;
+  /^(saturation|critical|resolveBelow|peak|growth|minGrowth|highGrowth|minImpact|highImpact|minModified|highModified|minUsed|highUsed|free|limitUsed|limitHighUsed|lowFree|highFree|criticalFree|forecastMaxFree|forecastNoHistoryFree|belowUsual|memoryUsed|swapUsed|cpuUsed|limit)Ratio$|^minSeqShare$|^(memory|swap|cpu)Used$/;
 
 function duration(ms: number): string {
   if (ms < 60_000 || ms >= 3_600_000) return formatDurationMs(ms);

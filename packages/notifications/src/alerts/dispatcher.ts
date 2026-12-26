@@ -1,4 +1,4 @@
-import type { FindingSeverity } from '@advisor/contracts';
+import { type FindingSeverity, SERVER_RULES } from '@advisor/contracts';
 import { AppError, type Logger, newId } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type pg from 'pg';
@@ -87,16 +87,18 @@ export class AlertDispatcher {
         rule_id: string;
         subject: string;
         instance_name: string;
+        server_name: string;
         first_seen_at: Date;
         resolved_at: Date | null;
         muted: boolean;
       }>(
         `SELECT e.id, e.finding_id, e.kind, e.severity, f.rule_id, f.subject,
-                i.name AS instance_name, f.first_seen_at, f.resolved_at,
+                i.name AS instance_name, g.name AS server_name, f.first_seen_at, f.resolved_at,
                 (f.status = 'SUPPRESSED' OR i.deleted_at IS NOT NULL) AS muted
            FROM alert_events e
            JOIN findings f ON f.id = e.finding_id
            JOIN database_instances i ON i.id = f.instance_id
+           JOIN agents g ON g.id = i.agent_id AND g.organization_id = i.organization_id
           WHERE e.processed_at IS NULL
           ORDER BY e.created_at, e.id
           LIMIT ${BATCH}
@@ -130,6 +132,7 @@ export class AlertDispatcher {
           ruleId: e.rule_id,
           subject: e.subject,
           instanceName: e.instance_name,
+          ...(SERVER_RULES.includes(e.rule_id) && { serverName: e.server_name }),
           firstSeenAt: e.first_seen_at,
           resolvedAt: e.resolved_at,
         })),

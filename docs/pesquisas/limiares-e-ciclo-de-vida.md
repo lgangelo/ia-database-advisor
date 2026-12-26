@@ -266,3 +266,21 @@ Lido direto do código e da documentação de cada fonte em 25/12/2026.
 | DB-009 | PostgreSQL reanalisa com 50 linhas + 10% ([documentação](https://www.postgresql.org/docs/current/runtime-config-vacuum.html)); SQL Server, com o menor entre 500 + 20% e √(1.000 × linhas) ([statistics](https://learn.microsoft.com/en-us/sql/relational-databases/statistics/statistics)); awesome-prometheus-alerts: 10 dias sem autoanalyze | mantido: 20% por 30 min quer dizer que o automático já deveria ter rodado |
 
 Seguem sem fonte direta, marcados como provisórios: os números da DB-006, a recorrência da DB-003, os percentuais da DB-005, a razão 2×/5× da DB-007 e os percentuais de ganho da DB-008. São calibrados com dados reais do piloto.
+
+## Adendo 3 (2026-12-26): disco e folga do servidor (DB-014 e DB-015, T-148)
+
+Lido direto do código ou da documentação de cada fonte em 26/12/2026.
+
+| Assunto | O que o mercado publica |
+|---|---|
+| Espaço livre | **Zabbix**, modelo Linux: 80% e 90% ocupado, por 5 min ([7.0](https://git.zabbix.com/projects/ZBX/repos/zabbix/raw/templates/os/linux/README.md?at=refs%2Fheads%2Frelease%2F7.0)). Na [5.0](https://git.zabbix.com/projects/ZBX/repos/zabbix/raw/templates/os/linux/README.md?at=refs%2Fheads%2Frelease%2F5.0) o percentual só valia junto de menos de 10 GB ou 5 GB livres, ou de encher em menos de 24 h; as versões novas tiraram essa segunda condição |
+| | **Microsoft SCOM**: aviso com 10% e 2.000 MB, erro com 5% e 1.000 MB em disco sem sistema; os dois valores precisam ser passados juntos ([documentação](https://learn.microsoft.com/en-us/previous-versions/system-center/packs/dd262028(v=technet.10))) |
+| | **node-mixin** (Prometheus): 5% e 3% livres, por 30 min ([config](https://github.com/prometheus/node_exporter/blob/master/docs/node-mixin/config.libsonnet)) |
+| | **Datadog**: exemplo do guia com 10% livres ([guia](https://docs.datadoghq.com/monitors/guide/monitoring-available-disk-space/)) |
+| Projeção | **node-mixin**: ritmo de 6 h; enche em 24 h com menos de 40% livres (aviso) ou em 4 h com menos de 20% (crítico), por 1 h ([alertas](https://github.com/prometheus/node_exporter/blob/master/docs/node-mixin/alerts/alerts.libsonnet)). O próprio arquivo avisa que rotinas de limpeza causam abre e fecha |
+| | **Performance Co-Pilot**, usado no RHEL: 95% ocupado e cheio em 20 min no ritmo atual ([filesys.filling](https://github.com/performancecopilot/pcp/blob/main/src/pmieconf/filesys/filling)) |
+| | **Datadog**: previsão de 24 h, 1 semana ou 1 mês, sem recomendar uma ([forecasts](https://docs.datadoghq.com/monitors/types/forecasts/)) |
+| Memória | node-mixin: 90% por 15 min. Zabbix: 90% por 5 min; swap com menos de 50% livre |
+| CPU | node-mixin: 90% por 15 min, só informativo; carga por CPU acima de 2 por 15 min, aviso. Zabbix: 90% por 5 min; carga por CPU acima de 1,5 |
+
+**Escolha:** os limites com tamanho junto (Zabbix 5.0 e Microsoft), porque percentual sozinho alarma em disco de vários terabytes, e a projeção de 24 h do node-mixin. Não achamos limiar numérico de disco publicado pela Red Hat além do Performance Co-Pilot. A proteção contra degrau e ciclo (mediana, saldo, vaivém dos dias anteriores) é nossa.

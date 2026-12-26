@@ -603,6 +603,8 @@ export interface GlobalDashboardServiceDeps {
   clock: Clock;
   /** Achados não resolvidos por banco (FindingsService.countsByInstance), injetado pela API. */
   findingsByInstance(orgId: string): Promise<Map<string, InstanceFindingsCounts>>;
+  /** Problemas do servidor, por agente: entram nos totais, não na linha de um banco (T-148). */
+  findingsByServer(orgId: string): Promise<Map<string, InstanceFindingsCounts>>;
   /** Bancos consultados ao mesmo tempo no VictoriaMetrics. */
   concurrency?: number;
 }
@@ -678,9 +680,10 @@ export class GlobalDashboardService {
     range: DashboardRange,
     filter: { instanceId?: string | undefined; environment?: InstanceEnvironment | undefined } = {},
   ): Promise<GlobalDashboard> {
-    const [all, findings] = await Promise.all([
+    const [all, findings, serverFindings] = await Promise.all([
       this.deps.instances.listForOrg(orgId),
       this.deps.findingsByInstance(orgId),
+      this.deps.findingsByServer(orgId),
     ]);
     // Filtro sobre a lista da própria organização (RLS): id de fora simplesmente não casa.
     const instances = all.filter(
@@ -711,12 +714,19 @@ export class GlobalDashboardService {
     const byHealth: Record<InstanceHealth, number> = { up: 0, down: 0, no_data: 0, unknown: 0 };
     const bySeverity = noFindings().bySeverity;
     let findingsOpen = 0;
+    const addFindings = (c: InstanceFindingsCounts) => {
+      findingsOpen += c.open;
+      for (const k of Object.keys(bySeverity) as (keyof typeof bySeverity)[]) {
+        bySeverity[k] += c.bySeverity[k];
+      }
+    };
     for (const r of rows) {
       byHealth[r.health] += 1;
-      findingsOpen += r.findings.open;
-      for (const k of Object.keys(bySeverity) as (keyof typeof bySeverity)[]) {
-        bySeverity[k] += r.findings.bySeverity[k];
-      }
+      addFindings(r.findings);
+    }
+    for (const agentId of new Set(instances.map((i) => i.agentId))) {
+      const c = serverFindings.get(agentId);
+      if (c) addFindings(c);
     }
     return {
       range,

@@ -330,7 +330,7 @@ describe('GlobalDashboardService (E10-04)', () => {
     [ORG_B]: [instance(INST_B)],
   };
 
-  function setup(reader: MemoryMetricsReader) {
+  function setup(reader: MemoryMetricsReader, serverFindings = false) {
     const clock = new FixedClock(new Date(NOW).toISOString());
     const dashboard = new InstanceDashboardService({
       instances: { get: async () => instance(INST_A) },
@@ -346,6 +346,17 @@ describe('GlobalDashboardService (E10-04)', () => {
       instances: { listForOrg: async (orgId) => byOrg[orgId] ?? [] },
       dashboard,
       clock,
+      findingsByServer: async (orgId) =>
+        new Map(
+          orgId === ORG_A && serverFindings
+            ? [
+                [
+                  instance(INST_A).agentId,
+                  { open: 1, bySeverity: { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, INFO: 0 } },
+                ],
+              ]
+            : [],
+        ),
       findingsByInstance: async (orgId) => {
         findingsCalls.push(orgId);
         return new Map(
@@ -362,6 +373,13 @@ describe('GlobalDashboardService (E10-04)', () => {
     });
     return { service, findingsCalls };
   }
+
+  it('problema do servidor entra uma vez no total, sem marcar um banco (T-148)', async () => {
+    const { service } = setup(new MemoryMetricsReader(), true);
+    const g = await service.get(ORG_A, '15m');
+    expect(g.instances.map((r) => r.findings.open)).toEqual([2, 0]);
+    expect(g.totals).toMatchObject({ findingsOpen: 3, findingsBySeverity: { HIGH: 2 } });
+  });
 
   it('todos os bancos da organização, com estado, capacidade e achados; nada da outra', async () => {
     const reader = new MemoryMetricsReader([
