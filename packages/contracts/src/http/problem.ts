@@ -92,6 +92,8 @@ export const ErrorCodes = {
   ALERT_CHANNEL_UNAVAILABLE: 'ALERT_CHANNEL_UNAVAILABLE',
   /** O destino ainda não pode receber (Telegram não conectado, pausado ou membro fora). */
   ALERT_DESTINATION_NOT_READY: 'ALERT_DESTINATION_NOT_READY',
+  /** O limite diário de e-mails de aviso desta pessoa ou da organização foi atingido. */
+  ALERT_DAILY_LIMIT_REACHED: 'ALERT_DAILY_LIMIT_REACHED',
   /** Janela de manutenção com horário que não vale (já terminou, fuso desconhecido). */
   MAINTENANCE_SCHEDULE_INVALID: 'MAINTENANCE_SCHEDULE_INVALID',
   /** Quantidade máxima de janelas de manutenção da organização (proteção técnica). */

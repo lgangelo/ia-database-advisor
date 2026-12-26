@@ -15,6 +15,7 @@ import {
   ALERT_LEVELS,
   ALERT_STATE_LABELS,
   alertProblem,
+  dailyLimitText,
   isTelegramUrl,
   levelValue,
 } from '@/lib/alerts';
@@ -168,6 +169,13 @@ export function Alerts() {
         </Notice>
       )}
 
+      {items.some((d) => d.dailyLimit) && (
+        <Notice kind="warning">
+          O limite de e-mails de hoje foi atingido. Nenhum aviso se perde: os que faltam chegam num
+          resumo amanhã. Até lá, acompanhe em Diagnósticos.
+        </Notice>
+      )}
+
       {manage && form && (
         <section className="panel panel-accent" aria-labelledby="novo-aviso">
           <h2 id="novo-aviso">{form === 'telegram' ? 'Conectar Telegram' : 'Avisar por e-mail'}</h2>
@@ -268,6 +276,11 @@ export function Alerts() {
         <ul className="alert-list" aria-label="Destinos de aviso">
           {items.map((d) => {
             const problem = alertProblem(d);
+            const limit = dailyLimitText(d);
+            // Pausar ou remover apaga o que esperava o resumo: quem clica precisa saber.
+            const lost = d.dailyLimit?.waiting
+              ? ` O que espera o resumo (${d.dailyLimit.waiting}) não será enviado.`
+              : '';
             const ready = d.state === 'active' || d.state === 'failing';
             const unlinked = d.state === 'waiting_link' || d.state === 'link_expired';
             return (
@@ -279,6 +292,7 @@ export function Alerts() {
                     {d.target && d.target !== d.name && <>: {d.target}</>}
                   </span>
                   <span className={`alert-state is-${d.state}`}>{ALERT_STATE_LABELS[d.state]}</span>
+                  {limit && <span>{limit}</span>}
                   {problem ? (
                     <span className="muted">{problem}</span>
                   ) : (
@@ -354,7 +368,7 @@ export function Alerts() {
                       <button
                         type="button"
                         className="secondary"
-                        disabled={busy}
+                        disabled={busy || limit !== null}
                         onClick={() =>
                           void act(
                             () => api.post(`${base}/alerts/${d.id}/test`),
@@ -370,13 +384,16 @@ export function Alerts() {
                         type="button"
                         className="secondary"
                         disabled={busy}
-                        onClick={() =>
+                        onClick={() => {
+                          if (d.enabled && lost && !window.confirm(`Pausar ${d.name}?${lost}`)) {
+                            return;
+                          }
                           patch(
                             d,
                             { enabled: !d.enabled },
                             d.enabled ? 'Avisos pausados.' : 'Avisos retomados.',
-                          )
-                        }
+                          );
+                        }}
                       >
                         {d.enabled ? 'Pausar' : 'Retomar'}
                       </button>
@@ -386,7 +403,7 @@ export function Alerts() {
                       className="danger"
                       disabled={busy}
                       onClick={() => {
-                        if (window.confirm(`Parar de avisar ${d.name} e remover?`)) {
+                        if (window.confirm(`Parar de avisar ${d.name} e remover?${lost}`)) {
                           void act(() => api.delete(`${base}/alerts/${d.id}`), 'Destino removido.');
                         }
                       }}

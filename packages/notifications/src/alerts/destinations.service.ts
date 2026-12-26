@@ -16,6 +16,7 @@ import { withTenant } from '@advisor/database';
 import type { EntitlementService } from '@advisor/entitlements';
 import type pg from 'pg';
 import { EMAIL_RECIPIENT_SQL } from './dispatcher';
+import { ALERT_DAY_ZONE } from './email-quota';
 import type { AlertMessage } from './plan';
 import { hashLinkToken } from './telegram-linker';
 
@@ -57,6 +58,9 @@ interface Row {
   last_error: string | null;
   member_email: string | null;
   recipient: string | null;
+  /** Fim do dia do limite, se a pessoa já não recebe e-mails hoje ou tem aviso esperando. */
+  resumes_at: Date | null;
+  waiting: number;
 }
 
 const SELECT = `SELECT d.id, d.kind, d.name, d.telegram_chat_id, d.telegram_chat, d.link_expires_at,
@@ -64,8 +68,19 @@ const SELECT = `SELECT d.id, d.kind, d.name, d.telegram_chat_id, d.telegram_chat
     (SELECT u.email::text FROM users u JOIN memberships m ON m.user_id = u.id
         AND m.organization_id = d.organization_id AND m.status = 'active'
       WHERE u.id = d.user_id) AS member_email,
-    (${EMAIL_RECIPIENT_SQL}) AS recipient
-  FROM alert_destinations d`;
+    (${EMAIL_RECIPIENT_SQL}) AS recipient,
+    CASE WHEN d.kind = 'email' AND (h.n > 0 OR EXISTS (
+        SELECT 1 FROM alert_email_usage u WHERE u.organization_id = d.organization_id
+           AND u.day = (now() AT TIME ZONE '${ALERT_DAY_ZONE}')::date AND u.user_id = d.user_id
+           AND u.limit_reached_at IS NOT NULL))
+      THEN coalesce(h.until, ((now() AT TIME ZONE '${ALERT_DAY_ZONE}')::date + 1)::timestamp
+                              AT TIME ZONE '${ALERT_DAY_ZONE}') END AS resumes_at,
+    h.n AS waiting
+  FROM alert_destinations d
+  CROSS JOIN LATERAL (SELECT count(*)::int AS n, max(x.next_attempt_at) AS until
+                        FROM alert_deliveries x
+                       WHERE x.organization_id = d.organization_id AND x.destination_id = d.id
+                         AND x.status = 'held') h`;
 
 const notFound = () =>
   new AppError('not_found', ErrorCodes.NOT_FOUND, 'Destino de aviso não encontrado.');
@@ -101,6 +116,9 @@ export class AlertDestinationsService {
       state: destinationState(r, this.deps.clock.now()),
       lastError: r.last_error,
       lastSentAt: r.last_sent_at?.toISOString() ?? null,
+      dailyLimit: r.resumes_at
+        ? { waiting: r.waiting, resumesAt: r.resumes_at.toISOString() }
+        : null,
     };
   }
 
@@ -289,7 +307,7 @@ export class AlertDestinationsService {
       // Pausado não recebe o que ainda estava na fila.
       if (input.enabled === false) {
         await client.query(
-          `DELETE FROM alert_deliveries WHERE destination_id = $1 AND status = 'pending'`,
+          `DELETE FROM alert_deliveries WHERE destination_id = $1 AND status IN ('pending', 'held')`,
           [id],
         );
       }
@@ -345,6 +363,13 @@ export class AlertDestinationsService {
           'unprocessable',
           ErrorCodes.ALERT_DESTINATION_NOT_READY,
           'Este destino ainda não pode receber avisos.',
+        );
+      }
+      if (row.resumes_at) {
+        throw new AppError(
+          'unprocessable',
+          ErrorCodes.ALERT_DAILY_LIMIT_REACHED,
+          'O limite de e-mails de hoje foi atingido. Teste de novo amanhã.',
         );
       }
       const { rows } = await client.query<{ name: string }>(

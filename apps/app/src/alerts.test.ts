@@ -1,6 +1,12 @@
 import type { AlertDestination } from '@advisor/contracts';
 import { describe, expect, it } from 'vitest';
-import { ALERT_LEVELS, alertProblem, isTelegramUrl, levelValue } from '@/lib/alerts';
+import {
+  ALERT_LEVELS,
+  alertProblem,
+  dailyLimitText,
+  isTelegramUrl,
+  levelValue,
+} from '@/lib/alerts';
 import { activeNav, orgNav } from '@/lib/workspace';
 
 const base: AlertDestination = {
@@ -14,6 +20,7 @@ const base: AlertDestination = {
   state: 'active',
   lastError: null,
   lastSentAt: null,
+  dailyLimit: null,
 };
 
 describe('avisos', () => {
@@ -27,6 +34,18 @@ describe('avisos', () => {
     expect(alertProblem({ ...base, state: 'failing', lastError: 'codigo_novo' })).toBe(
       'O último envio falhou. Tentaremos de novo.',
     );
+  });
+
+  it('limite diário: diz quantos avisos esperam e quando chegam', () => {
+    const text = (waiting: number) =>
+      dailyLimitText(
+        { ...base, dailyLimit: { waiting, resumesAt: '2026-12-27T03:00:00Z' } },
+        'America/Sao_Paulo',
+      );
+    expect(dailyLimitText(base)).toBeNull();
+    expect(text(0)).toContain('Novos avisos chegam num resumo a partir de 27/12, 00:00');
+    expect(text(1)).toContain('1 aviso espera e chega');
+    expect(text(3)).toContain('3 avisos esperam e chegam');
   });
 
   it('toda gravidade da API tem uma opção na tela', () => {

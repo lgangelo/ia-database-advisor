@@ -56,6 +56,10 @@ export class AlertsScheduler implements OnApplicationBootstrap, OnApplicationShu
       appUrl: APP_URL,
       // Sem SMTP o e-mail só iria para a pasta de desenvolvimento: não conta como aviso entregue.
       email: SMTP_HOST ? this.email : undefined,
+      emailLimits: {
+        perOrganization: this.config.ALERTS_EMAIL_DAILY_LIMIT_ORG,
+        perRecipient: this.config.ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT,
+      },
       telegram,
     });
     if (telegram) {
@@ -76,7 +80,7 @@ export class AlertsScheduler implements OnApplicationBootstrap, OnApplicationShu
     this.running ??= this.dispatcher
       .runOnce()
       .then((r) => {
-        if (r.planned || r.sent || r.failed) this.logger.info(r, 'avisos processados');
+        if (r.planned || r.sent || r.failed || r.held) this.logger.info(r, 'avisos processados');
       })
       .catch((err: unknown) =>
         this.logger.error(

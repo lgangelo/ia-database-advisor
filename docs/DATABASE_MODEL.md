@@ -257,8 +257,9 @@ Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances
 |---|---|---|
 | alert_destinations | `kind` (`email`/`telegram`), `user_id` ou `telegram_chat_id`, `link_token_hash` (uso único, com prazo), `min_severity`, `notify_resolved`, `enabled`, `last_error` | RLS (`FORCE`); um e-mail por membro e uma vez cada conversa por organização; remoção física |
 | alert_events | `finding_id`, `kind` (`opened`/`escalated`/`resolved`), `severity`, `processed_at`, `held_until` (espera o fim da janela de manutenção) | gravada na transação do achado; apagada 90 dias depois de processada |
-| alert_deliveries | `destination_id`, `status`, `announced` (achados anunciados), `message` (jsonb), `attempts`, `next_attempt_at`, `error` | uma mensagem por destino; guardada 90 dias |
+| alert_deliveries | `destination_id`, `status` (`pending`/`held`/`sent`/`failed`; `held` espera o resumo do dia seguinte), `announced` (achados anunciados), `message` (jsonb), `attempts`, `next_attempt_at`, `error` | uma mensagem por destino; guardada 90 dias |
 | maintenance_windows | `instance_id` ou `agent_id`, `name`, `kind` (`once`/`weekly`), `timezone`, `starts_at`/`ends_at` ou `weekdays`/`start_time`/`end_time` | RLS (`FORCE`); migration `0017_alerts_enterprise.sql` (T-158); apagada com o banco, o servidor ou a organização |
+| alert_email_usage | `day`, `user_id`, `sent`, `limit_reached_at` | RLS (`FORCE`); e-mails de aviso por pessoa e dia (T-159); guardada 90 dias |
 
 `organizations_with_due_alerts(segundos)` e `link_telegram_destination(hash, conversa, nome)` são SECURITY DEFINER: a primeira devolve só ids de organizações ativas com algo a enviar; a segunda só liga a conversa a quem apresenta um código válido. `maintenance_until` e `finding_maintenance_until` dizem até quando vale a janela em curso; rodam com as permissões de quem chama, sob RLS.
 

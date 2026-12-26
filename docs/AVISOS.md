@@ -32,6 +32,17 @@ EMAIL_FROM='Advisor <avisos@seu-dominio.com>'
 
 O domínio do remetente precisa de SPF e DKIM configurados no provedor, senão as mensagens caem no spam. **Ao ligar o SMTP, convites, confirmação de conta e troca de senha também passam a ser enviados de verdade.**
 
+### Limite diário
+
+Provedores de e-mail bloqueiam a conta que envia demais. Para limitar os avisos, acrescente (os números dependem do seu provedor):
+
+```
+ALERTS_EMAIL_DAILY_LIMIT_ORG=
+ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT=
+```
+
+O primeiro vale por organização e o segundo por pessoa, dentro da organização. Vazio é sem limite. Depois recrie o serviço `worker`. O último e-mail do dia avisa que o limite chegou, e o que faltar vai num resumo logo depois da meia-noite de Brasília. Convites, confirmação de conta e troca de senha não contam.
+
 ## Janela de manutenção
 
 Em **Avisos → Janelas de manutenção**, marque o período em que um banco ou um servidor inteiro vai estar em trabalho: uma vez ou toda semana, no fuso que você escolher. Os problemas continuam nas telas, com a marca "Em manutenção", mas ninguém recebe aviso. O que ainda estiver aberto no fim da janela é avisado em seguida. Não precisa mudar nada no servidor.

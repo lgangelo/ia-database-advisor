@@ -201,6 +201,7 @@ Sprint 1 acima. Sprint 2:
 - E10-27 `db setup` do PostgreSQL que pede senha no acesso local (T-157). Código pronto, aguarda VM e a versão 0.4.0 do agente.
 - E10-25 Banco que nunca mandou dados mostra o que falta (instalar o agente, agente sem sinal ou ligar o banco) e o comando, na própria tela. Código pronto, Aguardando VM.
 - E10-28 Janela de manutenção por banco ou servidor, única ou semanal, com fuso (T-158). Código pronto, Aguardando VM.
+- E10-29 Limite diário de e-mails de aviso por organização e por pessoa, com resumo no dia seguinte (T-159). Código pronto, Aguardando VM; os números dependem de P-64.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

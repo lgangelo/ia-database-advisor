@@ -104,6 +104,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
+      # Limite diário de e-mails de aviso (T-159). Vazio = sem limite.
+      ALERTS_EMAIL_DAILY_LIMIT_ORG: ${ALERTS_EMAIL_DAILY_LIMIT_ORG:-}
+      ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT: ${ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT:-}
       # Expurgo de organizações encerradas há 30 dias (E01-23); papel advisor_app, sem DELETE direto.
       DATABASE_URL: postgres://advisor_app:${ADVISOR_APP_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/advisor_dev
       METRICS_PUSH_URL: http://victoriametrics:8428

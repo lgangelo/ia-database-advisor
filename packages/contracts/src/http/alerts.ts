@@ -46,6 +46,13 @@ export const alertDestinationSchema = z.object({
   /** Código estável do último erro de envio (a tela traduz). */
   lastError: z.string().nullable(),
   lastSentAt: z.string().nullable(),
+  /**
+   * Só em e-mail e só quando o limite diário foi atingido: avisos que esperam o resumo e quando os
+   * envios voltam. Null = recebe normalmente.
+   */
+  dailyLimit: z
+    .object({ waiting: z.number().int().nonnegative(), resumesAt: z.string() })
+    .nullable(),
 });
 export type AlertDestination = z.infer<typeof alertDestinationSchema>;
 

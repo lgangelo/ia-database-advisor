@@ -27,6 +27,7 @@ const ERRORS: Record<string, string> = {
   telegram_chat_migrated: 'O grupo mudou no Telegram. Tentaremos de novo.',
   email_recipient_refused: 'O servidor de e-mail recusou este endereço.',
   email_send_failed: 'O servidor de e-mail não aceitou o envio. Tentaremos de novo.',
+  email_daily_limit: 'O teste não saiu: o limite de e-mails do dia já tinha sido atingido.',
   alert_recipient_unavailable: 'Não havia quem recebesse este aviso.',
 };
 
@@ -39,6 +40,26 @@ export function alertProblem(d: AlertDestination): string | null {
   if (d.state === 'link_expired') return 'O link venceu antes de ser usado. Gere outro.';
   if (d.state !== 'failing' || !d.lastError) return null;
   return ERRORS[d.lastError] ?? 'O último envio falhou. Tentaremos de novo.';
+}
+
+/** Limite diário de e-mails (T-159): quantos avisos esperam e quando chegam. */
+export function dailyLimitText(d: AlertDestination, timeZone?: string): string | null {
+  if (!d.dailyLimit) return null;
+  const { waiting, resumesAt } = d.dailyLimit;
+  const when = new Date(resumesAt).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone,
+  });
+  const queue =
+    waiting === 0
+      ? 'Novos avisos chegam num resumo'
+      : waiting === 1
+        ? '1 aviso espera e chega num resumo'
+        : `${waiting} avisos esperam e chegam num resumo`;
+  return `Limite de e-mails de hoje atingido. ${queue} a partir de ${when}.`;
 }
 
 /** Link devolvido pela API só é aberto se for mesmo do Telegram. */

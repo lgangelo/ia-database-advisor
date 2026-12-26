@@ -14,6 +14,11 @@ const optionalText = z
   .optional()
   .transform((v) => v?.trim() || undefined);
 
+const optionalLimit = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim() || undefined : v),
+  z.coerce.number().int().min(1).max(1_000_000).optional(),
+);
+
 /** Variáveis de ambiente do worker (validadas na partida; falha rápido se algo estiver errado). */
 export const workerEnvSchema = baseEnvSchema.extend({
   ...metricsEnvSchema.shape,
@@ -40,6 +45,9 @@ export const workerEnvSchema = baseEnvSchema.extend({
   DIAGNOSTICS_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
   /** Avisos de problema (T-127). URL pública do app, para os links; sem ela, avisos desligados. */
   APP_URL: z.string().url().optional(),
+  /** Limite diário de e-mails de aviso (T-159), por organização e por pessoa. Ausente = sem limite. */
+  ALERTS_EMAIL_DAILY_LIMIT_ORG: optionalLimit,
+  ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT: optionalLimit,
   ALERTS_INTERVAL_MS: z.coerce.number().int().min(5_000).max(600_000).default(15_000),
   /** Assinaturas: pagamentos recebidos, vencimentos e avisos (docs/BILLING.md). */
   BILLING_INTERVAL_MS: z.coerce.number().int().min(1_000).max(600_000).default(5_000),
