@@ -24,7 +24,7 @@ const (
 	collectorStandbyLocal = "oracle.standby_local"
 )
 
-// Motivos de coletor opcional desligado (espelhados em packages/contracts/src/oracle-codes.ts).
+// Motivos de coletor opcional desligado.
 const (
 	CodeOptionalGrantMissing = "OPTIONAL_GRANT_MISSING"
 	CodeConnectedToPDB       = "CONNECTED_TO_PDB"
