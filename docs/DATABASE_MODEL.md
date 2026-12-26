@@ -51,6 +51,14 @@ CREATE POLICY tenant_isolation ON <t>
 
 ---
 
+### 1.2 Índices (T-133, migration 0014)
+
+- Toda consulta de serviço precisa de um índice que atenda o filtro. `watchPlans` (`@advisor/database/testing`) cobra isso nos testes de integração: entregue `plans.pool` ao serviço e termine com `expect(await plans.unindexed()).toEqual([])`.
+- Toda chave estrangeira para tabela que é apagada tem índice completo (não parcial), conferido em `rls.int.test.ts`. Chaves para `users` ficam de fora: usuário nunca é apagado.
+- Filtre `organization_id` de forma explícita, além do RLS.
+- Evite subconsulta por linha e `max()` com filtro sobre o histórico: monte a lista uma vez, ou leia o mais recente pelo índice.
+- Índice custa em toda gravação: só entra com plano medido, e o que virou cópia de outro sai.
+
 ## 2. Camada 1 — Identidade, organizações, auditoria (Sprint 1)
 
 ```sql

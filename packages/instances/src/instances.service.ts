@@ -101,7 +101,8 @@ export class InstancesService {
         throw new AppError('conflict', ErrorCodes.AGENT_REVOKED, 'Agente revogado.');
       }
       const { rows: used } = await client.query<{ n: string }>(
-        'SELECT count(*) AS n FROM database_instances WHERE deleted_at IS NULL',
+        'SELECT count(*) AS n FROM database_instances WHERE organization_id = $1 AND deleted_at IS NULL',
+        [actor.orgId],
       );
       await this.deps.entitlements.assertWithinLimit(
         actor.orgId,

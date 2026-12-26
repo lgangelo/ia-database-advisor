@@ -1,17 +1,18 @@
 import type { EmailJob } from '@advisor/contracts';
 import { FixedClock, createLogger, newId } from '@advisor/core';
 import { runMigrations, withTenant } from '@advisor/database';
-import { resetSchema, testPools } from '@advisor/database/testing';
+import { resetSchema, testPools, watchPlans } from '@advisor/database/testing';
 import { Writable } from 'node:stream';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AuthService } from './auth.service';
 import { AuthPolicy, pairLockoutSec } from './policy';
 
 const { migrator, app } = testPools();
+const plans = watchPlans(app);
 const clock = new FixedClock('2026-12-20T12:00:00Z');
 const sent: EmailJob[] = [];
 const auth = new AuthService({
-  pool: app,
+  pool: plans.pool,
   clock,
   logger: createLogger({
     name: 'auth-test',
@@ -186,7 +187,7 @@ describe('login, bloqueio e sessão', () => {
     // Teto baixo só neste teste (o padrão é AuthPolicy.accountMaxFailedLogins).
     const alerts: string[] = [];
     const strict = new AuthService({
-      pool: app,
+      pool: plans.pool,
       clock,
       logger: createLogger({
         name: 'auth-test',
@@ -578,5 +579,13 @@ describe('auditoria', () => {
     // Nenhuma senha usada nos testes, hash ou token aparece na auditoria ("wrong_password" é só o motivo).
     const all = rows.map((r) => r.metadata).join(' ');
     expect(all).not.toMatch(/senha-muito-segura|outra-senha|errada-|nova-senha|\$argon2|token/i);
+  });
+});
+
+// Fica por último: cobra o plano de tudo o que os testes acima executaram.
+describe('desempenho', () => {
+  it('toda consulta dos serviços tem índice que a atenda (T-133)', async () => {
+    expect(plans.seen()).toBeGreaterThan(20);
+    expect(await plans.unindexed()).toEqual([]);
   });
 });

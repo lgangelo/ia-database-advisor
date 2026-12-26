@@ -152,11 +152,15 @@ export class AlertDispatcher {
         [events.map((e) => e.id)],
       );
       await client.query(
-        `DELETE FROM alert_events WHERE processed_at < now() - interval '${RETENTION_DAYS} days'`,
+        `DELETE FROM alert_events
+          WHERE organization_id = $1 AND processed_at < now() - interval '${RETENTION_DAYS} days'`,
+        [orgId],
       );
       await client.query(
         `DELETE FROM alert_deliveries
-          WHERE status <> 'pending' AND created_at < now() - interval '${RETENTION_DAYS} days'`,
+          WHERE organization_id = $1 AND status <> 'pending'
+            AND created_at < now() - interval '${RETENTION_DAYS} days'`,
+        [orgId],
       );
       return planned.length;
     });

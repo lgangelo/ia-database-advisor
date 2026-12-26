@@ -4,7 +4,7 @@
  */
 import { AppError, createLogger, newId } from '@advisor/core';
 import { purgeClosedOrganizations, runMigrations, withTenant } from '@advisor/database';
-import { resetSchema, testPools } from '@advisor/database/testing';
+import { resetSchema, testPools, watchPlans } from '@advisor/database/testing';
 import { MemoryMetricsReader, MetricsQueryService, type VmExportLine } from '@advisor/telemetry';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DiagnosticsEvaluator } from './evaluator';
@@ -13,6 +13,7 @@ import { TechnicalReportService } from './report';
 import { DEFAULT_RULE_SET } from './rules';
 
 const { migrator, app } = testPools();
+const plans = watchPlans(app);
 const user = newId();
 const orgA = newId();
 const orgB = newId();
@@ -81,7 +82,7 @@ async function countAsOwner(sql: string, params: unknown[]): Promise<number> {
 
 const reader = new MemoryMetricsReader();
 let evaluator: DiagnosticsEvaluator;
-const findings = () => new FindingsService({ pool: app });
+const findings = () => new FindingsService({ pool: plans.pool });
 
 beforeAll(async () => {
   await resetSchema(migrator);
@@ -93,8 +94,8 @@ beforeAll(async () => {
   await seedOrg(orgA, 'org-a', agentA, instA);
   await seedOrg(orgB, 'org-b');
   evaluator = new DiagnosticsEvaluator({
-    pool: app,
-    metrics: new MetricsQueryService({ pool: app, reader }),
+    pool: plans.pool,
+    metrics: new MetricsQueryService({ pool: plans.pool, reader }),
     ruleSet: DEFAULT_RULE_SET,
     logger: createLogger({ name: 'teste', level: 'silent' }),
   });
@@ -242,6 +243,11 @@ describe('avaliação com PostgreSQL real', () => {
       'SELECT organization_id, instance_id FROM advisor.instances_due_for_evaluation()',
     );
     expect(rows).toEqual([{ organization_id: orgA, instance_id: instA }]);
+    // Próxima página: começa depois do último banco devolvido (0014).
+    const next = await app.query('SELECT 1 FROM advisor.instances_due_for_evaluation(1000, $1)', [
+      instA,
+    ]);
+    expect(next.rows).toEqual([]);
   });
 
   it('RLS: sem contexto ou em outra organização não vê nem grava achados de A', async () => {
@@ -302,9 +308,9 @@ describe('avaliação com PostgreSQL real', () => {
         }),
     };
     const reports = new TechnicalReportService({
-      pool: app,
+      pool: plans.pool,
       instances,
-      metrics: new MetricsQueryService({ pool: app, reader }),
+      metrics: new MetricsQueryService({ pool: plans.pool, reader }),
       findings: findings(),
       clock: { now: () => new Date(T0 + 2 * MIN) },
     });
@@ -372,5 +378,13 @@ describe('avaliação com PostgreSQL real', () => {
     // A agenda deixa de listar o banco expurgado.
     const due = await app.query('SELECT 1 FROM advisor.instances_due_for_evaluation()');
     expect(due.rowCount).toBe(0);
+  });
+});
+
+// Fica por último: cobra o plano de tudo o que os testes acima executaram.
+describe('desempenho', () => {
+  it('toda consulta dos serviços tem índice que a atenda (T-133)', async () => {
+    expect(plans.seen()).toBeGreaterThan(10);
+    expect(await plans.unindexed()).toEqual([]);
   });
 });

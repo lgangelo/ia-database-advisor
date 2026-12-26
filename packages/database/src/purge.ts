@@ -16,12 +16,24 @@ export async function purgeClosedOrganizations(pool: pg.Pool, limit = 100): Prom
 
 /**
  * Apaga recibos de lotes de telemetria com mais de 7 dias (servem só para idempotência).
- * Regra na função SQL `advisor.purge_expired_ingestion_batches` (migration 0004).
+ * Regra na função SQL `advisor.purge_expired_ingestion_batches` (migration 0004). Apaga em fatias,
+ * cada uma na própria transação, até acabar: uma fatia só por rodada não acompanharia a chegada
+ * de lotes com algumas centenas de agentes. O teto de fatias devolve a vez aos outros expurgos.
  */
-export async function purgeExpiredIngestionBatches(pool: pg.Pool, limit = 10_000): Promise<number> {
-  const { rows } = await pool.query<{ n: number }>(
-    'SELECT advisor.purge_expired_ingestion_batches($1::int) AS n',
-    [limit],
-  );
-  return Number(rows[0]?.n ?? 0);
+export async function purgeExpiredIngestionBatches(
+  pool: Pick<pg.Pool, 'query'>,
+  limit = 10_000,
+  maxSlices = 200,
+): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < maxSlices; i += 1) {
+    const { rows } = await pool.query<{ n: number }>(
+      'SELECT advisor.purge_expired_ingestion_batches($1::int) AS n',
+      [limit],
+    );
+    const n = Number(rows[0]?.n ?? 0);
+    total += n;
+    if (n < limit) break;
+  }
+  return total;
 }

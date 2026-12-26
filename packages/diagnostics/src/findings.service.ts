@@ -65,11 +65,14 @@ const SELECT = `SELECT f.id, f.instance_id, d.name AS instance_name, d.engine, f
 /**
  * Banco removido (deleted_at) some de listas e contagens; os achados ficam guardados. Com o agente
  * revogado ninguém mais avalia o banco: os achados abertos dele também somem, o histórico fica.
+ * As listas são montadas uma vez por consulta, não uma vez por achado (T-133); $1 é a organização.
  */
-const NOT_REMOVED = `NOT EXISTS (SELECT 1 FROM database_instances r
-  JOIN agents a ON a.id = r.agent_id
-  WHERE r.id = findings.instance_id AND r.organization_id = findings.organization_id
-    AND (r.deleted_at IS NOT NULL OR (a.revoked_at IS NOT NULL AND findings.status <> 'RESOLVED')))`;
+const NOT_REMOVED = `findings.instance_id <> ALL (ARRAY(SELECT r.id FROM database_instances r
+    WHERE r.organization_id = $1 AND r.deleted_at IS NOT NULL))
+  AND (findings.status = 'RESOLVED' OR findings.instance_id <> ALL (ARRAY(
+    SELECT r.id FROM database_instances r
+      JOIN agents a ON a.id = r.agent_id AND a.organization_id = r.organization_id
+     WHERE r.organization_id = $1 AND a.revoked_at IS NOT NULL)))`;
 // Defesa em profundidade: toda consulta filtra organization_id ($1) explicitamente, além do RLS.
 
 /** Gravidade primeiro, depois o mais recente. */
@@ -247,7 +250,13 @@ export class FindingsService {
         [orgId],
       );
       const { rows: last } = await client.query<{ at: Date | null }>(
-        `SELECT max(last_seen_at) AS at FROM findings WHERE organization_id = $1 AND ${NOT_REMOVED}`,
+        // O mais recente de cada situação sai direto do índice; max() leria o histórico inteiro.
+        `SELECT max(l.last_seen_at) AS at
+           FROM unnest(ARRAY['NEW', 'OPEN', 'ACKNOWLEDGED', 'SUPPRESSED', 'RESOLVED']) s(status)
+          CROSS JOIN LATERAL (
+            SELECT findings.last_seen_at FROM findings
+             WHERE findings.organization_id = $1 AND findings.status = s.status AND ${NOT_REMOVED}
+             ORDER BY findings.last_seen_at DESC LIMIT 1) l`,
         [orgId],
       );
       const bySeverity: FindingsCounts['bySeverity'] = {

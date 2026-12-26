@@ -4,7 +4,12 @@ import { MetricsRegistry, QueueMetrics } from '@advisor/monitoring';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { loadWorkerConfig } from '../config';
-import { scheduleEvaluations, windowEndFor, type DiagnosticsQueue } from './diagnostics.schedule';
+import {
+  SCHEDULE_PAGE,
+  scheduleEvaluations,
+  windowEndFor,
+  type DiagnosticsQueue,
+} from './diagnostics.schedule';
 import { DiagnosticsWorker } from './diagnostics.worker';
 
 const ORG = '0193f6c2-0000-7000-8000-00000000000a';
@@ -68,6 +73,23 @@ describe('agendador de diagnósticos', () => {
       ruleSetVersion: 4,
     });
     expect(again.added[0]?.jobId).toBe(added[0]?.jobId);
+  });
+
+  it('mais bancos que uma página: pede as próximas até acabar, sem deixar nenhum de fora', async () => {
+    const id = (n: number) => `0193f6a0-1111-7222-8333-${String(n).padStart(12, '0')}`;
+    const all = Array.from({ length: SCHEDULE_PAGE * 2 + 5 }, (_, i) => id(i + 1));
+    const paged = {
+      query: async (_sql: string, [limit, after]: [number, string | null]) => ({
+        rows: all
+          .filter((i) => after === null || i > after)
+          .slice(0, limit)
+          .map((instance_id) => ({ organization_id: ORG, instance_id })),
+      }),
+    } as unknown as Pick<pg.Pool, 'query'>;
+    const { queue, added } = fakeQueue();
+    const opts = { nowMs: Date.now(), intervalMs: 60_000, lagMs: 0, ruleSetVersion: 4 };
+    expect(await scheduleEvaluations(paged, queue, opts)).toBe(all.length);
+    expect(new Set(added.map((a) => a.jobId)).size).toBe(all.length);
   });
 
   it('sem DATABASE_URL ou VICTORIAMETRICS_URL fica desligado, sem conectar em nada', async () => {

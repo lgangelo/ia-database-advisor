@@ -6,13 +6,14 @@
 import type { EmailJob } from '@advisor/contracts';
 import { FixedClock, newId } from '@advisor/core';
 import { purgeClosedOrganizations, runMigrations, withTenant } from '@advisor/database';
-import { resetSchema, testPools } from '@advisor/database/testing';
+import { resetSchema, testPools, watchPlans } from '@advisor/database/testing';
 import { MemoryMetricsReader } from '@advisor/telemetry';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Harness, startTestApp, unlimitedRateLimitStore } from './test/harness';
 
 const { migrator, app: appPool } = testPools();
+const plans = watchPlans(appPool);
 const sent: EmailJob[] = [];
 /** Séries do dashboard (E10-03): preenchidas pelo teste, filtradas pelo seletor como no VM. */
 const metricsReader = new MemoryMetricsReader();
@@ -84,7 +85,7 @@ beforeAll(async () => {
   await resetSchema(migrator);
   await runMigrations(migrator);
   h = await startTestApp({
-    pool: appPool,
+    pool: plans.pool,
     // Hora real: os prazos que o serviço calcula (encerramento, expurgo) precisam bater com o
     // now() do PostgreSQL, que a função de expurgo usa.
     clock: new FixedClock(new Date()),
@@ -1380,5 +1381,13 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
     await http().get(`/api/v1/orgs/${orgA}`).set(headers(ownerA)).expect(200);
     await http().get(`/api/v1/orgs/${orgB}`).set(headers(ownerB)).expect(200);
     expect(await purgeClosedOrganizations(appPool)).toEqual([]);
+  });
+});
+
+// Fica por último: cobra o plano de tudo o que os testes acima executaram.
+describe('desempenho', () => {
+  it('toda consulta dos serviços tem índice que a atenda (T-133)', async () => {
+    expect(plans.seen()).toBeGreaterThan(40);
+    expect(await plans.unindexed()).toEqual([]);
   });
 });

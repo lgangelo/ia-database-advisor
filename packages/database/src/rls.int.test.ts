@@ -293,3 +293,21 @@ describe('Drizzle', () => {
     expect(rows.map((r) => r.slug)).toEqual(['org-b']);
   });
 });
+
+describe('índices', () => {
+  // Sem índice na coluna da chave, apagar a linha mãe varre a tabela filha inteira (o expurgo de
+  // organização apaga em todas). users fica de fora: usuário nunca é apagado.
+  it('toda chave estrangeira para tabela que é apagada tem índice completo', async () => {
+    const { rows } = await migrator.query<{ fk: string }>(
+      `SELECT c.conrelid::regclass || ' ' || c.conname AS fk
+         FROM pg_constraint c
+        WHERE c.contype = 'f' AND c.connamespace = 'advisor'::regnamespace
+          AND c.confrelid <> 'advisor.users'::regclass
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_index i
+             WHERE i.indrelid = c.conrelid AND i.indpred IS NULL AND i.indkey[0] = ANY (c.conkey))
+        ORDER BY 1`,
+    );
+    expect(rows.map((r) => r.fk)).toEqual([]);
+  });
+});

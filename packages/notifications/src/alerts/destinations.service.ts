@@ -182,7 +182,8 @@ export class AlertDestinationsService {
       // Trava a organização: duas criações simultâneas não passam juntas do limite.
       await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [actor.orgId]);
       const { rows: used } = await client.query<{ n: string }>(
-        'SELECT count(*) AS n FROM alert_destinations',
+        'SELECT count(*) AS n FROM alert_destinations WHERE organization_id = $1',
+        [actor.orgId],
       );
       await this.deps.entitlements.assertWithinLimit(
         actor.orgId,

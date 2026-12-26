@@ -8,7 +8,7 @@ import { sha256Hex, signAgentRequest } from '@advisor/agents';
 import type { EmailJob } from '@advisor/contracts';
 import { FixedClock, newId } from '@advisor/core';
 import { runMigrations, withTenant } from '@advisor/database';
-import { resetSchema, testPools } from '@advisor/database/testing';
+import { resetSchema, testPools, watchPlans } from '@advisor/database/testing';
 import {
   EntitlementService,
   StaticPolicySource,
@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Harness, startTestApp, unlimitedRateLimitStore } from './test/harness';
 
 const { migrator, app: appPool } = testPools();
+const plans = watchPlans(appPool);
 const sent: EmailJob[] = [];
 const writer = new MemoryMetricsWriter();
 let h: Harness;
@@ -140,7 +141,7 @@ beforeAll(async () => {
   await resetSchema(migrator);
   await runMigrations(migrator);
   h = await startTestApp({
-    pool: appPool,
+    pool: plans.pool,
     clock: new FixedClock(new Date()),
     rateLimitStore: unlimitedRateLimitStore,
     emailOutbox: { enqueue: async (j) => void sent.push(j) },
@@ -348,7 +349,7 @@ describe('Agent Gateway — fluxo completo', () => {
     // O serviço chamado direto representa a requisição que passou pela checagem do controller
     // antes da revogação: a transação do cadastro precisa recusar sozinha.
     const instances = new InstancesService({
-      pool: appPool,
+      pool: plans.pool,
       entitlements: new EntitlementService(new StaticPolicySource(DEFAULT_PILOT_POLICY)),
     });
     const { rows } = await withTenant(appPool, { orgId: orgA }, ({ client }) =>
@@ -646,5 +647,13 @@ describe('Agent Gateway — fluxo completo', () => {
         await http().get(url(orgA, id)).set(headers(ownerA)).expect(404);
       });
     });
+  });
+});
+
+// Fica por último: cobra o plano de tudo o que os testes acima executaram.
+describe('desempenho', () => {
+  it('toda consulta dos serviços tem índice que a atenda (T-133)', async () => {
+    expect(plans.seen()).toBeGreaterThan(30);
+    expect(await plans.unindexed()).toEqual([]);
   });
 });

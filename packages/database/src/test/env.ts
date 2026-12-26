@@ -1,6 +1,8 @@
 import type pg from 'pg';
 import { createPool } from '../pool';
 
+export { type PlanWatcher, watchPlans } from './plans';
+
 /**
  * Conexões para os testes de integração. Variáveis (as mesmas do infrastructure/docker/.env da VM):
  * PGHOST, PGPORT, ADVISOR_MIGRATOR_PASSWORD, ADVISOR_APP_PASSWORD, ADVISOR_TEST_DB (padrão advisor_test).

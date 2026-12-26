@@ -4,7 +4,7 @@
  */
 import { AppError, createLogger, newId, systemClock } from '@advisor/core';
 import { purgeClosedOrganizations, runMigrations, withTenant } from '@advisor/database';
-import { resetSchema, testPools } from '@advisor/database/testing';
+import { resetSchema, testPools, watchPlans } from '@advisor/database/testing';
 import {
   DEFAULT_PILOT_POLICY,
   EntitlementService,
@@ -22,6 +22,7 @@ const hasPostgres = Boolean(process.env.ADVISOR_APP_PASSWORD);
 const { migrator, app } = hasPostgres
   ? testPools()
   : ({} as Pick<ReturnType<typeof testPools>, 'migrator' | 'app'>);
+const plans = watchPlans(app);
 const user = newId();
 const outsider = newId();
 const orgA = newId();
@@ -42,15 +43,15 @@ const telegram: TelegramApi = {
   getUpdates: async () => [],
 };
 const dispatcher = new AlertDispatcher({
-  pool: app,
+  pool: plans.pool,
   logger,
   appUrl: 'https://app.exemplo.test',
   telegram,
   email: { send: async (m) => void emails.push(m) },
 });
-const linker = new TelegramLinker({ pool: app, telegram, logger });
+const linker = new TelegramLinker({ pool: plans.pool, telegram, logger });
 const service = new AlertDestinationsService({
-  pool: app,
+  pool: plans.pool,
   clock: systemClock,
   entitlements: new EntitlementService(new StaticPolicySource(DEFAULT_PILOT_POLICY)),
   emailAvailable: true,
@@ -292,5 +293,13 @@ describe.skipIf(!hasPostgres)('avisos com PostgreSQL real', () => {
       ),
     );
     expect(await purgeClosedOrganizations(app)).toEqual([orgA]);
+  });
+
+  // Fica por último: cobra o plano de tudo o que os testes acima executaram.
+  describe('desempenho', () => {
+    it('toda consulta dos serviços tem índice que a atenda (T-133)', async () => {
+      expect(plans.seen()).toBeGreaterThan(10);
+      expect(await plans.unindexed()).toEqual([]);
+    });
   });
 });
