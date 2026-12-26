@@ -5,7 +5,7 @@ import { pageMetadata } from '@/lib/metadata';
 export const metadata = pageMetadata(
   '/seguranca',
   'Segurança',
-  'Como o agente e a plataforma protegem o seu ambiente: somente leitura, só conexões de saída, IA sem acesso ao banco e isolamento entre organizações.',
+  'Como o agente e a plataforma protegem o seu ambiente: somente leitura, só conexões de saída, credencial que fica com você e isolamento entre organizações.',
 );
 
 const PRINCIPLES = [
@@ -26,8 +26,8 @@ const PRINCIPLES = [
     text: 'O comando de instalação traz um token que expira e só pode ser usado uma vez. Cada agente recebe a sua própria credencial, que pode ser revogada a qualquer momento.',
   },
   {
-    title: 'IA sem acesso ao banco',
-    text: 'A IA trabalha apenas sobre o diagnóstico já calculado. Ela não se conecta ao seu banco, não vê credenciais e não executa correções: quem decide e age é a sua equipe.',
+    title: 'Quem decide e age é a sua equipe',
+    text: 'O diagnóstico é feito por regras fixas, e a plataforma não executa correções. A explicação com IA está planejada e vai trabalhar apenas sobre o diagnóstico já calculado, sem conexão com o banco e sem credenciais.',
   },
   {
     title: 'Isolamento entre organizações',

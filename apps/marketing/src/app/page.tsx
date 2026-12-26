@@ -36,10 +36,10 @@ const HIGHLIGHTS: { title: string; text: string; size: 'wide' | 'narrow'; visual
     visual: ['agente ──▶ 443 ──▶ plataforma', 'entrada: nenhuma porta aberta'],
   },
   {
-    title: 'IA que explica, sem acesso ao banco',
-    text: 'A IA explica achados já calculados. Ela não acessa o seu banco, não vê credenciais e não executa correções.',
+    title: 'Regras fixas, resultado que se confere',
+    text: 'O mesmo dado gera sempre o mesmo diagnóstico. A explicação com IA está planejada e não terá acesso ao banco nem às credenciais.',
     size: 'narrow',
-    visual: ['ia.acesso_ao_banco = false', 'ia.executa_correcoes = false'],
+    visual: ['diagnóstico: por regras, sem IA', 'explicação com IA: planejada'],
   },
   {
     title: 'Diagnóstico baseado em evidências',
@@ -59,9 +59,9 @@ const HIGHLIGHTS: { title: string; text: string; size: 'wide' | 'narrow'; visual
   },
   {
     title: 'Instalação com um comando',
-    text: 'Você cadastra o agente no app e recebe um comando pronto para Linux ou Windows, com token de uso único.',
+    text: 'Você cadastra o agente no app e recebe um comando pronto para Linux, com token de uso único. O agente para Windows está em preparação.',
     size: 'narrow',
-    visual: ['comando gerado no app', 'token de uso único · Linux ou Windows'],
+    visual: ['comando gerado no app', 'token de uso único · Linux'],
   },
 ];
 
@@ -82,9 +82,9 @@ const FLOW = [
     text: 'Regras identificam o problema e guardam os fatos que o sustentam.',
   },
   {
-    kicker: 'IA explicativa',
+    kicker: 'Linguagem comum',
     title: 'Explicação clara',
-    text: 'A IA explica o achado já calculado. Não acessa o banco.',
+    text: 'O que está acontecendo, o que fazer e a parte técnica para quem precisar.',
   },
 ];
 
@@ -131,7 +131,7 @@ export default function HomePage() {
           </div>
 
           <div className="hero-foot reveal reveal-4">
-            <ul className="engines-line" aria-label="Engines previstas">
+            <ul className="engines-line" aria-label="Bancos suportados">
               <li>
                 <span className="dot dot-accent" aria-hidden="true" />
                 SQL Server
@@ -145,7 +145,7 @@ export default function HomePage() {
                 PostgreSQL
               </li>
               <li>
-                <Link href="/bancos">Ver estado de cada engine</Link>
+                <Link href="/bancos">Ver o estado de cada banco</Link>
               </li>
             </ul>
             <DraftNotice>
@@ -228,7 +228,7 @@ export default function HomePage() {
           <ol className="steps">
             <li>
               <strong>Instale o agente.</strong> Copie o comando gerado no app e execute no servidor
-              (Linux ou Windows).
+              Linux. Ele pode ler bancos de outros servidores da rede.
             </li>
             <li>
               <strong>Conecte o banco.</strong> Crie um usuário de monitoramento somente leitura com

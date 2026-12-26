@@ -6,7 +6,7 @@ import { PRODUCT_NAME } from '@/lib/site';
 export const metadata = pageMetadata(
   '/plataforma',
   'Plataforma',
-  'Agente local somente leitura, análise baseada em evidências e explicações com IA para entender o seu banco de dados.',
+  'Agente local somente leitura, análise por regras com evidências e explicações em linguagem comum para entender o seu banco de dados.',
 );
 
 const PARTS = [
@@ -23,8 +23,8 @@ const PARTS = [
     text: 'Regras de análise identificam situações como sessões bloqueadas, deadlocks recorrentes, esperas elevadas, consultas que pioraram e crescimento acelerado. Cada achado traz as evidências que o justificam.',
   },
   {
-    title: 'Explicações com IA',
-    text: 'A IA recebe apenas o diagnóstico já calculado e ajuda a explicar o achado em linguagem clara. Ela não se conecta ao banco, não vê credenciais e não executa nenhum comando.',
+    title: 'Explicações em linguagem comum',
+    text: 'Cada achado diz o que está acontecendo e o que fazer, com textos escritos pela nossa equipe. A explicação com IA está planejada: vai receber apenas o diagnóstico já calculado, sem se conectar ao banco nem ver credenciais.',
   },
   {
     title: 'Saber o que pedir a um especialista',
@@ -41,8 +41,8 @@ export default function PlataformaPage() {
     <>
       <PageIntro title="Plataforma" eyebrow="Como funciona por dentro">
         <p>
-          O {PRODUCT_NAME} combina um agente local, uma análise baseada em regras e explicações com
-          IA para mostrar o que acontece no seu banco de dados.
+          O {PRODUCT_NAME} combina um agente local, uma análise baseada em regras e explicações em
+          linguagem comum para mostrar o que acontece no seu banco de dados.
         </p>
       </PageIntro>
       <section className="section" aria-label="Componentes da plataforma">
@@ -60,7 +60,7 @@ export default function PlataformaPage() {
           </ul>
           <p className="section-note">
             A plataforma está em desenvolvimento. As funcionalidades acima estão sendo construídas e
-            validadas com as empresas piloto, começando pelo SQL Server.
+            validadas com as empresas piloto.
           </p>
         </div>
       </section>

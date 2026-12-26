@@ -93,7 +93,7 @@ export function FindingExample({ focus, bare = false }: FindingExampleProps = {}
       </div>
 
       <div {...part('explain')} className={`explain ${part('explain').className ?? ''}`.trim()}>
-        <p className="panel-label">Explicação (IA)</p>
+        <p className="panel-label">O que está acontecendo</p>
         <p>
           Uma transação demorada mantém bloqueios e faz outras sessões esperarem. Vale revisar o
           trecho da aplicação que abre essa transação.

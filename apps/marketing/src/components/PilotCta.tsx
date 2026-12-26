@@ -20,7 +20,7 @@ export function PilotCta({ title = 'Participe do programa piloto', children }: P
             {children ?? (
               <p>
                 Estamos selecionando empresas para usar a plataforma desde as primeiras versões e
-                ajudar a definir o produto. A primeira engine do piloto é o SQL Server.
+                ajudar a definir o produto.
               </p>
             )}
           </div>

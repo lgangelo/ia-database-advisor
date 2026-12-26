@@ -41,9 +41,9 @@ export const TOUR_STEPS: Step[] = [
   {
     id: 'explain',
     label: 'Explicar',
-    title: 'A IA explica o achado já calculado. Ela não acessa o banco.',
+    title: 'O achado vira uma explicação que qualquer pessoa entende.',
     lines: [
-      { text: '→ IA recebe só o achado e as evidências', tone: 'info' },
+      { text: '→ texto em linguagem comum, parte técnica à parte', tone: 'info' },
       { text: '✓ explicação em linguagem clara', tone: 'ok' },
     ],
   },

@@ -24,7 +24,7 @@ const QUESTIONS = [
   },
   {
     q: 'A IA acessa o meu banco de dados?',
-    a: 'Não. A IA trabalha somente sobre o diagnóstico já calculado pela plataforma. Ela não se conecta ao banco, não vê credenciais e não executa comandos.',
+    a: 'Não. Hoje o diagnóstico é feito por regras fixas, sem IA. A explicação com IA está planejada e, quando chegar, vai trabalhar só sobre o diagnóstico já calculado: sem conexão com o banco, sem credenciais e sem executar comandos.',
   },
   {
     q: 'Preciso de licenças adicionais, como o Diagnostics Pack do Oracle?',
@@ -32,11 +32,11 @@ const QUESTIONS = [
   },
   {
     q: 'Quais bancos são suportados?',
-    a: 'SQL Server, Oracle e PostgreSQL, nessa ordem de desenvolvimento. Nenhum deles está disponível comercialmente ainda; veja o estado atual na página Bancos suportados.',
+    a: 'PostgreSQL, que está pronto para o piloto, e SQL Server e Oracle, em validação. Nenhum deles está disponível comercialmente ainda; veja as versões na página Bancos suportados.',
   },
   {
     q: 'Como o agente é instalado?',
-    a: 'Você cadastra o agente no app e recebe um comando pronto para Linux ou Windows, com token de uso único. Para ambientes restritos, haverá também pacotes de instalação.',
+    a: 'Você cadastra o agente no app e recebe um comando pronto para Linux, com token de uso único. O agente para Windows está em preparação; enquanto isso, um servidor Linux na mesma rede pode ler o banco à distância.',
   },
   {
     q: 'Quanto custa?',
@@ -44,7 +44,7 @@ const QUESTIONS = [
   },
   {
     q: 'Como participo do piloto?',
-    a: 'Use o botão "Quero ser empresa piloto". A primeira engine do piloto é o SQL Server.',
+    a: 'Use o botão "Quero ser empresa piloto".',
   },
 ];
 

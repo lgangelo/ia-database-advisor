@@ -110,10 +110,24 @@ describe('renderização', () => {
     expect(render(PrivacidadePage)).toContain('em elaboração');
   });
 
-  it('bancos marcam o que ainda está em desenvolvimento', () => {
+  // Enquanto não houver IA nem agente Windows publicados, o site não pode sugerir que há (T-138).
+  it.each(Object.entries(COMPONENTS))('a página %s não promete IA nem Windows', (_path, C) => {
+    const text = render(C).replace(/<[^>]+>/g, '|');
+    for (const [topic, honest] of [
+      [/\bIA\b/, /planejad|sem IA|A IA acessa/],
+      [/Windows/, /em preparação/],
+    ] as const) {
+      for (const block of text.split('|').filter((t) => topic.test(t))) {
+        expect(block).toMatch(honest);
+      }
+    }
+  });
+
+  it('bancos marcam o que ainda está em validação', () => {
     const html = render(BancosPage);
     for (const engine of ['SQL Server', 'Oracle', 'PostgreSQL']) expect(html).toContain(engine);
-    expect(html).toContain('Em desenvolvimento');
+    expect(html).toContain('Em validação');
+    expect(html).toContain('disponível comercialmente ainda');
   });
 
   it('rodapé avisa que o nome é provisório', () => {
