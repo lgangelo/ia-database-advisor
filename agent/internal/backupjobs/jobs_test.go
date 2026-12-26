@@ -73,7 +73,7 @@ func TestLifecycle(t *testing.T) {
 	if err != nil || fi.Mode().Perm() != 0o644 {
 		t.Errorf("o serviço precisa ler o resultado: %v %v", fi, err)
 	}
-	if rs, err := Read(root, t0); err != nil || len(Samples(rs, "outro", t0)) != 0 {
+	if rs, err := Read(root, t0.Add(8*time.Hour)); err != nil || len(Samples(rs, "outro", t0)) != 0 {
 		t.Errorf("rotina de outro banco: %v", err)
 	}
 	if removed, err := Remove(root, j.Name); err != nil || !removed {

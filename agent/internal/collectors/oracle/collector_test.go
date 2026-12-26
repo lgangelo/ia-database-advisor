@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"advisor/agent/internal/collectors/collect"
 	"advisor/agent/internal/collectors/oracle"
 	"advisor/agent/internal/collectors/oracle/oracletest"
 	"advisor/agent/internal/payload"
@@ -142,6 +143,12 @@ func TestCollect26aiCDB(t *testing.T) {
 		t.Error("primeira leitura não tem intervalo para o acerto de cache")
 	}
 	for id, s := range statuses(c) {
+		if id == oracle.CollectorBackups { // sem rotina cadastrada: desligado, com o motivo
+			if s.State != oracle.StateDisabled || s.ErrorCode != collect.CodeBackupNotConfigured {
+				t.Errorf("backup: %+v", s)
+			}
+			continue
+		}
 		if s.State != oracle.StateOK {
 			t.Errorf("%s: %s %s %s", id, s.State, s.ErrorCode, s.ErrorMessage)
 		}
