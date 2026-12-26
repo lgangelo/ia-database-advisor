@@ -7,7 +7,7 @@ import type {
   FindingSummary,
 } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
@@ -21,6 +21,8 @@ import {
   statusActions,
 } from '@/lib/findings';
 import { blockingCause, readableText, readableValue, valueLabel } from '@/lib/finding-text';
+import { type EvidenceChart, evidenceChart } from '@/lib/evidence-chart';
+import { TimeChartWidget } from '@/components/widgets/UsageWidgets';
 import { plainFinding } from '@/lib/summary';
 import { WhoIsBlocking } from './WhoIsBlocking';
 
@@ -130,6 +132,7 @@ export function FindingContent(props: {
   const { finding, cause, base } = props;
   const plain = plainFinding(finding);
   const resolved = finding.status === 'RESOLVED';
+  const chart = useMemo(() => evidenceChart(finding), [finding]);
   const provisional = Object.values(finding.params).some((p) => p.provisional);
   return (
     <>
@@ -185,6 +188,8 @@ export function FindingContent(props: {
         )}
       </section>
 
+      {chart && <EvidenceChartPanel chart={chart} />}
+
       <details className="panel technical">
         <summary>Detalhes técnicos: evidências e limites usados</summary>
 
@@ -226,6 +231,21 @@ export function FindingContent(props: {
         )}
       </details>
     </>
+  );
+}
+
+/** O problema em imagem: as medidas gravadas na detecção e o limite que elas passaram. */
+function EvidenceChartPanel({ chart }: { chart: EvidenceChart }) {
+  const limits = chart.options.limits ?? [];
+  return (
+    <TimeChartWidget
+      title={chart.title}
+      label={`Gráfico: ${chart.title}, de ${dateTime(chart.windowStart)} a ${dateTime(chart.windowEnd)}`}
+      series={chart.series}
+      options={chart.options}
+      empty=""
+      note={`Medidas de quando o problema foi detectado ou mudou de gravidade.${limits.length ? ' A linha tracejada é a referência que a regra usou.' : ''}`}
+    />
   );
 }
 

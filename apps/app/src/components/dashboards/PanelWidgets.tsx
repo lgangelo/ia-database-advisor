@@ -30,6 +30,7 @@ import {
   formatValue,
   NO_DATA,
   seriesSummary,
+  statTrails,
   timeSeriesOption,
 } from '@/lib/dashboard';
 import { type DashboardFilters, globalDashboardQuery } from '@/lib/filters';
@@ -460,12 +461,15 @@ function InstanceWidget(props: {
   }
   switch (widget.type) {
     case 'db.active_sessions':
-      return <StatWidget title={title} stat={d.stats.activeSessions} />;
+      return (
+        <StatWidget title={title} stat={d.stats.activeSessions} trail={statTrails(d).active} />
+      );
     case 'db.blocked_sessions':
       return (
         <StatWidget
           title={title}
           stat={d.stats.blockedSessions}
+          trail={statTrails(d).blocked}
           detail={
             d.stats.deadlocks.total === null
               ? 'Deadlocks: sem dado'
@@ -478,13 +482,21 @@ function InstanceWidget(props: {
         <StatWidget
           title={title}
           stat={d.stats.connectionUsage}
+          trail={statTrails(d).connectionUsage}
           detail={connectionCapacityText(d)}
         />
       );
     case 'db.cache_hit':
-      return <StatWidget title={title} stat={d.stats.cacheHitRatio} higherIsBetter />;
+      return (
+        <StatWidget
+          title={title}
+          stat={d.stats.cacheHitRatio}
+          trail={d.series.cache[0]}
+          higherIsBetter
+        />
+      );
     case 'db.cpu':
-      return <StatWidget title={title} stat={d.stats.cpuUsage} />;
+      return <StatWidget title={title} stat={d.stats.cpuUsage} trail={d.series.cpu[0]} />;
     case 'db.sessions_chart':
       return (
         <Widget title={title} note={d.series.sessions.map(seriesSummary).join(' ')}>

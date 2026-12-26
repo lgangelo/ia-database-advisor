@@ -28,6 +28,8 @@ export function TimeChartWidget(props: {
   empty: string;
   note?: ReactNode;
   options?: ChartOptions;
+  /** Cursor junto com os outros gráficos do grupo. */
+  group?: string;
 }) {
   const { series, options } = props;
   const option = useCallback(
@@ -37,7 +39,11 @@ export function TimeChartWidget(props: {
   return (
     <Widget title={props.title} wide note={series.length ? props.note : undefined}>
       {series.length ? (
-        <EChart option={option} label={props.label} />
+        <EChart
+          option={option}
+          label={props.label}
+          {...(props.group ? { group: props.group } : {})}
+        />
       ) : (
         <p className="muted empty">{props.empty}</p>
       )}

@@ -1,7 +1,7 @@
-import type { DashboardStat, FindingSummary } from '@advisor/contracts';
+import type { DashboardSeries, DashboardStat, FindingSummary } from '@advisor/contracts';
 import type { ReactNode } from 'react';
 import { timeAgo } from '@/lib/agents';
-import { formatValue, NO_DATA, topNRows, trendOf } from '@/lib/dashboard';
+import { formatValue, NO_DATA, sparklinePaths, topNRows, trendOf } from '@/lib/dashboard';
 import { SEVERITY_LABELS } from '@/lib/findings';
 
 /** Moldura comum dos widgets (E10-06): título, conteúdo e nota de rodapé opcional. */
@@ -33,16 +33,31 @@ export function StatWidget(props: {
   title: string;
   stat: DashboardStat;
   detail?: ReactNode;
+  /** Caminho do número no período: minigráfico decorativo, sem eixo. */
+  trail?: DashboardSeries | undefined;
   /** Subir é melhora (acerto de cache): a cor acompanha. */
   higherIsBetter?: boolean;
 }) {
   const trend = trendOf(props.stat);
   const empty = props.stat.current === null;
+  const trail = !empty && props.trail ? sparklinePaths(props.trail) : [];
   return (
     <Widget title={props.title}>
       <p className={`stat-value${empty ? ' is-empty' : ''}`}>
         {formatValue(props.stat.current, props.stat.unit)}
       </p>
+      {trail.length > 0 && (
+        <svg
+          className="sparkline"
+          viewBox="0 0 100 24"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {trail.map((d) => (
+            <path key={d} d={d} />
+          ))}
+        </svg>
+      )}
       {trend && (
         <p
           className={`stat-trend trend-${trend.direction}${props.higherIsBetter ? ' is-inverted' : ''}`}

@@ -64,7 +64,7 @@ describe('página do servidor (E09-25, T-121)', () => {
     const kept = withData(series);
     expect(kept.map((s) => s.key)).toEqual(['rx:eth0']);
     const option = rateSeriesOption(kept, DEFAULT_THEME);
-    expect(option.tooltip.valueFormatter(2048)).toBe('2 KB/s');
+    expect(option.tooltip.formatter({ seriesName: 'eth0', value: [0, 2048] })).toContain('2 KB/s');
     expect(option.yAxis.axisLabel.formatter(0)).toBe('0 B/s');
   });
 

@@ -59,19 +59,7 @@ export function loadSeriesOption(
   series: readonly DashboardSeries[],
   theme: Parameters<typeof timeSeriesOption>[1],
 ) {
-  const base = timeSeriesOption(series, theme);
-  return {
-    ...base,
-    tooltip: {
-      ...base.tooltip,
-      valueFormatter: (v: unknown) => formatLoad(typeof v === 'number' ? v : null),
-    },
-    yAxis: {
-      ...base.yAxis,
-      minInterval: 0,
-      axisLabel: { ...base.yAxis.axisLabel, formatter: (v: number) => formatLoad(v) },
-    },
-  };
+  return timeSeriesOption(series, theme, { format: formatLoad });
 }
 
 /** O que a carga quer dizer, comparada ao número de CPUs. */

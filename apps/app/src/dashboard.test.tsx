@@ -181,9 +181,9 @@ describe('opções do ECharts', () => {
     expect(opt.animation).toBe(false);
     // Contagem: marcas inteiras; proporção pode ter fração.
     expect(opt.yAxis).toMatchObject({ minInterval: 1 });
-    expect(
-      timeSeriesOption([{ ...series[0]!, unit: 'ratio' }], DEFAULT_THEME).yAxis,
-    ).not.toHaveProperty('minInterval');
+    expect(timeSeriesOption([{ ...series[0]!, unit: 'ratio' }], DEFAULT_THEME).yAxis).toMatchObject(
+      { minInterval: 0 },
+    );
     expect(seriesSummary(series[0]!)).toBe('Ativas: último 4, máximo 4.');
     // 30 dias: o ponto é o pico do dia, então não se fala em "último".
     expect(

@@ -177,13 +177,18 @@ export function HostDashboardView() {
           <StatWidget
             title="Uso de CPU"
             stat={stats.cpuUsage}
+            trail={data.series.cpu[0]}
             detail={
               stats.cpuCount.current === null
                 ? undefined
                 : `${stats.cpuCount.current} ${stats.cpuCount.current === 1 ? 'CPU' : 'CPUs'}`
             }
           />
-          <StatWidget title="Espera de E/S (iowait)" stat={stats.cpuIowait} />
+          <StatWidget
+            title="Espera de E/S (iowait)"
+            stat={stats.cpuIowait}
+            trail={data.series.cpu[1]}
+          />
           <Widget
             title="Carga (1 min)"
             note={loadNote(stats.load1.current, stats.cpuCount.current)}
@@ -219,10 +224,18 @@ export function HostDashboardView() {
           </Widget>
 
           <Widget title="CPU" wide note={data.series.cpu.map(seriesSummary).join(' ')}>
-            <EChart option={charts.cpu} label="Gráfico de uso de CPU e iowait no intervalo" />
+            <EChart
+              group="servidor"
+              option={charts.cpu}
+              label="Gráfico de uso de CPU e iowait no intervalo"
+            />
           </Widget>
           <Widget title="Memória" wide note={data.series.memory.map(seriesSummary).join(' ')}>
-            <EChart option={charts.memory} label="Gráfico de memória e swap em uso no intervalo" />
+            <EChart
+              group="servidor"
+              option={charts.memory}
+              label="Gráfico de memória e swap em uso no intervalo"
+            />
           </Widget>
 
           <Widget
@@ -230,7 +243,11 @@ export function HostDashboardView() {
             wide
             note="Carga acima da linha de CPUs quer dizer tarefas esperando a vez."
           >
-            <EChart option={charts.load} label="Gráfico da carga do servidor e do número de CPUs" />
+            <EChart
+              group="servidor"
+              option={charts.load}
+              label="Gráfico da carga do servidor e do número de CPUs"
+            />
           </Widget>
           <Widget
             title="Espaço por sistema de arquivos"
@@ -272,7 +289,11 @@ export function HostDashboardView() {
 
           <Widget title="Disco: leitura e escrita" wide>
             {charts.disk ? (
-              <EChart option={charts.disk} label="Gráfico de bytes lidos e escritos por disco" />
+              <EChart
+                group="servidor"
+                option={charts.disk}
+                label="Gráfico de bytes lidos e escritos por disco"
+              />
             ) : (
               <p className="muted empty">Nenhum disco recebido no intervalo.</p>
             )}
@@ -283,7 +304,11 @@ export function HostDashboardView() {
             note="Fração do tempo em que cada disco ficou ocupado em cada intervalo."
           >
             {charts.busy ? (
-              <EChart option={charts.busy} label="Gráfico do tempo ocupado de cada disco" />
+              <EChart
+                group="servidor"
+                option={charts.busy}
+                label="Gráfico do tempo ocupado de cada disco"
+              />
             ) : (
               <p className="muted empty">Nenhum disco recebido no intervalo.</p>
             )}
@@ -291,6 +316,7 @@ export function HostDashboardView() {
           <Widget title="Rede" wide>
             {charts.network ? (
               <EChart
+                group="servidor"
                 option={charts.network}
                 label="Gráfico de bytes recebidos e enviados por interface"
               />

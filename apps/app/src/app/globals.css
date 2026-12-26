@@ -1799,6 +1799,25 @@ button.text-link:hover:not(:disabled) {
   font-size: var(--font-size-xs);
 }
 
+.sparkline {
+  display: block;
+  width: 100%;
+  height: 1.75rem;
+  margin: var(--space-1) 0;
+  fill: none;
+  stroke: var(--chart-1);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.sparkline path {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Gráficos do mesmo grupo mostram o cursor juntos; a dica, só o que está sob o mouse. */
+.chart:not(:hover) > .chart-tooltip {
+  display: none !important;
+}
+
 .chart {
   width: 100%;
   min-height: 160px;

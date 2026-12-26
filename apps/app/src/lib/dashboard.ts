@@ -341,6 +341,9 @@ export function bytesAxis(max: number): { interval: number; max: number } | null
 /** Contagens só têm valor inteiro: o eixo não pode dividir em 0,2 (vira "0 0 1 1"). */
 const INTEGER_UNITS: readonly MetricUnit[] = ['count', 'sessions', 'connections'];
 
+const roundUp = (v: number, unit: MetricUnit) =>
+  unit === 'ratio' ? Math.min(1, Math.ceil(v * 20) / 20) : Math.ceil(v);
+
 const dayFmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
 /** Rótulo do eixo: hora até 24 h; acima disso, o dia (a hora sozinha não diz qual dia). */
 export const axisTime = (spanMs: number) => (ms: number) =>
@@ -352,16 +355,50 @@ export const formatPerSecond = (v: number | null) =>
     ? NO_DATA
     : `${v > 0 && v < 0.1 ? '< 0,1' : (v < 100 ? nf1 : nf0).format(v)}/s`;
 
+export interface ChartLimit {
+  value: number;
+  label: string;
+}
+
 export interface ChartOptions {
   /** Mesma medida no período anterior: linha tracejada e apagada, atrás. */
   previous?: readonly DashboardSeries[];
-  /** Faixas de problema. */
-  marks?: readonly { startMs: number; endMs: number; serious: boolean }[];
+  /** Faixas de problema; com título, a dica diz qual problema estava aberto naquele instante. */
+  marks?: readonly { startMs: number; endMs: number; serious: boolean; title?: string }[];
+  /** Linhas de limite com nome e valor, em ordem crescente. */
+  limits?: readonly ChartLimit[];
+  /** Troca o formato padrão da unidade. */
+  format?: (v: number) => string;
   /** Valores já são por segundo. */
   perSecond?: boolean;
   bars?: boolean;
   /** Eixo ajustado aos valores (razão sempre perto de 100%, tamanho que muda pouco). */
   zoom?: boolean;
+}
+
+interface TooltipRow {
+  marker?: unknown;
+  seriesName?: string;
+  value?: unknown;
+}
+
+/** Dica do gráfico: instante, valor de cada linha e os problemas abertos naquele momento. */
+export function chartTooltip(
+  params: TooltipRow | readonly TooltipRow[],
+  show: (v: number | null) => string,
+  marks: ChartOptions['marks'],
+  stepMs: number,
+): string {
+  const rows = Array.isArray(params) ? (params as readonly TooltipRow[]) : [params as TooltipRow];
+  const at = Number((rows[0]?.value as unknown[] | undefined)?.[0]);
+  const lines = rows.map((p) => {
+    const v = (p.value as unknown[] | undefined)?.[1];
+    return `${typeof p.marker === 'string' ? p.marker : ''}${escapeHtml(p.seriesName ?? '')}: <strong>${escapeHtml(show(typeof v === 'number' ? v : null))}</strong>`;
+  });
+  const problems = (marks ?? [])
+    .filter((m) => m.title && m.startMs < at + Math.max(stepMs, 1) && m.endMs >= at)
+    .map((m) => `Problema: ${escapeHtml(m.title!)}`);
+  return [escapeHtml(formatStamp(at)), ...lines, ...problems].join('<br/>');
 }
 
 /** Opção do ECharts para série temporal (linhas). Buracos de coleta ficam como buracos. */
@@ -378,18 +415,35 @@ export function timeSeriesOption(
   const xs = series[0]?.points ?? [];
   const spanMs = xs.length ? xs[xs.length - 1]![0] - xs[0]![0] : 0;
   const show = (v: number | null) =>
-    opts.perSecond
-      ? unit === 'bytes'
-        ? v === null
-          ? NO_DATA
-          : `${formatBytes(v)}/s`
-        : formatPerSecond(v)
-      : formatValue(v, unit);
+    opts.format && v !== null
+      ? opts.format(v)
+      : opts.perSecond
+        ? unit === 'bytes'
+          ? v === null
+            ? NO_DATA
+            : `${formatBytes(v)}/s`
+          : formatPerSecond(v)
+        : formatValue(v, unit);
   const drawn = series.flatMap((s) => s.points.map(([, v]) => v)).filter((v) => v !== null);
   const axis =
     unit === 'bytes' && opts.zoom && drawn.length
       ? bytesFormatter(Math.min(...drawn), highest)
       : show;
+  const stepMs = xs.length > 1 ? xs[1]![0] - xs[0]![0] : 0;
+  // Limite muito acima das medidas achataria a linha: só o primeiro aparece sempre.
+  const limits = (opts.limits ?? []).filter((l, i) => i === 0 || l.value <= highest * 1.5);
+  const topLimit = Math.max(0, ...limits.map((l) => l.value));
+  const markLine = limits.length
+    ? {
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { color: theme.text, type: [6, 4], width: 1.5 },
+          label: { position: 'insideEndTop', color: theme.text, formatter: '{b}' },
+          data: limits.map((l) => ({ yAxis: l.value, name: `${l.label}: ${show(l.value)}` })),
+        },
+      }
+    : {};
   // Faixa mais fina que isso não se vê no gráfico.
   const minMark = spanMs / 150;
   const markArea = opts.marks?.length
@@ -421,13 +475,14 @@ export function timeSeriesOption(
     },
     tooltip: {
       trigger: 'axis',
+      className: 'chart-tooltip',
       axisPointer: {
         label: { formatter: (p: { value: unknown }) => formatStamp(Number(p.value)) },
       },
       backgroundColor: theme.surface,
       borderColor: theme.grid,
       textStyle: { color: theme.text },
-      valueFormatter: (v: unknown) => show(typeof v === 'number' ? v : null),
+      formatter: (p: TooltipRow | TooltipRow[]) => chartTooltip(p, show, opts.marks, stepMs),
     },
     xAxis: {
       type: 'time',
@@ -437,9 +492,17 @@ export function timeSeriesOption(
     },
     yAxis: {
       type: 'value',
+      // Explícitos: ao atualizar, o ECharts manteria o valor da opção anterior.
+      max: null as number | null,
+      interval: null as number | null,
+      minInterval: 0,
       ...(opts.zoom ? { scale: true, ...(unit === 'ratio' ? { max: 1 } : {}) } : { min: 0 }),
       ...(scale ?? {}),
-      ...(INTEGER_UNITS.includes(unit) && !opts.perSecond ? { minInterval: 1 } : {}),
+      // O ECharts não conta a linha de limite na escala: sem isto ela some acima do gráfico.
+      ...(topLimit > highest ? { max: roundUp(topLimit * 1.15, unit) } : {}),
+      ...(INTEGER_UNITS.includes(unit) && !opts.perSecond && !opts.format
+        ? { minInterval: 1 }
+        : {}),
       axisLabel: { color: theme.muted, formatter: (v: number) => axis(v) },
       splitLine: { lineStyle: { color: theme.grid } },
     },
@@ -455,7 +518,7 @@ export function timeSeriesOption(
       })),
       ...series.map((s, i) => ({
         name: s.label,
-        ...(i === 0 ? markArea : {}),
+        ...(i === 0 ? { ...markArea, ...markLine } : {}),
         type: opts.bars ? 'bar' : 'line',
         color: theme.series[i % theme.series.length],
         lineStyle: { width: 2 },
@@ -550,3 +613,47 @@ export const ENGINE_LABELS: Record<DatabaseEngine, string> = {
 /** O que é o limite na conta de uso de conexões, sem o nome interno da métrica. */
 export const CONNECTION_USAGE_NOTE =
   'Conexões abertas sobre o limite que um login comum consegue usar.';
+
+/** Séries do minigráfico ao lado de cada número. */
+export function statTrails(d: InstanceDashboard) {
+  const of = (list: readonly DashboardSeries[], key: string) => list.find((s) => s.key === key);
+  const open = of(d.series.connections, 'open');
+  const max = new Map(of(d.series.connections, 'usable_max')?.points);
+  const usage: DashboardSeries | undefined = open && {
+    ...open,
+    unit: 'ratio',
+    points: open.points.map(([t, v]) => {
+      const limit = max.get(t);
+      return [t, v !== null && limit ? v / limit : null];
+    }),
+  };
+  return {
+    active: of(d.series.sessions, 'active'),
+    blocked: of(d.series.sessions, 'blocked'),
+    connectionUsage: usage,
+  };
+}
+
+/**
+ * Traços do minigráfico num quadro de 100 × 24. A escala parte do zero (0 a 100% para razão), para
+ * uma oscilação pequena não parecer grande; buraco de coleta interrompe o traço.
+ */
+export function sparklinePaths(series: DashboardSeries): string[] {
+  const values = series.points.flatMap(([, v]) => (v === null ? [] : [v]));
+  if (values.length < 2) return [];
+  const top = series.unit === 'ratio' ? Math.max(1, ...values) : Math.max(...values);
+  const last = series.points.length - 1;
+  const paths: string[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    if (run.length > 1) paths.push(`M${run.join('L')}`);
+    run = [];
+  };
+  series.points.forEach(([, v], i) => {
+    if (v === null) return flush();
+    const y = top > 0 ? 22 - (v / top) * 20 : 22;
+    run.push(`${((i / last) * 100).toFixed(1)} ${y.toFixed(1)}`);
+  });
+  flush();
+  return paths;
+}

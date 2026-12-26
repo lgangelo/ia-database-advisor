@@ -1,22 +1,26 @@
 'use client';
 
-import type { EChartsCoreOption } from 'echarts/core';
-import { useEffect, useRef } from 'react';
+import type { EChartsCoreOption, EChartsType } from 'echarts/core';
+import { useEffect, useRef, useState } from 'react';
 import { type ChartTheme, readTheme } from '@/lib/dashboard';
 
 /**
  * Gráfico do Apache ECharts (D-19), instalado pelo npm e servido pelo próprio app (sem CDN).
- * Uso imperativo (sem wrapper de React): funciona igual no React 19. Só os módulos usados entram
- * no bundle (linha, barra, heatmap, rosca, renderizador canvas), carregados no navegador.
+ * Uso imperativo (sem wrapper de React): funciona igual no React 19. A biblioteca só é baixada no
+ * navegador (lib/echarts.ts). O gráfico é criado uma vez; dado novo só troca a opção, para não
+ * piscar nem fechar a dica aberta a cada atualização.
  * `label` descreve o gráfico para leitor de tela; o texto equivalente fica ao lado (`summary`).
+ * `group`: gráficos do mesmo grupo mostram o cursor no mesmo instante.
  */
 export function EChart(props: {
   option: (theme: ChartTheme) => EChartsCoreOption;
   label: string;
   height?: number;
+  group?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { option } = props;
+  const [chart, setChart] = useState<EChartsType | null>(null);
+  const { option, group } = props;
 
   useEffect(() => {
     const el = ref.current;
@@ -24,39 +28,34 @@ export function EChart(props: {
     let disposed = false;
     let cleanup = () => undefined as void;
     void (async () => {
-      const [core, charts, components, renderers] = await Promise.all([
-        import('echarts/core'),
-        import('echarts/charts'),
-        import('echarts/components'),
-        import('echarts/renderers'),
-      ]);
+      const { connect, init } = await import('@/lib/echarts');
       if (disposed) return;
-      core.use([
-        charts.LineChart,
-        charts.BarChart,
-        charts.HeatmapChart,
-        charts.PieChart,
-        components.GridComponent,
-        components.TooltipComponent,
-        components.LegendComponent,
-        components.MarkAreaComponent,
-        components.VisualMapComponent,
-        renderers.CanvasRenderer,
-      ]);
-      const chart = core.init(el, undefined, { renderer: 'canvas' });
-      chart.setOption(option(readTheme(el)));
-      const resize = new ResizeObserver(() => chart.resize());
+      const created = init(el, undefined, { renderer: 'canvas' });
+      if (group) {
+        created.group = group;
+        connect(group);
+      }
+      const resize = new ResizeObserver(() => created.resize());
       resize.observe(el);
       cleanup = () => {
         resize.disconnect();
-        chart.dispose();
+        created.dispose();
       };
+      setChart(created);
     })();
     return () => {
       disposed = true;
+      setChart(null);
       cleanup();
     };
-  }, [option]);
+  }, [group]);
+
+  useEffect(() => {
+    if (!chart || chart.isDisposed()) return;
+    // Só as séries são trocadas por inteiro (a que saiu dos dados sai do gráfico); o resto é
+    // atualizado no lugar, para a dica aberta continuar aberta.
+    chart.setOption(option(readTheme(chart.getDom())), { replaceMerge: ['series'] });
+  }, [chart, option]);
 
   return (
     <div

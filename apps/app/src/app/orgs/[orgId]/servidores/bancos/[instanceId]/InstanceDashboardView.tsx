@@ -30,7 +30,13 @@ import { FindingsListWidget, StatWidget, TopNWidget } from '@/components/widgets
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { collectorStates, isCollected, missingReason } from '@/lib/coverage';
-import { connectionCapacityText, formatBytes, ENGINE_LABELS, seriesSummary } from '@/lib/dashboard';
+import {
+  connectionCapacityText,
+  formatBytes,
+  ENGINE_LABELS,
+  seriesSummary,
+  statTrails,
+} from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
 import { comparisonText, growthText, markText, problemMarks } from '@/lib/usage';
@@ -116,15 +122,16 @@ export function InstanceDashboardView() {
       marked: { marks: shaded },
       connections: { marks: shaded, previous: data.previous.connections },
       transactions: { marks: shaded, previous: data.previous.transactions, perSecond: true },
-      io: { perSecond: true },
-      zoom: { zoom: true },
-      bars: { bars: true },
+      io: { marks: shaded, perSecond: true },
+      zoom: { marks: shaded, zoom: true },
+      bars: { marks: shaded, bars: true },
     };
   }, [data, findings, resolved]);
 
   if (error && !data) return <Notice kind="error">{error}</Notice>;
   if (!data || !charts) return <p className="loading">Carregando…</p>;
   const { instance, stats } = data;
+  const trails = statTrails(data);
   const states = collectorStates(agents, instance);
   const why = (metric: MetricName) => missingReason(data, states, metric);
   const none = (metric: MetricName) => why(metric) ?? 'Nenhum dado neste período.';
@@ -186,10 +193,11 @@ export function InstanceDashboardView() {
         </div>
       ) : (
         <div className="widget-grid">
-          <StatWidget title="Sessões ativas" stat={stats.activeSessions} />
+          <StatWidget title="Sessões ativas" stat={stats.activeSessions} trail={trails.active} />
           <StatWidget
             title="Sessões bloqueadas"
             stat={stats.blockedSessions}
+            trail={trails.blocked}
             detail={
               stats.deadlocks.total === null
                 ? 'Deadlocks: sem dado'
@@ -199,9 +207,15 @@ export function InstanceDashboardView() {
           <StatWidget
             title="Uso de conexões"
             stat={stats.connectionUsage}
+            trail={trails.connectionUsage}
             detail={connectionCapacityText(data)}
           />
-          <StatWidget title="Acerto de cache" stat={stats.cacheHitRatio} higherIsBetter />
+          <StatWidget
+            title="Acerto de cache"
+            stat={stats.cacheHitRatio}
+            trail={data.series.cache[0]}
+            higherIsBetter
+          />
         </div>
       )}
       {data.hasData && (
@@ -228,6 +242,7 @@ export function InstanceDashboardView() {
           <div className="widget-grid widget-grid-pairs">
             {has('db_transactions_total') && (
               <TimeChartWidget
+                group="banco"
                 title="Quanto movimento o banco teve?"
                 label="Gráfico de transações por segundo, com o período anterior"
                 series={data.series.transactions}
@@ -242,6 +257,7 @@ export function InstanceDashboardView() {
               />
             )}
             <TimeChartWidget
+              group="banco"
               title="Quantas operações rodam ao mesmo tempo?"
               label="Gráfico de sessões ativas e bloqueadas"
               series={measured(data.series.sessions)}
@@ -250,6 +266,7 @@ export function InstanceDashboardView() {
               note={data.series.sessions.map(seriesSummary).join(' ')}
             />
             <TimeChartWidget
+              group="banco"
               title="Ainda cabem novas conexões?"
               label="Gráfico de conexões abertas e limite utilizável"
               series={measured(data.series.connections)}
@@ -264,14 +281,17 @@ export function InstanceDashboardView() {
             />
             {has('db_cpu_usage_ratio') && (
               <TimeChartWidget
+                group="banco"
                 title="Quanto processador o banco usa?"
                 label="Gráfico do uso de CPU do banco"
                 series={data.series.cpu}
+                options={charts.marked}
                 empty={none('db_cpu_usage_ratio')}
               />
             )}
             {has('db_cache_hit_ratio') && (
               <TimeChartWidget
+                group="banco"
                 title="A memória está dando conta?"
                 label="Gráfico do acerto de cache"
                 series={data.series.cache}
@@ -282,6 +302,7 @@ export function InstanceDashboardView() {
             )}
             {has('db_io_read_bytes_total') && (
               <TimeChartWidget
+                group="banco"
                 title="Quanto o banco usa o disco?"
                 label="Gráfico de bytes lidos e escritos por segundo"
                 series={data.series.io}
@@ -291,6 +312,7 @@ export function InstanceDashboardView() {
             )}
             {has('db_deadlocks_total') && (
               <TimeChartWidget
+                group="banco"
                 title="Houve operações canceladas por conflito?"
                 label="Gráfico de deadlocks por intervalo"
                 series={(stats.deadlocks.total ?? 0) > 0 ? data.series.deadlocks : []}
@@ -330,9 +352,11 @@ export function InstanceDashboardView() {
           <h2 className="section-title">Tabelas e espaço</h2>
           <div className="widget-grid widget-grid-pairs">
             <TimeChartWidget
+              group="banco"
               title="Os bancos estão crescendo?"
               label="Gráfico do tamanho dos bancos"
               series={data.series.size}
+              options={charts.marked}
               empty={none('db_database_size_bytes')}
               note={growthText(data.growth)}
             />
