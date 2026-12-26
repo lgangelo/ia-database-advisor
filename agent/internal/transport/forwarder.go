@@ -67,7 +67,14 @@ type Forwarder struct {
 }
 
 // FeatureLockedCode é o código do 403 de recurso desligado para a organização.
-const FeatureLockedCode = "ENTITLEMENT_FEATURE_LOCKED"
+const FeatureLockedCode = entitlementPrefix + "FEATURE_LOCKED"
+
+// ReadOnlyCode é o código do 403 quando a assinatura está suspensa, cancelada ou com o teste
+// encerrado: a plataforma fica só para consulta e não recebe coleta.
+const ReadOnlyCode = entitlementPrefix + "READ_ONLY"
+
+// entitlementPrefix marca as recusas por assinatura ou plano; não são problema de credencial.
+const entitlementPrefix = "ENTITLEMENT_"
 
 // FlushStats resume uma rodada de envio.
 type FlushStats struct {
@@ -182,6 +189,10 @@ func UnauthorizedMessage(res Result) string {
 		return "relógio do servidor diverge do da plataforma em mais de 5 minutos; ajuste o NTP. Envios pausados, dados mantidos"
 	case "AGENT_REPLAY":
 		return "plataforma recusou requisição repetida (nonce); envios pausados, dados mantidos"
+	case ReadOnlyCode:
+		return "assinatura suspensa ou encerrada: a plataforma não recebe coletas. Peça ao proprietário da organização para regularizar em Configurações, Assinatura. A credencial está certa, não reinstale o agente; envios pausados, dados mantidos no buffer"
+	case FeatureLockedCode:
+		return "recurso não liberado para a organização; envios pausados, dados mantidos no buffer. A credencial está certa, não reinstale o agente"
 	default:
 		return "plataforma recusou a credencial do agente; envios pausados, dados mantidos no buffer"
 	}

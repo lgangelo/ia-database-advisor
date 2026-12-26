@@ -63,7 +63,7 @@ const (
 	Retry
 	// Rejected: 400, 413, 422. Recusa definitiva; não reenviar.
 	Rejected
-	// Unauthorized: 401, 403. Credencial recusada; parar de enviar e avisar.
+	// Unauthorized: 401, 403. Credencial recusada ou acesso não liberado; parar de enviar e avisar.
 	Unauthorized
 )
 
@@ -196,6 +196,10 @@ func Classify(resp *Response, now time.Time) Result {
 		}
 		if json.Unmarshal(resp.Body, &p) == nil {
 			r.Code = p.Code
+		}
+		if strings.HasPrefix(r.Code, entitlementPrefix) {
+			// A credencial está certa: é a assinatura da organização que não permite.
+			r.Err = fmt.Errorf("assinatura da organização não permite o envio (HTTP %d)", resp.Status)
 		}
 		if r.Code != "" && r.Err != nil {
 			r.Err = fmt.Errorf("%w (%s)", r.Err, r.Code)

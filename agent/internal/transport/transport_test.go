@@ -460,6 +460,23 @@ func TestClassifyReadsProblemCode(t *testing.T) {
 	}
 }
 
+// Assinatura só para consulta não é credencial errada: o log não pode mandar reinstalar o agente.
+func TestReadOnlySubscriptionIsNotACredentialProblem(t *testing.T) {
+	r := Classify(&Response{Status: 403, Header: http.Header{}, Body: []byte(`{"status":403,"code":"ENTITLEMENT_READ_ONLY"}`)}, time.Now())
+	if r.Class != Unauthorized || r.Code != ReadOnlyCode {
+		t.Fatalf("precisa pausar os envios e guardar os dados: %+v", r)
+	}
+	if msg := UnauthorizedMessage(r); !strings.Contains(msg, "assinatura") || strings.Contains(msg, "recusou a credencial") {
+		t.Errorf("mensagem do log: %q", msg)
+	}
+	if err := r.Err.Error(); !strings.Contains(err, "assinatura") || strings.Contains(err, "credencial") {
+		t.Errorf("erro: %q", err)
+	}
+	if msg := UnauthorizedMessage(Result{Code: FeatureLockedCode}); strings.Contains(msg, "recusou a credencial") {
+		t.Errorf("recurso desligado: %q", msg)
+	}
+}
+
 type codeSender map[string]Result // por tipo de lote
 
 func (c codeSender) Send(_ context.Context, it buffer.Item, _ string) Result { return c[it.Kind] }
