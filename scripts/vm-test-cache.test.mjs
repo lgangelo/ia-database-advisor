@@ -96,18 +96,35 @@ describe('vm-test: etapas já aprovadas', () => {
     for (const p of paths) expect(existsSync(join(root, p)), p).toBe(true);
   });
 
+  it('só o que o CI roda de verdade pode ser pulado pelo CI', () => {
+    const viaCi = [...vmTest.matchAll(/^ci_once ".*" (\w+) /gm)].map((m) => m[1]).sort();
+    expect(viaCi).toEqual([
+      'agent_go_tests',
+      'integration_tests',
+      'redis_integration_tests',
+      'signing_pipeline',
+      'unit_tests',
+    ]);
+    const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+    for (const cmd of [
+      'pnpm verify',
+      'go vet -tags e2e ./e2e/',
+      'check-release-build.sh build',
+      'check-release-build.sh pipeline',
+      'pnpm test:integration',
+      'test:integration --filter @advisor/notifications --filter @advisor/worker',
+    ])
+      expect(ci).toContain(cmd);
+    expect(ci).not.toContain('continue-on-error');
+  });
+
   it('deploy e fluxos ponta a ponta nunca são reaproveitados', () => {
     const once = [...vmTest.matchAll(/^ *step_once ".*" (\w+) /gm)].map((m) => m[1]).sort();
     expect(once).toEqual([
-      'agent_go_tests',
-      'integration_tests',
       'postgresql_blocking',
       'postgresql_collector',
       'postgresql_setup',
-      'redis_integration_tests',
-      'signing_pipeline',
       'sqlserver_collector',
-      'unit_tests',
     ]);
     const always = [
       'compose_up',

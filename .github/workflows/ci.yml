@@ -26,3 +26,71 @@ jobs:
           cache-dependency-path: agent/go.sum
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+
+  # As etapas abaixo são as mesmas do vm-test.sh, que as pula (CI-OK) quando este workflow passa.
+  agente:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: agent/go.sum
+      - name: Módulos, vet do Windows e do e2e
+        working-directory: agent
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go mod verify
+          GOOS=windows GOARCH=amd64 go vet ./...
+          go vet -tags e2e ./e2e/
+      - name: Build reprodutível e pipeline de assinatura em modo dev
+        run: |
+          bash scripts/signing/check-release-build.sh build "$RUNNER_TEMP/out"
+          bash scripts/signing/check-release-build.sh pipeline "$RUNNER_TEMP/out/1"
+
+  integracao:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: descartavel
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:8-alpine
+        ports: ['127.0.0.1:6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      ADVISOR_TEST_DB: advisor_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Os mesmos papéis e bancos da VM, com senhas sorteadas nesta execução.
+      - name: Papéis e bancos de teste
+        env:
+          PGPASSWORD: descartavel
+        run: |
+          migrator="$(openssl rand -hex 16)" app="$(openssl rand -hex 16)"
+          psql -U postgres -v migrator_pw="'$migrator'" -v app_pw="'$app'" -f scripts/vm/setup-postgres.sql
+          echo "ADVISOR_MIGRATOR_PASSWORD=$migrator" >>"$GITHUB_ENV"
+          echo "ADVISOR_APP_PASSWORD=$app" >>"$GITHUB_ENV"
+      - name: Integração com PostgreSQL
+        run: pnpm test:integration
+      - name: Integração com Redis
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+        run: node scripts/turbo.mjs run test:integration --filter @advisor/notifications --filter @advisor/worker

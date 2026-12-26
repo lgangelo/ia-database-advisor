@@ -18,7 +18,7 @@ PNPM_VERSION="$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' package.j
 
 # Entre etapas e rodadas só se reaproveitam downloads e compilação (Go e pnpm), em volumes próprios.
 # Pular uma etapa inteira é outra coisa: só quando ela já passou com as mesmas entradas (vm/test-cache.sh).
-# O passo da assinatura não usa a compilação guardada: ele prova o build reprodutível a partir do zero.
+# O passo da assinatura compila uma segunda vez num cache vazio: ele prova o build reprodutível.
 # Para apagar: docker volume rm advisor-vmtest-gomod advisor-vmtest-gobuild advisor-vmtest-pnpm
 # shellcheck source=vm/test-cache.sh
 . "$ROOT/scripts/vm/test-cache.sh" || exit 1
@@ -74,6 +74,15 @@ step_once() { # step_once "<nome>" <função> "<auxiliares>" <caminhos...> — p
   reused "$@" && return 0
   step "$1" "$2"
   tc_record "$2" "$STEP_KEY" "$STEP_RC"
+}
+
+ci_once() { # ci_once <como step_once> — pula se o CI rodou os mesmos testes neste commit (.github/workflows/ci.yml)
+  if ((CI_OK)); then
+    result "CI-OK         $1 (o GitHub já rodou estes testes neste commit)"
+    TC_REUSED=$((TC_REUSED + 1))
+  else
+    step_once "$@"
+  fi
 }
 
 skip() { # skip "<nome>" "<motivo>" — aparece no resumo; não conta como falha nem como sucesso
@@ -132,47 +141,17 @@ agent_go_tests() {
     echo "binários: $(du -h /tmp/advisor-agent | cut -f1) (linux), $(du -h /tmp/advisor-agent.exe | cut -f1) (windows)"'
 }
 signing_pipeline() {
-  # Assinatura (P-25, P-26, ADR-0006): o agente compila de forma REPRODUTÍVEL (dois builds limpos
-  # do mesmo commit, bit a bit iguais, linux e windows) e o pipeline roda em MODO DE DESENVOLVIMENTO
-  # sobre os binários reais: sem empacotador, SHA256SUMS gerado, instalador marcado como dev.
-  # A assinatura de verdade (certificado e chave de release) não existe ainda: required é testado
-  # com chave descartável no pnpm verify (scripts/signing/signing.test.mjs).
-  local tmp; tmp="$(mktemp -d)"
-  # O primeiro build usa o cache dos testes; o segundo parte do zero, num cache vazio só dele. Os dois
-  # têm de ser idênticos: um resto de cache que mudasse o binário apareceria aqui.
-  git archive --format=tar HEAD agent | docker run --rm -i "${GO_CACHE[@]}" \
-    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
-    "$GO_IMAGE" bash -euo pipefail -c '
-    mkdir /repo && cd /repo && tar -x && cd agent
-    go mod download >&2
-    mkdir -p /out/1 /out/2
-    for i in 1 2; do
-      if [ $i = 2 ]; then GOCACHE="$(mktemp -d)"; export GOCACHE; fi
-      GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X main.version=0.0.0-vm" -o /out/$i/advisor-agent_linux_amd64 ./cmd/advisor-agent
-      GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X main.version=0.0.0-vm" -o /out/$i/advisor-agent_windows_amd64.exe ./cmd/advisor-agent
-    done
-    (cd /out && sha256sum 1/* 2/* >&2)
-    cmp /out/1/advisor-agent_linux_amd64 /out/2/advisor-agent_linux_amd64 >&2
-    cmp /out/1/advisor-agent_windows_amd64.exe /out/2/advisor-agent_windows_amd64.exe >&2
-    echo "build reprodutível: os dois builds são idênticos" >&2
+  # Build reprodutível e pipeline em modo de desenvolvimento: scripts/signing/check-release-build.sh,
+  # o mesmo que o CI roda. O dist sai pelo stdout; as mensagens, pelo stderr.
+  local tmp rc=0; tmp="$(mktemp -d)"
+  git archive --format=tar HEAD agent scripts/signing | docker run --rm -i "${GO_CACHE[@]}" "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x
+    bash scripts/signing/check-release-build.sh build /out >&2
     tar -C /out/1 -cf - .' >"$tmp/dist.tar" || { rm -rf "$tmp"; return 1; }
   git archive --format=tar HEAD scripts/signing agent/installer/release-targets.sh | docker run --rm -i -v "$tmp/dist.tar:/dist.tar:ro" \
     "$NODE_IMAGE" bash -euo pipefail -c '
     mkdir /repo /dist && cd /repo && tar -x && tar -C /dist -xf /dist.tar
-    printf "version=0.0.0-vm\n" >/dist/RELEASE  # versão assinada (P-31), como o build-release.sh grava
-    node scripts/signing/artifact-check.mjs /dist/advisor-agent_windows_amd64.exe
-    if ADVISOR_SIGNING_MODE=dev bash scripts/signing/sign-release.sh /dist 2>/dev/null; then
-      echo "ERRO: modo dev passou sem ADVISOR_ALLOW_DEV_SIGNING=1"; exit 1
-    fi
-    echo "modo dev sem a trava ADVISOR_ALLOW_DEV_SIGNING=1: recusado"
-    ADVISOR_SIGNING_MODE=dev ADVISOR_ALLOW_DEV_SIGNING=1 bash scripts/signing/sign-release.sh /dist
-    cat /dist/SHA256SUMS
-    test -f /dist/DEV-UNSIGNED.txt
-    if ADVISOR_SIGNING_MODE=required bash scripts/signing/sign-release.sh /dist 2>/dev/null; then
-      echo "ERRO: modo required passou sem chave configurada"; exit 1
-    fi
-    echo "modo required sem chave: recusado (falha fechado)"'
-  local rc=$?
+    bash scripts/signing/check-release-build.sh pipeline /dist' || rc=1
   rm -rf "$tmp"
   return $rc
 }
@@ -1800,16 +1779,13 @@ IN_NODE=(apps packages package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.jso
 step "pré-requisitos (docker, compose, psql, curl)" prereqs
 step "arquivo infrastructure/docker/.env" env_file
 UNIT_STEP="lint + typecheck + testes unitários + build (contêiner ${NODE_IMAGE})"
-running "$UNIT_STEP"
-if tc_ci_passed; then
-  result "CI-OK         $UNIT_STEP (o GitHub já rodou estes testes neste commit)"
-  TC_REUSED=$((TC_REUSED + 1))
-else
-  step_once "$UNIT_STEP" unit_tests "" .
-fi
-step_once "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests "" "${IN_AGENT[@]}"
+running "resultado do CI do GitHub para este commit"
+CI_OK=0
+if tc_ci_passed; then CI_OK=1; else echo "CI sem confirmação para este commit: os testes dele rodam aqui"; fi
+ci_once "$UNIT_STEP" unit_tests "" .
+ci_once "agente Go: gofmt, vet, testes (buffer, transporte, HMAC, gateway, licenciamento) e build linux/windows (contêiner ${GO_IMAGE})" agent_go_tests "" "${IN_AGENT[@]}"
 step "métricas do servidor Linux (E09-25): binário real no isolamento da unit do systemd, valores comparados com a VM" host_metrics_isolated
-step_once "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline "" "${IN_AGENT[@]}" scripts/signing
+ci_once "assinatura: build reprodutível do agente e pipeline em modo dev (sem empacotador, SHA256SUMS, falha fechado sem chave)" signing_pipeline "" "${IN_AGENT[@]}" scripts/signing
 step_once "coletor SQL Server: GRANT por script, db add e coleta real (contêineres oficiais 2017 e 2025, Developer)" sqlserver_collector "sqlserver_collector_one" "${IN_AGENT[@]}"
 ORA_STEP="coletor Oracle: GRANT por script, db add e coleta real (contêiner oficial Oracle AI Database 26ai Free, CDB com FREEPDB1)"
 ora_t0=$SECONDS
@@ -1861,8 +1837,8 @@ step "postgresql: conexão; nenhum papel advisor_* superusuário ou com BYPASSRL
 step_once "coletor PostgreSQL: GRANT por script, db add e coleta real (PostgreSQL da VM em advisor_dev, só leitura; contêiner postgres:15)" postgresql_collector "postgresql_collector_vm postgresql_collector_container postgresql_collector_go" "${IN_AGENT[@]}"
 step_once "db setup PostgreSQL (T-122): um comando cria papel, senha e credencial; recusa papel existente; desfaz se o login falha (contêiner postgres:17 isolado)" postgresql_setup "" "${IN_AGENT[@]}"
 step_once "quem causa o bloqueio (T-123): sessão ociosa segura 4, transação preparada sem sessão (contêiner postgres:17 isolado)" postgresql_blocking "" "${IN_AGENT[@]}"
-step_once "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests "" "${IN_NODE[@]}"
-step_once "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests "" "${IN_NODE[@]}"
+ci_once "testes de integração PostgreSQL (migrations, RLS, permissões, autenticação e agent gateway)" integration_tests "" "${IN_NODE[@]}"
+ci_once "testes de integração Redis (fila de e-mail, worker, DLQ e shutdown)" redis_integration_tests "" "${IN_NODE[@]}"
 
 echo
 echo "===== RESUMO vm-test ($(git rev-parse --short HEAD 2>/dev/null)) ====="
