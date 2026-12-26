@@ -1,4 +1,9 @@
-import type { DashboardSeries, DashboardStat, FindingSummary } from '@advisor/contracts';
+import {
+  type DashboardSeries,
+  type DashboardStat,
+  type FindingSummary,
+  plainFinding,
+} from '@advisor/contracts';
 import { type ReactNode, useId } from 'react';
 import { timeAgo } from '@/lib/agents';
 import { formatValue, NO_DATA, sparklinePaths, topNRows, trendOf } from '@/lib/dashboard';
@@ -75,7 +80,7 @@ export function StatWidget(props: {
       {/* A página já diz a hora da última coleta; aqui só quando este número ficou para trás. */}
       {!empty && props.stat.lastSampleAt && isOld(props.stat.lastSampleAt) && (
         <p className="muted stat-detail">
-          Última amostra{' '}
+          Último dado{' '}
           <time dateTime={props.stat.lastSampleAt}>{timeAgo(props.stat.lastSampleAt)}</time>
         </p>
       )}
@@ -123,7 +128,7 @@ export function FindingsListWidget(props: {
 }) {
   return (
     <Widget
-      title="Achados abertos"
+      title="Problemas abertos"
       wide
       note={<a href={`${props.base}/diagnosticos`}>Ver todos os diagnósticos →</a>}
     >
@@ -133,7 +138,7 @@ export function FindingsListWidget(props: {
         <p className="loading">Carregando…</p>
       ) : props.items.length === 0 ? (
         <p className="muted empty">
-          Nenhum achado aberto neste banco. As regras avaliam a telemetria a cada minuto.
+          Nenhum problema aberto neste banco. As regras verificam os dados a cada minuto.
         </p>
       ) : (
         <ul className="finding-list">
@@ -142,9 +147,10 @@ export function FindingsListWidget(props: {
               <span className={`severity severity-${f.severity.toLowerCase()}`}>
                 {SEVERITY_LABELS[f.severity]}
               </span>{' '}
-              <a href={`${props.base}/diagnosticos/${f.id}`}>{f.title}</a>{' '}
+              <a href={`${props.base}/diagnosticos/${f.id}`}>{plainFinding(f).title}</a>{' '}
               <span className="muted">
-                · {f.ruleId} · <time dateTime={f.lastSeenAt}>{timeAgo(f.lastSeenAt)}</time>
+                · {f.ruleId} {f.title} ·{' '}
+                <time dateTime={f.lastSeenAt}>{timeAgo(f.lastSeenAt)}</time>
               </span>
             </li>
           ))}

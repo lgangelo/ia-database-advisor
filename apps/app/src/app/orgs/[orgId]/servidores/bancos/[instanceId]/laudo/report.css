@@ -243,6 +243,11 @@
 }
 
 @media print {
+  /* Sem isto o tema escuro do app pinta de preto as margens da folha. */
+  :root {
+    color-scheme: light;
+  }
+
   html,
   body {
     background: #fff !important;
@@ -292,5 +297,36 @@
 
   .report-table thead {
     display: table-header-group;
+  }
+}
+
+/* No celular a linha vira cartão (regras em globals.css); aqui só o que é do papel do laudo. */
+@media screen and (max-width: 639.98px) {
+  .report-table tr {
+    padding: 2mm 0;
+    border-bottom: 1px solid var(--report-line);
+  }
+
+  .report-table td {
+    padding: 0.5mm 0;
+    border-bottom: 0;
+  }
+
+  .report-table td[data-label] {
+    padding-left: 8.5rem;
+  }
+
+  .report-table td:first-child {
+    font-weight: 600;
+  }
+
+  .report-table td[data-label]::before {
+    font-size: inherit;
+    color: inherit;
+  }
+
+  .report-table .num {
+    text-align: left;
+    white-space: normal;
   }
 }

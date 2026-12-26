@@ -1,8 +1,6 @@
-import type { Metadata } from 'next';
-import { Alerts } from './Alerts';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Avisos' };
-
-export default function AlertsPage() {
-  return <Alerts />;
+/** A página se chamava "Avisos": links e favoritos antigos continuam funcionando. */
+export default async function Page({ params }: { params: Promise<{ orgId: string }> }) {
+  redirect(`/orgs/${encodeURIComponent((await params).orgId)}/alertas`);
 }

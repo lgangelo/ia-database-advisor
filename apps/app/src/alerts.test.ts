@@ -16,7 +16,7 @@ const base: AlertDestination = {
   lastSentAt: null,
 };
 
-describe('avisos', () => {
+describe('alertas', () => {
   it('explica só o que pede atenção, sem mostrar código interno', () => {
     expect(alertProblem(base)).toBeNull();
     expect(alertProblem({ ...base, state: 'paused' })).toBeNull();
@@ -42,7 +42,7 @@ describe('avisos', () => {
   });
 
   it('está no menu', () => {
-    expect(orgNav('o1', 'viewer', true).map((i) => i.key)).toContain('avisos');
-    expect(activeNav('/orgs/o1/avisos', 'o1')).toBe('avisos');
+    expect(orgNav('o1', 'viewer', true).map((i) => i.key)).toContain('alertas');
+    expect(activeNav('/orgs/o1/alertas', 'o1')).toBe('alertas');
   });
 });

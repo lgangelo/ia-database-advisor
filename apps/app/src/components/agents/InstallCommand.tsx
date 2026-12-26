@@ -122,12 +122,7 @@ export function InstallCommand({
       <h2 id="comando-titulo">Comando de instalação — {issued.agentName}</h2>
       {!installer.available && (
         <Notice kind="warning">
-          <strong>
-            {os === 'windows' && enrollment.installer.platforms.linux.available
-              ? 'Instalador para Windows ainda não publicado.'
-              : 'Instalador ainda não disponível.'}
-          </strong>{' '}
-          {installer.message}
+          <strong>Instalador ainda não disponível.</strong> {installer.message}
         </Notice>
       )}
       {installer.available && installer.test && (
@@ -164,7 +159,7 @@ export function InstallCommand({
           <code>{command}</code>
         </pre>
       )}
-      <div className="row">
+      <div className="row install-actions">
         {installer.available && (
           <button type="button" onClick={() => copy('command')}>
             {copied === 'command' ? 'Copiado' : 'Copiar comando'}

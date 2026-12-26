@@ -331,7 +331,7 @@ function summaryOf(
   }
   if (!conclusive && level !== 'none') {
     points.push(
-      'Com a cobertura baixa, a ausência de achados não indica que o banco está saudável.',
+      'Com a cobertura baixa, a ausência de problemas não indica que o banco está saudável.',
     );
   }
   return { conclusive, headline, points };

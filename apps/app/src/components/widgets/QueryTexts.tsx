@@ -5,6 +5,7 @@ import {
   queryTextCommand,
 } from '@advisor/contracts';
 import { useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { CommandBlock } from '@/components/instances/InstanceSetup';
 import { formatSql } from '@/lib/usage';
 
@@ -37,6 +38,7 @@ export function QueryText({ item }: { item: QueryTextsResponse['items'][number] 
 export function QueryTextStatus(props: {
   texts: QueryTextsResponse;
   instanceId: string;
+  instanceName: string;
   agent: Pick<AgentSummary, 'os' | 'agentVersion'> | undefined;
   /** Dono ou administrador. */
   manage: boolean;
@@ -44,6 +46,22 @@ export function QueryTextStatus(props: {
 }) {
   const { texts, agent, manage } = props;
   const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
+
+  async function disable() {
+    const ok = await confirm({
+      title: `Desligar o texto das consultas do banco "${props.instanceName}"?`,
+      effect:
+        'Os textos guardados são apagados na hora e o agente para de enviar. As medidas das consultas continuam.',
+      undo: 'Não para os textos apagados. Para ligar de novo, é preciso rodar o comando no servidor do agente; os textos voltam a chegar aos poucos.',
+      affected: 'Toda a organização: ninguém mais vê o comando das consultas deste banco.',
+      action: 'Desligar e apagar',
+    });
+    if (!ok) return;
+    setBusy(true);
+    await props.onDisable().finally(() => setBusy(false));
+  }
+
   if (texts.enabled) {
     return (
       <div>
@@ -56,16 +74,7 @@ export function QueryTextStatus(props: {
             type="button"
             className="secondary"
             disabled={busy}
-            onClick={() => {
-              if (
-                !window.confirm(
-                  'Desligar o texto das consultas deste banco? Os textos guardados são apagados agora. Para ligar de novo, é preciso rodar o comando no servidor.',
-                )
-              )
-                return;
-              setBusy(true);
-              void props.onDisable().finally(() => setBusy(false));
-            }}
+            onClick={() => void disable()}
           >
             {busy ? 'Desligando…' : 'Desligar e apagar os textos'}
           </button>

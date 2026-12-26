@@ -110,7 +110,7 @@ describe('tela do achado', () => {
     );
     expect(html).toContain('<h1>O banco está esperando demais</h1>');
     expect(html).toContain('Waits elevados');
-    expect(html).toContain('Comece por outro achado');
+    expect(html).toContain('Comece por outro problema');
     expect(html).toContain(`/orgs/o1/diagnosticos/${id(2)}`);
     expect(html).toContain('4,0 tarefas ficaram');
     expect(html).not.toContain('T20:39');

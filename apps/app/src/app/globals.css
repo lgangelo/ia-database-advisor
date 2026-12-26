@@ -8,6 +8,7 @@
 }
 
 html {
+  scroll-padding-top: 5rem;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -297,7 +298,7 @@ select {
   font: inherit;
   min-height: 2.75rem;
   padding: 0.55rem 0.85rem;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius);
   background: var(--color-input-bg);
   color: var(--color-text);
@@ -320,7 +321,7 @@ input::placeholder {
 
 input:hover,
 select:hover {
-  border-color: var(--color-text-subtle);
+  border-color: var(--color-text-muted);
 }
 
 input:focus-visible,
@@ -966,6 +967,20 @@ td.mono {
 }
 
 /* Menu */
+.nav-groups {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.nav-group-title {
+  margin: 0 0 var(--space-1);
+  padding: 0 0.65rem;
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
 .nav-list {
   display: grid;
   gap: 2px;
@@ -995,29 +1010,42 @@ a.nav-item:hover {
 }
 
 .nav-item[aria-current='page'] {
-  background: var(--color-overlay-hover);
+  background: var(--color-accent-soft);
   color: var(--color-text);
-  box-shadow: inset 2px 0 0 var(--color-accent);
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+/* Celular: o menu acompanha a rolagem, cabe na tela e tem alvo de toque de 44 px. */
+@media (max-width: 59.99rem) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    max-height: 100dvh;
+    overflow-y: auto;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .sidebar .nav-item,
+  .org-switcher-menu a {
+    min-height: 2.75rem;
+  }
+
+  .sidebar .menu-toggle,
+  .user-card button {
+    min-height: 2.75rem;
+  }
+}
+
+/* O contorno do foco fica por dentro: a barra lateral corta o que passa da borda. */
+.sidebar :focus-visible {
+  outline-offset: -2px;
 }
 
 .nav-item.is-soon {
   color: var(--color-text-subtle);
   cursor: default;
-}
-
-.nav-icon {
-  width: 0.5rem;
-  height: 0.5rem;
-  flex-shrink: 0;
-  border-radius: 2px;
-  border: 1.5px solid currentColor;
-  opacity: 0.7;
-}
-
-.nav-item[aria-current='page'] .nav-icon {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  opacity: 1;
 }
 
 .soon {
@@ -1031,6 +1059,13 @@ a.nav-item:hover {
   letter-spacing: 0.02em;
   color: var(--color-text-subtle);
   white-space: nowrap;
+}
+
+.app-version {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
 }
 
 .sidebar-account {
@@ -1514,6 +1549,9 @@ main.onboarding {
   background: var(--color-danger);
 }
 
+.install-actions {
+  margin-top: var(--space-3);
+}
 pre.command {
   margin: var(--space-3) 0;
   padding: var(--space-3);
@@ -1952,6 +1990,10 @@ button.text-link:hover:not(:disabled) {
   justify-content: space-between;
   gap: 1rem;
   margin-top: 2rem;
+}
+.panel > .section-head,
+.panel > .section-head > h2 {
+  margin-top: 0;
 }
 .command-block {
   display: flex;
@@ -2397,6 +2439,23 @@ td.actions > * + * {
   margin: 0;
 }
 
+.channel-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.channel-list > li {
+  margin: 0;
+}
+
+.channel-list h3 {
+  margin-top: 0;
+}
+
 .alert-list {
   display: grid;
   gap: var(--space-3);
@@ -2801,4 +2860,150 @@ td.actions > * + * {
 
 .password-field .field {
   margin-bottom: 0;
+}
+
+/*
+ * Tabela no celular (T-165): cada linha vira um cartão, com o nome da coluna (data-label) ao lado
+ * do valor. A primeira célula é o título do cartão e não leva rótulo. Só na tela: a impressão do
+ * laudo continua em tabela.
+ */
+@media screen and (max-width: 639.98px) {
+  table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+
+  thead {
+    display: none;
+  }
+
+  .table-wrap {
+    overflow-x: visible;
+  }
+
+  tbody tr {
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  /* A linha de baixo (o comando da consulta) faz parte do mesmo cartão. */
+  tbody tr.has-detail {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  tr.has-detail + tr {
+    padding-top: 0;
+  }
+
+  td,
+  .usage-table td {
+    padding: 0.25rem 0;
+    border-bottom: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* O rótulo flutua para dentro do recuo: o valor quebra a linha sem passar por baixo dele. */
+  td[data-label] {
+    display: flow-root;
+    padding-left: 8.5rem;
+  }
+
+  td[data-label]::before {
+    content: attr(data-label);
+    float: left;
+    width: 7.75rem;
+    margin-left: -8.5rem;
+    font-family: var(--font-sans);
+    font-size: var(--font-size-small);
+    font-weight: 400;
+    color: var(--color-text-muted);
+    overflow-wrap: break-word;
+  }
+
+  td:empty {
+    display: none;
+  }
+
+  td .severity + .severity {
+    margin-left: var(--space-3);
+  }
+
+  td button.text-link {
+    padding-left: 0;
+  }
+
+  td.actions,
+  td[data-label='Ações'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-2) 0 0;
+    white-space: normal;
+  }
+
+  td.actions::before,
+  td[data-label='Ações']::before {
+    content: none;
+  }
+
+  td.actions button + button {
+    margin-left: 0;
+  }
+
+  .shell-main td button:not(.text-link) {
+    min-height: 2.75rem;
+  }
+}
+
+/* ---------------------------------------------------------------- Confirmação (T-166) */
+.confirm-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: var(--space-4);
+  overflow-y: auto;
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.confirm-dialog::backdrop {
+  background: var(--color-backdrop);
+}
+
+.confirm-dialog h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog dl {
+  margin: var(--space-4) 0 0;
+}
+
+.confirm-dialog dt {
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}
+
+.confirm-dialog dd {
+  margin: 0 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog .actions-row {
+  justify-content: flex-end;
+}
+
+@media (max-width: 639.98px) {
+  .shell-main .confirm-dialog button {
+    flex: 1 1 auto;
+    min-height: 2.75rem;
+  }
 }

@@ -1,26 +1,36 @@
 'use client';
 
 import type { ClosedOrganization } from '@advisor/contracts';
-import { type FormEvent, useState } from 'react';
-import { Field, Notice } from '@/components/ui';
-import { api, ApiError, errorMessage } from '@/lib/api';
+import { useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
+import { Notice } from '@/components/ui';
+import { api, errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/device';
 
-/** Zona de perigo (só owner): encerra a organização digitando o nome para confirmar. */
+/** Zona de perigo (só owner): o diálogo pede o nome da organização para confirmar. */
 export function CloseOrganization({ orgId, orgName }: { orgId: string; orgName: string }) {
-  const [typed, setTyped] = useState('');
+  const confirm = useConfirm();
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [closed, setClosed] = useState<ClosedOrganization | null>(null);
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function close() {
+    const ok = await confirm({
+      title: `Encerrar a organização "${orgName}"?`,
+      effect:
+        'O acesso é bloqueado na hora e os convites pendentes são cancelados. Depois de 30 dias, os dados são apagados de vez, inclusive o histórico de auditoria.',
+      undo: 'Sim, por 30 dias: um proprietário pode reabrir em Organizações. Depois disso, não.',
+      affected: 'Todos os membros da organização.',
+      action: 'Encerrar organização',
+      typeToConfirm: orgName,
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {
       setClosed(
         await api.post<ClosedOrganization>(`/orgs/${encodeURIComponent(orgId)}/close`, {
-          confirmName: typed,
+          confirmName: orgName,
         }),
       );
     } catch (err) {
@@ -39,7 +49,6 @@ export function CloseOrganization({ orgId, orgName }: { orgId: string; orgName: 
     );
   }
 
-  const apiErr = error instanceof ApiError ? error : undefined;
   return (
     <section className="panel danger-zone" aria-labelledby="encerrar">
       <h2 id="encerrar">Encerrar organização</h2>
@@ -49,19 +58,9 @@ export function CloseOrganization({ orgId, orgName }: { orgId: string; orgName: 
         histórico de auditoria dela. Até lá, só um proprietário pode reabrir.
       </p>
       {error && <Notice kind="error">{errorMessage(error)}</Notice>}
-      <form onSubmit={submit} noValidate>
-        <Field
-          label={`Digite "${orgName}" para confirmar`}
-          name="confirmName"
-          autoComplete="off"
-          value={typed}
-          onChange={(e) => setTyped(e.currentTarget.value)}
-          error={apiErr?.fieldError('confirmName')}
-        />
-        <button type="submit" className="danger" disabled={busy || typed.trim() !== orgName}>
-          {busy ? 'Encerrando…' : 'Encerrar organização'}
-        </button>
-      </form>
+      <button type="button" className="danger" disabled={busy} onClick={() => void close()}>
+        {busy ? 'Encerrando…' : 'Encerrar organização'}
+      </button>
     </section>
   );
 }

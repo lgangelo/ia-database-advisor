@@ -24,6 +24,21 @@ import { canManageMembers } from '@/lib/roles';
 
 type Form = 'telegram' | 'email' | null;
 
+const CHANNELS = [
+  {
+    id: 'telegram',
+    label: 'Telegram',
+    text: 'Mensagem na hora, no celular. Pode ser uma conversa só sua ou um grupo da equipe.',
+    action: 'Conectar Telegram',
+  },
+  {
+    id: 'email',
+    label: 'E-mail',
+    text: 'Para pessoas que já são membros desta organização.',
+    action: 'Alertar por e-mail',
+  },
+] as const;
+
 /** Para onde avisar quando um problema abre ou se resolve (E14). */
 export function Alerts() {
   const ws = useWorkspace();
@@ -110,7 +125,7 @@ export function Alerts() {
         await load();
         if (r.link) setLinking({ id: r.destination.id, link: r.link });
       },
-      channel === 'email' ? 'Pronto. Esta pessoa vai receber os avisos por e-mail.' : null,
+      channel === 'email' ? 'Pronto. Esta pessoa vai receber os alertas por e-mail.' : null,
     );
   }
 
@@ -132,44 +147,51 @@ export function Alerts() {
       <div className="page-head">
         <div>
           <p className="eyebrow">{ws.org?.name}</p>
-          <h1>Avisos</h1>
+          <h1>Alertas</h1>
           <p className="muted">
             Receba uma mensagem quando um problema aparecer e quando ele se resolver.
           </p>
         </div>
-        {manage && (channels.telegram || channels.email) && (
-          <div className="row">
-            {channels.telegram && (
-              <button type="button" disabled={busy} onClick={() => setForm('telegram')}>
-                Conectar Telegram
-              </button>
-            )}
-            {channels.email && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => setForm('email')}
-              >
-                Avisar por e-mail
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       {notice && <Notice>{notice}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
       {!channels.telegram && !channels.email && (
         <Notice kind="warning">
-          Nenhum canal de aviso está ligado nesta plataforma. Enquanto isso, os problemas aparecem
-          só em Diagnósticos.
+          Nenhum canal está ligado ainda, então ninguém recebe mensagem. Enquanto isso, os problemas
+          aparecem só em <a href={`${base}/diagnosticos`}>Diagnósticos</a>.
         </Notice>
       )}
 
+      <section aria-labelledby="canais">
+        <h2 id="canais">Onde receber</h2>
+        <ul className="channel-list">
+          {CHANNELS.map((c) => (
+            <li key={c.id} className="panel">
+              <h3>{c.label}</h3>
+              <p className="muted">{c.text}</p>
+              {!channels[c.id] ? (
+                <p>
+                  <strong>Ainda não ligado.</strong>{' '}
+                  <span className="muted">Quem cuida da plataforma precisa ligar este canal.</span>
+                </p>
+              ) : manage ? (
+                <button type="button" disabled={busy} onClick={() => setForm(c.id)}>
+                  {c.action}
+                </button>
+              ) : (
+                <p className="muted">Quem administra a organização escolhe quem recebe.</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
       {manage && form && (
-        <section className="panel panel-accent" aria-labelledby="novo-aviso">
-          <h2 id="novo-aviso">{form === 'telegram' ? 'Conectar Telegram' : 'Avisar por e-mail'}</h2>
+        <section className="panel panel-accent" aria-labelledby="novo-alerta">
+          <h2 id="novo-alerta">
+            {form === 'telegram' ? 'Conectar Telegram' : 'Alertar por e-mail'}
+          </h2>
           <form onSubmit={create} key={form}>
             {form === 'telegram' ? (
               <Field
@@ -255,7 +277,7 @@ export function Alerts() {
         (channels.telegram || channels.email) &&
         !form && (
           <section className="panel">
-            <h2>Ninguém recebe avisos ainda</h2>
+            <h2>Ninguém recebe alertas ainda</h2>
             <p className="muted">
               {manage
                 ? 'Se um banco parar agora, só quem estiver com esta página aberta vai saber.'
@@ -264,7 +286,7 @@ export function Alerts() {
           </section>
         )
       ) : (
-        <ul className="alert-list" aria-label="Destinos de aviso">
+        <ul className="alert-list" aria-label="Destinos de alerta">
           {items.map((d) => {
             const problem = alertProblem(d);
             const ready = d.state === 'active' || d.state === 'failing';
@@ -373,7 +395,7 @@ export function Alerts() {
                           patch(
                             d,
                             { enabled: !d.enabled },
-                            d.enabled ? 'Avisos pausados.' : 'Avisos retomados.',
+                            d.enabled ? 'Alertas pausados.' : 'Alertas retomados.',
                           )
                         }
                       >

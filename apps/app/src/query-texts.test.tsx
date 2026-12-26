@@ -41,6 +41,7 @@ const status = (
     <QueryTextStatus
       texts={texts}
       instanceId="0193f6a0-1111-7222-8333-444455556666"
+      instanceName="ERP"
       agent={{ os: 'linux', agentVersion: '0.5.0' }}
       manage
       onDisable={async () => undefined}

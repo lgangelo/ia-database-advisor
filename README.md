@@ -19,6 +19,7 @@ público. Ainda não há agente, diagnóstico, IA nem billing (ver [docs/ROADMAP
 | [docs/ROADMAP.md](docs/ROADMAP.md)               | Definition of Done, Sprint 1, backlog e primeiros passos            |
 | [docs/DECISIONS.md](docs/DECISIONS.md)           | Decisões, pendências e ADRs ([docs/adr](docs/adr))                  |
 | [docs/SECURITY.md](docs/SECURITY.md)             | Autenticação, sessões, isolamento (RLS), RBAC, auditoria            |
+| [docs/GLOSSARIO.md](docs/GLOSSARIO.md)           | Nomes usados nas telas e o termo técnico de cada um                 |
 
 ## Desenvolvimento local (Windows/macOS/Linux)
 
@@ -52,7 +53,8 @@ Os e-mails de desenvolvimento (verificação, convites) ficam no volume do worke
 A cada rodada:
 
 ```bash
-bash scripts/vm-test.sh
+bash scripts/vm-test.sh          # validação completa
+bash scripts/vm/update.sh        # só publica a main (os testes do commit rodam no CI)
 ```
 
 O script imprime um resumo `PASS/FAIL` curto, pronto para colar no chat. Ele também sobe o `worker`

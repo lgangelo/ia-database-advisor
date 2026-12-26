@@ -114,8 +114,8 @@ describe('página do servidor (E09-25, T-121)', () => {
     const rows = hostCollectorRows(agent);
     expect(rows.map((r) => [r.label, r.tone])).toEqual([
       ['CPU e carga', 'ok'],
-      ['Sistemas de arquivos', 'partial'],
-      ['Discos', 'fail'],
+      ['Espaço nos discos (sistemas de arquivos)', 'partial'],
+      ['Atividade dos discos', 'fail'],
       ['Rede', 'off'],
     ]);
     expect(rows[1]).toMatchObject({

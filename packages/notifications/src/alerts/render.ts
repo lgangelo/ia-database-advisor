@@ -48,13 +48,13 @@ const heading = (i: AlertItem) =>
   `${LABEL[i.severity]}${i.escalated ? ' (ficou mais grave)' : ''}: ${i.title}`;
 const closedLine = (i: AlertItem) =>
   `Resolvido: ${i.title}${i.durationMs === undefined ? '' : ` (ficou aberto por ${durationText(i.durationMs)})`}`;
-/** Um aviso que demorou a sair (canal fora do ar) diz desde quando o problema existe. */
+/** Um alerta que demorou a sair (canal fora do ar) diz desde quando o problema existe. */
 const sinceLine = (i: AlertItem, c: RenderContext): string[] => {
   const ms = i.since ? (c.now ?? new Date()).getTime() - Date.parse(i.since) : 0;
   return ms >= SINCE_FROM_MS ? [`Começou há ${durationText(ms)}`] : [];
 };
 const more = (n: number) => `E mais ${n}. Veja todos no Advisor.`;
-const TEST_TEXT = 'Teste do Advisor: os avisos estão chegando aqui.';
+const TEST_TEXT = 'Teste do Advisor: os alertas estão chegando aqui.';
 
 export function renderTelegram(m: AlertMessage, c: RenderContext): string {
   const org = escapeHtml(m.organizationName);
@@ -80,7 +80,7 @@ export function renderTelegram(m: AlertMessage, c: RenderContext): string {
 }
 
 function subject(m: AlertMessage): string {
-  if (m.test) return 'Teste de aviso do Advisor';
+  if (m.test) return 'Teste de alerta do Advisor';
   const first = m.opened[0];
   if (first) {
     const extra = m.opened.length - 1;
@@ -112,7 +112,7 @@ export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext):
   }
   if (m.resolved.length > MAX_ITEMS) add(more(m.resolved.length - MAX_ITEMS), [], listUrl(c));
 
-  const settings = `${c.appUrl}/orgs/${c.orgId}/avisos`;
+  const settings = `${c.appUrl}/orgs/${c.orgId}/alertas`;
   const footer = `Você recebe este e-mail pela organização ${m.organizationName}. Quem administra a organização pode mudar isso em:`;
   text.push(`${footer}\n${settings}`);
   return {
@@ -125,7 +125,7 @@ export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext):
     html:
       '<!doctype html><html lang="pt-BR"><body style="font-family:Arial,sans-serif;color:#1c1c1c;max-width:600px">' +
       html.join('') +
-      `<p style="color:#666;font-size:13px;margin-top:32px">${escapeHtml(footer)} <a href="${escapeHtml(settings)}">Avisos</a>.</p>` +
+      `<p style="color:#666;font-size:13px;margin-top:32px">${escapeHtml(footer)} <a href="${escapeHtml(settings)}">Alertas</a>.</p>` +
       '</body></html>',
   };
 }

@@ -201,6 +201,9 @@ services:
       context: ../..
       dockerfile: apps/app/Dockerfile
     image: advisor-dev-app
+    environment:
+      # Data e commit, no rodapé do menu (scripts/vm/set-version.sh grava no .env).
+      ADVISOR_VERSION: ${ADVISOR_VERSION:-}
     networks: [edge]
     labels:
       - 'traefik.enable=true'

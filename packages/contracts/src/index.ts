@@ -22,3 +22,5 @@ export * from './agent/index';
 export * from './http/reports';
 export * from './http/latest-data';
 export * from './http/management';
+export * from './http/monthly-summary';
+export * from './month';

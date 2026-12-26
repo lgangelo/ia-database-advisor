@@ -187,7 +187,7 @@ function GettingStarted() {
 
       <ul className="stats" aria-label="Resumo">
         <li className="stat">
-          <span className="stat-label">Agentes online</span>
+          <span className="stat-label">Servidores online</span>
           {agents && agents.length > 0 ? (
             <span className="stat-value">
               {agents.filter((a) => a.status === 'online').length} de {agents.length}
@@ -200,7 +200,7 @@ function GettingStarted() {
           </a>
         </li>
         <li className="stat">
-          <span className="stat-label">Achados abertos</span>
+          <span className="stat-label">Problemas abertos</span>
           {findings ? (
             <span className="stat-value">{findings.open}</span>
           ) : (
@@ -278,7 +278,7 @@ function GettingStarted() {
               </span>
             </span>
             <a className="button-link" href={`${base}/primeiros-passos`}>
-              {onboarding?.completed ? 'Ver status' : 'Continuar'}
+              {onboarding?.completed ? 'Ver situação' : 'Continuar'}
             </a>
           </li>
           <li className={findings?.lastSeenAt ? 'is-done' : undefined}>
@@ -288,7 +288,7 @@ function GettingStarted() {
             <span>
               <strong>Ver o primeiro diagnóstico</strong>
               <span className="muted">
-                Achados com evidências, gerados a partir das métricas que o agente envia.
+                Problemas com evidências, encontrados a partir das métricas que o agente envia.
               </span>
             </span>
             <a className="button-link" href={`${base}/diagnosticos`}>

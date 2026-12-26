@@ -36,7 +36,7 @@ export function hostStatusText(status: HostSupportStatus): { title: string; body
     case 'os_not_supported':
       return {
         title: 'Coleta do servidor ainda não disponível neste sistema',
-        body: 'Por enquanto o agente coleta as métricas da máquina só no Linux. Os bancos deste servidor continuam monitorados normalmente.',
+        body: 'Por enquanto o agente coleta CPU, memória, disco e rede da máquina só no Linux. Os bancos são acompanhados normalmente.',
       };
     case 'no_data':
       return {
@@ -92,9 +92,9 @@ export function withData(series: readonly DashboardSeries[]): DashboardSeries[] 
 /** Coletores do servidor no agente (T-121), na ordem da página. */
 const HOST_COLLECTOR_LABELS: Record<string, string> = {
   'host.cpu': 'CPU e carga',
-  'host.memory': 'Memória e swap',
-  'host.filesystem': 'Sistemas de arquivos',
-  'host.disk': 'Discos',
+  'host.memory': 'Memória e swap (memória em disco)',
+  'host.filesystem': 'Espaço nos discos (sistemas de arquivos)',
+  'host.disk': 'Atividade dos discos',
   'host.network': 'Rede',
   'host.uptime': 'Tempo ligado',
 };
