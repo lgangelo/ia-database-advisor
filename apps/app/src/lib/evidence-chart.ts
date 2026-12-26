@@ -66,6 +66,24 @@ const SPECS: Record<string, Spec> = {
     ],
   },
   'DB-013:db_backup_age_ms': { title: 'Tempo desde o último backup', unit: 'ms' },
+  'DB-014:': {
+    title: 'Espaço ocupado no disco',
+    unit: 'ratio',
+    limits: [
+      ['limitUsedRatio', 'Limite'],
+      ['limitHighUsedRatio', 'Alto'],
+    ],
+  },
+  'DB-015:': {
+    title: 'Memória do servidor em uso',
+    unit: 'ratio',
+    limits: [['limitRatio', 'Limite']],
+  },
+  'DB-015:host_cpu_usage_ratio': {
+    title: 'Uso de CPU do servidor',
+    unit: 'ratio',
+    limits: [['limitRatio', 'Limite']],
+  },
 };
 
 const nf1 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });

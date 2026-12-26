@@ -1,6 +1,6 @@
 'use client';
 
-import type { AgentSummary, HostDashboard } from '@advisor/contracts';
+import type { AgentSummary, FindingSummary, HostDashboard } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
@@ -12,6 +12,7 @@ import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { formatBytes, formatUptime, seriesSummary, timeSeriesOption } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
+import { SEVERITY_LABELS } from '@/lib/findings';
 import {
   filesystemText,
   formatLoad,
@@ -22,6 +23,7 @@ import {
   rateSeriesOption,
   withData,
 } from '@/lib/host';
+import { plainFinding } from '@/lib/summary';
 
 const POLL_MS = 30_000;
 
@@ -70,6 +72,34 @@ function HostCollectorsWidget(props: { agent: AgentSummary }) {
     </Widget>
   );
 }
+
+/** Problemas abertos do servidor (DB-014, DB-015, T-148). `null` = não carregou: a tela diz isso. */
+export function HostFindings(props: { items: FindingSummary[] | null; base: string }) {
+  if (props.items === null) {
+    return <Notice kind="error">Não deu para carregar os problemas deste servidor.</Notice>;
+  }
+  if (props.items.length === 0) return null;
+  return (
+    <section className="panel" aria-labelledby="problemas-servidor">
+      <h2 id="problemas-servidor">Problemas deste servidor</h2>
+      <ul>
+        {props.items.map((f) => (
+          <li key={f.id}>
+            <span className={`severity severity-${f.severity.toLowerCase()}`}>
+              {SEVERITY_LABELS[f.severity]}
+            </span>{' '}
+            <a href={`${props.base}/diagnosticos/${f.id}`}>
+              <strong>{plainFinding(f).title}</strong>
+            </a>
+            <br />
+            <span className="muted">{f.summary}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 type Theme = Parameters<typeof timeSeriesOption>[1];
 
 /**
@@ -85,10 +115,19 @@ export function HostDashboardView() {
   const [filters, setFilters] = useDashboardFilters('1h');
   const range = filters.range;
   const [data, setData] = useState<HostDashboard | null>(null);
+  const [findings, setFindings] = useState<FindingSummary[] | null>([]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!orgId) return;
+    void api
+      .get<{ items: FindingSummary[] }>(
+        `${base}/findings?state=open&agentId=${encodeURIComponent(params.agentId)}`,
+      )
+      .then(
+        (r) => setFindings(r.items.filter((f) => f.status !== 'SUPPRESSED')),
+        () => setFindings(null),
+      );
     try {
       setData(
         await api.get<HostDashboard>(
@@ -156,6 +195,7 @@ export function HostDashboardView() {
       </div>
       <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
       {error && <Notice kind="error">{error}</Notice>}
+      <HostFindings items={findings} base={base} />
 
       {why ? (
         <section className="panel" aria-labelledby="sem-dados">

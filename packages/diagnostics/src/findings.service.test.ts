@@ -69,6 +69,28 @@ describe('FindingsService filtra organization_id explicitamente, além do RLS', 
     expect(q[0]!.params).toEqual([ORG]);
   });
 
+  it('problema do servidor: fora da conta do banco, por agente, e no filtro do banco (T-148)', async () => {
+    const { pool, sql } = recordingPool();
+    const svc = new FindingsService({ pool });
+    await svc.countsByInstance(ORG);
+    await svc.countsByServer(ORG);
+    await svc.list(ORG, { state: 'open', instanceId: FINDING, limit: 10, offset: 0 });
+    await svc.list(ORG, { state: 'open', agentId: FINDING, limit: 10, offset: 0 });
+    const qs = dataQueries(sql) as { text: string; params: unknown[] }[];
+    expect(qs).toHaveLength(6);
+    expect(qs[0]!.text).toMatch(/NOT rule_id IN \('DB-014', 'DB-015'\)/);
+    expect(qs[1]!.text).toMatch(/GROUP BY d\.agent_id/);
+    for (const q of qs) expect(q.params[0]).toBe(ORG);
+    // A ida ao servidor e aos outros bancos dele também fica dentro da organização.
+    for (const q of qs.slice(2, 4)) {
+      expect(q.text).toMatch(/me\.organization_id = s\.organization_id/);
+      expect(q.text).toMatch(/me\.organization_id = \$1 AND me\.id = \$2/);
+    }
+    for (const q of qs.slice(4)) {
+      expect(q.text).toMatch(/s\.organization_id = \$1 AND s\.agent_id = \$2/);
+    }
+  });
+
   it('detalhe e mudança de status (achado inexistente → 404, sem vazar)', async () => {
     const { pool, sql } = recordingPool();
     const svc = new FindingsService({ pool });

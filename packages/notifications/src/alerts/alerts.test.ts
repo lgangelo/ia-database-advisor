@@ -31,6 +31,22 @@ const target = (over: Partial<AlertTarget> = {}): AlertTarget => ({
 const closed = (over: Partial<AlertEvent> = {}) =>
   event({ kind: 'resolved', resolvedAt: new Date(T0.getTime() + 12 * 60_000), ...over });
 
+it('problema do servidor cita o servidor, não o banco que o guarda (T-148)', () => {
+  const [d] = planDeliveries(
+    'ACME',
+    [event({ ruleId: 'DB-014', subject: '/dados', serverName: 'srv <01>' })],
+    [target()],
+  );
+  const ctx = { appUrl: 'https://app.exemplo.test', orgId: 'o1', now: T0 };
+  const telegram = renderTelegram(d!.message, ctx);
+  expect(telegram).toContain('O disco do servidor está enchendo');
+  expect(telegram).toContain('Servidor: srv &lt;01&gt;');
+  expect(telegram).not.toContain('ERP');
+  const email = renderAlertEmail('a@exemplo.test', d!.message, ctx);
+  expect(email.subject).toBe('[Alto] O disco do servidor está enchendo: srv <01>');
+  expect(email.text).toContain('Servidor: srv <01>');
+});
+
 describe('planDeliveries: quem recebe o quê', () => {
   it('respeita a gravidade mínima de cada destino', () => {
     const out = planDeliveries(

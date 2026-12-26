@@ -1,6 +1,14 @@
-import type { AgentSummary, CollectorStatus } from '@advisor/contracts';
+import type {
+  AgentSummary,
+  CollectorStatus,
+  FindingDetail,
+  FindingSummary,
+} from '@advisor/contracts';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { HostFindings } from '@/app/orgs/[orgId]/servidores/agentes/[agentId]/HostDashboardView';
 import { DEFAULT_THEME, NO_DATA } from '@/lib/dashboard';
+import { evidenceChart } from '@/lib/evidence-chart';
 import {
   filesystemText,
   formatLoad,
@@ -118,5 +126,58 @@ describe('página do servidor (E09-25, T-121)', () => {
     expect(rows[0]).toMatchObject({ text: 'Lendo normalmente', detail: null });
     // Agente sem heartbeat (ou versão sem a coleta): lista vazia, a tela explica.
     expect(hostCollectorRows({ heartbeat: null } as unknown as AgentSummary)).toEqual([]);
+  });
+});
+
+describe('problemas do servidor na página dele (T-148)', () => {
+  const f = {
+    id: 'f1',
+    ruleId: 'DB-014',
+    title: 'Disco enchendo',
+    summary: 'No servidor srv-01, o disco /dados tem 4 GiB livres.',
+    subject: '/dados',
+    severity: 'HIGH',
+  } as FindingSummary;
+
+  it('lista com link, some sem problema e avisa quando não carregou', () => {
+    const html = renderToStaticMarkup(<HostFindings items={[f]} base="/orgs/o1" />);
+    expect(html).toContain('O disco do servidor está enchendo');
+    expect(html).toContain('/orgs/o1/diagnosticos/f1');
+    expect(renderToStaticMarkup(<HostFindings items={[]} base="" />)).toBe('');
+    expect(renderToStaticMarkup(<HostFindings items={null} base="" />)).toContain('Não deu');
+  });
+
+  it('gráfico da evidência com a linha do limite', () => {
+    const chart = evidenceChart({
+      ruleId: 'DB-014',
+      params: {},
+      evidence: [
+        {
+          ref: 'E1',
+          role: 'detected',
+          metric: null,
+          points: [
+            { t: 1, v: 0.94 },
+            { t: 2, v: 0.96 },
+          ],
+          values: {},
+          windowStart: 'a',
+          windowEnd: 'b',
+        },
+        {
+          ref: 'E2',
+          role: 'detected',
+          metric: null,
+          points: null,
+          values: { limitUsedRatio: 0.9, limitHighUsedRatio: 0.95 },
+          windowStart: 'a',
+          windowEnd: 'b',
+        },
+      ],
+    } as unknown as FindingDetail);
+    expect(chart?.options.limits).toEqual([
+      { value: 0.9, label: 'Limite' },
+      { value: 0.95, label: 'Alto' },
+    ]);
   });
 });

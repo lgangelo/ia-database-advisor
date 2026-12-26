@@ -94,7 +94,7 @@ Schemas em `packages/contracts/src/http/findings.ts`. Ver: `org.read` (owner, ad
 
 | Rota | Quem | Contrato |
 |---|---|---|
-| `GET /orgs/:orgId/findings` | org.read | query `state` (`open` padrão, `resolved`, `all`), `instanceId`, `severity`, `limit` (≤ 100), `offset` → `{ items: FindingSummary[], total }`; filtro inválido → `400 VALIDATION_FAILED` |
+| `GET /orgs/:orgId/findings` | org.read | query `state` (`open` padrão, `resolved`, `all`), `instanceId` (inclui os problemas do servidor dele), `agentId` (só os do servidor, T-148), `severity`, `limit` (≤ 100), `offset` → `{ items: FindingSummary[], total }`; filtro inválido → `400 VALIDATION_FAILED` |
 | `GET /orgs/:orgId/findings/counts` | org.read | `{ open, bySeverity, lastSeenAt }` (card "Achados abertos" da Visão geral) |
 | `GET /orgs/:orgId/findings/:findingId` | org.read | `FindingDetail`: achado + `evidence[]` (detectado, escalado, resolvido), parâmetros com marca de provisório |
 | `POST /orgs/:orgId/findings/:findingId/status` | findings.update + CSRF | `{ status: 'ACKNOWLEDGED' \| 'SUPPRESSED' \| 'OPEN' }` → `200 FindingSummary` (repetir a situação atual é idempotente); `RESOLVED` ou outro valor fora do schema → `400 VALIDATION_FAILED`; transição não permitida (ou achado resolvido) → `409 FINDING_STATUS_INVALID`; auditado como `finding.status_changed` |

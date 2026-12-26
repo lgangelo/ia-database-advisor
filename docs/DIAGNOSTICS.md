@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as regras DB-001 a DB-010, DB-012 (tablespace, só Oracle) e DB-013 (backup) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v22, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010, DB-012 (tablespace, só Oracle), DB-013 (backup), DB-014 (disco do servidor) e DB-015 (servidor sem folga) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v23, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -312,6 +312,59 @@ O intervalo esperado sai do horário do cron: é a maior espera normal entre dua
 | `slackMs` | 2 h | **sim** | convenção nossa: a mesma folga da rotina diária do SQL Server |
 | `maxRecentAgeMs` | 30 min | **sim** | convenção nossa (ciclo lento do agente) |
 
+### DB-014 — Disco enchendo (v1) · dimensão: capacidade · escopo: servidor
+
+Por ponto de montagem do servidor do agente (`host_filesystem_*`, T-148). Três sinais; vale o mais grave:
+1. **Pouco espaço agora**, por `minDurationMs` até a última coleta. A fração **e** o tamanho livres precisam estar abaixo do limite, para não alarmar em disco gigante: MEDIUM, HIGH ou CRITICAL.
+2. **Enche em 24 h** no ritmo das últimas 6 h: HIGH.
+3. **Enche em 7 dias** na tendência diária: MEDIUM.
+
+**Ritmo resistente a degrau.** É o menor entre a mediana dos trechos (de 1 h no sinal 2; de um dia, pelo menor espaço livre do dia, no sinal 3) e o saldo do período. Uma restauração grande não mexe na mediana; a limpeza que devolve o espaço zera o saldo.
+
+**Só com histórico suficiente.** Sinal 2: coleta em todas as horas das últimas 6 h. Ele também não vale enquanto o espaço livre está dentro do vaivém dos dias anteriores (cópia noturna que é apagada). Sem 3 dias anteriores para conhecer esse vaivém, exige menos de 20% livres. Sinal 3: 7 dias cobertos, para passar por um ciclo semanal inteiro; dia com menos de 18 h medidas não conta. Mudou o tamanho do disco: só vale o que foi medido depois.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `lowFreeRatio` / `lowFreeBytes` | 20% / 10 GiB | não | Zabbix, modelo Linux (`PUSED.MAX.WARN` 80; `FREE.MIN.WARN` 10G na 5.0) |
+| `highFreeRatio` / `highFreeBytes` | 10% / 5 GiB | não | Zabbix (`PUSED.MAX.CRIT` 90; `FREE.MIN.CRIT` 5G na 5.0); Datadog usa 10% no guia |
+| `criticalFreeRatio` / `criticalFreeBytes` | 5% / 1.000 MiB | não | Microsoft SCOM, disco sem sistema: estado de erro, com os dois valores juntos |
+| `minDurationMs` | 5 min | não | Zabbix (`min(…,5m)`) |
+| `forecastSpanMs` / `highIfFullWithinMs` / `forecastMaxFreeRatio` | 6 h / 24 h / 40% | não | node-mixin do Prometheus (`NodeFilesystemSpaceFillingUp`) |
+| `forecastNoHistoryFreeRatio` | 20% | **sim** | valor do node-mixin (crítico), usado aqui para outro fim |
+| `mediumIfFullWithinMs` | 7 dias | **sim** | convenção nossa: "merece ação nesta semana" (§4a). O Datadog cita uma semana como exemplo |
+| `belowUsualRatio` | 0,9 | **sim** | convenção nossa |
+| `resolveMargin` | 1,1 | **sim** | convenção nossa: aberto, só fecha com 10% de folga; depois, 1 h normal (`resolveAfter`) |
+| `maxGapMs` / `maxRecentAgeMs` | 5 min / 30 min | **sim** | convenção nossa |
+
+Bordas: exatamente 20% ou 10 GiB livres não dispara. `/boot` fica de fora: cheio, impede atualizar o kernel, não para o banco. Disco com problema aberto que parou de ser lido não fecha. Pasta de rede montada em dois servidores aparece nos dois. **O que ela não vê:** inodes esgotados (o agente não coleta) e, nos primeiros 7 dias, o sinal 3.
+
+### DB-015 — Servidor sem folga (v1) · dimensão: capacidade · escopo: servidor
+
+Dois assuntos, os dois **MEDIUM** (T-148). Cada um exige dois sinais juntos por 15 min até a última coleta, porque um só é comum em servidor de banco saudável:
+- `memoria`: memória ocupada ≥ 90% **e** swap em uso ≥ 50%;
+- `cpu`: CPU ≥ 90% **e** carga por CPU ≥ 2.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `memoryUsedRatio` | 90% | não | node-mixin (`NodeMemoryHighUtilization`, 15 min) e Zabbix (`MEMORY.UTIL.MAX`) |
+| `swapUsedRatio` | 50% | não | Zabbix (`SWAP.PFREE.MIN.WARN` 50) |
+| `cpuUsedRatio` | 90% | não | node-mixin (`NodeCPUHighUsage`, 15 min) e Zabbix (`CPU.UTIL.CRIT`) |
+| `loadPerCpu` | 2 | não | node-mixin (`NodeSystemSaturation`, 15 min) |
+| `minDurationMs` | 15 min | não | node-mixin |
+| `maxGapMs` / `maxRecentAgeMs` | 5 min / 15 min | **sim** | convenção nossa |
+
+Exigir os dois juntos é escolha nossa, mais conservadora que as fontes. Servidor **sem swap** não abre por memória. Fecha depois de 30 min normais.
+
+### Regras do servidor: um problema por servidor (T-148)
+
+As regras com `scope: 'host'` falam da máquina do agente, que pode ter vários bancos. Rodam só na avaliação do **primeiro banco cadastrado** (e não removido) do agente, que "responde pelo servidor" e guarda o achado. Nos outros, a regra devolve `not_applicable`.
+- A API devolve `server` (agente e nome) nesses achados. Telas e avisos citam o servidor, não o banco.
+- O achado aparece no filtro e no laudo de **qualquer** banco do servidor e na página do servidor. Nas contagens entra uma vez só, sem marcar um banco como doente.
+- Se o banco que responde for removido, o seguinte assume: o problema reabre nele, com um aviso novo.
+- **Servidor sem nenhum banco cadastrado não é avaliado** (P-56).
+- Falha ao ler as métricas do servidor não derruba a avaliação do banco.
+- O servidor é o do agente. Banco lido à distância fica em outra máquina, que estas regras não veem.
+
 ## 4. Achados persistidos e ciclo de vida (E11-11)
 
 Tabelas `findings` e `finding_evidences` (migration 0005, [DATABASE_MODEL.md](DATABASE_MODEL.md) §4). O planejamento é puro (`planLifecycle` em `src/lifecycle.ts`); a gravação fica em `src/store.ts`.
@@ -334,7 +387,7 @@ Vale para toda regra, atual e nova. As fontes estão na [pesquisa](pesquisas/lim
 | Etapa | Padrão |
 |---|---|
 | **Abrir** | só com problema sustentado: 1 min para banco fora do ar, 5 min no ciclo rápido, 2 coletas seguidas ou mais no ciclo lento. Uma leitura isolada não abre. Exceção: a DB-005 compara as pontas de uma janela de 6 h, e os contadores (DB-003, DB-008) já somam a janela |
-| **Fechar** | sozinho, só com medida normal e sustentada. Regra que procura um trecho na janela (DB-001 a DB-004 e DB-006) segura até o trecho sair dela. Regra que olha as últimas coletas declara `resolveAfter`: 5 min (DB-010) ou 15 min, no mínimo 3 coletas do ciclo lento (DB-005, DB-007, DB-008, DB-009, DB-012) |
+| **Fechar** | sozinho, só com medida normal e sustentada. Regra que procura um trecho na janela (DB-001 a DB-004 e DB-006) segura até o trecho sair dela. Regra que olha as últimas coletas declara `resolveAfter`: 5 min (DB-010), 15 min, no mínimo 3 coletas do ciclo lento (DB-005, DB-007, DB-008, DB-009, DB-012), 30 min (DB-015) ou 1 h (DB-014) |
 | **Um por problema** | cada banco, tabela, consulta, coletor ou tablespace abre e fecha por conta própria |
 | **Sem dado** | nunca vira "tudo certo": não abre nem fecha |
 | **Linha de base** | onde "alto" depende do cliente, o limite sobe com o habitual daquele horário, com teto |
@@ -356,6 +409,7 @@ agendador (a cada DIAGNOSTICS_INTERVAL_MS) → instances_due_for_evaluation() �
   → DiagnosticsEvaluator: banco e coletores esperados (último heartbeat) sob RLS
   → coletores esperados: intervalo efetivo por ciclo (rápido/lento), carência e buffer do agente (T-110)
   → MetricsQueryService.rawSeries (cada métrica pela maior janela entre as regras que a usam)
+  → banco que responde pelo servidor: hostRawSeries (6,5 h) + hostSampledSeries (uma por hora, 9 dias, cache por hora) (T-148)
   → linha de base das regras que a declaram (janelas comparáveis, cache por hora; §5a)
   → advisory lock do banco → achados não resolvidos → evaluate(DEFAULT_RULE_SET, openFindings, baselines) → planLifecycle → findings/finding_evidences
 ```

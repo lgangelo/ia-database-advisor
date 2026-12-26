@@ -40,6 +40,8 @@ export function durationText(ms: number): string {
 }
 
 const SINCE_FROM_MS = 5 * 60_000;
+const whereName = (i: AlertItem) => i.serverName ?? i.instanceName;
+const whereLine = (i: AlertItem) => `${i.serverName ? 'Servidor' : 'Banco'}: ${whereName(i)}`;
 const listUrl = (c: RenderContext) => `${c.appUrl}/orgs/${c.orgId}/diagnosticos`;
 const itemUrl = (c: RenderContext, i: AlertItem) => `${listUrl(c)}/${i.findingId}`;
 const heading = (i: AlertItem) =>
@@ -64,19 +66,13 @@ export function renderTelegram(m: AlertMessage, c: RenderContext): string {
       .map(
         (i) =>
           `${ICON[i.severity]} <b>${escapeHtml(heading(i))}</b>\n` +
-          [
-            `Banco: ${escapeHtml(i.instanceName)}`,
-            ...sinceLine(i, c),
-            escapeHtml(i.meaning),
-            link(i),
-          ].join('\n'),
+          [escapeHtml(whereLine(i)), ...sinceLine(i, c), escapeHtml(i.meaning), link(i)].join('\n'),
       ),
     ...(m.opened.length > MAX_ITEMS ? [more(m.opened.length - MAX_ITEMS)] : []),
     ...m.resolved
       .slice(0, MAX_ITEMS)
       .map(
-        (i) =>
-          `✅ <b>${escapeHtml(closedLine(i))}</b>\nBanco: ${escapeHtml(i.instanceName)}\n${link(i)}`,
+        (i) => `✅ <b>${escapeHtml(closedLine(i))}</b>\n${escapeHtml(whereLine(i))}\n${link(i)}`,
       ),
     ...(m.resolved.length > MAX_ITEMS ? [more(m.resolved.length - MAX_ITEMS)] : []),
   ];
@@ -88,11 +84,11 @@ function subject(m: AlertMessage): string {
   const first = m.opened[0];
   if (first) {
     const extra = m.opened.length - 1;
-    return `[${LABEL[first.severity]}] ${first.title}: ${first.instanceName}${extra ? ` e mais ${extra}` : ''}`;
+    return `[${LABEL[first.severity]}] ${first.title}: ${whereName(first)}${extra ? ` e mais ${extra}` : ''}`;
   }
   const done = m.resolved[0]!;
   const extra = m.resolved.length - 1;
-  return `[Resolvido] ${done.title}: ${done.instanceName}${extra ? ` e mais ${extra}` : ''}`;
+  return `[Resolvido] ${done.title}: ${whereName(done)}${extra ? ` e mais ${extra}` : ''}`;
 }
 
 export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext): EmailMessage {
@@ -108,11 +104,11 @@ export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext):
   };
   if (m.test) add(TEST_TEXT, []);
   for (const i of m.opened.slice(0, MAX_ITEMS)) {
-    add(heading(i), [`Banco: ${i.instanceName}`, ...sinceLine(i, c), i.meaning], itemUrl(c, i));
+    add(heading(i), [whereLine(i), ...sinceLine(i, c), i.meaning], itemUrl(c, i));
   }
   if (m.opened.length > MAX_ITEMS) add(more(m.opened.length - MAX_ITEMS), [], listUrl(c));
   for (const i of m.resolved.slice(0, MAX_ITEMS)) {
-    add(closedLine(i), [`Banco: ${i.instanceName}`], itemUrl(c, i));
+    add(closedLine(i), [whereLine(i)], itemUrl(c, i));
   }
   if (m.resolved.length > MAX_ITEMS) add(more(m.resolved.length - MAX_ITEMS), [], listUrl(c));
 

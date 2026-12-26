@@ -13,9 +13,11 @@ import { DEFAULT_RULE_SET } from './rules';
 
 const ORG = '0193f6c2-0000-7000-8000-00000000000a';
 const INST = '0193f6a0-1111-7222-8333-000000000001';
+const AGENT = '0193f6c2-0000-7000-8000-0000000000a1';
+const noHost = { hostRawSeries: async () => [], hostSampledSeries: async () => [] };
 
 /** Pool falso: responde pelo texto da consulta e registra tudo o que foi executado. */
-function fakePool(readStatus: string, writeStatus: string) {
+function fakePool(readStatus: string, writeStatus: string, speaks = true) {
   const sql: string[] = [];
   const client = {
     query: async (text: string) => {
@@ -25,6 +27,9 @@ function fakePool(readStatus: string, writeStatus: string) {
           rows: [
             {
               org_status: readStatus,
+              agent_id: AGENT,
+              agent_name: 'srv-01',
+              speaks_for_server: speaks,
               engine: 'postgresql',
               collection_interval_seconds: 60,
               instance_created_at: new Date(0),
@@ -50,6 +55,7 @@ function evaluator(pool: pg.Pool, read: Reader = () => []) {
   const ev = new DiagnosticsEvaluator({
     pool,
     metrics: {
+      ...noHost,
       rawSeries: async (_scope, q) => {
         metricsCalls++;
         ranges.push({ startMs: q.startMs, endMs: q.endMs });
@@ -157,6 +163,7 @@ describe('linha de base histórica no avaliador', () => {
     const ev = new DiagnosticsEvaluator({
       pool,
       metrics: {
+        ...noHost,
         rawSeries: async (_s, q) => {
           if (fail && q.endMs < T - 12 * HOUR) throw new Error('VictoriaMetrics fora');
           return [];
@@ -187,6 +194,70 @@ describe('linha de base histórica no avaliador', () => {
     cache.set('d', b(3 * HOUR));
     cache.set('e', b(3 * HOUR));
     expect(cache.size).toBe(3);
+  });
+});
+
+describe('métricas do servidor (T-148)', () => {
+  const T = Date.UTC(2026, 11, 26, 12, 20);
+  const MIN = 60_000;
+  /** Disco de 100 GB com 1 GB livre, medido a cada minuto. */
+  function setup(speaks: boolean, fail = false) {
+    const { pool, sql } = fakePool('active', 'active', speaks);
+    const calls: { kind: string; scope: unknown; metrics: readonly string[] }[] = [];
+    const ev = new DiagnosticsEvaluator({
+      pool,
+      metrics: {
+        rawSeries: async () => [],
+        hostRawSeries: async (scope, q) => {
+          calls.push({ kind: 'raw', scope, metrics: q.metrics });
+          if (fail) throw new Error('VictoriaMetrics fora');
+          const at = (v: number) =>
+            Array.from({ length: 60 }, (_, i) => ({ t: q.endMs - (59 - i) * MIN, v }));
+          const labels = { mount: '/dados' };
+          return [
+            { metric: 'host_filesystem_available_bytes', labels, samples: at(1024 ** 3) },
+            { metric: 'host_filesystem_size_bytes', labels, samples: at(100 * 1024 ** 3) },
+          ];
+        },
+        hostSampledSeries: async (scope, q) => {
+          calls.push({ kind: 'hora', scope, metrics: q.metrics });
+          return [];
+        },
+      },
+      ruleSet: DEFAULT_RULE_SET,
+      logger: createLogger({ name: 'teste', level: 'silent' }),
+    });
+    return { ev, calls, sql };
+  }
+
+  it('o banco que responde pelo servidor lê no escopo do agente e abre o problema', async () => {
+    const { ev, calls } = setup(true);
+    await expect(ev.evaluateInstance(ORG, INST, T)).resolves.toMatchObject({ findings: 1 });
+    expect(calls.map((c) => c.kind)).toEqual(['raw', 'hora']);
+    expect(
+      calls.every(
+        (c) => JSON.stringify(c.scope) === JSON.stringify({ orgId: ORG, agentId: AGENT }),
+      ),
+    ).toBe(true);
+    // O histórico por hora só é relido na hora seguinte.
+    await ev.evaluateInstance(ORG, INST, T + MIN);
+    expect(calls.filter((c) => c.kind === 'hora')).toHaveLength(1);
+    await ev.evaluateInstance(ORG, INST, T + 60 * MIN);
+    expect(calls.filter((c) => c.kind === 'hora')).toHaveLength(2);
+  });
+
+  it('os outros bancos do mesmo servidor não leem nem repetem o problema', async () => {
+    const { ev, calls, sql } = setup(false);
+    await expect(ev.evaluateInstance(ORG, INST, T)).resolves.toMatchObject({ findings: 0 });
+    expect(calls).toEqual([]);
+    const q = sql.find((s) => s.includes('speaks_for_server'))!;
+    expect(q).toMatch(/s\.organization_id = d\.organization_id/);
+    expect(q).toMatch(/s\.deleted_at IS NULL/);
+  });
+
+  it('falha ao ler o servidor não derruba a avaliação do banco', async () => {
+    const { ev } = setup(true, true);
+    await expect(ev.evaluateInstance(ORG, INST, T)).resolves.toMatchObject({ status: 'evaluated' });
   });
 });
 

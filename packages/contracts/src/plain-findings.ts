@@ -3,6 +3,9 @@
  * Sem dependências: o app importa só este arquivo.
  */
 
+/** Regras que falam do servidor do agente, e não de um banco (T-148). */
+export const SERVER_RULES: readonly string[] = ['DB-014', 'DB-015'];
+
 /** O que cada regra significa para quem não é DBA. Regra sem texto aqui usa o texto do achado. */
 export const PLAIN_FINDINGS: Record<string, { title: string; meaning: string }> = {
   'DB-001': {
@@ -53,6 +56,14 @@ export const PLAIN_FINDINGS: Record<string, { title: string; meaning: string }> 
   'DB-013': {
     title: 'Backup atrasado ou ausente',
     meaning: 'Se o banco falhar agora, parte dos dados pode não ter volta.',
+  },
+  'DB-014': {
+    title: 'O disco do servidor está enchendo',
+    meaning: 'Se encher, os bancos que gravam nele podem parar. Libere ou aumente o espaço.',
+  },
+  'DB-015': {
+    title: 'O servidor está no limite',
+    meaning: 'Falta memória ou processador. Os bancos deste servidor podem ficar lentos.',
   },
 };
 

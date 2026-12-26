@@ -7,7 +7,7 @@ import { Notice } from '@/components/ui';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { DIMENSION_LABELS, SEVERITY_LABELS, SEVERITY_ORDER, STATUS_LABELS } from '@/lib/findings';
-import { plainFinding } from '@/lib/summary';
+import { plainFinding, whereOf } from '@/lib/summary';
 
 type State = 'open' | 'resolved' | 'all';
 const STATES: { key: State; label: string }[] = [
@@ -144,7 +144,7 @@ export function Diagnostics() {
                       </a>
                       <br />
                       <span className="muted">
-                        {f.instanceName} · {DIMENSION_LABELS[f.dimension]} · {f.ruleId} {f.title}
+                        {whereOf(f)} · {DIMENSION_LABELS[f.dimension]} · {f.ruleId} {f.title}
                       </span>
                     </td>
                     <td>

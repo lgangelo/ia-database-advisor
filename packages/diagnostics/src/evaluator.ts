@@ -6,7 +6,7 @@ import {
 } from '@advisor/contracts';
 import type { Logger } from '@advisor/core';
 import { withTenant } from '@advisor/database';
-import type { MetricsQueryService } from '@advisor/telemetry';
+import type { MetricsQueryService, RawSeries } from '@advisor/telemetry';
 import type pg from 'pg';
 import {
   aggregateBaseline,
@@ -40,11 +40,19 @@ const ALL_METRICS: readonly MetricName[] = METRIC_CATALOG.filter((m) => m.scope 
   (m) => m.name,
 );
 
+const HOUR_MS = 60 * 60_000;
+/** Métrica do servidor: até aqui, todas as amostras (6 h da DB-014 e folga); antes, uma por hora. */
+const HOST_RAW_MS = 6.5 * HOUR_MS;
+
 /** Heartbeat mais velho que isto não informa o buffer do agente (DB-010, T-110; provisório). */
 export const HEARTBEAT_FRESH_MS = 10 * 60_000;
 
 interface InstanceRow {
   org_status: string;
+  agent_id: string;
+  agent_name: string;
+  /** Primeiro banco cadastrado (e não removido) do agente: responde pelo servidor (T-148). */
+  speaks_for_server: boolean;
   engine: Engine;
   collection_interval_seconds: number | null;
   instance_created_at: Date;
@@ -134,7 +142,7 @@ export class MemoryBaselineCache implements BaselineCache {
 
 export interface DiagnosticsEvaluatorDeps {
   pool: pg.Pool;
-  metrics: Pick<MetricsQueryService, 'rawSeries'>;
+  metrics: Pick<MetricsQueryService, 'rawSeries' | 'hostRawSeries' | 'hostSampledSeries'>;
   ruleSet: RuleSet;
   logger: Logger;
   /** Início do worker (epoch ms): o silêncio dos coletores só conta a partir daqui. */
@@ -154,6 +162,8 @@ export type EvaluationOutcome =
  */
 export class DiagnosticsEvaluator {
   private readonly baselineCache: BaselineCache;
+  /** Histórico por hora dos servidores: só a hora atual de cada agente. */
+  private readonly hostHistory = new Map<string, { slot: number; series: RawSeries[] }>();
 
   constructor(private readonly deps: DiagnosticsEvaluatorDeps) {
     this.baselineCache = deps.baselineCache ?? new MemoryBaselineCache();
@@ -257,6 +267,57 @@ export class DiagnosticsEvaluator {
     return groups;
   }
 
+  /**
+   * Métricas do servidor do agente (T-148), no escopo da organização e do agente. Sem amostra, ou
+   * com falha de leitura, devolve null: as regras do servidor não rodam e as do banco seguem.
+   */
+  private async hostSeries(
+    orgId: string,
+    agentId: string,
+    windowEnd: number,
+  ): Promise<RawSeries[] | null> {
+    const { metrics, logger, ruleSet } = this.deps;
+    const rules = ruleSet.rules.filter((r) => r.scope === 'host');
+    if (!rules.length) return null;
+    const names = (list: readonly RuleDefinition[]) => [...new Set(list.flatMap((r) => r.metrics))];
+    const long = rules.filter((r) => resolveParams(r).windowMs! > HOST_RAW_MS);
+    const scope = { orgId, agentId };
+    try {
+      const raw = await metrics.hostRawSeries(scope, {
+        metrics: names(rules),
+        startMs: windowEnd - HOST_RAW_MS,
+        endMs: windowEnd,
+      });
+      if (!raw.some((s) => s.samples.length)) return null;
+      if (!long.length) return raw;
+      const slot = Math.floor((windowEnd - HOST_RAW_MS) / HOUR_MS) * HOUR_MS;
+      const key = `${orgId}:${agentId}`;
+      let history = this.hostHistory.get(key);
+      if (history?.slot !== slot) {
+        const lookback = Math.max(...long.map((r) => resolveParams(r).windowMs!));
+        const series = await metrics.hostSampledSeries(scope, {
+          metrics: names(long),
+          startMs: slot - Math.ceil((lookback - HOST_RAW_MS) / HOUR_MS) * HOUR_MS,
+          endMs: slot,
+          stepMs: HOUR_MS,
+        });
+        history = { slot, series };
+        this.hostHistory.delete(key);
+        this.hostHistory.set(key, history);
+        if (this.hostHistory.size > 2000) {
+          this.hostHistory.delete(this.hostHistory.keys().next().value!);
+        }
+      }
+      return [...history.series, ...raw];
+    } catch (err) {
+      logger.warn(
+        { orgId, agentId, err: { message: (err as Error).message } },
+        'falha ao ler as métricas do servidor; regras do servidor puladas nesta rodada',
+      );
+      return null;
+    }
+  }
+
   async evaluateInstance(
     orgId: string,
     instanceId: string,
@@ -266,7 +327,13 @@ export class DiagnosticsEvaluator {
     const instance = await withTenant(pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<InstanceRow>(
         `SELECT o.status AS org_status, d.engine, d.collection_interval_seconds,
-                d.created_at AS instance_created_at, a.last_heartbeat_at, a.last_heartbeat
+                d.created_at AS instance_created_at, a.last_heartbeat_at, a.last_heartbeat,
+                a.id AS agent_id, a.name AS agent_name,
+                NOT EXISTS (
+                  SELECT 1 FROM database_instances s
+                   WHERE s.agent_id = d.agent_id AND s.organization_id = d.organization_id
+                     AND s.deleted_at IS NULL
+                     AND (s.created_at, s.id) < (d.created_at, d.id)) AS speaks_for_server
            FROM database_instances d
            JOIN agents a ON a.id = d.agent_id AND a.organization_id = d.organization_id
            JOIN organizations o ON o.id = d.organization_id
@@ -302,10 +369,19 @@ export class DiagnosticsEvaluator {
       expectedCollectors,
     );
 
+    const host = instance.speaks_for_server
+      ? await this.hostSeries(orgId, instance.agent_id, windowEnd)
+      : null;
+
     const input: EvaluationInput = {
       instance: { instanceId, engine: instance.engine, capabilities: [] },
       windowEnd,
-      series: series.map((s) => ({ metric: s.metric, labels: s.labels, samples: [...s.samples] })),
+      ...(host && { server: { name: instance.agent_name } }),
+      series: [...series, ...(host ?? [])].map((s) => ({
+        metric: s.metric,
+        labels: s.labels,
+        samples: [...s.samples],
+      })),
       expectedCollectors,
       agentBacklogFrom: agentBacklogFrom(instance, windowEnd),
     };

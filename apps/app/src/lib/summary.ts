@@ -29,6 +29,10 @@ const isActive = (f: FindingSummary) => f.status !== 'SUPPRESSED' && f.status !=
 const isIssue = (f: FindingSummary) =>
   f.severity === 'CRITICAL' || f.severity === 'HIGH' || f.severity === 'MEDIUM';
 
+/** Problema do servidor é dele e de todos os bancos; os outros são de um banco (T-148). */
+export const whereOf = (f: Pick<FindingSummary, 'server' | 'instanceName'>): string =>
+  f.server ? `Servidor ${f.server.name}` : f.instanceName;
+
 export interface BankState {
   level: Level;
   label: string;
@@ -39,7 +43,7 @@ export function bankState(row: GlobalDashboardInstance, findings: FindingsList |
   if (row.health === 'down') return { level: 'problem', label: 'Fora do ar' };
   const complete = findings !== null && findings.total <= findings.items.length;
   const own = complete
-    ? findings.items.filter((f) => f.instanceId === row.instance.id && isActive(f))
+    ? findings.items.filter((f) => f.instanceId === row.instance.id && !f.server && isActive(f))
     : null;
   const count = (s: 'CRITICAL' | 'HIGH' | 'MEDIUM') =>
     own ? own.filter((f) => f.severity === s).length : row.findings.bySeverity[s];
@@ -118,7 +122,7 @@ export function summarize(
     key: f.id,
     level: f.severity === 'MEDIUM' ? 'attention' : 'problem',
     ...plainFinding(f),
-    where: f.instanceName,
+    where: whereOf(f),
     technical: `${f.ruleId} · ${f.title}`,
     since: f.firstSeenAt,
     href: `/diagnosticos/${f.id}`,
@@ -163,6 +167,16 @@ export function summarize(
 
   const at = (level: Level) => banks.filter((b) => b.state.level === level).length;
   const offline = connected?.filter((a) => a.status === 'offline').length ?? 0;
+  const serversWith = (level: AttentionItem['level']) =>
+    new Set(
+      active
+        .filter(
+          (f) => f.server && isIssue(f) && (f.severity === 'MEDIUM') === (level === 'attention'),
+        )
+        .map((f) => f.server!.agentId),
+    ).size;
+  const serverProblem = serversWith('problem');
+  const serverAttention = serversWith('attention');
   const [problem, attention, unknown] = [at('problem'), at('attention'), at('unknown')];
   let level: Level = 'ok';
   let headline =
@@ -174,10 +188,22 @@ export function summarize(
     level = 'problem';
     headline = plural(problem, 'banco precisa de você agora', 'bancos precisam de você agora');
     detail = 'Comece pelo primeiro item da lista: é o mais grave.';
+  } else if (serverProblem > 0) {
+    level = 'problem';
+    headline = plural(
+      serverProblem,
+      'servidor precisa de você agora',
+      'servidores precisam de você agora',
+    );
+    detail = 'O problema é da máquina e pode afetar todos os bancos dela.';
   } else if (attention > 0) {
     level = 'attention';
     headline = plural(attention, 'banco merece atenção', 'bancos merecem atenção');
     detail = 'Nada crítico, mas vale olhar antes que vire problema.';
+  } else if (serverAttention > 0) {
+    level = 'attention';
+    headline = plural(serverAttention, 'servidor merece atenção', 'servidores merecem atenção');
+    detail = 'Nada crítico, mas vale olhar antes que afete os bancos dele.';
   } else if (offline > 0) {
     level = 'attention';
     headline = plural(offline, 'servidor está sem sinal', 'servidores estão sem sinal');

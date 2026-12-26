@@ -287,6 +287,51 @@ describe('avaliação com PostgreSQL real', () => {
     expect(upd.rowCount).toBe(0);
   });
 
+  it('disco do servidor (T-148): um problema só para dois bancos do mesmo agente, isolado por RLS', async () => {
+    const inst2 = newId();
+    await withTenant(app, { orgId: orgA, userId: user }, ({ client }) =>
+      client.query(
+        `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment,
+           created_by, created_at)
+         VALUES ($1, $2, $3, 'Banco A2', 'postgresql', 'production', $4, now() + interval '1 minute')`,
+        [inst2, orgA, agentA, user],
+      ),
+    );
+    const end = T0 + 48 * MIN;
+    const host = (name: string, orgId: string, v: number): VmExportLine => {
+      const timestamps = Array.from({ length: 30 }, (_, i) => end - (29 - i) * MIN);
+      return {
+        metric: { __name__: name, organization_id: orgId, agent_id: agentA, mount: '/dados' },
+        timestamps,
+        values: timestamps.map(() => v),
+      };
+    };
+    reader.lines = [
+      host('host_filesystem_available_bytes', orgA, 2 * 1024 ** 3),
+      host('host_filesystem_size_bytes', orgA, 100 * 1024 ** 3),
+    ];
+    await evaluator.evaluateInstance(orgA, instA, end);
+    await evaluator.evaluateInstance(orgA, inst2, end);
+    const page = { state: 'open', limit: 50, offset: 0 } as const;
+    const disks = async (orgId: string, q: { instanceId?: string; agentId?: string }) =>
+      (await findings().list(orgId, { ...page, ...q })).items.filter((f) => f.ruleId === 'DB-014');
+    expect(await disks(orgA, {})).toMatchObject([
+      { instanceId: instA, severity: 'HIGH', server: { agentId: agentA, name: 'Servidor' } },
+    ]);
+    // Aparece no filtro de qualquer banco do servidor e no do próprio servidor.
+    expect(await disks(orgA, { instanceId: inst2 })).toHaveLength(1);
+    expect(await disks(orgA, { agentId: agentA })).toHaveLength(1);
+    expect((await findings().countsByServer(orgA)).get(agentA)?.bySeverity.HIGH).toBe(1);
+    expect((await findings().forReport(orgA, inst2, 0)).totals.open).toBe(1);
+    // A outra organização não vê nada, nem pedindo pelo id do agente ou do banco.
+    expect(await disks(orgB, { instanceId: inst2 })).toEqual([]);
+    expect(await disks(orgB, { agentId: agentA })).toEqual([]);
+    expect((await findings().countsByServer(orgB)).size).toBe(0);
+    await withTenant(app, { orgId: orgA }, ({ client }) =>
+      client.query('UPDATE database_instances SET deleted_at = now() WHERE id = $1', [inst2]),
+    );
+  });
+
   it('laudo técnico (T-114): achados com evidência, auditoria e isolamento por RLS', async () => {
     const instances = {
       get: (orgId: string, id: string) =>
