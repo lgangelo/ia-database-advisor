@@ -131,6 +131,8 @@ install -d -m 0755 "$DEST"
 install -m 0644 "$TMP/install.sh" "$DEST/install.sh"
 if [[ "$TARGETS" != linux ]]; then install -m 0644 "$TMP/install.ps1" "$DEST/install.ps1"; fi
 
+# Quem chama (o vm-test.sh) pode ter exportado o .env antigo, e no compose o ambiente vence o arquivo.
+unset AGENT_INSTALLER_HOST_DIR AGENT_INSTALLER_TARGETS AGENT_INSTALLER_AVAILABLE
 set_env AGENT_INSTALLER_HOST_DIR "$DEST"
 set_env AGENT_INSTALLER_TARGETS "$TARGETS"
 set_env AGENT_INSTALLER_AVAILABLE true

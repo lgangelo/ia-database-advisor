@@ -1542,6 +1542,9 @@ main.onboarding {
   background: var(--color-danger);
 }
 
+.install-actions {
+  margin-top: var(--space-3);
+}
 pre.command {
   margin: var(--space-3) 0;
   padding: var(--space-3);
