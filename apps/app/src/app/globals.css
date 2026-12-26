@@ -2705,3 +2705,30 @@ td.actions > * + * {
   gap: var(--space-2);
   margin-top: auto;
 }
+
+/* T-147: passos do problema, na ordem. */
+.steps-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding-left: 1.5rem;
+}
+.steps-list li::marker {
+  color: var(--color-text-subtle);
+  font-weight: 650;
+}
+
+/* T-147: situação no topo da página do banco e do servidor. */
+.situation {
+  margin-bottom: var(--space-4);
+}
+.situation .steps-list {
+  margin: var(--space-3) 0 0;
+}
+.tone-problem {
+  color: var(--color-danger);
+}
+.tone-attention,
+.tone-unknown {
+  color: var(--color-warning, var(--color-accent));
+}

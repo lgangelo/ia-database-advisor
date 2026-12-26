@@ -11,6 +11,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
+import { SituationPanel } from '@/components/overview/SituationPanel';
 import { Notice } from '@/components/ui';
 import {
   CollectorsWidget,
@@ -39,6 +40,7 @@ import {
 } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
+import { bankSituation } from '@/lib/situation';
 import { comparisonText, growthText, markText, problemMarks } from '@/lib/usage';
 
 /** O agente coleta a cada 15–60 s; o painel acompanha sem recarregar a página. */
@@ -145,10 +147,6 @@ export function InstanceDashboardView() {
           <p className="eyebrow">
             <a href={`${base}/servidores`}>Servidores e agentes</a> ·{' '}
             {ENGINE_LABELS[instance.engine]} · {ENVIRONMENT_LABELS[instance.environment]} ·{' '}
-            <a href={`${base}/servidores/bancos/${encodeURIComponent(instance.id)}/laudo`}>
-              Laudo técnico
-            </a>{' '}
-            ·{' '}
             <a href={`${base}/servidores/agentes/${encodeURIComponent(instance.agentId)}`}>
               Servidor
             </a>
@@ -171,7 +169,17 @@ export function InstanceDashboardView() {
             )}
           </p>
         </div>
+        <a
+          className="button-link"
+          href={`${base}/servidores/bancos/${encodeURIComponent(instance.id)}/laudo`}
+        >
+          Laudo técnico
+        </a>
       </div>
+      <SituationPanel
+        situation={bankSituation(data, findingsError ? null : findings)}
+        base={base}
+      />
       <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
       {error && <Notice kind="error">{error}</Notice>}
 

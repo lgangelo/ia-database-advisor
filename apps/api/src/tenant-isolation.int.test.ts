@@ -501,6 +501,12 @@ describe('achados de diagnóstico (Sprint 6)', () => {
       .send({ status: 'ACKNOWLEDGED' })
       .expect(200);
     expect(ok.body.status).toBe('ACKNOWLEDGED');
+    // O detalhe diz quem assumiu, pelo nome do membro.
+    const detail = await http()
+      .get(`/api/v1/orgs/${orgA}/findings/${findingId}`)
+      .set(headers(viewerA))
+      .expect(200);
+    expect(typeof detail.body.statusChangedBy).toBe('string');
     // RESOLVED não faz parte do corpo aceito (só automático, T-59): o schema recusa.
     const resolved = await http()
       .post(url)

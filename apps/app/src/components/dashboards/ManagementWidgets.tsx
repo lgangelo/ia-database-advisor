@@ -232,8 +232,8 @@ function Priorities(props: { title: string; list: Decision[]; s: OrgSummary; bas
                   {d.acknowledged === null
                     ? ''
                     : d.acknowledged
-                      ? 'Reconhecido pela equipe.'
-                      : 'Ninguém reconheceu ainda.'}
+                      ? 'Alguém da equipe está cuidando.'
+                      : 'Ninguém assumiu ainda.'}
                 </p>
               </div>
               {d.deadline && (

@@ -1,10 +1,11 @@
 'use client';
 
-import type { AgentSummary, HostDashboard } from '@advisor/contracts';
+import type { AgentSummary, GlobalDashboard, HostDashboard } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
+import { SituationPanel } from '@/components/overview/SituationPanel';
 import { Notice } from '@/components/ui';
 import { EChart } from '@/components/widgets/EChart';
 import { StatWidget, Widget } from '@/components/widgets/Widgets';
@@ -22,6 +23,8 @@ import {
   rateSeriesOption,
   withData,
 } from '@/lib/host';
+import { type ServerBank, serverBanks, serverSituation } from '@/lib/situation';
+import type { FindingsList } from '@/lib/summary';
 
 const POLL_MS = 30_000;
 
@@ -85,6 +88,7 @@ export function HostDashboardView() {
   const [filters, setFilters] = useDashboardFilters('1h');
   const range = filters.range;
   const [data, setData] = useState<HostDashboard | null>(null);
+  const [banks, setBanks] = useState<ServerBank[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -102,6 +106,16 @@ export function HostDashboardView() {
           ? 'Servidor não encontrado nesta organização.'
           : errorMessage(err),
       );
+    }
+    // Complemento: se falhar, a página diz que não dá para confirmar a situação dos bancos.
+    try {
+      const [all, open] = await Promise.all([
+        api.get<GlobalDashboard>(`${base}/dashboard?range=15m`),
+        api.get<FindingsList>(`${base}/findings?state=open&limit=100`).catch(() => null),
+      ]);
+      setBanks(serverBanks(params.agentId, all, open));
+    } catch {
+      setBanks(null);
     }
   }, [base, orgId, params.agentId, range]);
 
@@ -154,6 +168,20 @@ export function HostDashboardView() {
           </p>
         </div>
       </div>
+      <SituationPanel situation={serverSituation(agent, banks)} base={base} />
+      {banks && banks.length > 0 && (
+        <section className="panel" aria-labelledby="bancos">
+          <h2 id="bancos">Bancos neste servidor</h2>
+          <ul className="plain-list">
+            {banks.map((b) => (
+              <li key={b.id}>
+                <a href={`${base}/servidores/bancos/${encodeURIComponent(b.id)}`}>{b.name}</a>{' '}
+                <span className={`tone-${b.state.level}`}>{b.state.label}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
       {error && <Notice kind="error">{error}</Notice>}
 

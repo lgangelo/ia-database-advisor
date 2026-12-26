@@ -178,12 +178,23 @@ export class FindingsService {
                    length(ref), ref`,
         [findingId, orgId],
       );
+      // Só membro ativo: o nome de quem saiu da organização não aparece mais.
+      const { rows: by } = await client.query<{ name: string }>(
+        `SELECT left(u.name, 80) AS name
+           FROM findings f
+           JOIN memberships m ON m.user_id = f.status_changed_by
+                AND m.organization_id = f.organization_id AND m.status = 'active'
+           JOIN users u ON u.id = m.user_id
+          WHERE f.id = $1 AND f.organization_id = $2`,
+        [findingId, orgId],
+      );
       return {
         ...toSummary(row),
         recommendation: row.recommendation,
         ruleSetVersion: row.rule_set_version,
         params: row.params,
         statusChangedAt: row.status_changed_at.toISOString(),
+        statusChangedBy: by[0]?.name ?? null,
         evidence: ev.map((e) => ({
           ref: e.ref,
           role: e.role,

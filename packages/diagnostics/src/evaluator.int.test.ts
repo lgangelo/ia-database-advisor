@@ -180,6 +180,8 @@ describe('avaliação com PostgreSQL real', () => {
       status: 'ACKNOWLEDGED',
     });
     expect(done.status).toBe('ACKNOWLEDGED');
+    // Este usuário não é membro da organização no teste: o nome não aparece.
+    expect((await findings().get(orgA, open!.id)).statusChangedBy).toBeNull();
     const { rows } = await withTenant(app, { orgId: orgA }, ({ client }) =>
       client.query("SELECT metadata FROM audit_logs WHERE action = 'finding.status_changed'"),
     );

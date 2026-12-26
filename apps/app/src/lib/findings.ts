@@ -26,7 +26,7 @@ export const SEVERITY_ORDER: FindingSeverity[] = ['CRITICAL', 'HIGH', 'MEDIUM', 
 export const STATUS_LABELS: Record<FindingStatus, string> = {
   NEW: 'Novo',
   OPEN: 'Aberto',
-  ACKNOWLEDGED: 'Reconhecido',
+  ACKNOWLEDGED: 'Em tratamento',
   SUPPRESSED: 'Silenciado',
   RESOLVED: 'Resolvido',
 };
@@ -59,18 +59,18 @@ export function statusActions(status: FindingStatus): StatusAction[] {
     case 'NEW':
     case 'OPEN':
       return [
-        { to: 'ACKNOWLEDGED', label: 'Reconhecer' },
+        { to: 'ACKNOWLEDGED', label: 'Estou cuidando' },
         { to: 'SUPPRESSED', label: 'Silenciar' },
       ];
     case 'ACKNOWLEDGED':
       return [
-        { to: 'OPEN', label: 'Reabrir' },
+        { to: 'OPEN', label: 'Não estou mais cuidando' },
         { to: 'SUPPRESSED', label: 'Silenciar' },
       ];
     case 'SUPPRESSED':
       return [
-        { to: 'OPEN', label: 'Reabrir' },
-        { to: 'ACKNOWLEDGED', label: 'Reconhecer' },
+        { to: 'OPEN', label: 'Voltar a mostrar' },
+        { to: 'ACKNOWLEDGED', label: 'Estou cuidando' },
       ];
     case 'RESOLVED':
       return [];

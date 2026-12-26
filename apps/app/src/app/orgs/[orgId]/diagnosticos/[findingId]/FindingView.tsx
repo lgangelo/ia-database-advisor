@@ -18,15 +18,26 @@ import {
   formatEvidenceValue,
   SEVERITY_LABELS,
   STATUS_LABELS,
+  type StatusAction,
   statusActions,
 } from '@/lib/findings';
 import { blockingCause, readableText, readableValue, valueLabel } from '@/lib/finding-text';
 import { type EvidenceChart, evidenceChart } from '@/lib/evidence-chart';
+import { closingProof, liveText } from '@/lib/finding-time';
+import { nextSteps } from '@/lib/next-steps';
 import { TimeChartWidget } from '@/components/widgets/UsageWidgets';
 import { plainFinding } from '@/lib/summary';
 import { WhoIsBlocking } from './WhoIsBlocking';
 
+/** A tela acompanha o problema sozinha, até ele se resolver. */
+const POLL_MS = 30_000;
 const dateTime = (iso: string) => new Date(iso).toLocaleString('pt-BR');
+
+const NOTICES: Record<StatusAction['to'], string> = {
+  ACKNOWLEDGED: 'Pronto: quem abrir este problema vê que você está cuidando.',
+  SUPPRESSED: 'Silenciado: saiu da lista de atenção.',
+  OPEN: 'O problema voltou para a lista, sem ninguém cuidando.',
+};
 
 /** Detalhe de um achado: o que foi visto, a recomendação e as evidências que o sustentam. */
 export function FindingView() {
@@ -47,6 +58,7 @@ export function FindingView() {
     try {
       const detail = await api.get<FindingDetail>(url);
       setFinding(detail);
+      setError(null);
       if (detail.ruleId === 'DB-002') {
         // Complemento: se falhar, o achado continua na tela sem o bloco.
         setBlocking(
@@ -74,17 +86,23 @@ export function FindingView() {
     }
   }, [orgId, url, base]);
 
+  const resolved = finding?.status === 'RESOLVED';
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    if (resolved) return;
+    const t = window.setInterval(() => void load(), POLL_MS);
+    return () => window.clearInterval(t);
+  }, [load, resolved]);
 
-  async function changeStatus(to: string, label: string) {
+  async function changeStatus(to: StatusAction['to']) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       await api.post(`${url}/status`, { status: to });
-      setNotice(`Achado marcado como "${label.toLowerCase()}".`);
+      setNotice(NOTICES[to]);
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -107,7 +125,7 @@ export function FindingView() {
               type="button"
               className="secondary"
               disabled={busy}
-              onClick={() => void changeStatus(a.to, a.label)}
+              onClick={() => void changeStatus(a.to)}
             >
               {a.label}
             </button>
@@ -131,7 +149,9 @@ export function FindingContent(props: {
 }) {
   const { finding, cause, base } = props;
   const plain = plainFinding(finding);
+  const proof = closingProof(finding);
   const resolved = finding.status === 'RESOLVED';
+  const steps = resolved ? null : nextSteps(finding, props.blocking ?? null);
   const chart = useMemo(() => evidenceChart(finding), [finding]);
   const provisional = Object.values(finding.params).some((p) => p.provisional);
   return (
@@ -150,14 +170,36 @@ export function FindingContent(props: {
             <span className={`severity severity-${finding.severity.toLowerCase()}`}>
               {SEVERITY_LABELS[finding.severity]}
             </span>{' '}
-            · {STATUS_LABELS[finding.status]} · detectado em {dateTime(finding.firstSeenAt)}
+            · {STATUS_LABELS[finding.status]}
+            {finding.status === 'ACKNOWLEDGED' && finding.statusChangedBy && (
+              <>
+                {' '}
+                por <bdi>{finding.statusChangedBy}</bdi>
+              </>
+            )}{' '}
+            ·{' '}
             {finding.resolvedAt
-              ? ` · resolvido em ${dateTime(finding.resolvedAt)}`
-              : ` · visto por último em ${dateTime(finding.lastSeenAt)}`}
+              ? `resolvido em ${dateTime(finding.resolvedAt)}`
+              : liveText(finding)}
           </p>
         </div>
       </div>
       {props.children}
+
+      {proof && (
+        <section className="panel" aria-labelledby="prova">
+          <h2 id="prova">O problema passou</h2>
+          <p>
+            {proof.measured ? 'Do início ao encerramento' : 'Da detecção ao encerramento'}:{' '}
+            <strong>{proof.lasted}</strong>.
+          </p>
+          {proof.reason && (
+            <p className="muted">
+              O que a verificação viu para encerrar: {proof.reason.replace(/[.\s]+$/, '')}.
+            </p>
+          )}
+        </section>
+      )}
 
       <section className="panel" aria-labelledby="o-que">
         <h2 id="o-que">{resolved ? 'O que aconteceu' : 'O que está acontecendo'}</h2>
@@ -173,8 +215,16 @@ export function FindingContent(props: {
         {finding.ruleId === 'DB-002' && props.blocking && (
           <WhoIsBlocking finding={finding} blocking={props.blocking} />
         )}
-        <h2>O que fazer</h2>
-        <p>{finding.recommendation}</p>
+        <h2>{resolved ? 'Se acontecer de novo' : 'O que fazer'}</h2>
+        {steps ? (
+          <ol className="steps-list">
+            {steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+        ) : (
+          <p>{finding.recommendation}</p>
+        )}
         <p>
           <a href={`${base}/servidores/bancos/${finding.instanceId}`}>
             Ver o painel de {finding.instanceName} →
@@ -182,8 +232,9 @@ export function FindingContent(props: {
         </p>
         {!resolved && (
           <p className="muted">
-            Quando o problema passar, este achado se resolve sozinho. Reconhecer marca aqui que
-            alguém já viu, sem enviar aviso; silenciar tira da lista de atenção.
+            Quando o problema passar, este achado se resolve sozinho. &quot;Estou cuidando&quot;
+            mostra seu nome aqui para a equipe, sem enviar aviso; silenciar tira da lista de
+            atenção.
           </p>
         )}
       </section>
@@ -192,6 +243,16 @@ export function FindingContent(props: {
 
       <details className="panel technical">
         <summary>Detalhes técnicos: evidências e limites usados</summary>
+        <p className="muted">
+          Detectado em {dateTime(finding.firstSeenAt)} · visto por último em{' '}
+          {dateTime(finding.lastSeenAt)}
+        </p>
+        {steps && (
+          <>
+            <h2>Orientação geral da regra</h2>
+            <p>{finding.recommendation}</p>
+          </>
+        )}
 
         <h2>Evidências</h2>
         <p className="muted">

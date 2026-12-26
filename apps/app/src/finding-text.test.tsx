@@ -31,6 +31,7 @@ function finding(over: Partial<FindingDetail> = {}): FindingDetail {
     ruleSetVersion: 17,
     params: { minDurationMs: { value: 300_000, provisional: false } },
     statusChangedAt: AT,
+    statusChangedBy: null,
     evidence: [
       {
         ref: 'E2',

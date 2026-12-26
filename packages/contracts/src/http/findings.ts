@@ -69,6 +69,8 @@ export const findingDetailSchema = findingSummarySchema.extend({
   ruleSetVersion: z.number().int(),
   params: z.record(z.string(), z.object({ value: z.number(), provisional: z.boolean() })),
   statusChangedAt: z.string(),
+  /** Nome de quem fez a última mudança manual; null se foi automática ou a pessoa saiu da organização. */
+  statusChangedBy: z.string().nullable(),
   evidence: z.array(findingEvidenceSchema),
 });
 export type FindingDetail = z.infer<typeof findingDetailSchema>;
