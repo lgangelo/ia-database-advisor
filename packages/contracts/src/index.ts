@@ -17,3 +17,4 @@ export * from './metrics';
 export * from './agent/index';
 export * from './http/reports';
 export * from './http/latest-data';
+export * from './http/management';

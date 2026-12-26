@@ -198,6 +198,22 @@ export class FindingsService {
     });
   }
 
+  /**
+   * Achados que estiveram abertos em algum momento desde `sinceMs` (painel de gestão, T-132). O teto
+   * protege a memória; os mais recentes vêm primeiro.
+   */
+  async history(orgId: string, sinceMs: number): Promise<FindingSummary[]> {
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const { rows } = await client.query<FindingRow>(
+        `${SELECT} AND ${NOT_REMOVED.replaceAll('findings.', 'f.')}
+           AND (f.resolved_at IS NULL OR f.resolved_at >= $2)
+         ORDER BY f.first_seen_at DESC LIMIT 5000`,
+        [orgId, new Date(sinceMs)],
+      );
+      return rows.map(toSummary);
+    });
+  }
+
   /** Achados não resolvidos por banco e severidade (painel global, E10-04). */
   async countsByInstance(orgId: string): Promise<Map<string, InstanceFindingsCounts>> {
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {

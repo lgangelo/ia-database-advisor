@@ -18,6 +18,7 @@ import {
   DASHBOARD_QUERY_MAX_RANGE_MS,
   IngestionService,
   GlobalDashboardService,
+  ManagementService,
   InstanceDashboardService,
   LatestDataService,
   HostDashboardService,
@@ -81,6 +82,7 @@ import {
   BLOCKING_SERVICE,
   DASHBOARD_SERVICE,
   GLOBAL_DASHBOARD_SERVICE,
+  MANAGEMENT_SERVICE,
   ONBOARDING_SERVICE,
   REPORT_SERVICE,
   HOST_DASHBOARD_SERVICE,
@@ -212,6 +214,15 @@ function agentGatewayServices(deps: AppDeps) {
     clock: deps.clock,
     findingsByInstance: (orgId) => findings.countsByInstance(orgId),
   });
+  // Painel de gestão (T-132): 7 ou 30 dias, achados gravados e métricas com o mesmo escopo.
+  const management = new ManagementService({
+    instances,
+    agents,
+    metrics,
+    clock: deps.clock,
+    findings: (orgId, sinceMs) => findings.history(orgId, sinceMs),
+    hostMetricsEnabled: (orgId) => entitlements.isEnabled(orgId, 'host_metrics.collect'),
+  });
   // Onboarding (E08): derivado de agentes, bancos, heartbeat e primeira coleta válida.
   const onboarding = new OnboardingService({ pool: deps.pool, agents });
   // Laudo técnico (D-06, T-114): mesmas métricas (fatias de 24 h) e os achados do banco.
@@ -243,6 +254,7 @@ function agentGatewayServices(deps: AppDeps) {
     dashboard,
     findings,
     globalDashboard,
+    management,
     onboarding,
     reports,
     latestData,
@@ -324,6 +336,7 @@ export class AppModule {
         { provide: DASHBOARD_SERVICE, useValue: gateway.dashboard },
         { provide: FINDINGS_SERVICE, useValue: gateway.findings },
         { provide: GLOBAL_DASHBOARD_SERVICE, useValue: gateway.globalDashboard },
+        { provide: MANAGEMENT_SERVICE, useValue: gateway.management },
         { provide: ONBOARDING_SERVICE, useValue: gateway.onboarding },
         { provide: REPORT_SERVICE, useValue: gateway.reports },
         { provide: HOST_DASHBOARD_SERVICE, useValue: gateway.hostDashboard },

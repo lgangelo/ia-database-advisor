@@ -39,6 +39,19 @@ export function formatBytes(bytes: number): string {
   return `${i === 0 ? nf0.format(v) : nf1.format(v)} ${units[i]}`;
 }
 
+/**
+ * Tamanhos num eixo ajustado: casas decimais bastantes para as marcas não saírem todas iguais
+ * (2 TB, 2 TB, 2 TB).
+ */
+export function bytesFormatter(min: number, max: number): (v: number) => string {
+  const power = max > 0 ? Math.min(5, Math.floor(Math.log(max) / Math.log(1024))) : 0;
+  const step = (max - min) / 5 / 1024 ** power;
+  const digits = step > 0 ? Math.min(3, Math.max(0, Math.ceil(-Math.log10(step)))) : 1;
+  const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: digits });
+  const unit = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'][power]!;
+  return (v) => `${nf.format(v / 1024 ** power)} ${unit}`;
+}
+
 export function formatDurationMs(ms: number): string {
   if (ms < 1000) return `${nf0.format(ms)} ms`;
   if (ms < 60_000) return `${nf1.format(ms / 1000)} s`;
@@ -240,6 +253,7 @@ export interface ChartTheme {
   series: string[];
   danger: string;
   warning: string;
+  success: string;
   heat: [string, string];
 }
 
@@ -252,6 +266,7 @@ export const DEFAULT_THEME: ChartTheme = {
   series: ['#e8752a', '#3987e5', '#199e70', '#9085e9'],
   danger: '#ff6b6b',
   warning: '#ffc46b',
+  success: '#4ade80',
   heat: ['#17171b', '#ff8a3d'],
 };
 
@@ -272,6 +287,7 @@ export function readTheme(el: Element | null): ChartTheme {
     ],
     danger: v('--color-danger', DEFAULT_THEME.danger),
     warning: v('--color-warning', DEFAULT_THEME.warning),
+    success: v('--color-success', DEFAULT_THEME.success),
     heat: [
       v('--color-surface-2', DEFAULT_THEME.heat[0]),
       v('--color-accent', DEFAULT_THEME.heat[1]),
@@ -370,6 +386,11 @@ export function timeSeriesOption(
           : `${formatBytes(v)}/s`
         : formatPerSecond(v)
       : formatValue(v, unit);
+  const drawn = series.flatMap((s) => s.points.map(([, v]) => v)).filter((v) => v !== null);
+  const axis =
+    unit === 'bytes' && opts.zoom && drawn.length
+      ? bytesFormatter(Math.min(...drawn), highest)
+      : show;
   // Faixa mais fina que isso não se vê no gráfico.
   const minMark = spanMs / 150;
   const markArea = opts.marks?.length
@@ -420,7 +441,7 @@ export function timeSeriesOption(
       ...(opts.zoom ? { scale: true, ...(unit === 'ratio' ? { max: 1 } : {}) } : { min: 0 }),
       ...(scale ?? {}),
       ...(INTEGER_UNITS.includes(unit) && !opts.perSecond ? { minInterval: 1 } : {}),
-      axisLabel: { color: theme.muted, formatter: (v: number) => show(v) },
+      axisLabel: { color: theme.muted, formatter: (v: number) => axis(v) },
       splitLine: { lineStyle: { color: theme.grid } },
     },
     series: [
@@ -499,9 +520,9 @@ export function waitHeatmapOption(waits: InstanceDashboard['waits'], theme: Char
 }
 
 /** Linhas de um top N com a proporção da barra relativa ao maior valor. */
-export function topNRows(items: readonly { label: string; value: number }[]) {
-  const max = items.reduce((m, i) => Math.max(m, i.value), 0);
-  return items.map((i) => ({ ...i, share: max > 0 ? i.value / max : 0 }));
+export function topNRows(items: readonly { label: string; value: number }[], full?: number) {
+  const max = full ?? items.reduce((m, i) => Math.max(m, i.value), 0);
+  return items.map((i) => ({ ...i, share: max > 0 ? Math.min(1, i.value / max) : 0 }));
 }
 
 /** Resumo em texto de uma série (alternativa acessível ao gráfico). */

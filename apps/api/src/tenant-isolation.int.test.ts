@@ -154,6 +154,7 @@ describe('isolamento entre organizações', () => {
     ['get', `/api/v1/orgs/${orgId}/instances`],
     ['get', `/api/v1/orgs/${orgId}/onboarding`],
     ['get', `/api/v1/orgs/${orgId}/dashboard`],
+    ['get', `/api/v1/orgs/${orgId}/management?period=7d`],
     // E10-09: o link com filtros não abre para quem não é membro.
     [
       'get',
@@ -355,44 +356,44 @@ describe('papéis dentro da organização (RBAC)', () => {
   });
 });
 
+async function seedFinding(orgId: string, userId: string): Promise<string> {
+  const agentId = newId();
+  const instanceId = newId();
+  const findingId = newId();
+  await withTenant(appPool, { orgId, userId }, async ({ client }) => {
+    await client.query(
+      `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
+       VALUES ($1, $2, $3, 'linux', $4, now())`,
+      // Nome único por chamada: agents_unique_name vale por organização.
+      [agentId, orgId, `Servidor ${agentId}`, userId],
+    );
+    await client.query(
+      `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
+       VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
+      // Nome único por chamada: database_instances_unique_name vale por organização.
+      [instanceId, orgId, agentId, `Banco ERP ${instanceId}`, userId],
+    );
+    await client.query(
+      `INSERT INTO findings (id, organization_id, instance_id, rule_id, rule_version,
+         rule_set_version, dedup_key, subject, severity, dimension, status, title, summary,
+         recommendation, params, first_seen_at, last_seen_at)
+       VALUES ($1, $2, $3, 'DB-001', 1, 4, $4, 'instance', 'CRITICAL', 'disponibilidade', 'NEW',
+         'Banco fora do ar', 'db_up = 0', 'Verifique o serviço', '{}', now(), now())`,
+      [findingId, orgId, instanceId, `DB-001:${instanceId}:instance`],
+    );
+    await client.query(
+      `INSERT INTO finding_evidences (id, organization_id, finding_id, role, window_start,
+         window_end, ref, kind, description)
+       VALUES ($1, $2, $3, 'detected', now() - interval '15 minutes', now(), 'E1', 'series',
+         'db_up = 0 nas últimas amostras')`,
+      [newId(), orgId, findingId],
+    );
+  });
+  return findingId;
+}
+
 describe('achados de diagnóstico (Sprint 6)', () => {
   /** Agente, banco e um achado DB-001 gravados direto (o worker é quem grava em produção). */
-  async function seedFinding(orgId: string, userId: string): Promise<string> {
-    const agentId = newId();
-    const instanceId = newId();
-    const findingId = newId();
-    await withTenant(appPool, { orgId, userId }, async ({ client }) => {
-      await client.query(
-        `INSERT INTO agents (id, organization_id, name, os, created_by, enrolled_at)
-         VALUES ($1, $2, $3, 'linux', $4, now())`,
-        // Nome único por chamada: agents_unique_name vale por organização.
-        [agentId, orgId, `Servidor ${agentId}`, userId],
-      );
-      await client.query(
-        `INSERT INTO database_instances (id, organization_id, agent_id, name, engine, environment, created_by)
-         VALUES ($1, $2, $3, $4, 'postgresql', 'production', $5)`,
-        // Nome único por chamada: database_instances_unique_name vale por organização.
-        [instanceId, orgId, agentId, `Banco ERP ${instanceId}`, userId],
-      );
-      await client.query(
-        `INSERT INTO findings (id, organization_id, instance_id, rule_id, rule_version,
-           rule_set_version, dedup_key, subject, severity, dimension, status, title, summary,
-           recommendation, params, first_seen_at, last_seen_at)
-         VALUES ($1, $2, $3, 'DB-001', 1, 4, $4, 'instance', 'CRITICAL', 'disponibilidade', 'NEW',
-           'Banco fora do ar', 'db_up = 0', 'Verifique o serviço', '{}', now(), now())`,
-        [findingId, orgId, instanceId, `DB-001:${instanceId}:instance`],
-      );
-      await client.query(
-        `INSERT INTO finding_evidences (id, organization_id, finding_id, role, window_start,
-           window_end, ref, kind, description)
-         VALUES ($1, $2, $3, 'detected', now() - interval '15 minutes', now(), 'E1', 'series',
-           'db_up = 0 nas últimas amostras')`,
-        [newId(), orgId, findingId],
-      );
-    });
-    return findingId;
-  }
-
   it('qualquer papel com leitura lista e detalha; billing não; contagem real', async () => {
     const findingId = await seedFinding(orgA, ownerA.userId);
     for (const s of [ownerA, adminA, memberA, viewerA]) {
@@ -621,6 +622,37 @@ describe('dashboard por banco (E10-03)', () => {
       .get(`/api/v1/orgs/${orgA}/instances/${instA}/dashboard?range=99d`)
       .set(headers(ownerA))
       .expect(400);
+  });
+
+  it('painel de gestão (T-132): só bancos, achados e métricas da própria organização', async () => {
+    const [findingA, findingB] = [
+      await seedFinding(orgA, ownerA.userId),
+      await seedFinding(orgB, ownerB.userId),
+    ];
+    const instB = await seedInstance(orgB, ownerB.userId);
+    const before = metricsReader.selectors.length;
+    const read = async (org: string, s: typeof ownerA) =>
+      (await http().get(`/api/v1/orgs/${org}/management`).set(headers(s)).expect(200)).body;
+    for (const s of [ownerA, viewerA]) {
+      const m = await read(orgA, s);
+      const urgent = m.urgent.map((f: { id: string }) => f.id);
+      expect(urgent).toContain(findingA);
+      expect(urgent).not.toContain(findingB);
+      expect(m.systems.map((x: { id: string }) => x.id)).not.toContain(instB);
+    }
+    for (const x of metricsReader.selectors.slice(before)) {
+      expect(x).toContain(`organization_id="${orgA}"`);
+    }
+    // A leitura guardada de A não serve a B.
+    const b = await read(orgB, ownerB);
+    expect(b.urgent.map((f: { id: string }) => f.id)).not.toContain(findingA);
+    // Banco de B no filtro de A: lista vazia, nunca os dados de B.
+    const other = await http()
+      .get(`/api/v1/orgs/${orgA}/management?instanceId=${instB}`)
+      .set(headers(ownerA))
+      .expect(200);
+    expect(other.body.systems).toEqual([]);
+    await http().get(`/api/v1/orgs/${orgA}/management?period=15m`).set(headers(ownerA)).expect(400);
   });
 
   it('painel global (E10-04): só os bancos e achados da própria organização', async () => {

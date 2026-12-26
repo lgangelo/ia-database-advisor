@@ -201,7 +201,7 @@ export function InstanceDashboardView() {
             stat={stats.connectionUsage}
             detail={connectionCapacityText(data)}
           />
-          <StatWidget title="Acerto de cache" stat={stats.cacheHitRatio} />
+          <StatWidget title="Acerto de cache" stat={stats.cacheHitRatio} higherIsBetter />
         </div>
       )}
       {data.hasData && (

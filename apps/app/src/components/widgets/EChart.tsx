@@ -7,7 +7,7 @@ import { type ChartTheme, readTheme } from '@/lib/dashboard';
 /**
  * Gráfico do Apache ECharts (D-19), instalado pelo npm e servido pelo próprio app (sem CDN).
  * Uso imperativo (sem wrapper de React): funciona igual no React 19. Só os módulos usados entram
- * no bundle (linha, heatmap, renderizador canvas), carregados no navegador.
+ * no bundle (linha, barra, heatmap, rosca, renderizador canvas), carregados no navegador.
  * `label` descreve o gráfico para leitor de tela; o texto equivalente fica ao lado (`summary`).
  */
 export function EChart(props: {
@@ -35,6 +35,7 @@ export function EChart(props: {
         charts.LineChart,
         charts.BarChart,
         charts.HeatmapChart,
+        charts.PieChart,
         components.GridComponent,
         components.TooltipComponent,
         components.LegendComponent,

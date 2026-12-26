@@ -75,7 +75,7 @@ export function HealthSummary({ summary: s, base }: { summary: OrgSummary; base:
           </a>
         </li>
         <li className="stat">
-          <span className="stat-label">Problemas nas últimas 24 horas</span>
+          <span className="stat-label">Problemas novos em 24 horas</span>
           <span className={`stat-value${s.last24h ? '' : ' is-empty'}`}>
             {s.last24h ? s.last24h.detected : '—'}
           </span>

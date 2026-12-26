@@ -1,11 +1,16 @@
-import { type GlobalDashboardQuery, globalDashboardQuerySchema } from '@advisor/contracts';
+import {
+  type GlobalDashboardQuery,
+  globalDashboardQuerySchema,
+  type ManagementQuery,
+  managementQuerySchema,
+} from '@advisor/contracts';
 import type { OnboardingService } from '@advisor/onboarding';
-import type { GlobalDashboardService } from '@advisor/telemetry';
+import type { GlobalDashboardService, ManagementService } from '@advisor/telemetry';
 import { Controller, Get, Inject, Query, UseGuards } from '@nestjs/common';
 import { RateLimit } from '../http/rate-limit';
 import { ZodPipe } from '../http/zod.pipe';
 import { Can, CurrentTenant, type TenantContextHttp, TenantGuard } from '../orgs/tenant.guard';
-import { GLOBAL_DASHBOARD_SERVICE, ONBOARDING_SERVICE } from '../tokens';
+import { GLOBAL_DASHBOARD_SERVICE, MANAGEMENT_SERVICE, ONBOARDING_SERVICE } from '../tokens';
 
 /**
  * Visão da organização inteira: onboarding derivado do estado real (E08-01, E08-04, E08-05) e
@@ -18,6 +23,7 @@ export class OrgOverviewController {
   constructor(
     @Inject(ONBOARDING_SERVICE) private readonly onboarding: OnboardingService,
     @Inject(GLOBAL_DASHBOARD_SERVICE) private readonly global: GlobalDashboardService,
+    @Inject(MANAGEMENT_SERVICE) private readonly management: ManagementService,
   ) {}
 
   @Get('onboarding')
@@ -35,6 +41,20 @@ export class OrgOverviewController {
     @Query(new ZodPipe(globalDashboardQuerySchema)) query: GlobalDashboardQuery,
   ) {
     return this.global.get(t.orgId, query.range, {
+      instanceId: query.instanceId,
+      environment: query.environment,
+    });
+  }
+
+  /** Painel de gestão (T-132): lê a organização inteira; limite próprio, com cache de 1 minuto. */
+  @Get('management')
+  @Can('org.read')
+  @RateLimit({ name: 'management', limit: 30, windowSec: 60 })
+  managementOf(
+    @CurrentTenant() t: TenantContextHttp,
+    @Query(new ZodPipe(managementQuerySchema)) query: ManagementQuery,
+  ) {
+    return this.management.get(t.orgId, query.period, {
       instanceId: query.instanceId,
       environment: query.environment,
     });

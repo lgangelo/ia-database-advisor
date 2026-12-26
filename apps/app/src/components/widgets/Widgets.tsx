@@ -29,7 +29,13 @@ export function Widget(props: {
 }
 
 /** Número com tendência. Sem amostra: "sem dado", nunca zero. */
-export function StatWidget(props: { title: string; stat: DashboardStat; detail?: ReactNode }) {
+export function StatWidget(props: {
+  title: string;
+  stat: DashboardStat;
+  detail?: ReactNode;
+  /** Subir é melhora (acerto de cache): a cor acompanha. */
+  higherIsBetter?: boolean;
+}) {
   const trend = trendOf(props.stat);
   const empty = props.stat.current === null;
   return (
@@ -38,7 +44,9 @@ export function StatWidget(props: { title: string; stat: DashboardStat; detail?:
         {formatValue(props.stat.current, props.stat.unit)}
       </p>
       {trend && (
-        <p className={`stat-trend trend-${trend.direction}`}>
+        <p
+          className={`stat-trend trend-${trend.direction}${props.higherIsBetter ? ' is-inverted' : ''}`}
+        >
           <span aria-hidden="true">
             {trend.direction === 'up' ? '▲' : trend.direction === 'down' ? '▼' : '■'}
           </span>{' '}
@@ -63,8 +71,10 @@ export function TopNWidget(props: {
   format: (v: number) => string;
   empty: string;
   note?: ReactNode;
+  /** Valor da barra cheia (1 para porcentagem). Sem ele, a maior linha enche a barra. */
+  max?: number;
 }) {
-  const rows = topNRows(props.items);
+  const rows = topNRows(props.items, props.max);
   return (
     <Widget title={props.title} note={props.note}>
       {rows.length === 0 ? (

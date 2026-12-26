@@ -294,14 +294,14 @@ export function TechnicalReportView({
       <section className="report-section">
         <h2>4. Achados</h2>
         <FindingGroup
-          title="Em aberto"
+          title="Em aberto, ainda não reconhecidos"
           items={f.open}
           total={f.totals.open}
           empty="Nenhum achado em aberto."
           date={date}
         />
         <FindingGroup
-          title="Reconhecidos"
+          title="Em aberto, já reconhecidos"
           items={f.acknowledged}
           total={f.totals.acknowledged}
           empty="Nenhum achado reconhecido."

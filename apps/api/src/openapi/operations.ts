@@ -17,6 +17,7 @@ import {
   findingsCountsSchema,
   findingSummarySchema,
   globalDashboardSchema,
+  managementOverviewSchema,
   hostDashboardSchema,
   instanceDashboardSchema,
   invitationSchema,
@@ -380,6 +381,11 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Painel global (todos os bancos)',
     tag: INSTANCES,
     response: globalDashboardSchema,
+  },
+  'GET /api/v1/orgs/:orgId/management': {
+    summary: 'Painel de gestão (7 ou 30 dias)',
+    tag: INSTANCES,
+    response: managementOverviewSchema,
   },
   'GET /api/v1/orgs/:orgId/onboarding': {
     summary: 'Onboarding derivado do estado real',

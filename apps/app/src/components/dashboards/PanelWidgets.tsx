@@ -5,11 +5,13 @@ import {
   type FindingSummary,
   type GlobalDashboard,
   type InstanceDashboard,
+  type ManagementOverview,
   type PanelLayout,
   type PanelWidget,
   WIDGET_CATALOG,
 } from '@advisor/contracts';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { BankStateDonut } from '@/components/widgets/Donut';
 import { EChart } from '@/components/widgets/EChart';
 import {
   CollectorsWidget,
@@ -31,15 +33,12 @@ import {
   timeSeriesOption,
 } from '@/lib/dashboard';
 import { type DashboardFilters, globalDashboardQuery } from '@/lib/filters';
+import { filteredSummary, managementPeriod, usesManagement } from '@/lib/management';
+import { bankState, type FindingsList } from '@/lib/summary';
+import { type ManagementData, ManagementWidget } from './ManagementWidgets';
 import { SEVERITY_LABELS, SEVERITY_ORDER } from '@/lib/findings';
 import { capacityRows, HEALTH_LABELS, severityRows } from '@/lib/onboarding';
-import {
-  PLAIN_STATE_LABELS,
-  plainAttention,
-  plainState,
-  plainSummary,
-  plainSummaryLines,
-} from '@/lib/panels';
+import { plainAttention, plainSummary, plainSummaryLines } from '@/lib/panels';
 
 const POLL_MS = 30_000;
 
@@ -60,7 +59,16 @@ export interface PanelData {
   instances: ReadonlyMap<string, InstanceData>;
   /** Relato dos agentes (só com o widget de cobertura, para explicar o que falta). */
   agents: readonly AgentSummary[];
+  management: ManagementData;
 }
+
+const NO_MANAGEMENT: ManagementData = {
+  overview: null,
+  overviewError: null,
+  summary: null,
+  summaryError: null,
+  open: null,
+};
 
 /** Banco de que um widget de banco precisa: o fixado nele ou o do painel. */
 export function widgetInstanceId(w: PanelWidget, bankId: string | null): string | null {
@@ -78,7 +86,10 @@ export function usePanelData(
   bankId: string | null = filters.instanceId,
 ): PanelData & { reload: () => Promise<void> } {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
-  const needsOrg = layout.widgets.some((w) => WIDGET_CATALOG[w.type].scope === 'org');
+  const needsManagement = usesManagement(layout);
+  const needsOrg = layout.widgets.some(
+    (w) => WIDGET_CATALOG[w.type].scope === 'org' && !w.type.startsWith('org.mgmt_'),
+  );
   const ids = useMemo(
     () =>
       [
@@ -93,6 +104,7 @@ export function usePanelData(
   const query = globalDashboardQuery(filters);
   const [global, setGlobal] = useState<GlobalDashboard | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [management, setManagement] = useState<ManagementData>(NO_MANAGEMENT);
   const [instances, setInstances] = useState<Map<string, InstanceData>>(new Map());
   const [agents, setAgents] = useState<readonly AgentSummary[]>([]);
   const needsAgents = layout.widgets.some((w) => w.type === 'db.coverage');
@@ -116,6 +128,36 @@ export function usePanelData(
           },
           (err) => setGlobalError(errorMessage(err)),
         ),
+      );
+    }
+    if (needsManagement) {
+      // Só banco e ambiente: o período é 7 ou 30 dias; a situação de agora é a da Visão geral.
+      const only = new URLSearchParams(query);
+      only.delete('range');
+      const suffix = only.size ? `&${only.toString()}` : '';
+      jobs.push(
+        Promise.all([
+          api
+            .get<ManagementOverview>(
+              `${base}/management?period=${managementPeriod(filters.range)}${suffix}`,
+            )
+            .then(
+              (overview) => ({ overview, overviewError: null }),
+              (err) => ({ overview: null, overviewError: errorMessage(err) }),
+            ),
+          Promise.all([
+            api.get<GlobalDashboard>(`${base}/dashboard?range=15m${suffix}`),
+            api.get<FindingsList>(`${base}/findings?state=open&limit=100`).catch(() => null),
+            api.get<{ items: AgentSummary[] }>(`${base}/agents`).catch(() => null),
+          ]).then(
+            ([g, open, a]) => ({
+              summary: filteredSummary(g, open, a?.items ?? null),
+              summaryError: null,
+              open,
+            }),
+            (err) => ({ summary: null, summaryError: errorMessage(err), open: null }),
+          ),
+        ]).then(([a, b]) => setManagement({ ...a, ...b })),
       );
     }
     const next = new Map<string, InstanceData>();
@@ -148,7 +190,7 @@ export function usePanelData(
     }
     await Promise.all(jobs);
     setInstances(next);
-  }, [base, filters.range, idsKey, needsOrg, orgId, query]);
+  }, [base, filters.range, idsKey, needsManagement, needsOrg, orgId, query]);
 
   useEffect(() => {
     void reload();
@@ -167,9 +209,10 @@ export function usePanelData(
       globalError,
       instances,
       agents,
+      management,
       reload,
     }),
-    [base, filters.range, bankId, global, globalError, instances, agents, reload],
+    [base, filters.range, bankId, global, globalError, instances, agents, management, reload],
   );
 }
 
@@ -184,6 +227,9 @@ export const PanelWidgetView = memo(
 
 function WidgetView({ widget, data }: { widget: PanelWidget; data: PanelData }) {
   const entry = WIDGET_CATALOG[widget.type];
+  if (widget.type.startsWith('org.mgmt_')) {
+    return <ManagementWidget type={widget.type} data={data.management} base={data.base} />;
+  }
   if (entry.scope === 'org') return <OrgWidget widget={widget} data={data} />;
   const id = widgetInstanceId(widget, data.bankId);
   if (!id) {
@@ -238,15 +284,7 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
     case 'org.status':
       return (
         <Widget title={entry.title}>
-          <p className="stat-value">{g.totals.instances}</p>
-          <p className="muted stat-detail">
-            {g.totals.instances === 0
-              ? 'Nenhum banco neste filtro.'
-              : (['up', 'down', 'no_data', 'unknown'] as const)
-                  .filter((h) => g.totals.byHealth[h])
-                  .map((h) => `${g.totals.byHealth[h]} ${HEALTH_LABELS[h].toLowerCase()}`)
-                  .join(' · ')}
-          </p>
+          <BankStateDonut rows={g.instances} />
         </Widget>
       );
     case 'org.findings':
@@ -263,6 +301,7 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
       return (
         <TopNWidget
           title={entry.title}
+          max={1}
           items={capacityRows(g.instances)}
           format={(v) => formatValue(v, 'ratio')}
           empty="Nenhum banco informou conexões e limite ainda."
@@ -367,16 +406,17 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                 </thead>
                 <tbody>
                   {g.instances.map((r) => {
-                    const st = plainState(r);
+                    // A mesma situação da Visão geral.
+                    const st = bankState(r, null);
                     return (
                       <tr key={r.instance.id}>
                         <td>
                           <strong>{r.instance.name}</strong>
                         </td>
                         <td
-                          className={`tone-${st === 'ok' ? 'ok' : st === 'stopped' ? 'bad' : 'warn'}`}
+                          className={`tone-${st.level === 'ok' ? 'ok' : st.level === 'problem' ? 'bad' : 'warn'}`}
                         >
-                          {PLAIN_STATE_LABELS[st]}
+                          {st.label}
                         </td>
                         <td>{plainAttention(r)}</td>
                         <td>
@@ -442,7 +482,7 @@ function InstanceWidget(props: {
         />
       );
     case 'db.cache_hit':
-      return <StatWidget title={title} stat={d.stats.cacheHitRatio} />;
+      return <StatWidget title={title} stat={d.stats.cacheHitRatio} higherIsBetter />;
     case 'db.cpu':
       return <StatWidget title={title} stat={d.stats.cpuUsage} />;
     case 'db.sessions_chart':

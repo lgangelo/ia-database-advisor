@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
 import { Notice } from '@/components/ui';
+import { BankStateDonut } from '@/components/widgets/Donut';
 import { TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, errorMessage } from '@/lib/api';
@@ -86,14 +87,8 @@ export function GlobalDashboardView() {
             </Notice>
           )}
           <div className="widget-grid">
-            <Widget title="Bancos">
-              <p className="stat-value">{data.totals.instances}</p>
-              <p className="muted stat-detail">
-                {(['up', 'down', 'no_data', 'unknown'] as const)
-                  .filter((h) => data.totals.byHealth[h])
-                  .map((h) => `${data.totals.byHealth[h]} ${HEALTH_LABELS[h].toLowerCase()}`)
-                  .join(' · ')}
-              </p>
+            <Widget title="Bancos por situação">
+              <BankStateDonut rows={data.instances} />
             </Widget>
             <TopNWidget
               title="Achados abertos por severidade"
@@ -104,6 +99,7 @@ export function GlobalDashboardView() {
             />
             <TopNWidget
               title="Uso de conexões"
+              max={1}
               items={capacityRows(data.instances)}
               format={(v) => formatValue(v, 'ratio')}
               empty="Nenhum banco informou conexões e limite ainda."

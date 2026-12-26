@@ -1,6 +1,6 @@
 'use client';
 
-import type { DashboardFilterOption } from '@advisor/contracts';
+import type { DashboardFilterOption, DashboardRange } from '@advisor/contracts';
 import { useState } from 'react';
 import { RANGE_OPTIONS } from '@/lib/dashboard';
 import type { DashboardFilters } from '@/lib/filters';
@@ -21,6 +21,8 @@ export function FilterBar(props: {
   singleBank?: boolean;
   /** Banco em uso quando ninguém escolheu (só com `singleBank`). */
   bankId?: string | null;
+  /** Intervalos que fazem sentido neste painel; omitido = todos. */
+  ranges?: readonly DashboardRange[] | undefined;
 }) {
   const { filters, onChange, instances } = props;
   const [copied, setCopied] = useState(false);
@@ -83,7 +85,7 @@ export function FilterBar(props: {
           Intervalo
         </span>
         <div className="segmented" role="group" aria-labelledby="filtro-intervalo">
-          {RANGE_OPTIONS.map((r) => (
+          {RANGE_OPTIONS.filter((r) => !props.ranges || props.ranges.includes(r.key)).map((r) => (
             <button
               key={r.key}
               type="button"

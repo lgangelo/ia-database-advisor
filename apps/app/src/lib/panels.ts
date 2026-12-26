@@ -38,12 +38,19 @@ export const ROLE_PANELS: readonly RolePanel[] = [
   {
     key: 'gestor',
     title: 'Gestão',
-    description: 'Os bancos estão funcionando? Há algo pedindo atenção? Sem termos técnicos.',
+    description: 'Risco, prazo e tendência de todos os sistemas. Sem termos técnicos.',
     layout: {
       version: PANEL_LAYOUT_VERSION,
       widgets: [
-        w('resumo', 'org.plain_summary', 0, 0, { w: 12 }),
-        w('situacao', 'org.plain_instances', 0, 3),
+        w('veredito', 'org.mgmt_verdict', 0, 0),
+        w('numeros', 'org.mgmt_numbers', 0, 2),
+        w('decidir', 'org.mgmt_priorities', 0, 4),
+        w('backup', 'org.mgmt_backups', 7, 4),
+        w('dias', 'org.mgmt_days', 0, 8),
+        w('problemas', 'org.mgmt_problems', 0, 11),
+        w('crescimento', 'org.mgmt_storage', 6, 11),
+        w('espaco', 'org.mgmt_space', 0, 15),
+        w('discos', 'org.mgmt_disks', 5, 15),
       ],
     },
   },
@@ -134,13 +141,8 @@ export function readingOrder<T extends { x: number; y: number }>(items: readonly
 
 // ---------------------------------------------------------------- Gestão: linguagem simples
 
-/** Situação de um banco, sem jargão. Sem informação nunca vira "funcionando". */
+/** O banco responde? Não diz se há problema: para isso, `bankState`. */
 export type PlainState = 'ok' | 'stopped' | 'unknown';
-export const PLAIN_STATE_LABELS: Record<PlainState, string> = {
-  ok: 'Funcionando',
-  stopped: 'Parado',
-  unknown: 'Sem informação',
-};
 
 export function plainState(r: GlobalDashboardInstance): PlainState {
   if (r.health === 'up') return 'ok';
@@ -194,18 +196,17 @@ export function plainSummaryLines(
 ): { text: string; tone: 'ok' | 'warn' | 'bad' | 'muted' }[] {
   if (p.total === 0) return [{ text: 'Nenhum banco neste filtro.', tone: 'muted' }];
   const lines: { text: string; tone: 'ok' | 'warn' | 'bad' | 'muted' }[] = [];
-  const allOk =
-    p.total === 1 ? 'O banco está funcionando.' : `Todos os ${p.total} bancos estão funcionando.`;
+  const allOk = p.total === 1 ? 'O banco está no ar.' : `Todos os ${p.total} bancos estão no ar.`;
   lines.push({
-    text:
-      p.ok === p.total ? allOk : `${p.ok} de ${plural(p.total, 'banco', 'bancos')} funcionando.`,
-    tone: p.ok === p.total ? 'ok' : 'warn',
+    text: p.ok === p.total ? allOk : `${p.ok} de ${plural(p.total, 'banco', 'bancos')} no ar.`,
+    // No ar com problema urgente não é motivo para verde.
+    tone: p.ok < p.total ? 'warn' : p.urgent ? 'muted' : 'ok',
   });
   if (p.stopped)
     lines.push({ text: `${plural(p.stopped, 'banco parado', 'bancos parados')}.`, tone: 'bad' });
   if (p.unknown)
     lines.push({
-      text: `${plural(p.unknown, 'banco', 'bancos')} sem informação recente: não dá para dizer se ${p.unknown === 1 ? 'está' : 'estão'} funcionando.`,
+      text: `${plural(p.unknown, 'banco', 'bancos')} sem informação recente: não dá para dizer se ${p.unknown === 1 ? 'está' : 'estão'} no ar.`,
       tone: 'warn',
     });
   if (p.measurementsDown)

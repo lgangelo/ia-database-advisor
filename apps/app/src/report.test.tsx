@@ -233,7 +233,7 @@ describe('laudo técnico — apresentação (T-114)', () => {
       }),
     );
     preview('laudo-1-achado', html);
-    expect(html).toContain('Em aberto (1)');
+    expect(html).toContain('Em aberto, ainda não reconhecidos (1)');
     expect(html).toContain('Sessões bloqueadas');
     expect(html).toContain('regra DB-002 v2 (conjunto v17)');
     expect(html).toContain('Recomendação:</span> Recomendação objetiva.');
@@ -260,7 +260,7 @@ describe('laudo técnico — apresentação (T-114)', () => {
     );
     preview('laudo-100-achados', html);
     expect(html.match(/class="report-finding sev-/g)).toHaveLength(100);
-    expect(html).toContain('Em aberto (130)');
+    expect(html).toContain('Em aberto, ainda não reconhecidos (130)');
     expect(html).toContain('Listados 100 de 130');
     expect(html).toContain('(só as mais recentes)');
   });

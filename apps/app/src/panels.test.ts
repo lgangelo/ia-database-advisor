@@ -79,12 +79,9 @@ describe('painéis prontos por papel (E10-07)', () => {
     for (const p of ROLE_PANELS) expect(panelLayoutSchema.safeParse(p.layout).success).toBe(true);
   });
 
-  it('gestor só usa widgets em linguagem simples, sem banco no filtro', () => {
+  it('gestor usa os blocos de gestão, sem banco no filtro', () => {
     const gestor = ROLE_PANELS.find((p) => p.key === 'gestor')!;
-    expect(gestor.layout.widgets.map((w) => w.type)).toEqual([
-      'org.plain_summary',
-      'org.plain_instances',
-    ]);
+    expect(gestor.layout.widgets.every((w) => w.type.startsWith('org.mgmt_'))).toBe(true);
     expect(needsFilterInstance(gestor.layout)).toBe(false);
     expect(needsFilterInstance(ROLE_PANELS.find((p) => p.key === 'desenvolvedor')!.layout)).toBe(
       true,
@@ -112,7 +109,7 @@ describe('resumo de gestão sem jargão e sem falso "tudo bem"', () => {
       plainSummary(global([row('a', 'up', 0.2), row('b', 'up', 0.5)])),
     );
     expect(lines.map((l) => l.text)).toEqual([
-      'Todos os 2 bancos estão funcionando.',
+      'Todos os 2 bancos estão no ar.',
       'Nenhum problema urgente em aberto.',
       'Todos com folga de acessos simultâneos.',
     ]);
@@ -133,10 +130,8 @@ describe('resumo de gestão sem jargão e sem falso "tudo bem"', () => {
       capacityUnknown: 1,
     });
     const text = plainSummaryLines(p).map((l) => l.text);
-    expect(text).toContain('1 de 2 bancos funcionando.');
-    expect(text).toContain(
-      '1 banco sem informação recente: não dá para dizer se está funcionando.',
-    );
+    expect(text).toContain('1 de 2 bancos no ar.');
+    expect(text).toContain('1 banco sem informação recente: não dá para dizer se está no ar.');
     expect(text).toContain(
       'As medições estão fora do ar agora; os problemas já encontrados continuam valendo.',
     );
