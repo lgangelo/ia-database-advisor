@@ -47,6 +47,9 @@ export const COLLECTOR_CYCLES: Readonly<Record<string, CollectorCycle>> = {
   'oracle.statements': 'slow',
   'oracle.query_stats': 'slow',
   'oracle.backups': 'slow',
+  'oracle.rman': 'slow',
+  'oracle.standby': 'slow',
+  'oracle.routines': 'slow',
 };
 
 /**

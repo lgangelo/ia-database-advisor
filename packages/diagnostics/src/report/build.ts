@@ -222,9 +222,11 @@ function limitationsOf(
     kind: 'scope',
     subject: 'escopo',
     text:
-      input.instance.engine === 'sqlserver'
-        ? `${server} O backup é avaliado só pelas datas no histórico do SQL Server: o laudo não testa se a restauração funciona.`
-        : `${server} O backup só é avaliado nas rotinas por script cadastradas no agente, pelo resultado de cada execução: o laudo não testa se a restauração funciona.`,
+      input.instance.engine === 'oracle'
+        ? `${server.replace(' nem a replicação', '')} O backup é avaliado pelo histórico do RMAN no próprio banco e pelas rotinas por script cadastradas no agente: o laudo não testa se a restauração funciona. O banco de reserva só é avaliado quando o Oracle o conhece (Data Guard ou envio de logs configurado no banco): cópia de logs por script próprio não aparece.`
+        : input.instance.engine === 'sqlserver'
+          ? `${server} O backup é avaliado só pelas datas no histórico do SQL Server: o laudo não testa se a restauração funciona.`
+          : `${server} O backup só é avaliado nas rotinas por script cadastradas no agente, pelo resultado de cada execução: o laudo não testa se a restauração funciona.`,
   });
   if (input.instance.engine === 'oracle') {
     out.push({

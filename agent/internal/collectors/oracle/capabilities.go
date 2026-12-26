@@ -81,6 +81,20 @@ var requiredViews = []struct{ View, Why string }{
 	{"CDB_TABLESPACES", "tamanho do bloco das tablespaces"},
 }
 
+// optionalViews: backup, banco de reserva e rotinas (T-171). Vão nos mesmos scripts de GRANT, mas um banco já
+// cadastrado sem elas continua coletando o resto; só os coletores opcionais ficam desligados.
+var optionalViews = []struct{ View, Why string }{
+	{"V_$RMAN_BACKUP_JOB_DETAILS", "backups do RMAN: tipo, início, fim e resultado"},
+	{"V_$BACKUP_SET_DETAILS", "nível do incremental e cópia dos arquivos de log"},
+	{"V_$ARCHIVE_DEST", "bancos de reserva (standby) que este banco alimenta"},
+	{"V_$ARCHIVE_DEST_STATUS", "tipo do standby e modo de aplicação"},
+	{"V_$ARCHIVED_LOG", "último log recebido e aplicado no standby"},
+	{"V_$DATAGUARD_STATS", "defasagem, lida do próprio standby"},
+	{"V_$DATAFILE_HEADER", "ponto de recuperação do standby sem Data Guard"},
+	{"CDB_SCHEDULER_JOBS", "rotinas do Scheduler e do DBMS_JOB"},
+	{"CDB_SCHEDULER_JOB_RUN_DETAILS", "resultado das execuções das rotinas"},
+}
+
 // coreViews: sem elas nem a detecção roda.
 var coreViews = []string{"V_$INSTANCE", "V_$DATABASE", "V_$PARAMETER", "V_$CONTAINERS"}
 
@@ -96,6 +110,10 @@ var collectorViews = map[string][]string{
 	"oracle.tablespaces":   {"CDB_TABLESPACE_USAGE_METRICS", "CDB_TABLESPACES"},
 	"oracle.statements":    {"V_$SQLSTATS"},
 	"oracle.query_stats":   {"V_$SQLSTATS"},
+	CollectorRMAN:          {"V_$RMAN_BACKUP_JOB_DETAILS", "V_$BACKUP_SET_DETAILS", "V_$ARCHIVE_DEST"},
+	CollectorStandby:       {"V_$ARCHIVE_DEST", "V_$ARCHIVE_DEST_STATUS", "V_$ARCHIVED_LOG"},
+	collectorStandbyLocal:  {"V_$DATAGUARD_STATS", "V_$DATAFILE_HEADER", "V_$DATAFILE"},
+	CollectorRoutines:      {"CDB_SCHEDULER_JOBS", "CDB_SCHEDULER_JOB_RUN_DETAILS"},
 }
 
 // Capabilities é o que o agente sabe da instância e do usuário de monitoramento.
@@ -190,13 +208,17 @@ type Permission struct {
 	View      string
 	Satisfied bool
 	Why       string
+	Optional  bool // sem ela, só os coletores de continuity.go ficam desligados
 }
 
 // RequiredPermissions lista o que o usuário precisa: SELECT em cada view do dicionário.
 func (c Capabilities) RequiredPermissions() []Permission {
-	out := make([]Permission, 0, len(requiredViews))
+	out := make([]Permission, 0, len(requiredViews)+len(optionalViews))
 	for _, r := range requiredViews {
 		out = append(out, Permission{Name: "SELECT ON SYS." + r.View, View: r.View, Satisfied: c.canRead(r.View), Why: r.Why})
+	}
+	for _, r := range optionalViews {
+		out = append(out, Permission{Name: "SELECT ON SYS." + r.View, View: r.View, Satisfied: c.canRead(r.View), Why: r.Why, Optional: true})
 	}
 	return out
 }

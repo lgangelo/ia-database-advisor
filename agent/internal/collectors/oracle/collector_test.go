@@ -219,7 +219,8 @@ func TestMissingGrantsPerCollector(t *testing.T) {
 	}
 	caps := c.Capabilities()
 	grants := oracle.GrantStatements(caps.Login, caps.MissingPermissions(), caps.CDB)
-	if len(grants) != 4 || grants[0] != `GRANT SELECT ON SYS.V_$LOCK TO "ADVISOR" CONTAINER=ALL;` {
+	// 4 obrigatórias e as 9 opcionais (backup, banco de reserva e rotinas).
+	if len(grants) != 13 || grants[0] != `GRANT SELECT ON SYS.V_$LOCK TO "ADVISOR" CONTAINER=ALL;` {
 		t.Errorf("grants: %v", grants)
 	}
 	if w := strings.Join(caps.Warnings(), " "); !strings.Contains(w, "conectado numa PDB (XEPDB1)") {

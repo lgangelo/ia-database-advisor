@@ -138,3 +138,69 @@ describe('DB-013 — rotina por script (PostgreSQL e Oracle)', () => {
     expect(routine({ age: 8 * DAY, recorded: false }).findings[0]?.severity).toBe('HIGH');
   });
 });
+
+describe('DB-013 — Oracle com RMAN (T-173)', () => {
+  const rman = (
+    o: { age: number; every?: number; log?: number; logEvery?: number; ok?: number; has?: number },
+    extra: ReturnType<typeof backup> = [],
+  ) => {
+    const opts = { labels: { database: 'ERP' }, stepMs: 5 * MIN };
+    const flat = (v: number) => [v, v, v];
+    return evaluate(
+      input({
+        instance: { instanceId: 'inst-1', engine: 'oracle', capabilities: [] },
+        series: [
+          series('db_backup_age_ms', flat(o.age), opts),
+          series('db_backup_recorded', flat(o.has ?? 1), opts),
+          series('db_backup_last_run_ok', flat(o.ok ?? 1), opts),
+          ...(o.every ? [series('db_backup_interval_ms', flat(o.every), opts)] : []),
+          ...(o.log === undefined ? [] : [series('db_backup_log_age_ms', flat(o.log), opts)]),
+          ...(o.logEvery
+            ? [
+                series('db_backup_kind_interval_ms', flat(o.logEvery), {
+                  ...opts,
+                  labels: { database: 'ERP', kind: 'log' },
+                }),
+              ]
+            : []),
+          ...extra,
+        ],
+      }),
+      SET,
+    ).results[0]!;
+  };
+
+  it('o prazo acompanha o ritmo observado; sem ritmo, vale a rotina diária', () => {
+    expect(rman({ age: 3 * DAY, every: 3 * DAY }).status).toBe('ok');
+    const f = rman({ age: 27 * H }).findings[0]!;
+    expect(f).toMatchObject({ severity: 'MEDIUM', dedupKey: 'DB-013:inst-1:ERP' });
+    expect(f.summary).toMatch(/^O banco ERP está sem backup há 27 h/);
+    expect(f.evidence[0]?.labels).toEqual({ database: 'ERP' });
+    expect(rman({ age: 6 * H, every: 2 * H }).findings[0]?.summary).toContain(
+      'o ritmo observado é um a cada 2 h',
+    );
+  });
+
+  it('nenhum backup no RMAN → HIGH; com rotina por script que já funcionou, não', () => {
+    expect(rman({ age: 35 * DAY, has: 0 }).findings[0]?.severity).toBe('HIGH');
+    const opts = { labels: { routine: 'externa' }, stepMs: 5 * MIN };
+    const r = rman({ age: 35 * DAY, has: 0 }, [
+      series('db_backup_age_ms', [H, H, H], opts),
+      series('db_backup_recorded', [1, 1, 1], opts),
+      series('db_backup_interval_ms', [DAY, DAY, DAY], opts),
+    ]);
+    expect(r.status).toBe('ok');
+  });
+
+  it('erro no último backup avisa na hora', () => {
+    expect(rman({ age: 20 * H, ok: 0 }).findings[0]?.summary).toBe(
+      'O banco ERP teve erro no último backup do RMAN.',
+    );
+  });
+
+  it('log parado: 3 vezes o ritmo observado dele', () => {
+    expect(rman({ age: 20 * H, log: 5 * H }).status).toBe('ok');
+    const f = rman({ age: 20 * H, log: 5 * H, logEvery: H }).findings[0]!;
+    expect(f.summary).toContain('arquivos de log estão sem backup há 5 h');
+  });
+});

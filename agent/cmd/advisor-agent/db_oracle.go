@@ -53,15 +53,22 @@ func checkOracle(e credentials.Entry, w io.Writer) int {
 	}
 
 	missing := caps.MissingPermissions()
+	required := 0 // as opcionais (backup, banco de reserva e rotinas) não impedem o cadastro
 	miss := map[string]bool{}
 	for _, p := range missing {
 		miss[p.Name] = true
+		if !p.Optional {
+			required++
+		}
 	}
 	fmt.Fprintln(w, "Permissões:")
 	for _, p := range caps.RequiredPermissions() {
 		mark := "ok      "
 		if miss[p.Name] {
 			mark = "FALTANDO"
+			if p.Optional {
+				mark = "opcional"
+			}
 		}
 		fmt.Fprintf(w, "  [%s] %s — %s\n", mark, p.Name, p.Why)
 	}
@@ -86,7 +93,10 @@ func checkOracle(e credentials.Entry, w io.Writer) int {
 			release = 26
 		}
 		fmt.Fprintf(w, "(script completo desta versão: advisor-agent db grants -engine oracle -version %d)\n", release)
-		return exitPermission
+		if required > 0 {
+			return exitPermission
+		}
+		fmt.Fprintln(w, "Só faltam leituras opcionais: backup, banco de reserva ou rotinas ficam sem verificação até liberar.")
 	}
 	if len(problems) > 0 {
 		for _, p := range problems {

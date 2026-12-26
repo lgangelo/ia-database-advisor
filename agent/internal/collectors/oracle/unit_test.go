@@ -69,7 +69,7 @@ func TestWaitClass(t *testing.T) {
 // Somente leitura, sem packs pagos e sem o texto das consultas.
 var (
 	writeRe = regexp.MustCompile(`(?i)\b(insert|update|delete|merge|create|alter|drop|truncate|grant|revoke|execute|exec|begin|declare|call|lock|commit|rollback|analyze|audit|flashback|purge|rename|comment)\b`)
-	textRe  = regexp.MustCompile(`(?i)\b(sql_text|sql_fulltext|sql_full_text|v\$sqltext\w*|v\$sql_bind\w*|v\$sql_plan\w*|bind_data|module|action|client_info|program|machine|osuser|username|terminal)\b`)
+	textRe  = regexp.MustCompile(`(?i)\b(sql_text|sql_fulltext|sql_full_text|v\$sqltext\w*|v\$sql_bind\w*|v\$sql_plan\w*|bind_data|module|action|client_info|program|machine|osuser|username|terminal|job_action|program_name|program_owner|comments|additional_info|errors|output|destination|command_id|creator|client_id)\b`)
 )
 
 func TestScriptsAreReadOnlyAndHeaders(t *testing.T) {
@@ -78,7 +78,7 @@ func TestScriptsAreReadOnlyAndHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	slow := slices.DeleteFunc(slices.Clone(SlowCollectors), func(id string) bool { return id == CollectorBackups }) // não usa SQL
-	want := append(append([]string{CollectorInstance, "oracle.permissions", "oracle.containers", CollectorQueryText}, FastCollectors...), slow...)
+	want := append(append([]string{CollectorInstance, "oracle.permissions", "oracle.containers", CollectorQueryText, collectorStandbyLocal}, FastCollectors...), slow...)
 	if len(all) != len(want) {
 		t.Errorf("scripts: %d, esperados %d", len(all), len(want))
 	}

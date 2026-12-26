@@ -19,7 +19,11 @@
 -- views V$. Sem isso só o root é coletado.
 -- Não-CDB: usuário comum do banco (qualquer nome, ex.: ADVISOR_MONITOR).
 -- V$SQLSTATS tem as colunas SQL_TEXT e SQL_FULLTEXT; o agente não as lê (o privilégio do Oracle
--- vale para a view inteira).
+-- vale para a view inteira). O mesmo vale para o caminho e o erro em V$ARCHIVE_DEST, o nome do arquivo em
+-- V$ARCHIVED_LOG e V$DATAFILE_HEADER e o comando e a mensagem de erro nas views CDB_SCHEDULER_*: o agente
+-- não lê essas colunas (os scripts de coleta são conferidos por teste).
+-- Backup, banco de reserva e rotinas (da V_$RMAN_BACKUP_JOB_DETAILS em diante) são opcionais: sem elas o
+-- agente coleta o resto e a tela diz o que falta.
 --
 -- Pode rodar de novo: cria o usuário se não existir e, se existir, troca a senha, desbloqueia e
 -- reaplica os privilégios. Trava: não mexe num usuário existente que tenha o papel DBA.
@@ -45,7 +49,9 @@ DECLARE
   v_views    SYS.ODCIVARCHAR2LIST := SYS.ODCIVARCHAR2LIST(
     'V_$INSTANCE', 'V_$DATABASE', 'V_$PARAMETER', 'V_$CONTAINERS', 'V_$SESSION', 'V_$LOCK',
     'V_$SYSTEM_EVENT', 'V_$SYSSTAT', 'V_$CON_SYSSTAT', 'V_$OSSTAT', 'V_$SQLSTATS', 'V_$DATAFILE',
-    'V_$TEMPFILE', 'CDB_TABLESPACE_USAGE_METRICS', 'CDB_TABLESPACES');
+    'V_$TEMPFILE', 'CDB_TABLESPACE_USAGE_METRICS', 'CDB_TABLESPACES', 'V_$RMAN_BACKUP_JOB_DETAILS',
+    'V_$BACKUP_SET_DETAILS', 'V_$ARCHIVE_DEST', 'V_$ARCHIVE_DEST_STATUS', 'V_$ARCHIVED_LOG', 'V_$DATAGUARD_STATS',
+    'V_$DATAFILE_HEADER', 'CDB_SCHEDULER_JOBS', 'CDB_SCHEDULER_JOB_RUN_DETAILS');
   PROCEDURE run(p_sql VARCHAR2) IS
   BEGIN
     EXECUTE IMMEDIATE p_sql;

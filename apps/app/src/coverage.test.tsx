@@ -151,3 +151,16 @@ describe('esperas zeradas', () => {
     }
   });
 });
+
+describe('leituras novas do Oracle (T-171)', () => {
+  it('mostra o GRANT como veio, sem pontuação dobrada', () => {
+    const message = 'falta liberar esta leitura; rode como SYSDBA: GRANT SELECT ON X TO C##M;';
+    const states = [state('oracle.rman', 'disabled', ['OPTIONAL_GRANT_MISSING', message])];
+    expect(reason('db_backup_age_ms', states, 'oracle')).toBe(`Coleta desligada: ${message}`);
+  });
+  it('agente antigo: pede para atualizar', () => {
+    expect(reason('db_standby_count', [state('oracle.waits', 'ok')], 'oracle')).toContain(
+      'Atualize o agente',
+    );
+  });
+});

@@ -125,6 +125,40 @@ func TestIntegrationRealCollection(t *testing.T) {
 			}
 		}
 	}
+	// Backup do RMAN e rotinas criados pelo vm-test.sh (oracle_continuity).
+	for _, kind := range []string{"full", "incremental", "log"} {
+		if v := find(t, slow, oracle.CollectorRMAN, "db_backup_kind_age_ms", kindOf(caps.DBName, kind)); v > 3600e3 {
+			t.Errorf("backup %s de há %v ms", kind, v)
+		}
+	}
+	for metric, want := range map[string]float64{"db_backup_recorded": 1, "db_backup_last_run_ok": 1, "db_backup_failures": 0} {
+		if v := find(t, slow, oracle.CollectorRMAN, metric, db(caps.DBName)); v != want {
+			t.Errorf("%s = %v, esperado %v", metric, v, want)
+		}
+	}
+	if v := find(t, slow, oracle.CollectorStandby, "db_standby_count", nil); v != 0 {
+		t.Errorf("standby: %v", v)
+	}
+	for name, want := range map[string]float64{"ADVISOR_CERTA": 1, "ADVISOR_FALHA": 0} {
+		if v := find(t, slow, oracle.CollectorRoutines, "db_routine_last_run_ok", routine(pdb, name)); v != want {
+			t.Errorf("%s: última execução %v, esperado %v", name, v, want)
+		}
+	}
+	if v := find(t, slow, oracle.CollectorRoutines, "db_routine_failures", routine(pdb, "ADVISOR_FALHA")); v < 1 {
+		t.Errorf("falhas em 24 h: %v", v)
+	}
+	if v := find(t, slow, oracle.CollectorRoutines, "db_routine_state", routine(pdb, "ADVISOR_PARADA")); v != 0 {
+		t.Errorf("rotina desativada: %v", v)
+	}
+	dbmsJob := false // o DBMS_JOB aparece como rotina do Scheduler
+	for _, it := range slow {
+		for _, m := range it.Metrics {
+			dbmsJob = dbmsJob || strings.HasPrefix(m.Labels["routine"], "DBMS_JOB$_")
+		}
+	}
+	if !dbmsJob {
+		t.Error("a rotina do DBMS_JOB não veio em CDB_SCHEDULER_JOBS")
+	}
 	// Sem espera fixa: a coleta lenta entre as duas rápidas já move os contadores (leituras lógicas).
 	fast2 := c.CollectFast(ctx)
 	if v := find(t, fast2, "oracle.sysstat", "db_cache_hit_ratio", nil); v <= 0 || v > 1 {

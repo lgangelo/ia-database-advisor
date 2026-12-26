@@ -276,6 +276,30 @@ usuário comum (`C##…`, com `CONTAINER_DATA=ALL`) coleta root e PDBs, uma sér
 | `oracle.tablespaces`   | `tablespaces.sql` (CDB_TABLESPACE_USAGE_METRICS, só PERMANENT, top 20) | `db_tablespace_used_ratio`, `db_tablespace_used_bytes` (`contents="permanent"`)                            | lento  |
 | `oracle.statements`    | `statements.sql` (V$SQLSTATS por contêiner)                            | `db_query_duration_ms`                                                                                     | lento  |
 | `oracle.query_stats`   | `query_stats.sql` (V$SQLSTATS por SQL_ID, sem texto)                   | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_cpu_ms`, `db_statement_logical_reads` | lento  |
+| `oracle.rman`          | `rman.sql` (histórico do RMAN, 35 dias)                                | `db_backup_*`, `db_backup_kind_{age,duration,interval}_ms`, `db_backup_failures`                           | lento  |
+| `oracle.standby`       | `standby.sql` no principal, `standby_local.sql` no próprio standby     | `db_standby_*`                                                                                             | lento  |
+| `oracle.routines`      | `routines.sql` (Scheduler e DBMS_JOB, top 20 por contêiner)            | `db_routine_*`                                                                                             | lento  |
+
+### Backup, banco de reserva e rotinas (T-171, T-175)
+
+Os três últimos são **opcionais**. Banco cadastrado antes deles continua coletando o resto: rode de novo o script de `db grants` para liberar. O motivo de ficar desligado vai para a tela:
+
+| Código                   | Quando                                                                     |
+| ------------------------ | -------------------------------------------------------------------------- |
+| `OPTIONAL_GRANT_MISSING` | falta permissão; a mensagem traz o GRANT exato                             |
+| `CONNECTED_TO_PDB`       | conectado numa PDB, que não enxerga o RMAN nem o standby; use o `CDB$ROOT` |
+| `ROUTINES_ON_STANDBY`    | este é o standby: as rotinas rodam no principal                            |
+| `QUERY_TOO_SLOW`         | passou do tempo limite; nova tentativa em 6 h                              |
+
+O que dá para ler do banco DR, sempre com o usuário comum e sem SYSDBA:
+
+| Cenário                                                                  | Dados até quando | Última sincronização | Observação                                                                          |
+| ------------------------------------------------------------------------ | ---------------- | -------------------- | ----------------------------------------------------------------------------------- |
+| Data Guard ou destino de log configurado, lido do principal              | sim              | sim                  | Não precisa conectar no DR, que pode ficar em MOUNT                                 |
+| DR aberto para leitura, com o agente conectado nele                      | sim              | não                  | Com Data Guard, aplicar logs com o banco aberto exige a licença Active Data Guard   |
+| Logs levados por script próprio (comum na Standard Edition), DR em MOUNT | **não**          | **não**              | O principal não conhece o DR, e um banco em MOUNT só aceita administrador. Ver P-72 |
+
+Nunca são lidos nem enviados: comando ou ação da rotina, argumentos, mensagem de erro, caminho de arquivo e dono. A leitura de `TIME_COMPUTED` e `DATUM_TIME` depende de um formato de texto que a Oracle não documenta; se ele mudar, a defasagem sai só do valor de `apply lag`. O `vm-test.sh` cobre RMAN e rotinas num contêiner real; **standby não tem teste contra um Oracle real**, só com dados gravados.
 
 ## Texto das consultas (D-25, T-176 a T-179)
 

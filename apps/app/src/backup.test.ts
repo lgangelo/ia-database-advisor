@@ -7,6 +7,7 @@ const b = (database: string, ageMs: number, logAgeMs: number | null = null, reco
   recorded,
   ageMs,
   logAgeMs,
+  logIntervalMs: null,
   intervalMs: null,
   lastRunOk: null,
 });

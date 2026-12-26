@@ -146,6 +146,13 @@ export function formatDuration(ms: number): string {
   return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+/** Como `formatDuration`, sem segundos e em dias a partir de dois (ex.: `9 dias`). */
+export function formatSpan(ms: number): string {
+  if (ms >= 2 * DAY_MS) return `${Math.floor(ms / DAY_MS)} dias`;
+  return ms < 60_000 ? 'menos de 1 min' : formatDuration(Math.floor(ms / 60_000) * 60_000);
+}
+
 /** Proporção como porcentagem pt-BR com uma casa (ex.: `92,5%`). */
 export function formatPercent(ratio: number): string {
   return `${(ratio * 100).toFixed(1).replace('.', ',')}%`;

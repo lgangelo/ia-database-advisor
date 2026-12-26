@@ -46,6 +46,33 @@
       },
       {
         "object_name": "CDB_TABLESPACES"
+      },
+      {
+        "object_name": "V_$RMAN_BACKUP_JOB_DETAILS"
+      },
+      {
+        "object_name": "V_$BACKUP_SET_DETAILS"
+      },
+      {
+        "object_name": "V_$ARCHIVE_DEST"
+      },
+      {
+        "object_name": "V_$ARCHIVE_DEST_STATUS"
+      },
+      {
+        "object_name": "V_$ARCHIVED_LOG"
+      },
+      {
+        "object_name": "V_$DATAGUARD_STATS"
+      },
+      {
+        "object_name": "V_$DATAFILE_HEADER"
+      },
+      {
+        "object_name": "CDB_SCHEDULER_JOBS"
+      },
+      {
+        "object_name": "CDB_SCHEDULER_JOB_RUN_DETAILS"
       }
     ],
     "oracle.waits": [
@@ -277,6 +304,118 @@
       {
         "query_id": "7h35uxf5uhmm1",
         "sql_text": "SELECT nome FROM clientes WHERE nome = q'[Zulmira]' AND id = :1"
+      }
+    ],
+    "oracle.rman": [
+      {
+        "database": "FREE",
+        "log_mode": "ARCHIVELOG",
+        "db_age_s": 8640000,
+        "keep_days": "35",
+        "standby_dests": 1,
+        "kind": "data",
+        "age_s": 7200,
+        "last_run_ok": 1,
+        "duration_s": 300,
+        "failed_24h": 1,
+        "interval_s": 86400,
+        "gap_count": 12
+      },
+      {
+        "database": "FREE",
+        "log_mode": "ARCHIVELOG",
+        "db_age_s": 8640000,
+        "keep_days": "35",
+        "standby_dests": 1,
+        "kind": "full",
+        "age_s": 180000,
+        "last_run_ok": 1,
+        "duration_s": 5400,
+        "failed_24h": 0,
+        "interval_s": 604800,
+        "gap_count": 4
+      },
+      {
+        "database": "FREE",
+        "log_mode": "ARCHIVELOG",
+        "db_age_s": 8640000,
+        "keep_days": "35",
+        "standby_dests": 1,
+        "kind": "incremental",
+        "age_s": 7200,
+        "last_run_ok": 1,
+        "duration_s": 300,
+        "failed_24h": 1,
+        "interval_s": 86400,
+        "gap_count": 9
+      },
+      {
+        "database": "FREE",
+        "log_mode": "ARCHIVELOG",
+        "db_age_s": 8640000,
+        "keep_days": "35",
+        "standby_dests": 1,
+        "kind": "log",
+        "age_s": 1200,
+        "last_run_ok": 1,
+        "duration_s": 20,
+        "failed_24h": 0,
+        "interval_s": 3600,
+        "gap_count": 200
+      }
+    ],
+    "oracle.standby": [
+      {
+        "standby": "FREE_DR",
+        "dest_ok": 1,
+        "lag_s": 900,
+        "sync_age_s": 600,
+        "interval_s": 1800,
+        "delay_s": null
+      }
+    ],
+    "oracle.routines": [
+      {
+        "database": "FREEPDB1",
+        "routine": "CARGA_NOTURNA",
+        "same_name": 1,
+        "routine_count": 3,
+        "state_code": 1,
+        "last_age_s": 3600,
+        "duration_s": 125,
+        "next_in_s": null,
+        "delay_s": 1800,
+        "interval_s": 86400,
+        "last_ok": 0,
+        "failures_24h": 2
+      },
+      {
+        "database": "FREEPDB1",
+        "routine": "DBMS_JOB$_21",
+        "same_name": 1,
+        "routine_count": 3,
+        "state_code": 0,
+        "last_age_s": null,
+        "duration_s": null,
+        "next_in_s": null,
+        "delay_s": null,
+        "interval_s": null,
+        "last_ok": null,
+        "failures_24h": 0
+      },
+      {
+        "database": "FREEPDB1",
+        "routine": "CARGA_NOTURNA",
+        "same_name": 2,
+        "routine_count": 3,
+        "state_code": 1,
+        "last_age_s": 60,
+        "duration_s": 0,
+        "next_in_s": 240,
+        "delay_s": 0,
+        "interval_s": 300,
+        "last_ok": 1,
+        "failures_24h": 0
       }
     ]
   }

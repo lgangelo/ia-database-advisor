@@ -88,6 +88,16 @@ export const ORACLE_VIEWS = [
   'V_$TEMPFILE',
   'CDB_TABLESPACE_USAGE_METRICS',
   'CDB_TABLESPACES',
+  // Opcionais (T-171): sem elas, só backup, banco de reserva e rotinas ficam sem verificação.
+  'V_$RMAN_BACKUP_JOB_DETAILS',
+  'V_$BACKUP_SET_DETAILS',
+  'V_$ARCHIVE_DEST',
+  'V_$ARCHIVE_DEST_STATUS',
+  'V_$ARCHIVED_LOG',
+  'V_$DATAGUARD_STATS',
+  'V_$DATAFILE_HEADER',
+  'CDB_SCHEDULER_JOBS',
+  'CDB_SCHEDULER_JOB_RUN_DETAILS',
 ] as const;
 /** Usuário comum de CDB (C##); num banco não-CDB (19c/21c) também serve. */
 export const ORACLE_MONITOR_LOGIN = 'C##ADVISOR_MONITOR';

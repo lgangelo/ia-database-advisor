@@ -24,6 +24,7 @@ import {
   TopWaitsWidget,
   WaitsStackWidget,
 } from '@/components/widgets/InstanceWidgets';
+import { BackupAndStandby, RoutinesWidget } from '@/components/widgets/ContinuityWidgets';
 import { QueryTextStatus } from '@/components/widgets/QueryTexts';
 import { ServerCharts } from '@/components/widgets/ServerWidgets';
 import {
@@ -435,7 +436,22 @@ export function InstanceDashboardView() {
             <WaitsStackWidget waits={data.waits} marks={charts.marked.marks} />
           </div>
 
-          {has('db_backup_age_ms') && (
+          {has('db_standby_count') && (
+            <>
+              <h2 className="section-title">Backup e DR</h2>
+              <BackupAndStandby d={data} why={why} />
+            </>
+          )}
+          {has('db_routine_count') && (
+            <>
+              <h2 className="section-title">Rotinas</h2>
+              <div className="widget-grid">
+                <RoutinesWidget d={data} why={why} />
+              </div>
+            </>
+          )}
+
+          {has('db_backup_age_ms') && !has('db_standby_count') && (
             <>
               <h2 className="section-title">Backup</h2>
               <div className="widget-grid">

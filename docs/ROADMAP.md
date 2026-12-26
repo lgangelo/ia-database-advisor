@@ -209,6 +209,9 @@ Sprint 1 acima. Sprint 2:
   ações perigosas (T-166). Código pronto, Aguardando VM.
 - E10-33 Resumo do mês para gestores: tempo no ar, problemas, tempo até resolver, backup, espaço, três pontos de atenção com o que fazer, comparação e o que faltou de dado; seletor de mês e impressão em A4 (T-167 a T-169). Código pronto, Aguardando VM.
 - E10-34 E-mail do resumo do mês, opcional e desligado por padrão, só com o link (T-170). Código pronto, Aguardando VM com SMTP.
+- E10-35 Coleta do RMAN, do banco de reserva e das rotinas do Oracle (T-171, T-172, T-175). Código pronto, aguarda CI (Go), VM e nova versão do agente. Banco DR alimentado por script próprio: P-72.
+- E10-36 "Backup e DR" na página do banco Oracle: resposta em uma frase, fluxo, o que foi conferido e gráfico da defasagem (T-174). Código pronto, Aguardando VM.
+- E10-37 "Rotinas" na página do banco Oracle, com as que falharam ou atrasaram primeiro (T-174). Código pronto, Aguardando VM. SQL Server Agent: P-74.
 - E10-38 Texto das consultas mais pesadas, opcional, desligado por padrão e sem os valores digitados, nos três bancos (D-25, T-176 a T-179). Código pronto, aguarda CI do Go, VM e a versão 0.5.0 do agente.
 - E10-39 Gráficos mais informativos nas páginas do banco e do servidor (T-180): valor de agora em destaque, tabela de agora, mínimo e máximo, áreas, limite tracejado e esperas empilhadas por motivo. Código pronto, Aguardando VM.
 
@@ -222,8 +225,9 @@ Sprint 1 acima. Sprint 2:
 - E11-01 Rule engine (definições versionadas, avaliação por janela) + DB-010 (falha de coleta) primeiro. ✔ código pronto (T-51..T-53).
 - E11-02..10 DB-001…DB-009, uma por tarefa, cada uma com fixtures de séries temporais (positivo, negativo, borda, dados ausentes). DB-001: ✔ código pronto (T-54). DB-002: ✔ código pronto (T-55). DB-003: ✔ código pronto (T-84). DB-004: ✔ código pronto (T-56). DB-005: ✔ código pronto (T-85). DB-006: ✔ código pronto (T-86; PostgreSQL desde a v2, com a métrica de T-98; Oracle desde a v4, T-107). DB-007: ✔ código pronto (T-89; Oracle desde a v3). DB-008: ✔ código pronto (T-88). DB-009: ✔ código pronto, só PostgreSQL (T-87). No SQL Server, DB-009 e o uso de índices existentes aguardam a permissão de metadados ([DIAGNOSTICS.md](DIAGNOSTICS.md) §6).
 - DB-012 Tablespace quase cheia (Oracle; regra nova aprovada pelo responsável). ✔ código pronto (T-108): 85%/97% (padrões do Oracle), histerese em 80%, projeção de quando enche, TEMP e UNDO fora pelo rótulo `contents="permanent"`, que o coletor envia desde c1c2ad9. Ainda não rodou contra um Oracle real (passo Oracle do vm-test). Conjunto de regras v16.
-- DB-013 Banco sem backup recente (SQL Server; T-131). Código pronto, Aguardando VM. Falta: PostgreSQL (só o arquivamento do WAL deixa registro; `pg_dump` não) e Oracle.
+- DB-013 Banco sem backup recente (SQL Server, T-131; backup por script no PostgreSQL e no Oracle, T-135; RMAN no Oracle, T-173). Código pronto, Aguardando VM.
 - DB-016 Banco fora do ar dentro da instância (SQL Server; T-149). Código pronto, Aguardando VM. Regras para disco, log e latência: P-62.
+- DB-017 Banco de reserva defasado e DB-018 Rotina agendada com falha ou atrasada (Oracle; T-174). Código pronto, Aguardando VM. Limites provisórios: P-73.
   - Backup por script na cron, PostgreSQL e Oracle (P-36, T-135): comando na frente do script, com descoberta no cron. Código pronto, Aguardando VM e nova versão do agente. Faltam as fontes arquivo/log e registro da ferramenta (pgBackRest, Barman, RMAN).
   - Descoberta de bancos na máquina do agente (P-38). Desenho pronto, aguardando decisão.
 - DB-014 Disco enchendo e DB-015 Servidor sem folga (T-148), com aviso, gráfico, Visão geral, página do servidor e laudo. Conjunto de regras v23. Código pronto, Aguardando VM (consultas novas só testadas com banco falso). Só Linux, até o agente Windows coletar o servidor. Faltam: servidor sem banco (P-56), inodes.

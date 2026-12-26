@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as regras DB-001 a DB-010, DB-012 (tablespace, só Oracle), DB-013 (backup), DB-014 (disco do servidor), DB-015 (servidor sem folga) e DB-016 (banco fora do ar dentro da instância, só SQL Server) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v24, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010, DB-012 (tablespace, só Oracle), DB-013 (backup), DB-014 (disco do servidor), DB-015 (servidor sem folga), DB-016 (banco fora do ar dentro da instância, só SQL Server), DB-017 (banco de reserva defasado, só Oracle) e DB-018 (rotina com falha ou atrasada, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v25, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -286,7 +286,7 @@ Tablespace cuja última coleta é mais velha que `maxRecentAgeMs` não é avalia
 
 As severidades são provisórias. Bordas: exatamente 85% nas 2 últimas coletas dispara e uma coleta só não dispara. Com achado aberto, 82% mantém e 79% resolve; sem achado aberto, 82% não abre.
 
-### DB-013 — Banco sem backup recente (v2) · dimensão: saúde operacional
+### DB-013 — Banco sem backup recente (v3) · dimensão: saúde operacional
 
 **SQL Server** (T-131). Lê as datas do histórico que o próprio SQL Server grava em `msdb.dbo.backupset`, dos últimos 35 dias. Um achado por banco, com o pior caso:
 - **HIGH:** nenhum backup completo ou diferencial no histórico (depois de `maxLossMs` da criação do banco), ou o último tem `highAgeMs` ou mais.
@@ -304,8 +304,15 @@ A conta é uma só (`backupState`, em `packages/contracts/src/backup.ts`), usada
 
 O intervalo esperado sai do horário do cron: é a maior espera normal entre duas execuções. Backup só em dias úteis tem 72 h, por causa do fim de semana; nesse caso, uma falha de cron na terça só aparece depois de 74 h (a falha do script aparece na hora). Sem rotina cadastrada, a regra responde `insufficient_data` e o coletor fica desligado com `BACKUP_NOT_CONFIGURED`. **O que ela não vê:** tamanho e conteúdo do arquivo, script que falha e devolve 0, e se a restauração funciona.
 
+**Oracle com RMAN** (T-173). Lê o histórico do próprio banco, dos últimos 35 dias, e tira o prazo do ritmo observado:
+- **HIGH:** nenhum backup completo ou incremental no histórico, ou o último tem `highAgeMs` ou mais (ou o ritmo dele mais `slackMs`, se for maior).
+- **MEDIUM:** passou do ritmo observado mais `slackMs` (sem ritmo, `maxLossMs`); o último backup terminou com erro; ou, em ARCHIVELOG, o log está sem backup há `logCycles` vezes o ritmo dele, entre `slackMs` e `maxLogAgeMs`.
+
+Não conclui nada quando o RMAN está vazio e há banco de reserva, porque a cópia pode ser feita nele. RMAN vazio com backup por script funcionando também não é problema. O histórico fica no control file por [`CONTROL_FILE_RECORD_KEEP_TIME`](https://docs.oracle.com/en/database/oracle/oracle-database/19/refrn/CONTROL_FILE_RECORD_KEEP_TIME.html) (padrão de 7 dias): "nenhum backup" só vale para esse período. **O que ela não vê:** backup só de uma PDB (P-75), cópia fora do RMAN e se a restauração funciona.
+
 | Parâmetro | Padrão | Provisório | Fonte |
 |---|---|---|---|
+| `logCycles` | 3 | **sim** | a mesma proporção da DB-017 |
 | `highAgeMs` | 7 dias | não | [sp_Blitz](https://github.com/BrentOzarULTD/SQL-Server-First-Responder-Kit) e [Straight Path](https://straightpathsql.com/check/recovery-point-objective/): backup completo na última semana |
 | `maxLossMs` | 26 h | **sim** | convenção nossa: rotina diária, com 2 h de folga |
 | `maxLogAgeMs` | 24 h | **sim** | convenção nossa. O mercado vai de 1 h (Straight Path) a 7 dias (sp_Blitz); a [Microsoft](https://learn.microsoft.com/en-us/sql/relational-databases/policy-based-management/outdated-backup) não fixa idade |
@@ -389,6 +396,43 @@ Só SQL Server (T-149). A instância responde, então a DB-001 não vê nada, ma
 | `windowMs` | 3 h | não | cobre 3 coletas no maior intervalo permitido (1 h) |
 
 Severidade HIGH: a do template MSSQL do Zabbix (estado > 1). Lá, RECOVERING também é High; aqui fica em MEDIUM, por ser passageiro. É provisória.
+
+### DB-017 — Banco de reserva defasado (v1) · dimensão: disponibilidade
+
+Só Oracle (T-174). Um achado por banco de reserva. A defasagem é a idade dos dados mais novos já aplicados nele.
+
+O limite é `cycles` vezes o ritmo observado de chegada dos logs, nunca menos que `minLagMs` nem mais que `maxLagMs`, somado ao atraso combinado na configuração (`DELAY`). Exemplos: logs a cada 20 min dão 1 h; aplicação em tempo real dá 45 min.
+- **MEDIUM:** defasagem no limite ou acima, em `minSamples` coletas seguidas.
+- **HIGH:** `highFactor` vezes o limite.
+
+Fecha quando a defasagem volta para baixo do limite. **Sem banco de reserva, nunca há problema.** Com um que não pôde ser medido, a resposta é `insufficient_data`. O que dá para ler em cada cenário está em [agent/README.md](../agent/README.md). Cópia levada por script próprio não é vista (P-72).
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `cycles` | 3 | **sim** | log shipping da Microsoft: o alerta deve ser de [pelo menos três vezes a frequência](https://learn.microsoft.com/en-us/sql/relational-databases/errors-events/mssqlserver-14421-database-engine-error) da cópia |
+| `minLagMs` | 45 min | **sim** | exemplo da [própria Microsoft](https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-add-log-shipping-secondary-database-transact-sql) |
+| `maxLagMs` | 24 h | **sim** | convenção nossa |
+| `highFactor` | 2 | **sim** | convenção nossa |
+| `minSamples` | 2 | **sim** | convenção nossa (§4a) |
+
+O broker do Data Guard avisa por padrão com 30 s (`ApplyLagThreshold`). Não foi usado: supõe aplicação em tempo real e avisaria a cada ciclo de quem envia por arquivo.
+
+### DB-018 — Rotina agendada com falha ou atrasada (v1) · dimensão: saúde operacional
+
+Só Oracle (T-174): Scheduler e DBMS_JOB, que desde a 19c [cria uma rotina do Scheduler](https://docs.oracle.com/en/database/oracle/oracle-database/19/admin/support-for-DBMS_JOB.html). Um achado por rotina:
+- **HIGH:** o próprio banco parou a rotina depois de falhas; ou o atraso chegou a `veryLateMs` (ou a um ciclo inteiro, se for maior).
+- **MEDIUM:** a última execução falhou; ou o atraso passou de `lateShare` do intervalo dela, entre `minLateMs` e `maxLateMs`.
+
+Rotina que roda com intervalo menor que `frequentMs` só abre por falha em duas coletas seguidas, porque costuma se resolver na execução seguinte. **Desativada é neutra** e fecha o achado. Execução interrompida por alguém não conta como falha. O modelo é o dos monitores de cron: [período mais tolerância](https://healthchecks.io/docs/configuring_checks/).
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `lateShare` | 50% | **sim** | convenção nossa |
+| `minLateMs` / `maxLateMs` | 15 min / 2 h | **sim** | convenção nossa; 2 h é a folga da DB-013 |
+| `veryLateMs` | 24 h | **sim** | convenção nossa |
+| `frequentMs` | 1 h | **sim** | convenção nossa |
+
+**O que ela não vê:** rotina do SYS (P-75), a mensagem de erro, o comando e as que passam das 20 primeiras de cada contêiner (as de problema vêm antes).
 
 ## 4. Achados persistidos e ciclo de vida (E11-11)
 

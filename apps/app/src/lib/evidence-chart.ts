@@ -66,6 +66,14 @@ const SPECS: Record<string, Spec> = {
     ],
   },
   'DB-013:db_backup_age_ms': { title: 'Tempo desde o último backup', unit: 'ms' },
+  'DB-017:db_standby_lag_ms': {
+    title: 'Defasagem do banco de reserva',
+    unit: 'ms',
+    limits: [
+      ['lagLimitMs', 'Limite'],
+      ['highLimitMs', 'Alto'],
+    ],
+  },
   'DB-014:': {
     title: 'Espaço ocupado no disco',
     unit: 'ratio',

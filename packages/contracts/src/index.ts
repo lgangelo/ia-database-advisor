@@ -13,6 +13,8 @@ export * from './http/panels';
 export * from './http/problem';
 export * from './http/query-texts';
 export * from './backup';
+export * from './standby';
+export * from './routines';
 export * from './sqlserver-codes';
 export * from './entitlements';
 export * from './plain-findings';

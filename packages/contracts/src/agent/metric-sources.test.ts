@@ -35,7 +35,11 @@ function emittedByGo(engine: string): Set<string> {
 describe('origem de cada métrica (E10-11, T-120)', () => {
   it.each(ENGINES)('%s: as métricas do mapa são as que o agente emite', (engine) => {
     const mapped = Object.values(METRIC_SOURCES[engine]).flat();
-    expect(new Set(mapped).size).toBe(mapped.length);
+    // Só o backup do Oracle tem dois coletores (RMAN e rotina por script).
+    const repeated = mapped.filter((m, i) => mapped.indexOf(m) !== i);
+    expect(repeated).toEqual(
+      engine === 'oracle' ? [...METRIC_SOURCES.oracle['oracle.backups']!] : [],
+    );
     expect([...new Set(mapped)].sort()).toEqual([...emittedByGo(engine)].sort());
   });
 
@@ -49,5 +53,6 @@ describe('origem de cada métrica (E10-11, T-120)', () => {
   it('métrica sem coletor na engine devolve null', () => {
     expect(metricSource('postgresql', 'db_cpu_usage_ratio')).toBeNull();
     expect(metricSource('postgresql', 'db_query_duration_ms')).toBe('postgresql.statements');
+    expect(metricSource('oracle', 'db_backup_age_ms')).toBe('oracle.rman');
   });
 });
