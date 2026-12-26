@@ -91,7 +91,8 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 	items := c.CollectFast(context.Background())
 	assertCatalog(t, items)
 
-	want := map[string]bool{"sqlserver.instance": true, "sqlserver.sessions": true, "sqlserver.waits": true, "sqlserver.locks": true, "sqlserver.deadlocks": true}
+	want := map[string]bool{"sqlserver.instance": true, "sqlserver.sessions": true, "sqlserver.waits": true, "sqlserver.locks": true, "sqlserver.deadlocks": true,
+		"sqlserver.performance": true, "sqlserver.system": true, "sqlserver.transaction_log": true}
 	if len(items) != len(want) {
 		t.Fatalf("itens: %d, esperados %d", len(items), len(want))
 	}
@@ -112,6 +113,9 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 		want              float64
 	}{
 		{"sqlserver.instance", "db_up", nil, 1},
+		{"sqlserver.instance", "db_database_state", db("app"), 0},
+		{"sqlserver.instance", "db_database_state", db("quebrado"), 4},
+		{"sqlserver.instance", "db_database_state", db("espelho"), 1},
 		{"sqlserver.sessions", "db_connections_total", nil, 23},
 		{"sqlserver.sessions", "db_connections_max", nil, 32767},
 		{"sqlserver.sessions", "db_connections_usable_max", nil, 0},
@@ -120,6 +124,14 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 		{"sqlserver.locks", "db_blocked_sessions", db("app"), 2},
 		{"sqlserver.locks", "db_blocked_sessions", db("master"), 0},
 		{"sqlserver.deadlocks", "db_deadlocks_total", nil, 7},
+		{"sqlserver.performance", "db_transactions_total", db("app"), 5000},
+		{"sqlserver.performance", "db_batch_requests_total", nil, 123456},
+		{"sqlserver.performance", "db_cache_hit_ratio", nil, 0.995},
+		{"sqlserver.performance", "db_page_life_expectancy_ms", nil, 4200000},
+		{"sqlserver.system", "db_server_memory_total_bytes", nil, 17179869184},
+		{"sqlserver.system", "db_server_memory_available_bytes", nil, 4294967296},
+		{"sqlserver.transaction_log", "db_log_used_ratio", db("app"), 0.75},
+		{"sqlserver.transaction_log", "db_log_reuse_wait", db("app"), 2},
 		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "lock"}, 6000},
 		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "buffer_io"}, 12000},
 		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "tran_log_io"}, 8000},
@@ -142,7 +154,14 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 			t.Errorf("waits: %d amostras, esperadas 8", n)
 		}
 	}
+	if has(items, "sqlserver.system", "db_cpu_usage_ratio") {
+		t.Error("a primeira coleta não tem base para o uso de CPU")
+	}
 	caps := c.Capabilities()
+	// Banco fora do ar com Query Store ligado (quebrado) não é consultado nem conta como online.
+	if caps != nil && (len(caps.OnlineDatabases()) != 6 || !strings.Contains(strings.Join(caps.Warnings(), "\n"), "quebrado (SUSPECT), espelho (RESTORING)")) {
+		t.Errorf("bancos: %d online; avisos %v", len(caps.OnlineDatabases()), caps.Warnings())
+	}
 	if caps == nil || caps.Version.Major != 15 || len(caps.QueryStoreDatabases()) != 1 || len(caps.MissingPermissions()) != 0 {
 		t.Fatalf("capacidades: %+v", caps)
 	}
@@ -162,8 +181,21 @@ func TestCollectSlowQueryStoreDelta(t *testing.T) {
 	if find(t, first, "sqlserver.database_size", "db_io_read_bytes_total", db("app")) != 987654321 {
 		t.Error("bytes lidos do banco app")
 	}
+	if find(t, first, "sqlserver.database_size", "db_io_reads_total", db("app")) != 1000 ||
+		find(t, first, "sqlserver.database_size", "db_io_read_stall_ms_total", db("app")) != 8000 ||
+		find(t, first, "sqlserver.database_size", "db_io_writes_total", db("app")) != 500 ||
+		find(t, first, "sqlserver.database_size", "db_io_write_stall_ms_total", db("app")) != 1000 {
+		t.Error("operações e espera de disco do banco app")
+	}
 	if find(t, first, "sqlserver.database_size", "db_io_write_bytes_total", db("legado")) != 0 {
 		t.Error("bytes escritos do banco legado")
+	}
+	if find(t, first, "sqlserver.volumes", "db_volume_available_bytes", map[string]string{"mount": `D:\`}) != 10737418240 {
+		t.Error("espaço livre do volume D")
+	}
+	// Compartilhamento de rede: o nome da outra máquina não sai.
+	if find(t, first, "sqlserver.volumes", "db_volume_size_bytes", map[string]string{"mount": "rede de 200 GiB"}) != 214748364800 {
+		t.Error("volume de rede")
 	}
 	// Primeira leitura do Query Store: sem base de comparação, nenhuma média (nada inventado).
 	if has(first, "sqlserver.query_store", "db_query_duration_ms") {
@@ -187,7 +219,11 @@ func TestCollectSlowQueryStoreDelta(t *testing.T) {
 	}
 
 	// Deadlock novo no system_health entre duas coletas: aviso no log, sem texto de SQL.
-	c.CollectFast(ctx)
+	fast := c.CollectFast(ctx)
+	// CPU: 60 s de processador em 60 s de relógio, com 4 processadores.
+	if got := find(t, fast, "sqlserver.system", "db_cpu_usage_ratio", nil); got != 0.25 {
+		t.Errorf("CPU: %v, esperado 0.25", got)
+	}
 	if !strings.Contains(logs.String(), "deadlock registrado pela sessão system_health") {
 		t.Errorf("deveria registrar o deadlock novo no log: %s", logs.String())
 	}

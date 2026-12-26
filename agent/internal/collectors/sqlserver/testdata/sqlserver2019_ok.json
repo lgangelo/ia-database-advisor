@@ -31,6 +31,7 @@
       {
         "database_id": 1,
         "database_name": "master",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0
@@ -38,6 +39,7 @@
       {
         "database_id": 2,
         "database_name": "tempdb",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0
@@ -45,6 +47,7 @@
       {
         "database_id": 3,
         "database_name": "model",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0
@@ -52,6 +55,7 @@
       {
         "database_id": 4,
         "database_name": "msdb",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0
@@ -59,6 +63,7 @@
       {
         "database_id": 5,
         "database_name": "app",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 1
@@ -66,9 +71,26 @@
       {
         "database_id": 6,
         "database_name": "legado",
+        "state": 0,
         "is_read_only": 1,
         "has_access": 0,
         "query_store_on": 1
+      },
+      {
+        "database_id": 7,
+        "database_name": "quebrado",
+        "state": 4,
+        "is_read_only": 0,
+        "has_access": 0,
+        "query_store_on": 1
+      },
+      {
+        "database_id": 8,
+        "database_name": "espelho",
+        "state": 1,
+        "is_read_only": 0,
+        "has_access": 0,
+        "query_store_on": null
       }
     ],
     "sqlserver.sessions": [
@@ -249,42 +271,66 @@
         "size_bytes": "6815744",
         "read_bytes": "3145728",
         "written_bytes": "1048576",
-        "file_count": 2
+        "file_count": 2,
+        "read_ops": "10",
+        "write_ops": "5",
+        "read_stall_ms": "20",
+        "write_stall_ms": "5"
       },
       {
         "database_name": "tempdb",
         "size_bytes": "75497472",
         "read_bytes": "1048576",
         "written_bytes": "8388608",
-        "file_count": 9
+        "file_count": 9,
+        "read_ops": "10",
+        "write_ops": "5",
+        "read_stall_ms": "20",
+        "write_stall_ms": "5"
       },
       {
         "database_name": "model",
         "size_bytes": "16777216",
         "read_bytes": "524288",
         "written_bytes": "65536",
-        "file_count": 2
+        "file_count": 2,
+        "read_ops": "10",
+        "write_ops": "5",
+        "read_stall_ms": "20",
+        "write_stall_ms": "5"
       },
       {
         "database_name": "msdb",
         "size_bytes": "20185088",
         "read_bytes": "2097152",
         "written_bytes": "131072",
-        "file_count": 2
+        "file_count": 2,
+        "read_ops": "10",
+        "write_ops": "5",
+        "read_stall_ms": "20",
+        "write_stall_ms": "5"
       },
       {
         "database_name": "app",
         "size_bytes": "5368709120",
         "read_bytes": "987654321",
         "written_bytes": "123456789",
-        "file_count": 2
+        "file_count": 2,
+        "read_ops": "1000",
+        "write_ops": "500",
+        "read_stall_ms": "8000",
+        "write_stall_ms": "1000"
       },
       {
         "database_name": "legado",
         "size_bytes": "1073741824",
         "read_bytes": "1000",
         "written_bytes": "0",
-        "file_count": 2
+        "file_count": 2,
+        "read_ops": "0",
+        "write_ops": "0",
+        "read_stall_ms": "0",
+        "write_stall_ms": "0"
       }
     ],
     "sqlserver.query_store@app": [
@@ -368,6 +414,84 @@
         "total_elapsed_ms": 600,
         "total_cpu_ms": 380,
         "logical_reads": 3000
+      }
+    ],
+    "sqlserver.performance": [
+      {
+        "counter": "batch_requests",
+        "database_name": null,
+        "value": "123456"
+      },
+      {
+        "counter": "cache_hits",
+        "database_name": null,
+        "value": "9950"
+      },
+      {
+        "counter": "cache_base",
+        "database_name": null,
+        "value": "10000"
+      },
+      {
+        "counter": "page_life_seconds",
+        "database_name": null,
+        "value": "4200"
+      },
+      {
+        "counter": "transactions",
+        "database_name": "app",
+        "value": "5000"
+      },
+      {
+        "counter": "transactions",
+        "database_name": "master",
+        "value": "12"
+      }
+    ],
+    "sqlserver.system": [
+      {
+        "memory_total_kb": "16777216",
+        "memory_available_kb": "4194304",
+        "process_cpu_ms": "10000",
+        "uptime_ms": "1000000",
+        "started_ms": "900",
+        "cpu_count": 4
+      }
+    ],
+    "sqlserver.transaction_log": [
+      {
+        "database_name": "app",
+        "log_reuse_wait": 2,
+        "log_size_kb": "1048576",
+        "log_used_kb": "786432"
+      },
+      {
+        "database_name": "tempdb",
+        "log_reuse_wait": 0,
+        "log_size_kb": "8192",
+        "log_used_kb": "2048"
+      }
+    ],
+    "sqlserver.volumes": [
+      {
+        "mount_point": "D:\\",
+        "total_bytes": "107374182400",
+        "available_bytes": "10737418240"
+      },
+      {
+        "mount_point": "\\\\arquivos\\banco\\",
+        "total_bytes": "214748364800",
+        "available_bytes": "161061273600"
+      }
+    ],
+    "sqlserver.system#2": [
+      {
+        "memory_total_kb": "16777216",
+        "memory_available_kb": "4194304",
+        "process_cpu_ms": "70000",
+        "uptime_ms": "1060000",
+        "started_ms": "900",
+        "cpu_count": 4
       }
     ]
   }

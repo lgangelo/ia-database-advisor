@@ -14,7 +14,7 @@ export const METRIC_SOURCES: Readonly<
   Record<Engine, Readonly<Record<string, readonly MetricName[]>>>
 > = {
   sqlserver: {
-    'sqlserver.instance': ['db_up'],
+    'sqlserver.instance': ['db_up', 'db_database_state'],
     'sqlserver.sessions': [
       'db_active_sessions',
       'db_connections_total',
@@ -24,10 +24,26 @@ export const METRIC_SOURCES: Readonly<
     'sqlserver.waits': ['db_wait_duration_ms'],
     'sqlserver.locks': ['db_blocked_sessions'],
     'sqlserver.deadlocks': ['db_deadlocks_total'],
+    'sqlserver.performance': [
+      'db_transactions_total',
+      'db_batch_requests_total',
+      'db_cache_hit_ratio',
+      'db_page_life_expectancy_ms',
+    ],
+    'sqlserver.system': [
+      'db_cpu_usage_ratio',
+      'db_server_memory_total_bytes',
+      'db_server_memory_available_bytes',
+    ],
+    'sqlserver.transaction_log': ['db_log_used_ratio', 'db_log_reuse_wait'],
     'sqlserver.database_size': [
       'db_database_size_bytes',
       'db_io_read_bytes_total',
       'db_io_write_bytes_total',
+      'db_io_reads_total',
+      'db_io_writes_total',
+      'db_io_read_stall_ms_total',
+      'db_io_write_stall_ms_total',
     ],
     'sqlserver.query_store': ['db_query_duration_ms'],
     'sqlserver.query_stats': [
@@ -40,6 +56,7 @@ export const METRIC_SOURCES: Readonly<
       'db_table_missing_index_uses_total',
       'db_table_missing_index_impact_ratio',
     ],
+    'sqlserver.volumes': ['db_volume_size_bytes', 'db_volume_available_bytes'],
     'sqlserver.backups': ['db_backup_recorded', 'db_backup_age_ms', 'db_backup_log_age_ms'],
   },
   postgresql: {

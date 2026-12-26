@@ -15,8 +15,8 @@ import (
 // Coletores de cada ciclo. O rápido roda no intervalo da instância; o lento (tamanho e Query
 // Store, que mudam devagar e custam mais) no mesmo intervalo, mas nunca abaixo de 5 min.
 var (
-	FastCollectors = []string{"sqlserver.sessions", "sqlserver.waits", "sqlserver.locks", "sqlserver.deadlocks"}
-	SlowCollectors = []string{"sqlserver.database_size", "sqlserver.query_store", "sqlserver.query_stats", "sqlserver.missing_indexes", "sqlserver.backups"}
+	FastCollectors = []string{"sqlserver.sessions", "sqlserver.waits", "sqlserver.locks", "sqlserver.deadlocks", "sqlserver.performance", "sqlserver.system", "sqlserver.transaction_log"}
+	SlowCollectors = []string{"sqlserver.database_size", "sqlserver.query_store", "sqlserver.query_stats", "sqlserver.missing_indexes", "sqlserver.backups", "sqlserver.volumes"}
 )
 
 // CollectorInstance é o coletor que testa a conexão e lê as capacidades (db_up).
@@ -59,6 +59,7 @@ type Collector struct {
 	qsPrev       map[string]map[int64]qsTotals
 	queryPrev    map[collect.QueryKey]collect.QueryTotals
 	lastDeadlock time.Time
+	cpuPrev      cpuTotals
 	healthWarned bool
 	status       *collect.Tracker
 }
@@ -125,6 +126,12 @@ func (c *Collector) CollectFast(ctx context.Context) []payload.TelemetryItem {
 			it = c.runInstanceScript(ctx, id, caps, normLocks)
 		case "sqlserver.deadlocks":
 			it = c.runInstanceScript(ctx, id, caps, c.deadlocks)
+		case "sqlserver.performance":
+			it = c.runInstanceScript(ctx, id, caps, normPerformance)
+		case "sqlserver.system":
+			it = c.runInstanceScript(ctx, id, caps, c.system)
+		case "sqlserver.transaction_log":
+			it = c.runInstanceScript(ctx, id, caps, normTransactionLog)
 		}
 		if it != nil {
 			out = append(out, *it)
@@ -166,6 +173,9 @@ func (c *Collector) CollectSlow(ctx context.Context) []payload.TelemetryItem {
 	if it := c.backups(ctx, *caps); it != nil {
 		out = append(out, *it)
 	}
+	if it := c.runInstanceScript(ctx, "sqlserver.volumes", *caps, normVolumes); it != nil {
+		out = append(out, *it)
+	}
 	return out
 }
 
@@ -196,7 +206,7 @@ func (c *Collector) instance(ctx context.Context) (Capabilities, payload.Telemet
 	}
 	if first {
 		attrs := []any{"instance_ref", c.ref, "version", caps.Version.Raw, "product", ProductName(caps.Version.Major),
-			"edition", caps.Edition, "databases", len(caps.Databases), "query_store_databases", len(caps.QueryStoreDatabases())}
+			"edition", caps.Edition, "databases", len(caps.OnlineDatabases()), "query_store_databases", len(caps.QueryStoreDatabases())}
 		c.log.Info("instância SQL Server conectada", attrs...)
 		for _, w := range caps.Warnings() {
 			c.log.Warn("aviso da instância SQL Server", "instance_ref", c.ref, "detail", w)
@@ -207,7 +217,8 @@ func (c *Collector) instance(ctx context.Context) (Capabilities, payload.Telemet
 		}
 	}
 	c.ok(CollectorInstance)
-	return caps, c.item(CollectorInstance, at, sample("db_up", 1, nil), sample("db_collector_up", 1, nil)), true
+	samples := append([]payload.TelemetrySample{sample("db_up", 1, nil), sample("db_collector_up", 1, nil)}, databaseStates(caps.Databases)...)
+	return caps, c.item(CollectorInstance, at, samples...), true
 }
 
 type normalizer func([]Row) ([]payload.TelemetrySample, error)

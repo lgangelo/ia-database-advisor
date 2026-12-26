@@ -9,7 +9,14 @@ import {
   waitHeatmapOption,
 } from '@/lib/dashboard';
 import { loadNote } from '@/lib/host';
-import { comparisonText, growthText, markText, problemMarks, scanAdvice } from '@/lib/usage';
+import {
+  comparisonText,
+  databaseStateRows,
+  growthText,
+  markText,
+  problemMarks,
+  scanAdvice,
+} from '@/lib/usage';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -71,6 +78,24 @@ describe('textos dos gráficos (T-129)', () => {
     const t = { fullScans: 100, fullScanRows: 5000, indexScans: 0 } as TableUsage;
     expect(scanAdvice(t)).toContain('normal');
     expect(scanAdvice({ ...t, fullScanRows: 5e8 })).toBe('Vale avaliar um índice');
+  });
+});
+
+describe('bancos fora do ar (DB-016)', () => {
+  it('graves primeiro; OFFLINE só aparece; banco sumido e código novo são ditos como são', () => {
+    const lastSeenAt = new Date(0).toISOString();
+    const rows = databaseStateRows([
+      { database: 'antigo', state: 6, lastSeenAt },
+      { database: 'novo', state: 42, lastSeenAt },
+      { database: 'sumiu', state: null, lastSeenAt },
+      { database: 'vendas', state: 4, lastSeenAt },
+    ]);
+    expect(rows.map((r) => [r.database, r.state, r.serious])).toEqual([
+      ['vendas', 'SUSPECT', true],
+      ['antigo', 'OFFLINE', false],
+      ['novo', 'Código 42', false],
+      ['sumiu', 'Saiu da lista', false],
+    ]);
   });
 });
 

@@ -102,6 +102,27 @@ describe('buildInstanceDashboard', () => {
   const b = makeBuckets(NOW, 60 * 60_000);
   const t = (minAgo: number) => NOW - minAgo * 60_000;
 
+  it('bancos fora de ONLINE, e os que saíram da lista na última coleta', () => {
+    const state = (database: string, ...s: [number, number][]) =>
+      raw('db_database_state', { database }, s);
+    const d = buildInstanceDashboard(
+      instance(INST_A, 'sqlserver'),
+      '1h',
+      b,
+      [
+        state('erp', [t(2), 0], [t(1), 4]),
+        state('master', [t(2), 0], [t(1), 0]),
+        state('sumiu', [t(2), 0]),
+        state('voltou', [t(2), 4], [t(1), 0]),
+      ],
+      new Date(NOW),
+    );
+    expect(d.databaseStates).toEqual([
+      { database: 'erp', state: 4, lastSeenAt: new Date(t(1)).toISOString() },
+      { database: 'sumiu', state: null, lastSeenAt: new Date(t(2)).toISOString() },
+    ]);
+  });
+
   it('sem nenhuma amostra: hasData false, tudo null, cobertura zero — nada inventado', () => {
     const d = buildInstanceDashboard(instance(INST_A), '1h', b, [], new Date(NOW));
     expect(d.hasData).toBe(false);

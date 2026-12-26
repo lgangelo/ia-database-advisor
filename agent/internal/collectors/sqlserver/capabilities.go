@@ -50,13 +50,36 @@ func ParseVersion(s string) (Version, error) {
 	return v, nil
 }
 
-// Database é um banco online visto pelo login.
+// Estados de sys.databases.state que o agente nomeia. A plataforma tem a mesma lista
+// (packages/contracts/src/sqlserver-codes.ts).
+const (
+	DatabaseOnline       = 0
+	databaseStateUnknown = -1
+)
+
+var databaseStateNames = map[int]string{
+	0: "ONLINE", 1: "RESTORING", 2: "RECOVERING", 3: "RECOVERY_PENDING", 4: "SUSPECT", 5: "EMERGENCY", 6: "OFFLINE",
+}
+
+// Database é um banco visto pelo login, em qualquer estado.
 type Database struct {
 	ID           int
 	Name         string
+	State        int // sys.databases.state; databaseStateUnknown = não informado
 	ReadOnly     bool
 	HasAccess    bool
 	QueryStoreOn bool
+}
+
+// Online diz se o banco responde a consultas.
+func (d Database) Online() bool { return d.State == DatabaseOnline }
+
+// StateName é o nome do estado, como em state_desc.
+func (d Database) StateName() string {
+	if n, ok := databaseStateNames[d.State]; ok {
+		return n
+	}
+	return fmt.Sprintf("estado %d", d.State)
 }
 
 // Capabilities é o que o agente sabe da instância (E09-14).
@@ -73,11 +96,22 @@ type Capabilities struct {
 	Databases     []Database
 }
 
-// QueryStoreDatabases são os bancos com Query Store ligado pelo cliente e acessíveis ao login.
+// OnlineDatabases são os bancos que respondem a consultas.
+func (c Capabilities) OnlineDatabases() []Database {
+	var out []Database
+	for _, d := range c.Databases {
+		if d.Online() {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// QueryStoreDatabases são os bancos online com Query Store ligado pelo cliente e acessíveis ao login.
 func (c Capabilities) QueryStoreDatabases() []Database {
 	var out []Database
 	for _, d := range c.Databases {
-		if d.QueryStoreOn && d.HasAccess {
+		if d.Online() && d.QueryStoreOn && d.HasAccess {
 			out = append(out, d)
 		}
 	}
@@ -122,10 +156,16 @@ func (c Capabilities) Warnings() []string {
 		out = append(out, "o login é sysadmin: funciona, mas use um login só com as permissões do script de usuário de monitoramento")
 	}
 	noAccess := 0
+	var down []string
 	for _, d := range c.Databases {
-		if !d.HasAccess {
+		if !d.Online() {
+			down = append(down, d.Name+" ("+d.StateName()+")")
+		} else if !d.HasAccess {
 			noAccess++
 		}
+	}
+	if len(down) > 0 {
+		out = append(out, "banco(s) fora de ONLINE, só o estado é coletado: "+strings.Join(down, ", "))
 	}
 	if noAccess > 0 {
 		out = append(out, fmt.Sprintf("%d banco(s) online sem acesso para o login (o Query Store deles não será lido)", noAccess))
@@ -235,7 +275,10 @@ func Detect(ctx context.Context, q Querier, s map[string]Script) (Capabilities, 
 	}
 	for _, r := range rows {
 		id, _ := num(r["database_id"])
-		d := Database{ID: int(id), Name: str(r["database_name"])}
+		d := Database{ID: int(id), Name: str(r["database_name"]), State: databaseStateUnknown}
+		if st, ok := num(r["state"]); ok {
+			d.State = int(st)
+		}
 		d.ReadOnly = flag(r["is_read_only"])
 		d.HasAccess = flag(r["has_access"])
 		d.QueryStoreOn = flag(r["query_store_on"])
@@ -253,6 +296,11 @@ func run(ctx context.Context, q Querier, s map[string]Script, collector, databas
 	sc, ok := s[collector]
 	if !ok {
 		return nil, fmt.Errorf("script do coletor %s não encontrado", collector)
+	}
+	if d, ok := queryTimeout[collector]; ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
 	}
 	rows, err := q.Query(ctx, database, sc.Text)
 	if err != nil {

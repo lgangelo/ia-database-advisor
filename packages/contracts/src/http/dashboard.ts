@@ -106,6 +106,41 @@ export const backupStatusSchema = z.object({
 });
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
 
+export const databaseStateSchema = z.object({
+  database: z.string(),
+  /** Código de sys.databases.state; null = saiu da lista (removido ou OFFLINE sem visibilidade). */
+  state: z.number().nullable(),
+  /** Última coleta em que o banco apareceu. */
+  lastSeenAt: z.string(),
+});
+export type DatabaseState = z.infer<typeof databaseStateSchema>;
+
+/** Latência média de um banco no período (espera ÷ operações); null = nenhuma operação. */
+export const databaseLatencySchema = z.object({
+  database: z.string(),
+  readMs: z.number().nullable(),
+  writeMs: z.number().nullable(),
+  /** Espera total no período (ordena a lista). */
+  waitMs: z.number(),
+});
+export type DatabaseLatency = z.infer<typeof databaseLatencySchema>;
+
+export const databaseLogStatusSchema = z.object({
+  database: z.string(),
+  /** Sobre o tamanho atual do arquivo de log (0 a 1). */
+  usedRatio: z.number(),
+  /** Código de sys.databases.log_reuse_wait; null sem dado. */
+  reuseWait: z.number().nullable(),
+});
+export type DatabaseLogStatus = z.infer<typeof databaseLogStatusSchema>;
+
+export const volumeUsageSchema = z.object({
+  mount: z.string(),
+  sizeBytes: z.number(),
+  availableBytes: z.number(),
+});
+export type VolumeUsage = z.infer<typeof volumeUsageSchema>;
+
 export const instanceDashboardSchema = z.object({
   instance: databaseInstanceSchema,
   range: z.object({
@@ -145,6 +180,16 @@ export const instanceDashboardSchema = z.object({
     deadlocks: z.array(dashboardSeriesSchema),
     /** Tamanho por banco: os 3 maiores e a soma dos demais. */
     size: z.array(dashboardSeriesSchema),
+    /** Lotes de comandos por segundo. */
+    batches: z.array(dashboardSeriesSchema),
+    /** Quanto tempo uma página fica na memória (ms). */
+    pageLife: z.array(dashboardSeriesSchema),
+    /** Espera média por operação de leitura e de escrita (ms), em todos os bancos. */
+    ioLatency: z.array(dashboardSeriesSchema),
+    /** Uso do log nos 3 bancos mais cheios. */
+    logUsed: z.array(dashboardSeriesSchema),
+    /** Memória total e livre do servidor. */
+    serverMemory: z.array(dashboardSeriesSchema),
   }),
   /** Período anterior de mesma duração, já no eixo do atual. Vazio sem dado antigo. */
   previous: z.object({
@@ -157,6 +202,14 @@ export const instanceDashboardSchema = z.object({
   tables: z.array(tableUsageSchema),
   /** Backup de cada banco na última coleta (SQL Server) ou de cada rotina por script (PostgreSQL e Oracle); vazio sem coleta recente. */
   backups: z.array(backupStatusSchema),
+  /** SQL Server: bancos que não estão ONLINE na última coleta, ou que saíram da lista na janela. */
+  databaseStates: z.array(databaseStateSchema),
+  /** Os 3 bancos que mais esperaram pelo disco no período. */
+  ioByDatabase: z.array(databaseLatencySchema),
+  /** Log dos 3 bancos mais cheios na última coleta. */
+  logs: z.array(databaseLogStatusSchema),
+  /** Volumes com arquivo de banco na última coleta, o mais cheio primeiro. */
+  volumes: z.array(volumeUsageSchema),
   /** Quanto os bancos cresceram entre a primeira e a última medida; null com uma medida só. */
   growth: z.object({ changeBytes: z.number(), spanMs: z.number() }).nullable(),
   waits: z.object({

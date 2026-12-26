@@ -115,6 +115,18 @@ func TestIntegrationRealCollection(t *testing.T) {
 			t.Errorf("%s falhou: %+v", id, c.Statuses())
 		}
 	}
+	// O setup do teste deixa um banco em EMERGENCY, um em RESTORING e um OFFLINE.
+	if v := find(t, fast, "sqlserver.instance", "db_database_state", db("advisor_emergencia")); v != 5 {
+		t.Errorf("estado do banco em EMERGENCY: %v", v)
+	}
+	if v := find(t, fast, "sqlserver.instance", "db_database_state", db("advisor_restaurando")); v != 1 {
+		t.Errorf("estado do banco em RESTORING: %v", v)
+	}
+	for _, d := range caps.Databases {
+		if d.Name == "advisor_offline" {
+			t.Logf("o login vê o banco OFFLINE: estado %s", d.StateName())
+		}
+	}
 	if v := find(t, fast, "sqlserver.sessions", "db_connections_total", nil); v < 1 {
 		t.Errorf("conexões: %v", v)
 	}
@@ -127,10 +139,46 @@ func TestIntegrationRealCollection(t *testing.T) {
 		t.Errorf("limite utilizável: %v (limite %v)", v, limit)
 	}
 
+	// Contadores de desempenho, memória e log, com os nomes reais desta versão.
+	if v := find(t, fast, "sqlserver.performance", "db_batch_requests_total", nil); v < 1 {
+		t.Errorf("lotes de comandos: %v", v)
+	}
+	find(t, fast, "sqlserver.performance", "db_transactions_total", db(qsDB))
+	if v := find(t, fast, "sqlserver.performance", "db_cache_hit_ratio", nil); v <= 0 || v > 1 {
+		t.Errorf("acerto de cache: %v", v)
+	}
+	if v := find(t, fast, "sqlserver.performance", "db_page_life_expectancy_ms", nil); v <= 0 {
+		t.Errorf("vida útil da página: %v ms", v)
+	}
+	memTotal := find(t, fast, "sqlserver.system", "db_server_memory_total_bytes", nil)
+	if v := find(t, fast, "sqlserver.system", "db_server_memory_available_bytes", nil); v <= 0 || v > memTotal {
+		t.Errorf("memória disponível: %v de %v", v, memTotal)
+	}
+	if v := find(t, fast, "sqlserver.transaction_log", "db_log_used_ratio", db(qsDB)); v <= 0 || v > 1 {
+		t.Errorf("uso do log do banco %s: %v", qsDB, v)
+	}
+	find(t, fast, "sqlserver.transaction_log", "db_log_reuse_wait", db(qsDB))
+
 	slow1 := c.CollectSlow(ctx)
 	assertCatalog(t, slow1)
 	if v := find(t, slow1, "sqlserver.database_size", "db_database_size_bytes", db(qsDB)); v <= 0 {
 		t.Errorf("tamanho do banco %s: %v", qsDB, v)
+	}
+	if v := find(t, slow1, "sqlserver.database_size", "db_io_reads_total", db(qsDB)); v < 1 {
+		t.Errorf("leituras do banco %s: %v", qsDB, v)
+	}
+	find(t, slow1, "sqlserver.database_size", "db_io_read_stall_ms_total", db(qsDB))
+	volumes := 0
+	for _, it := range slow1 {
+		for _, m := range it.Metrics {
+			if m.Name == "db_volume_available_bytes" {
+				volumes++
+				t.Logf("volume %q: %.0f bytes livres", m.Labels["mount"], m.Value)
+			}
+		}
+	}
+	if volumes == 0 {
+		t.Errorf("nenhum volume: %+v", c.Statuses())
 	}
 	// O setup do teste faz backup do banco do Query Store e cria advisor_sembackup sem nenhum.
 	if v := find(t, slow1, sqlserver.CollectorBackups, "db_backup_recorded", db(qsDB)); v != 1 {
@@ -152,6 +200,12 @@ func TestIntegrationRealCollection(t *testing.T) {
 		if _, err := sa.Query(ctx, qsDB, "SELECT COUNT(*) AS n FROM sys.objects AS a CROSS JOIN sys.objects AS b WHERE a.object_id > "+strconv.Itoa(i)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// O uso de CPU precisa de duas coletas; a carga acima garante processador usado.
+	fast2 := c.CollectFast(ctx)
+	assertCatalog(t, fast2)
+	if v := find(t, fast2, "sqlserver.system", "db_cpu_usage_ratio", nil); v <= 0 || v > 1 {
+		t.Errorf("uso de CPU: %v", v)
 	}
 	slow2 := c.CollectSlow(ctx)
 	assertCatalog(t, slow2)

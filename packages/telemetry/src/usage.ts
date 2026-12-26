@@ -1,12 +1,20 @@
 import type {
   BackupStatus,
   DashboardSeries,
+  DatabaseState,
   InstanceDashboard,
   MetricName,
   StatementUsage,
   TableUsage,
 } from '@advisor/contracts';
-import { type Buckets, counterIncreaseBuckets, groupBy, heldBuckets, points } from './dashboard';
+import {
+  type Buckets,
+  counterIncreaseBuckets,
+  groupBy,
+  heldBuckets,
+  latestValue,
+  points,
+} from './dashboard';
 import type { RawSeries } from './query.service';
 
 const TOP_STATEMENTS = 10;
@@ -118,6 +126,23 @@ export function tableUsage(raw: readonly RawSeries[], b: Buckets): TableUsage[] 
     ...sorted.slice(0, TOP_TABLES),
     ...sorted.slice(TOP_TABLES).filter((r) => (r.unusedIndexes ?? 0) > 0),
   ];
+}
+
+/** Bancos fora de ONLINE na última coleta e os que apareceram na janela mas não estão mais nela. */
+export function databaseStates(series: readonly RawSeries[]): DatabaseState[] {
+  const last = [...groupBy(series, 'database')].flatMap(([database, group]) => {
+    const p = latestValue(group);
+    return p ? [{ database, ...p }] : [];
+  });
+  const at = Math.max(...last.map((x) => x.t));
+  return last
+    .filter((x) => x.t < at || x.v !== 0)
+    .map((x) => ({
+      database: x.database,
+      state: x.t < at ? null : x.v,
+      lastSeenAt: new Date(x.t).toISOString(),
+    }))
+    .sort((x, y) => x.database.localeCompare(y.database));
 }
 
 export function deadlockSeries(series: readonly RawSeries[], b: Buckets): DashboardSeries[] {

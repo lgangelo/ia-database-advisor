@@ -189,6 +189,9 @@ const LABELS: Record<string, string> = {
   swapUsedRatio: 'Swap em uso: limite',
   cpuUsedRatio: 'CPU em uso: limite',
   loadPerCpu: 'Tarefas por CPU: limite',
+  state: 'Estado do banco',
+  recoveringMs: 'Tempo em recuperação para avisar',
+  restoringMs: 'Tempo em restauração para avisar',
 };
 
 /** Nome sem tradução (nome de banco, classe de espera, regra nova) aparece como veio. */

@@ -45,6 +45,19 @@ func normSessions(rows []Row) ([]payload.TelemetrySample, error) {
 	return out, nil
 }
 
+// databaseStates: databases.sql → db_database_state por banco, em qualquer estado (DB-016). Banco sem
+// estado informado não gera amostra: a falta de dado nunca vira ONLINE.
+func databaseStates(dbs []Database) []payload.TelemetrySample {
+	out := make([]payload.TelemetrySample, 0, len(dbs))
+	for _, d := range dbs {
+		if d.State < 0 {
+			continue
+		}
+		out = append(out, sample("db_database_state", float64(d.State), map[string]string{"database": labelValue(d.Name)}))
+	}
+	return out
+}
+
 // normLocks: locks.sql → db_blocked_sessions por banco.
 func normLocks(rows []Row) ([]payload.TelemetrySample, error) {
 	out := make([]payload.TelemetrySample, 0, len(rows))
@@ -86,27 +99,28 @@ func normWaits(rows []Row) ([]payload.TelemetrySample, error) {
 	return out, nil
 }
 
-// normDatabaseSize: database_size.sql → tamanho e bytes lidos/escritos por banco.
+// sizeMetrics: coluna de database_size.sql → métrica, por banco.
+var sizeMetrics = []struct{ column, metric string }{
+	{"size_bytes", "db_database_size_bytes"},
+	{"read_bytes", "db_io_read_bytes_total"},
+	{"written_bytes", "db_io_write_bytes_total"},
+	{"read_ops", "db_io_reads_total"},
+	{"write_ops", "db_io_writes_total"},
+	{"read_stall_ms", "db_io_read_stall_ms_total"},
+	{"write_stall_ms", "db_io_write_stall_ms_total"},
+}
+
+// normDatabaseSize: database_size.sql → tamanho e contadores de disco por banco.
 func normDatabaseSize(rows []Row) ([]payload.TelemetrySample, error) {
-	out := make([]payload.TelemetrySample, 0, 3*len(rows))
+	out := make([]payload.TelemetrySample, 0, len(sizeMetrics)*len(rows))
 	for _, r := range rows {
-		size, err := need(r, "size_bytes")
-		if err != nil {
-			return nil, err
+		for _, m := range sizeMetrics {
+			v, err := need(r, m.column)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sample(m.metric, v, dbLabel(r)))
 		}
-		read, err := need(r, "read_bytes")
-		if err != nil {
-			return nil, err
-		}
-		written, err := need(r, "written_bytes")
-		if err != nil {
-			return nil, err
-		}
-		l := dbLabel(r)
-		out = append(out,
-			sample("db_database_size_bytes", size, l),
-			sample("db_io_read_bytes_total", read, copyLabels(l)),
-			sample("db_io_write_bytes_total", written, copyLabels(l)))
 	}
 	return out, nil
 }

@@ -23,7 +23,8 @@ export type RuleId =
   | 'DB-012'
   | 'DB-013'
   | 'DB-014'
-  | 'DB-015';
+  | 'DB-015'
+  | 'DB-016';
 
 /** Instante em milissegundos desde a época Unix (UTC). */
 export type EpochMs = number;

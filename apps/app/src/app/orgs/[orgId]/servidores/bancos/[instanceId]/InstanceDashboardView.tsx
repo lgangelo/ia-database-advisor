@@ -19,8 +19,10 @@ import {
   TopWaitsWidget,
   WaitsHeatmapWidget,
 } from '@/components/widgets/InstanceWidgets';
+import { ServerCharts } from '@/components/widgets/ServerWidgets';
 import {
   BackupsWidget,
+  DatabaseStatesWidget,
   FullScansWidget,
   MissingIndexesWidget,
   StatementsWidget,
@@ -232,12 +234,15 @@ export function InstanceDashboardView() {
             trail={trails.connectionUsage}
             detail={connectionCapacityText(data)}
           />
-          <StatWidget
-            title="Acerto de cache"
-            stat={stats.cacheHitRatio}
-            trail={data.series.cache[0]}
-            higherIsBetter
-          />
+          {has('db_cache_hit_ratio') && (
+            <StatWidget
+              title="Acerto de cache"
+              stat={stats.cacheHitRatio}
+              trail={data.series.cache[0]}
+              higherIsBetter
+            />
+          )}
+          <DatabaseStatesWidget d={data} />
         </div>
       )}
       {data.hasData && (
@@ -347,6 +352,7 @@ export function InstanceDashboardView() {
                 note="Deadlock: duas operações se travam e o banco cancela uma delas."
               />
             )}
+            <ServerCharts d={data} marks={charts.marked.marks} has={has} none={none} />
           </div>
 
           <h2 className="section-title">Consultas e esperas</h2>

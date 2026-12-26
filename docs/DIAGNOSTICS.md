@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as regras DB-001 a DB-010, DB-012 (tablespace, só Oracle), DB-013 (backup), DB-014 (disco do servidor) e DB-015 (servidor sem folga) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v23, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010, DB-012 (tablespace, só Oracle), DB-013 (backup), DB-014 (disco do servidor), DB-015 (servidor sem folga) e DB-016 (banco fora do ar dentro da instância, só SQL Server) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v24, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -365,6 +365,31 @@ As regras com `scope: 'host'` falam da máquina do agente, que pode ter vários 
 - Falha ao ler as métricas do servidor não derruba a avaliação do banco.
 - O servidor é o do agente. Banco lido à distância fica em outra máquina, que estas regras não veem.
 
+### DB-016 — Banco fora do ar dentro da instância (v1) · dimensão: disponibilidade
+
+Só SQL Server (T-149). A instância responde, então a DB-001 não vê nada, mas um banco dela não abre. Lê `db_database_state` (o código de `sys.databases.state`, a cada coleta rápida). Um achado por banco:
+
+| Estado | O que é | Resultado |
+|---|---|---|
+| SUSPECT (4), RECOVERY_PENDING (3), EMERGENCY (5) | arquivos possivelmente danificados; falta arquivo ou recurso; modo de emergência ligado por um administrador | **HIGH** em `minSamples` coletas seguidas |
+| RECOVERING (2) | passageiro: o banco está abrindo | **MEDIUM** só depois de `recoveringMs` |
+| RESTORING (1) | restauração em andamento ou esquecida, **ou** a cópia de um espelho, log shipping ou réplica | **LOW** só depois de `restoringMs`; o texto diz que pode ser normal |
+| OFFLINE (6) | alguém desligou de propósito | não abre; se havia achado, fecha. Só aparece no painel |
+
+**Fecha por evidência:** banco ONLINE, colocado OFFLINE, ou ausente da lista em `minSamples` coletas que deram certo, 5 min depois da última detecção. Coleta parada dá `insufficient_data` e nunca fecha. Com o achado aberto, trocar de um estado ruim para outro (de SUSPECT para RESTORING no conserto) não fecha.
+
+**O que ela não vê:** a Microsoft só mostra a linha de um banco OFFLINE a quem tem `ALTER ANY DATABASE` ou `CREATE DATABASE` ([sys.databases](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)), que o agente não pede (P-60). Para o agente, um banco desligado some da lista, igual a um removido: a regra fecha com esse motivo e o painel mostra "Saiu da lista". Réplica secundária de Always On sem leitura aparece como ONLINE.
+
+| Parâmetro | Padrão | Provisório | Fonte |
+|---|---|---|---|
+| `minSamples` | 2 | **sim** | convenção nossa: uma leitura isolada não abre (§4a) |
+| `recoveringMs` | 15 min | **sim** | convenção nossa. A [Microsoft](https://learn.microsoft.com/en-us/sql/relational-databases/databases/database-states) só diz que o estado é passageiro |
+| `restoringMs` | 60 min | **sim** | convenção nossa (P-61). O [template do Zabbix](https://github.com/zabbix/zabbix/tree/master/templates/db/mssql_odbc) não alarma RESTORING |
+| `maxRecentAgeMs` | 15 min ou 3 intervalos | **sim** | convenção nossa |
+| `windowMs` | 3 h | não | cobre 3 coletas no maior intervalo permitido (1 h) |
+
+Severidade HIGH: a do template MSSQL do Zabbix (estado > 1). Lá, RECOVERING também é High; aqui fica em MEDIUM, por ser passageiro. É provisória.
+
 ## 4. Achados persistidos e ciclo de vida (E11-11)
 
 Tabelas `findings` e `finding_evidences` (migration 0005, [DATABASE_MODEL.md](DATABASE_MODEL.md) §4). O planejamento é puro (`planLifecycle` em `src/lifecycle.ts`); a gravação fica em `src/store.ts`.
@@ -387,7 +412,7 @@ Vale para toda regra, atual e nova. As fontes estão na [pesquisa](pesquisas/lim
 | Etapa | Padrão |
 |---|---|
 | **Abrir** | só com problema sustentado: 1 min para banco fora do ar, 5 min no ciclo rápido, 2 coletas seguidas ou mais no ciclo lento. Uma leitura isolada não abre. Exceção: a DB-005 compara as pontas de uma janela de 6 h, e os contadores (DB-003, DB-008) já somam a janela |
-| **Fechar** | sozinho, só com medida normal e sustentada. Regra que procura um trecho na janela (DB-001 a DB-004 e DB-006) segura até o trecho sair dela. Regra que olha as últimas coletas declara `resolveAfter`: 5 min (DB-010), 15 min, no mínimo 3 coletas do ciclo lento (DB-005, DB-007, DB-008, DB-009, DB-012), 30 min (DB-015) ou 1 h (DB-014) |
+| **Fechar** | sozinho, só com medida normal e sustentada. Regra que procura um trecho na janela (DB-001 a DB-004 e DB-006) segura até o trecho sair dela. Regra que olha as últimas coletas declara `resolveAfter`: 5 min (DB-010, DB-016), 15 min, no mínimo 3 coletas do ciclo lento (DB-005, DB-007, DB-008, DB-009, DB-012), 30 min (DB-015) ou 1 h (DB-014) |
 | **Um por problema** | cada banco, tabela, consulta, coletor ou tablespace abre e fecha por conta própria |
 | **Sem dado** | nunca vira "tudo certo": não abre nem fecha |
 | **Linha de base** | onde "alto" depende do cliente, o limite sobe com o habitual daquele horário, com teto |

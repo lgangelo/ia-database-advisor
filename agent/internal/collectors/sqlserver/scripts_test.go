@@ -12,7 +12,8 @@ import (
 
 var wantCollectors = []string{
 	"sqlserver.backups", "sqlserver.blocking", "sqlserver.database_size", "sqlserver.databases", "sqlserver.deadlocks", "sqlserver.instance",
-	"sqlserver.locks", "sqlserver.missing_indexes", "sqlserver.permissions", "sqlserver.query_stats", "sqlserver.query_store", "sqlserver.sessions", "sqlserver.waits",
+	"sqlserver.locks", "sqlserver.missing_indexes", "sqlserver.performance", "sqlserver.permissions", "sqlserver.query_stats", "sqlserver.query_store",
+	"sqlserver.sessions", "sqlserver.system", "sqlserver.transaction_log", "sqlserver.volumes", "sqlserver.waits",
 }
 
 func TestScriptsHaveHeaders(t *testing.T) {

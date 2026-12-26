@@ -65,6 +65,11 @@ export const PLAIN_FINDINGS: Record<string, { title: string; meaning: string }> 
     title: 'O servidor está no limite',
     meaning: 'Falta memória ou processador. Os bancos deste servidor podem ficar lentos.',
   },
+  'DB-016': {
+    title: 'Um banco da instância está fora do ar',
+    meaning:
+      'O SQL Server responde, mas este banco não. Os sistemas que usam ele podem ter parado.',
+  },
 };
 
 /** A DB-008 também avisa do contrário: índice que existe e ninguém usa (assunto próprio da regra). */
@@ -79,6 +84,12 @@ const AGENT_SILENT = {
   meaning: 'Este banco não está sendo acompanhado. Confira se o servidor do agente está ligado.',
 };
 
+/** Banco em RESTORING pode ser só a cópia de um espelho ou log shipping: não é falha certa. */
+const RESTORING = {
+  title: 'Um banco está em restauração',
+  meaning: 'Pode ser normal, se ele for a cópia de reserva de outro servidor. Vale confirmar.',
+};
+
 export function plainFinding(f: {
   ruleId: string;
   title: string;
@@ -90,5 +101,6 @@ export function plainFinding(f: {
 } {
   if (f.ruleId === 'DB-008' && f.subject.endsWith(':indices-sem-uso')) return UNUSED_INDEX;
   if (f.ruleId === 'DB-010' && f.subject === 'agente') return AGENT_SILENT;
+  if (f.ruleId === 'DB-016' && f.summary.includes('está em RESTORING')) return RESTORING;
   return PLAIN_FINDINGS[f.ruleId] ?? { title: f.title, meaning: f.summary };
 }

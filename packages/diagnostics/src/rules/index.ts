@@ -13,6 +13,7 @@ import { db012 } from './db-012';
 import { db013 } from './db-013';
 import { db014 } from './db-014';
 import { db015 } from './db-015';
+import { db016 } from './db-016';
 
 export {
   db001,
@@ -29,6 +30,7 @@ export {
   db013,
   db014,
   db015,
+  db016,
 };
 
 /**
@@ -36,7 +38,7 @@ export {
  * para o worker saber com que regras um finding foi produzido.
  */
 export const DEFAULT_RULE_SET: RuleSet = {
-  version: 23,
+  version: 24,
   rules: [
     db001,
     db002,
@@ -52,5 +54,6 @@ export const DEFAULT_RULE_SET: RuleSet = {
     db013,
     db014,
     db015,
+    db016,
   ],
 };
