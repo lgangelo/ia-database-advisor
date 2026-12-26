@@ -2890,6 +2890,14 @@ td.actions > * + * {
     display: none;
   }
 
+  td .severity + .severity {
+    margin-left: var(--space-3);
+  }
+
+  td button.text-link {
+    padding-left: 0;
+  }
+
   td.actions,
   td[data-label='Ações'] {
     display: flex;
