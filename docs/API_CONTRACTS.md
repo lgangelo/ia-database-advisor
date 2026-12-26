@@ -218,7 +218,7 @@ Respostas relevantes: `202` aceito — inclusive lote já gravado (`duplicate: t
 
 **Consentimento do texto das consultas (D-25, T-176).** O heartbeat aceita a lista opcional `queryTextConsents: [{ instanceRef, consentId, enabledAt }]`, com os bancos ligados naquele servidor. Lista vazia = nenhum (a plataforma desliga e apaga o que tinha); campo ausente = nada muda. A config responde por banco com `queryText: { acceptedConsentId, revokedConsentId }`: o agente só envia textos se o id local for o reconhecido, e apaga a autorização local se for o revogado.
 
-**Texto das consultas (D-25, T-178).** Lote à parte, na mesma rota de telemetria, com `items` vazio e `queryTexts: [{ instanceRef, consentId, texts: [{ database, queryId, text | null }] }]` (até 50 textos por banco, 4.000 caracteres cada; campo a mais recusa o lote). `text: null` = o agente não garantiu a limpeza. Consentimento diferente do que está em vigor: os textos são ignorados. Texto em que ainda houver valor: só ele é descartado, e o log registra o motivo, nunca o conteúdo.
+**Texto das consultas (D-25, T-178).** Lote à parte, na mesma rota de telemetria, com `items` vazio e `queryTexts: [{ instanceRef, consentId, texts: [{ database, queryId, text | null }] }]` (até 50 textos por banco, 4.000 caracteres cada; campo a mais recusa o lote). `text: null` = o agente não garantiu a limpeza. Consentimento diferente do que está em vigor: os textos são ignorados. Texto em que ainda houver valor: é descartado, fica só o identificador (`null`), e o log registra o motivo, nunca o conteúdo.
 
 ### 2.3 Telemetria (`schemaVersion: 1`)
 

@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { sha256Hex, signAgentRequest } from '@advisor/agents';
 import type { EmailJob } from '@advisor/contracts';
 import { FixedClock, newId } from '@advisor/core';
-import { runMigrations, withTenant } from '@advisor/database';
+import { purgeExpiredQueryTexts, runMigrations, withTenant } from '@advisor/database';
 import { resetSchema, testPools, watchPlans } from '@advisor/database/testing';
 import {
   EntitlementService,
@@ -738,6 +738,47 @@ describe('Agent Gateway — fluxo completo', () => {
           ),
         ).rejects.toMatchObject({ code: '42501' });
         expect(await textsOf()).toBe(1);
+      });
+
+      it('o lote de textos é conferido: valor não entra, e só vale a autorização em vigor', async () => {
+        const send = (over = {}, texts: unknown[] = []) =>
+          signed(cred, 'post', '/agent/v1/telemetry', {
+            ...telemetry(instanceId),
+            batchId: newId(),
+            items: [],
+            queryTexts: [{ instanceRef: instanceId, consentId: first, texts, ...over }],
+          });
+        const t = (queryId: string, text: string | null) => ({ database: 'erp', queryId, text });
+        const before = await textsOf();
+        await send({ consentId: newId() }, [t('0xA1', 'SELECT nome FROM pedidos')]).expect(202);
+        expect(await textsOf()).toBe(before);
+        await send({ instanceRef: instanceB }, [t('0xA1', null)]).expect(422);
+        await send({}, [
+          t('0xA1', 'SELECT nome FROM pedidos WHERE id = ?'),
+          t('0xA2', "SELECT nome FROM pedidos WHERE nome = 'Zulmira'"),
+        ]).expect(202);
+        const got = await http()
+          .get(`${url(orgA, instanceId)}?ids=0xA1,0xA2`)
+          .set(headers(ownerA))
+          .expect(200);
+        expect(
+          got.body.items.map((i: { queryId: string; text: string | null }) => [i.queryId, i.text]),
+        ).toEqual([
+          ['0xA1', 'SELECT nome FROM pedidos WHERE id = ?'],
+          ['0xA2', null],
+        ]);
+
+        // Prazo: some o que não aparece há mais de 30 dias; o resto fica.
+        await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+          client.query(
+            `UPDATE query_texts
+                SET last_seen_at = now() - make_interval(days => CASE query_id WHEN '0xA2' THEN 31 ELSE 0 END)
+              WHERE instance_id = $1`,
+            [instanceId],
+          ),
+        );
+        expect(await purgeExpiredQueryTexts(appPool, 30)).toBe(1);
+        expect(await textsOf()).toBe(before + 1);
       });
 
       it('desligar no app apaga os textos, revoga o id e não volta com o mesmo id', async () => {

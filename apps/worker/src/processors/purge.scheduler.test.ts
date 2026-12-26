@@ -48,6 +48,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('prazo das estatísticas (VM_RETENTION)', () => {
+  const days = (VM_RETENTION?: string) =>
+    loadWorkerConfig({ REDIS_URL: 'redis://redis:6379', VM_RETENTION }).VM_RETENTION;
+
+  it('lê o mesmo formato do VictoriaMetrics, em dias', () => {
+    expect(days()).toBe(30);
+    expect(['45d', '2w', '1y', '36h', '1h', '2', '1.5M'].map(days)).toEqual([
+      45, 14, 365, 1, 1, 62, 46,
+    ]);
+  });
+
+  it('valor que não entende impede a partida, em vez de guardar por mais tempo', () => {
+    for (const bad of ['30 dias', '-1d', '0d', '30x'])
+      expect(() => days(bad)).toThrow('VM_RETENTION');
+  });
+});
+
 describe('expurgo de organizações encerradas', () => {
   it('se a migration ainda não rodou, avisa e tenta de novo em instantes', async () => {
     vi.useFakeTimers();
@@ -67,10 +84,12 @@ describe('expurgo de organizações encerradas', () => {
       expect(lines.some((l) => l.msg === 'expurgo de organizações verificado')).toBe(true),
     );
     // Depois do expurgo de organizações, o de recibos de telemetria vencidos.
-    // Por último, sessões e códigos vencidos.
-    await vi.waitFor(() => expect(calls).toHaveLength(4));
+    // Por último, sessões e códigos vencidos, e os textos de consultas (prazo de VM_RETENTION).
+    await vi.waitFor(() => expect(calls).toHaveLength(5));
     expect(calls[2]?.[0]).toContain('purge_expired_ingestion_batches');
     expect(calls[3]?.[0]).toContain('purge_expired_auth');
+    expect(calls[4]?.[0]).toContain('purge_expired_query_texts');
+    expect(calls[4]?.[1]).toEqual([30, 10_000]);
     expect(calls[0]?.[0]).toContain('$1::int');
     await scheduler.onApplicationShutdown();
   });

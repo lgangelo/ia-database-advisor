@@ -1,5 +1,12 @@
 import { recordAudit } from '@advisor/audit';
-import type { AgentInstanceConfig, QueryTextConsent } from '@advisor/contracts';
+import {
+  type AgentInstanceConfig,
+  type DatabaseEngine,
+  type QueryTextConsent,
+  type QueryTextProblem,
+  type QueryTextSet,
+  queryTextProblem,
+} from '@advisor/contracts';
 import type pg from 'pg';
 
 /**
@@ -107,6 +114,93 @@ const deleteQueryTexts = (client: Queryable, orgId: string, instanceId: string) 
     instanceId,
     orgId,
   ]);
+
+/** Teto de textos guardados por banco monitorado: barra um agente adulterado, não um uso normal. */
+export const MAX_STORED_QUERY_TEXTS = 5000;
+
+export interface StoredQueryTexts {
+  stored: number;
+  /** Textos em que a conferência achou problema, por motivo. O motivo nunca traz trecho do texto. */
+  refused: Partial<Record<QueryTextProblem, number>>;
+}
+
+/**
+ * Grava os textos de um banco (T-179), só se o consentimento do lote for o que está em vigor e o
+ * banco for deste agente. A trava na linha do consentimento faz o desligamento simultâneo esperar e
+ * apagar o que entrou aqui. Texto recusado pela conferência vira `null`: a tela diz que não veio.
+ * Devolve null quando o lote inteiro foi ignorado por falta de consentimento.
+ */
+export async function storeQueryTexts(
+  client: Queryable,
+  agent: AgentRef,
+  engine: DatabaseEngine,
+  set: QueryTextSet,
+  now: Date,
+): Promise<StoredQueryTexts | null> {
+  const { rows: consent } = await client.query(
+    `SELECT c.instance_id
+       FROM query_text_consents c
+       JOIN database_instances d ON d.id = c.instance_id AND d.organization_id = c.organization_id
+      WHERE c.instance_id = $1 AND c.organization_id = $2 AND c.consent_id = $3
+        AND c.disabled_at IS NULL AND d.agent_id = $4 AND d.deleted_at IS NULL
+        FOR SHARE OF c`,
+    [set.instanceRef, agent.orgId, set.consentId, agent.agentId],
+  );
+  if (!consent.length) return null;
+
+  const refused: StoredQueryTexts['refused'] = {};
+  const texts = new Map<string, { database: string; queryId: string; text: string | null }>();
+  for (const t of set.texts) {
+    if (/\p{Cc}/u.test(t.database)) continue;
+    const problem = t.text === null ? null : queryTextProblem(engine, t.text);
+    if (problem) refused[problem] = (refused[problem] ?? 0) + 1;
+    texts.set(JSON.stringify([t.database, t.queryId]), problem ? { ...t, text: null } : t);
+  }
+  const list = [...texts.values()];
+  const { rowCount } = await client.query(
+    `INSERT INTO query_texts (instance_id, organization_id, database_name, query_id, sql_text,
+                              received_at, last_seen_at)
+     SELECT $1::uuid, $2::uuid, x.database_name, x.query_id, x.sql_text, $6::timestamptz, $6::timestamptz
+       FROM unnest($3::text[], $4::text[], $5::text[]) AS x (database_name, query_id, sql_text)
+      WHERE (SELECT count(*) FROM query_texts WHERE instance_id = $1) < $7
+     ON CONFLICT (instance_id, database_name, query_id) DO UPDATE
+        SET sql_text = EXCLUDED.sql_text, received_at = EXCLUDED.received_at,
+            last_seen_at = EXCLUDED.last_seen_at
+      WHERE query_texts.organization_id = $2`,
+    [
+      set.instanceRef,
+      agent.orgId,
+      list.map((t) => t.database),
+      list.map((t) => t.queryId),
+      list.map((t) => t.text),
+      now,
+      MAX_STORED_QUERY_TEXTS,
+    ],
+  );
+  return { stored: rowCount ?? 0, refused };
+}
+
+/**
+ * A consulta voltou a aparecer nas estatísticas: o prazo de guarda recomeça. No máximo uma escrita
+ * por dia e por texto. O nome do banco vem do rótulo da métrica, cortado em 128 caracteres.
+ */
+export async function touchQueryTexts(
+  client: Queryable,
+  orgId: string,
+  instanceId: string,
+  seen: readonly { database: string; queryId: string }[],
+  now: Date,
+): Promise<void> {
+  if (!seen.length) return;
+  await client.query(
+    `UPDATE query_texts t SET last_seen_at = $5
+       FROM (SELECT DISTINCT * FROM unnest($3::text[], $4::text[]) AS u (database_name, query_id)) s
+      WHERE t.instance_id = $1 AND t.organization_id = $2 AND t.query_id = s.query_id
+        AND left(t.database_name, 128) = s.database_name
+        AND t.last_seen_at < $5::timestamptz - interval '1 day'`,
+    [instanceId, orgId, seen.map((s) => s.database), seen.map((s) => s.queryId), now],
+  );
+}
 
 /**
  * Desliga e apaga os textos guardados, na mesma transação. false = já estava desligado (os textos

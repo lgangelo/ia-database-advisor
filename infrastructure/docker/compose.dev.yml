@@ -109,6 +109,8 @@ services:
       METRICS_PUSH_URL: http://victoriametrics:8428
       # Diagnósticos (Sprint 6): leitura das séries dos agentes para o rule engine.
       VICTORIAMETRICS_URL: http://victoriametrics:8428
+      # Mesmo prazo do VictoriaMetrics, para apagar o texto das consultas (T-179).
+      VM_RETENTION: ${VM_RETENTION:-30d}
       DIAGNOSTICS_INTERVAL_MS: ${DIAGNOSTICS_INTERVAL_MS:-60000}
       DIAGNOSTICS_INGEST_LAG_MS: ${DIAGNOSTICS_INGEST_LAG_MS:-30000}
     volumes:
