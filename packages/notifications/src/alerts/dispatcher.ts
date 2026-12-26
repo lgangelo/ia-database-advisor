@@ -1,11 +1,20 @@
-import { type FindingSeverity, SERVER_RULES } from '@advisor/contracts';
+import { type AlertChannel, type FindingSeverity, SERVER_RULES } from '@advisor/contracts';
 import { AppError, type Logger, newId } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type pg from 'pg';
 import type { EmailSender } from '../email-sender';
+import {
+  type EmailDailyLimits,
+  type EmailReservation,
+  refundEmail,
+  releaseHeld,
+  reserveEmail,
+} from './email-quota';
 import { type AlertEvent, type AlertMessage, planDeliveries } from './plan';
 import { renderAlertEmail, renderTelegram } from './render';
+import { renderTeams, type TeamsSender } from './teams';
 import type { TelegramApi } from './telegram';
+import type { WebhookCipher } from './webhook-cipher';
 
 /** Espera depois do primeiro evento, para problemas simultâneos virarem uma mensagem só. */
 export const ALERT_GROUP_SECONDS = 30;
@@ -13,7 +22,8 @@ export const MAX_ATTEMPTS = 8;
 /** Prazo de uma entrega já pega: se o processo cair no envio, outro tenta de novo depois disso. */
 const LEASE_SECONDS = 120;
 const RETENTION_DAYS = 90;
-const BATCH = 200;
+/** Eventos por rodada: a mensagem com todos eles cabe no limite de 64 KB da coluna. */
+const BATCH = 100;
 
 export interface AlertDispatcherDeps {
   pool: pg.Pool;
@@ -21,8 +31,14 @@ export interface AlertDispatcherDeps {
   appUrl: string;
   /** Ausente = canal não configurado: a entrega fica com erro visível, nunca some. */
   email?: EmailSender | undefined;
+  /** Ausente = sem limite diário (T-159). */
+  emailLimits?: EmailDailyLimits | undefined;
   telegram?: TelegramApi | undefined;
+  teams?: { cipher: WebhookCipher; sender: TeamsSender } | undefined;
 }
+
+/** Problema da máquina: janela de um banco não vale para ele. Valores do código, não do usuário. */
+const SERVER_WIDE = `f.rule_id IN (${SERVER_RULES.map((r) => `'${r}'`).join(', ')})`;
 
 interface ClaimedDelivery {
   id: string;
@@ -30,10 +46,15 @@ interface ClaimedDelivery {
   created_at: Date;
   attempts: number;
   message: AlertMessage;
-  kind: 'email' | 'telegram';
+  kind: AlertChannel;
   telegram_chat_id: string | null;
+  webhook_ciphertext: Buffer | null;
+  user_id: string | null;
   email: string | null;
 }
+
+/** `held`: o limite diário foi atingido e o alerta vai no resumo do dia seguinte. */
+type Outcome = AppError | 'sent' | 'held';
 
 /** 1, 2, 4… minutos, no máximo 1 h; o serviço pode pedir mais (Telegram: retry_after). */
 export function retryDelaySec(attempts: number, askedSec = 0): number {
@@ -54,18 +75,20 @@ export const EMAIL_RECIPIENT_SQL = `SELECT u.email::text FROM users u
 export class AlertDispatcher {
   constructor(private readonly deps: AlertDispatcherDeps) {}
 
-  async runOnce(): Promise<{ planned: number; sent: number; failed: number }> {
+  async runOnce(): Promise<{ planned: number; sent: number; failed: number; held: number }> {
     const { rows } = await this.deps.pool.query<{ organization_id: string }>(
       'SELECT organization_id FROM advisor.organizations_with_due_alerts($1)',
       [ALERT_GROUP_SECONDS],
     );
-    const total = { planned: 0, sent: 0, failed: 0 };
+    const total = { planned: 0, sent: 0, failed: 0, held: 0 };
     for (const { organization_id: orgId } of rows) {
       try {
+        await withTenant(this.deps.pool, { orgId }, ({ client }) => releaseHeld(client, orgId));
         total.planned += await this.plan(orgId);
         const r = await this.deliver(orgId);
         total.sent += r.sent;
         total.failed += r.failed;
+        total.held += r.held;
       } catch (err) {
         // Uma organização com erro não segura os alertas das outras.
         this.deps.logger.error(
@@ -79,7 +102,7 @@ export class AlertDispatcher {
 
   async plan(orgId: string): Promise<number> {
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
-      const { rows: events } = await client.query<{
+      const { rows: found } = await client.query<{
         id: string;
         finding_id: string;
         kind: AlertEvent['kind'];
@@ -91,19 +114,37 @@ export class AlertDispatcher {
         first_seen_at: Date;
         resolved_at: Date | null;
         muted: boolean;
+        maintenance_until: Date | null;
       }>(
         `SELECT e.id, e.finding_id, e.kind, e.severity, f.rule_id, f.subject,
                 i.name AS instance_name, g.name AS server_name, f.first_seen_at, f.resolved_at,
-                (f.status = 'SUPPRESSED' OR i.deleted_at IS NOT NULL) AS muted
+                (f.status = 'SUPPRESSED' OR i.deleted_at IS NOT NULL
+                  -- Abriu e se resolveu dentro da janela: ninguém precisa saber (T-158).
+                  OR (e.kind <> 'resolved' AND f.status = 'RESOLVED' AND (e.held_until IS NOT NULL
+                    OR finding_maintenance_until(f.organization_id, i.id, g.id, ${SERVER_WIDE}, e.created_at)
+                       IS NOT NULL))) AS muted,
+                finding_maintenance_until(f.organization_id, i.id, g.id, ${SERVER_WIDE}, now())
+                  AS maintenance_until
            FROM alert_events e
            JOIN findings f ON f.id = e.finding_id
            JOIN database_instances i ON i.id = f.instance_id
            JOIN agents g ON g.id = i.agent_id AND g.organization_id = i.organization_id
-          WHERE e.processed_at IS NULL
+          WHERE e.processed_at IS NULL AND (e.held_until IS NULL OR e.held_until <= now())
           ORDER BY e.created_at, e.id
           LIMIT ${BATCH}
             FOR UPDATE OF e SKIP LOCKED`,
       );
+      if (!found.length) return 0;
+      // Em manutenção o alerta espera; no fim da janela o evento volta para cá.
+      const held = found.filter((e) => !e.muted && e.maintenance_until);
+      if (held.length) {
+        await client.query(
+          `UPDATE alert_events e SET held_until = h.until
+             FROM unnest($1::uuid[], $2::timestamptz[]) AS h(id, until) WHERE e.id = h.id`,
+          [held.map((e) => e.id), held.map((e) => e.maintenance_until)],
+        );
+      }
+      const events = found.filter((e) => e.muted || !e.maintenance_until);
       if (!events.length) return 0;
       const active = events.filter((e) => !e.muted);
       const findingIds = [...new Set(active.map((e) => e.finding_id))];
@@ -120,7 +161,8 @@ export class AlertDispatcher {
                          AND a.id = ANY($1::uuid[])) AS announced
            FROM alert_destinations d JOIN organizations o ON o.id = d.organization_id
           WHERE d.enabled
-            AND (d.telegram_chat_id IS NOT NULL OR EXISTS (${EMAIL_RECIPIENT_SQL}))`,
+            AND (d.telegram_chat_id IS NOT NULL OR d.webhook_ciphertext IS NOT NULL
+              OR EXISTS (${EMAIL_RECIPIENT_SQL}))`,
         [findingIds],
       );
       const planned = planDeliveries(
@@ -161,15 +203,20 @@ export class AlertDispatcher {
       );
       await client.query(
         `DELETE FROM alert_deliveries
-          WHERE organization_id = $1 AND status <> 'pending'
+          WHERE organization_id = $1 AND status IN ('sent', 'failed')
             AND created_at < now() - interval '${RETENTION_DAYS} days'`,
+        [orgId],
+      );
+      await client.query(
+        `DELETE FROM alert_email_usage
+          WHERE organization_id = $1 AND day < current_date - ${RETENTION_DAYS}`,
         [orgId],
       );
       return planned.length;
     });
   }
 
-  private async deliver(orgId: string): Promise<{ sent: number; failed: number }> {
+  private async deliver(orgId: string): Promise<{ sent: number; failed: number; held: number }> {
     const claimed = await withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<ClaimedDelivery>(
         `WITH due AS (
@@ -186,13 +233,14 @@ export class AlertDispatcher {
            FROM due, alert_destinations d
           WHERE x.id = due.id AND d.id = x.destination_id
          RETURNING x.id, x.created_at, x.destination_id, x.attempts, x.message, d.kind, d.telegram_chat_id,
+                   d.webhook_ciphertext, d.user_id,
                    (${EMAIL_RECIPIENT_SQL}) AS email`,
       );
       return rows.sort(
         (a, b) => a.created_at.getTime() - b.created_at.getTime() || (a.id < b.id ? -1 : 1),
       );
     });
-    const out = { sent: 0, failed: 0 };
+    const out = { sent: 0, failed: 0, held: 0 };
     // Ordem por destino: "resolvido" nunca passa na frente de uma abertura que ainda não saiu.
     const waiting = new Set<string>();
     const notTried: string[] = [];
@@ -203,7 +251,12 @@ export class AlertDispatcher {
         notTried.push(d.id);
         continue;
       }
-      const error = await this.send(orgId, d);
+      const outcome = await this.send(orgId, d);
+      if (outcome === 'held') {
+        out.held += 1;
+        continue;
+      }
+      const error = outcome === 'sent' ? null : outcome;
       const status = await this.finish(orgId, d, error);
       if (status === 'pending') waiting.add(d.destination_id);
       out[error ? 'failed' : 'sent'] += 1;
@@ -221,24 +274,69 @@ export class AlertDispatcher {
     return out;
   }
 
-  private async send(orgId: string, d: ClaimedDelivery): Promise<AppError | null> {
+  private async send(orgId: string, d: ClaimedDelivery): Promise<Outcome> {
     const ctx = { appUrl: this.deps.appUrl.replace(/\/+$/, ''), orgId };
     try {
       if (d.kind === 'telegram') {
         if (!this.deps.telegram) throw unavailable();
         if (!d.telegram_chat_id) throw notReady();
         await this.deps.telegram.sendMessage(d.telegram_chat_id, renderTelegram(d.message, ctx));
+      } else if (d.kind === 'teams') {
+        if (!this.deps.teams) throw unavailable();
+        if (!d.webhook_ciphertext) throw notReady();
+        const { cipher, sender } = this.deps.teams;
+        const url = cipher.decrypt(d.webhook_ciphertext, {
+          organizationId: orgId,
+          destinationId: d.destination_id,
+        });
+        await sender.send(url, renderTeams(d.message, ctx));
       } else {
         if (!this.deps.email) throw unavailable();
-        if (!d.email) throw notReady();
-        await this.deps.email.send(renderAlertEmail(d.email, d.message, ctx));
+        if (!d.email || !d.user_id) throw notReady();
+        const quota = await this.reserve(orgId, d, d.user_id);
+        if (quota.decision === 'hold') {
+          // Teste não espera o dia seguinte: quem pediu precisa da resposta agora.
+          if (d.message.test) throw dailyLimit();
+          return 'held';
+        }
+        const lastToday = quota.decision === 'last';
+        try {
+          await this.deps.email.send(renderAlertEmail(d.email, d.message, { ...ctx, lastToday }));
+        } catch (err) {
+          const userId = d.user_id;
+          await withTenant(this.deps.pool, { orgId }, ({ client }) =>
+            refundEmail(client, orgId, userId, quota),
+          );
+          throw err;
+        }
       }
-      return null;
+      return 'sent';
     } catch (err) {
       return err instanceof AppError
         ? err
         : new AppError('unavailable', 'alert_send_failed', 'Falha ao enviar');
     }
+  }
+
+  /** Reserva a vaga do dia; sem vaga, o alerta passa a esperar o resumo na mesma transação. */
+  private reserve(orgId: string, d: ClaimedDelivery, userId: string): Promise<EmailReservation> {
+    return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
+      const quota = await reserveEmail(
+        client,
+        orgId,
+        { id: d.destination_id, userId },
+        this.deps.emailLimits ?? {},
+        EMAIL_RECIPIENT_SQL,
+      );
+      if (quota.decision === 'hold' && !d.message.test) {
+        await client.query(
+          `UPDATE alert_deliveries
+              SET status = 'held', attempts = 0, error = NULL, next_attempt_at = $2 WHERE id = $1`,
+          [d.id, quota.nextDay],
+        );
+      }
+      return quota;
+    });
   }
 
   private async finish(
@@ -292,5 +390,7 @@ export class AlertDispatcher {
 
 const unavailable = () =>
   new AppError('unavailable', 'alert_channel_unavailable', 'Canal não configurado');
+const dailyLimit = () =>
+  new AppError('validation', 'email_daily_limit', 'Limite diário de e-mails atingido');
 const notReady = () =>
   new AppError('validation', 'alert_recipient_unavailable', 'Destino sem quem receber');

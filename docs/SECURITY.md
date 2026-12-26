@@ -175,12 +175,15 @@ mudar organização, papel, e-mail, hash ou validade do convite é recusado por 
   de URL (o registro recusa esses nomes; o `vm-test.sh` procura UUID no rótulo `route`). O log de falha
   de envio não inclui a URL.
 
-## 7.1 Avisos por e-mail e Telegram (T-127)
+## 7.1 Alertas por e-mail, Telegram e Microsoft Teams (T-127, T-161)
 
-- O Telegram e o servidor de e-mail são terceiros: a mensagem leva só organização, banco, o texto comum da regra e um link que exige login. Texto técnico, consulta, usuário e evidência nunca saem (P-15).
+- O Telegram, o Teams e o servidor de e-mail são terceiros: a mensagem leva só organização, banco, o texto comum da regra e um link que exige login. Texto técnico, consulta, usuário e evidência nunca saem (P-15).
 - E-mail só para membro ativo com endereço confirmado, conferido de novo a cada envio: quem sai da organização para de receber.
-- Conversa do Telegram: código aleatório de 256 bits, uso único, 15 minutos, só o hash no banco. **Quem estiver no grupo conectado lê os avisos**, mesmo sem conta no Advisor; remover alguém da organização não o tira do grupo.
+- Conversa do Telegram: código aleatório de 256 bits, uso único, 15 minutos, só o hash no banco. **Quem estiver no grupo conectado lê os alertas**, mesmo sem conta no Advisor; remover alguém da organização não o tira do grupo.
 - `TELEGRAM_BOT_TOKEN` e `SMTP_PASSWORD` ficam só no worker e nunca aparecem em log ou erro. O texto que as pessoas mandam ao bot não é guardado.
+- Microsoft Teams (T-161): o endereço do webhook vale como senha do canal. Fica cifrado com AES-256-GCM (`ALERT_WEBHOOK_KEY`, na api e no worker, fora do banco), preso à organização e ao destino; não volta pela API, não entra em log, erro ou auditoria. Contra SSRF, só https na porta padrão e só `*.api.powerplatform.com` e `*.logic.azure.com`, conferidos no cadastro e a cada envio, sem seguir redirecionamento e sem ler a resposta. **Quem lê o canal lê os alertas**, mesmo sem conta no Advisor. Se o endereço vazar, apague o fluxo no Teams e troque o endereço no app.
+- Limite diário de e-mails (T-159): conta só alertas, por organização e por pessoa, com reserva antes do envio. Alerta que não coube nunca é apagado: espera o resumo, e a tela mostra. Confirmação de conta, troca de senha e convite não passam por esse limite, para que muitos alertas não impeçam alguém de entrar.
+- Janela de manutenção (T-158) cala alertas, então só owner e admin criam, mudam ou apagam, e cada mudança fica na auditoria com autor, alvo e horário. O problema nunca some das telas durante a janela.
 
 ## 8. Agentes (Sprint 3)
 

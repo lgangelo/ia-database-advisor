@@ -41,3 +41,6 @@ técnico vem entre parênteses, no detalhe ou na própria medida, e nunca some p
 | Desempenho                | performance               | Dimensão dos problemas ligados a lentidão                                   | performance                   |
 | Bloco                     | widget                    | Cada quadro de um painel                                                    | widget                        |
 | Aparelhos conectados      | login sessions            | Navegadores com a sua conta aberta; "sessões" fica para as sessões do banco | sessões ativas (como título)  |
+| Destino de alerta         | alert destination         | Pessoa, conversa do Telegram ou canal do Teams que recebe alertas           |                               |
+| Janela de manutenção      | maintenance window        | Período combinado em que o problema aparece, mas ninguém recebe alerta      |                               |
+| Endereço do canal (webhook) | webhook URL               | Endereço secreto que o Teams cria para receber mensagens                    |                               |

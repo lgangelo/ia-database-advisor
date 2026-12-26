@@ -48,6 +48,8 @@ export const findingSummarySchema = z.object({
   lastSeenAt: z.string(),
   occurrences: z.number().int(),
   resolvedAt: z.string().nullable(),
+  /** Só em problema aberto dentro de uma janela de manutenção: quando ela acaba (T-158). */
+  maintenanceUntil: z.string().optional(),
 });
 export type FindingSummary = z.infer<typeof findingSummarySchema>;
 

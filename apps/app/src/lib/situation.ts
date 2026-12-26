@@ -5,6 +5,7 @@ import type {
   InstanceDashboard,
 } from '@advisor/contracts';
 import { timeAgo } from './agents';
+import { maintenanceText } from './maintenance';
 import { bankState, type BankState, type FindingsList, type Level, plainFinding } from './summary';
 
 /**
@@ -38,7 +39,7 @@ export function bankSituation(
   const problems = issues.slice(0, SHOWN).map((f) => ({
     key: f.id,
     title: plainFinding(f).title,
-    note: `${f.server ? 'no servidor · ' : ''}detectado ${timeAgo(f.firstSeenAt, now)}${f.status === 'ACKNOWLEDGED' ? ' · em tratamento' : ''}`,
+    note: `${f.server ? 'no servidor · ' : ''}detectado ${timeAgo(f.firstSeenAt, now)}${f.status === 'ACKNOWLEDGED' ? ' · em tratamento' : ''}${f.maintenanceUntil ? ` · ${maintenanceText(f, now)!.toLowerCase()}` : ''}`,
     href: `/diagnosticos/${f.id}`,
   }));
   const more =

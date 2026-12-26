@@ -1,6 +1,13 @@
 import type { AlertDestination } from '@advisor/contracts';
 import { describe, expect, it } from 'vitest';
-import { ALERT_LEVELS, alertProblem, isTelegramUrl, levelValue } from '@/lib/alerts';
+import {
+  ALERT_LEVELS,
+  alertAudience,
+  alertProblem,
+  dailyLimitText,
+  isTelegramUrl,
+  levelValue,
+} from '@/lib/alerts';
 import { activeNav, orgNav } from '@/lib/workspace';
 
 const base: AlertDestination = {
@@ -14,6 +21,7 @@ const base: AlertDestination = {
   state: 'active',
   lastError: null,
   lastSentAt: null,
+  dailyLimit: null,
 };
 
 describe('alertas', () => {
@@ -24,9 +32,34 @@ describe('alertas', () => {
     expect(
       alertProblem({ ...base, state: 'failing', lastError: 'telegram_chat_unreachable' }),
     ).toContain('bloqueado');
+    expect(
+      alertProblem({
+        ...base,
+        channel: 'teams',
+        state: 'failing',
+        lastError: 'teams_webhook_rejected',
+      }),
+    ).toContain('troque o endereço');
     expect(alertProblem({ ...base, state: 'failing', lastError: 'codigo_novo' })).toBe(
       'O último envio falhou. Tentaremos de novo.',
     );
+  });
+
+  it('limite diário: diz quantos alertas esperam e quando chegam', () => {
+    const text = (waiting: number) =>
+      dailyLimitText(
+        { ...base, dailyLimit: { waiting, resumesAt: '2026-12-27T03:00:00Z' } },
+        'America/Sao_Paulo',
+      );
+    expect(dailyLimitText(base)).toBeNull();
+    expect(text(0)).toContain('Novos alertas chegam num resumo a partir de 27/12, 00:00');
+    expect(text(1)).toContain('1 alerta espera e chega');
+    expect(text(3)).toContain('3 alertas esperam e chegam');
+  });
+
+  it('diz quem deixa de receber', () => {
+    expect(alertAudience(base)).toContain('Todos que leem os alertas de Plantão no Telegram');
+    expect(alertAudience({ ...base, channel: 'email', name: 'Ana' })).toMatch(/^Ana\. Os outros/);
   });
 
   it('toda gravidade da API tem uma opção na tela', () => {

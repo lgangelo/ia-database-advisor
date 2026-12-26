@@ -25,6 +25,7 @@ import { blockingCause, readableText, readableValue, valueLabel } from '@/lib/fi
 import { type EvidenceChart, evidenceChart } from '@/lib/evidence-chart';
 import { closingProof, liveText } from '@/lib/finding-time';
 import { rangeShowing, shareText } from '@/lib/finding-share';
+import { maintenanceText } from '@/lib/maintenance';
 import { nextSteps } from '@/lib/next-steps';
 import { TimeChartWidget } from '@/components/widgets/UsageWidgets';
 import { plainFinding, whereOf } from '@/lib/summary';
@@ -211,6 +212,12 @@ export function FindingContent(props: {
           </p>
         </div>
       </div>
+      {finding.maintenanceUntil && (
+        <Notice>
+          {maintenanceText(finding)}. O alerta só sai se o problema continuar depois disso.{' '}
+          <a href={`${base}/alertas#manutencao`}>Ver janelas</a>
+        </Notice>
+      )}
       {props.children}
 
       {proof && (
@@ -262,7 +269,7 @@ export function FindingContent(props: {
         {!resolved && (
           <p className="muted">
             Quando o problema passar, ele se resolve sozinho. &quot;Estou cuidando&quot; mostra seu
-            nome aqui para a equipe, sem enviar aviso; silenciar tira da lista de atenção.
+            nome aqui para a equipe, sem enviar alerta; silenciar tira da lista de atenção.
           </p>
         )}
       </section>

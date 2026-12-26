@@ -53,6 +53,16 @@ describe('config do worker', () => {
     expect(cfg.LOG_LEVEL).toBe('info');
   });
 
+  it('limite diário de alertas: vazio é sem limite, valor inválido não sobe', () => {
+    const load = (v: string) =>
+      loadWorkerConfig({ REDIS_URL: 'redis://redis:6379', ALERTS_EMAIL_DAILY_LIMIT_ORG: v });
+    expect(load('').ALERTS_EMAIL_DAILY_LIMIT_ORG).toBeUndefined();
+    expect(load('200').ALERTS_EMAIL_DAILY_LIMIT_ORG).toBe(200);
+    for (const bad of ['0', '-1', 'muitos']) {
+      expect(() => load(bad), bad).toThrow(/ALERTS_EMAIL_DAILY_LIMIT_ORG/);
+    }
+  });
+
   it('recusa URL que não é redis', () => {
     expect(() => loadWorkerConfig({ REDIS_URL: 'http://x' })).toThrow(/REDIS_URL/);
   });

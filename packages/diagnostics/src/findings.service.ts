@@ -43,6 +43,7 @@ interface FindingRow {
   occurrences: number;
   resolved_at: Date | null;
   status_changed_at: Date;
+  maintenance_until: Date | null;
 }
 
 interface EvidenceRow {
@@ -59,11 +60,16 @@ interface EvidenceRow {
   window_end: Date;
 }
 
+/** Problema da máquina fica gravado num banco, mas a janela desse banco não vale para ele (T-158). */
+const SERVER_RULE = `f.rule_id IN (${SERVER_RULES.map((r) => `'${r}'`).join(', ')})`;
+
 const SELECT = `SELECT f.id, f.instance_id, d.name AS instance_name, d.engine,
        a.id AS agent_id, a.name AS agent_name, f.rule_id, f.rule_version,
        f.rule_set_version, f.title, f.summary, f.recommendation, f.subject, f.severity, f.dimension,
        f.status, f.params, f.first_seen_at, f.last_seen_at, f.occurrences, f.resolved_at,
-       f.status_changed_at
+       f.status_changed_at,
+       CASE WHEN f.status <> 'RESOLVED' THEN finding_maintenance_until(
+         f.organization_id, f.instance_id, a.id, ${SERVER_RULE}, now()) END AS maintenance_until
   FROM findings f
   JOIN database_instances d ON d.id = f.instance_id AND d.organization_id = f.organization_id
   JOIN agents a ON a.id = d.agent_id AND a.organization_id = d.organization_id
@@ -85,7 +91,6 @@ const NOT_REMOVED = `findings.instance_id <> ALL (ARRAY(SELECT r.id FROM databas
  * Problema do servidor fica gravado no banco que responde por ele (T-148), mas é de todos os
  * bancos do mesmo agente. $1 é a organização; os valores vêm do código, não do usuário.
  */
-const SERVER_RULE = `f.rule_id IN (${SERVER_RULES.map((r) => `'${r}'`).join(', ')})`;
 const ofInstance = (n: number) => `(f.instance_id = $${n} OR (${SERVER_RULE} AND f.instance_id IN (
     SELECT s.id FROM database_instances s
       JOIN database_instances me ON me.agent_id = s.agent_id AND me.organization_id = s.organization_id
@@ -116,6 +121,7 @@ function toSummary(r: FindingRow): FindingSummary {
     lastSeenAt: r.last_seen_at.toISOString(),
     occurrences: r.occurrences,
     resolvedAt: r.resolved_at?.toISOString() ?? null,
+    ...(r.maintenance_until && { maintenanceUntil: r.maintenance_until.toISOString() }),
   };
 }
 

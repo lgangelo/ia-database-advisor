@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { recordAudit } from '@advisor/audit';
 import {
+  type AlertChannel,
   type AlertDestination,
   type AlertDestinationState,
   type CreateAlertDestinationRequest,
@@ -16,8 +17,10 @@ import { withTenant } from '@advisor/database';
 import type { EntitlementService } from '@advisor/entitlements';
 import type pg from 'pg';
 import { EMAIL_RECIPIENT_SQL } from './dispatcher';
+import { ALERT_DAY_ZONE } from './email-quota';
 import type { AlertMessage } from './plan';
 import { hashLinkToken } from './telegram-linker';
+import { hashWebhook, type WebhookCipher } from './webhook-cipher';
 
 type Queryable = Pick<pg.PoolClient, 'query'>;
 
@@ -31,6 +34,8 @@ export interface AlertDestinationsDeps {
   emailAvailable: boolean;
   /** Nome do bot, sem @. Ausente = Telegram não configurado. */
   telegramBot?: string | undefined;
+  /** Cifra o endereço do Microsoft Teams. Ausente = canal não configurado. */
+  webhookCipher?: WebhookCipher | undefined;
 }
 
 export interface AlertActor {
@@ -38,14 +43,14 @@ export interface AlertActor {
   userId: string;
 }
 
-interface Meta {
+export interface AlertMeta {
   requestId?: string;
   ip?: string;
 }
 
 interface Row {
   id: string;
-  kind: 'email' | 'telegram';
+  kind: AlertChannel;
   name: string;
   telegram_chat_id: string | null;
   telegram_chat: string | null;
@@ -57,6 +62,9 @@ interface Row {
   last_error: string | null;
   member_email: string | null;
   recipient: string | null;
+  /** Fim do dia do limite, se a pessoa já não recebe e-mails hoje ou tem alerta esperando. */
+  resumes_at: Date | null;
+  waiting: number;
 }
 
 const SELECT = `SELECT d.id, d.kind, d.name, d.telegram_chat_id, d.telegram_chat, d.link_expires_at,
@@ -64,11 +72,29 @@ const SELECT = `SELECT d.id, d.kind, d.name, d.telegram_chat_id, d.telegram_chat
     (SELECT u.email::text FROM users u JOIN memberships m ON m.user_id = u.id
         AND m.organization_id = d.organization_id AND m.status = 'active'
       WHERE u.id = d.user_id) AS member_email,
-    (${EMAIL_RECIPIENT_SQL}) AS recipient
-  FROM alert_destinations d`;
+    (${EMAIL_RECIPIENT_SQL}) AS recipient,
+    CASE WHEN d.kind = 'email' AND (h.n > 0 OR EXISTS (
+        SELECT 1 FROM alert_email_usage u WHERE u.organization_id = d.organization_id
+           AND u.day = (now() AT TIME ZONE '${ALERT_DAY_ZONE}')::date AND u.user_id = d.user_id
+           AND u.limit_reached_at IS NOT NULL))
+      THEN coalesce(h.until, ((now() AT TIME ZONE '${ALERT_DAY_ZONE}')::date + 1)::timestamp
+                              AT TIME ZONE '${ALERT_DAY_ZONE}') END AS resumes_at,
+    h.n AS waiting
+  FROM alert_destinations d
+  CROSS JOIN LATERAL (SELECT count(*)::int AS n, max(x.next_attempt_at) AS until
+                        FROM alert_deliveries x
+                       WHERE x.organization_id = d.organization_id AND x.destination_id = d.id
+                         AND x.status = 'held') h`;
 
 const notFound = () =>
   new AppError('not_found', ErrorCodes.NOT_FOUND, 'Destino de alerta não encontrado.');
+
+const channelTaken = () =>
+  new AppError(
+    'conflict',
+    ErrorCodes.ALERT_DESTINATION_EXISTS,
+    'Este canal do Teams já recebe alertas.',
+  );
 
 export function destinationState(
   r: Pick<
@@ -94,6 +120,7 @@ export class AlertDestinationsService {
       id: r.id,
       channel: r.kind,
       name: r.name,
+      // O endereço do Teams é segredo: nem parte dele sai daqui.
       target: r.kind === 'email' ? r.member_email : r.telegram_chat,
       minSeverity: r.min_severity,
       notifyResolved: r.notify_resolved,
@@ -101,6 +128,9 @@ export class AlertDestinationsService {
       state: destinationState(r, this.deps.clock.now()),
       lastError: r.last_error,
       lastSentAt: r.last_sent_at?.toISOString() ?? null,
+      dailyLimit: r.resumes_at
+        ? { waiting: r.waiting, resumesAt: r.resumes_at.toISOString() }
+        : null,
     };
   }
 
@@ -113,7 +143,7 @@ export class AlertDestinationsService {
   private audit(
     client: Queryable,
     actor: AlertActor,
-    meta: Meta,
+    meta: AlertMeta,
     action: string,
     id: string,
     metadata = {},
@@ -131,17 +161,30 @@ export class AlertDestinationsService {
     });
   }
 
-  private assertChannel(channel: 'email' | 'telegram'): void {
-    const ok = channel === 'email' ? this.deps.emailAvailable : Boolean(this.deps.telegramBot);
-    if (!ok) {
+  private channels() {
+    return {
+      email: this.deps.emailAvailable,
+      telegram: Boolean(this.deps.telegramBot),
+      teams: Boolean(this.deps.webhookCipher),
+    };
+  }
+
+  private assertChannel(channel: AlertChannel): void {
+    if (!this.channels()[channel]) {
       throw new AppError(
         'unprocessable',
         ErrorCodes.ALERT_CHANNEL_UNAVAILABLE,
-        channel === 'email'
-          ? 'O envio de e-mail ainda não está configurado nesta plataforma.'
-          : 'O Telegram ainda não está configurado nesta plataforma.',
+        {
+          email: 'O envio de e-mail ainda não está configurado nesta plataforma.',
+          telegram: 'O Telegram ainda não está configurado nesta plataforma.',
+          teams: 'O Microsoft Teams ainda não está configurado nesta plataforma.',
+        }[channel],
       );
     }
+  }
+
+  private seal(actor: AlertActor, destinationId: string, url: string): Buffer {
+    return this.deps.webhookCipher!.encrypt(url, { organizationId: actor.orgId, destinationId });
   }
 
   private newLink(): { token: string; expiresAt: Date; link: TelegramLink } {
@@ -167,7 +210,7 @@ export class AlertDestinationsService {
     });
     return {
       items,
-      channels: { email: this.deps.emailAvailable, telegram: Boolean(this.deps.telegramBot) },
+      channels: this.channels(),
       limit,
     };
   }
@@ -175,7 +218,7 @@ export class AlertDestinationsService {
   async create(
     actor: AlertActor,
     input: CreateAlertDestinationRequest,
-    meta: Meta = {},
+    meta: AlertMeta = {},
   ): Promise<CreateAlertDestinationResponse> {
     this.assertChannel(input.channel);
     return withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
@@ -235,6 +278,25 @@ export class AlertDestinationsService {
             'Esta pessoa já recebe alertas por e-mail.',
           );
         }
+      } else if (input.channel === 'teams') {
+        const { rowCount } = await client.query(
+          `INSERT INTO alert_destinations
+             (id, organization_id, kind, name, webhook_ciphertext, webhook_hash, min_severity,
+              notify_resolved, created_by)
+           VALUES ($1, $2, 'teams', $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (organization_id, webhook_hash) WHERE webhook_hash IS NOT NULL DO NOTHING`,
+          [
+            id,
+            actor.orgId,
+            input.name,
+            this.seal(actor, id, input.webhookUrl),
+            hashWebhook(input.webhookUrl),
+            input.minSeverity,
+            input.notifyResolved,
+            actor.userId,
+          ],
+        );
+        if (!rowCount) throw channelTaken();
       } else {
         const created = this.newLink();
         link = created.link;
@@ -267,7 +329,7 @@ export class AlertDestinationsService {
     actor: AlertActor,
     id: string,
     input: UpdateAlertDestinationRequest,
-    meta: Meta = {},
+    meta: AlertMeta = {},
   ): Promise<AlertDestination> {
     if (!isUuid(id)) throw notFound();
     return withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
@@ -286,20 +348,57 @@ export class AlertDestinationsService {
         ],
       );
       if (!rowCount) throw notFound();
+      const { webhookUrl, ...changes } = input;
+      if (webhookUrl) await this.replaceWebhook(client, actor, id, webhookUrl);
       // Pausado não recebe o que ainda estava na fila.
       if (input.enabled === false) {
         await client.query(
-          `DELETE FROM alert_deliveries WHERE destination_id = $1 AND status = 'pending'`,
+          `DELETE FROM alert_deliveries WHERE destination_id = $1 AND status IN ('pending', 'held')`,
           [id],
         );
       }
-      await this.audit(client, actor, meta, 'alert_destination.updated', id, { ...input });
+      // O endereço novo nunca vai para a auditoria, só o fato de ter mudado.
+      await this.audit(client, actor, meta, 'alert_destination.updated', id, {
+        ...changes,
+        ...(webhookUrl && { webhookChanged: true }),
+      });
       return this.toDto(await this.find(client, id));
     });
   }
 
+  private async replaceWebhook(
+    client: Queryable,
+    actor: AlertActor,
+    id: string,
+    url: string,
+  ): Promise<void> {
+    this.assertChannel('teams');
+    if ((await this.find(client, id)).kind !== 'teams') {
+      throw new AppError(
+        'unprocessable',
+        ErrorCodes.VALIDATION_FAILED,
+        'Só destinos do Microsoft Teams têm endereço de webhook.',
+      );
+    }
+    const hash = hashWebhook(url);
+    // Mesma trava da criação: duas trocas simultâneas não gravam o mesmo canal.
+    await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [actor.orgId]);
+    const { rows } = await client.query(
+      `SELECT 1 FROM alert_destinations
+        WHERE organization_id = $1 AND webhook_hash = $2 AND id <> $3`,
+      [actor.orgId, hash, id],
+    );
+    if (rows.length) throw channelTaken();
+    await client.query(
+      `UPDATE alert_destinations
+          SET webhook_ciphertext = $2, webhook_hash = $3, last_error = NULL, last_error_at = NULL
+        WHERE id = $1`,
+      [id, this.seal(actor, id, url), hash],
+    );
+  }
+
   /** Remoção de verdade: apaga também o identificador da conversa e o histórico de envios. */
-  async remove(actor: AlertActor, id: string, meta: Meta = {}): Promise<void> {
+  async remove(actor: AlertActor, id: string, meta: AlertMeta = {}): Promise<void> {
     if (!isUuid(id)) throw notFound();
     await withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
       const { rowCount } = await client.query('DELETE FROM alert_destinations WHERE id = $1', [id]);
@@ -309,7 +408,7 @@ export class AlertDestinationsService {
   }
 
   /** Link novo para um Telegram ainda não conectado (o anterior deixa de valer). */
-  async renewLink(actor: AlertActor, id: string, meta: Meta = {}): Promise<TelegramLink> {
+  async renewLink(actor: AlertActor, id: string, meta: AlertMeta = {}): Promise<TelegramLink> {
     if (!isUuid(id)) throw notFound();
     this.assertChannel('telegram');
     const created = this.newLink();
@@ -325,7 +424,9 @@ export class AlertDestinationsService {
         throw new AppError(
           'conflict',
           ErrorCodes.ALERT_DESTINATION_EXISTS,
-          row.kind === 'telegram' ? 'Esta conversa já está conectada.' : 'Destino de e-mail.',
+          row.kind === 'telegram'
+            ? 'Esta conversa já está conectada.'
+            : 'Este destino não usa link de conexão.',
         );
       }
       await this.audit(client, actor, meta, 'alert_destination.link_renewed', id);
@@ -345,6 +446,13 @@ export class AlertDestinationsService {
           'unprocessable',
           ErrorCodes.ALERT_DESTINATION_NOT_READY,
           'Este destino ainda não pode receber alertas.',
+        );
+      }
+      if (row.resumes_at) {
+        throw new AppError(
+          'unprocessable',
+          ErrorCodes.ALERT_DAILY_LIMIT_REACHED,
+          'O limite de e-mails de hoje foi atingido. Teste de novo amanhã.',
         );
       }
       const { rows } = await client.query<{ name: string }>(

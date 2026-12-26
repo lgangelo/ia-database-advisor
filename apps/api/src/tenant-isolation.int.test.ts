@@ -117,6 +117,17 @@ afterAll(async () => {
 });
 
 describe('isolamento entre organizações', () => {
+  const maintenanceBody = {
+    name: 'Troca de disco',
+    target: { type: 'server', id: '0193f6c2-0000-7000-8000-000000000001' },
+    schedule: {
+      kind: 'weekly',
+      timezone: 'America/Sao_Paulo',
+      weekdays: [0],
+      startTime: '22:00',
+      endTime: '02:00',
+    },
+  };
   // Todos os endpoints de organização. O corpo é válido para não ser barrado pela validação.
   const endpoints = (orgId: string): [string, string, object?][] => [
     ['get', `/api/v1/orgs/${orgId}`],
@@ -193,6 +204,15 @@ describe('isolamento entre organizações', () => {
     ['delete', `/api/v1/orgs/${orgId}/alerts/0193f6c2-0000-7000-8000-000000000001`],
     ['post', `/api/v1/orgs/${orgId}/alerts/0193f6c2-0000-7000-8000-000000000001/link`],
     ['post', `/api/v1/orgs/${orgId}/alerts/0193f6c2-0000-7000-8000-000000000001/test`],
+    // E10-28 — janelas de manutenção.
+    ['get', `/api/v1/orgs/${orgId}/maintenance-windows`],
+    ['post', `/api/v1/orgs/${orgId}/maintenance-windows`, maintenanceBody],
+    [
+      'patch',
+      `/api/v1/orgs/${orgId}/maintenance-windows/0193f6c2-0000-7000-8000-000000000001`,
+      maintenanceBody,
+    ],
+    ['delete', `/api/v1/orgs/${orgId}/maintenance-windows/0193f6c2-0000-7000-8000-000000000001`],
     // Painéis personalizáveis (E10-08).
     ['get', `/api/v1/orgs/${orgId}/panels`],
     ['post', `/api/v1/orgs/${orgId}/panels`, { name: 'Invasor' }],
@@ -1371,6 +1391,8 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
         'alert_destinations',
         'alert_events',
         'alert_deliveries',
+        'maintenance_windows',
+        'alert_email_usage',
         'monthly_summaries',
         'monthly_summary_days',
         'monthly_summary_subscribers',
@@ -1547,6 +1569,8 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       'alert_destinations WHERE organization_id',
       'alert_events WHERE organization_id',
       'alert_deliveries WHERE organization_id',
+      'maintenance_windows WHERE organization_id',
+      'alert_email_usage WHERE organization_id',
       'monthly_summaries WHERE organization_id',
       'monthly_summary_days WHERE organization_id',
       'monthly_summary_subscribers WHERE organization_id',

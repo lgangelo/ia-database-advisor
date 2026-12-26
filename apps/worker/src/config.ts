@@ -6,13 +6,18 @@ import {
   redisUrlSchema,
   z,
 } from '@advisor/config';
-import { QUEUE_PREFIX } from '@advisor/notifications';
+import { isWebhookKey, QUEUE_PREFIX } from '@advisor/notifications';
 
 /** Variável repassada vazia pelo compose vale como ausente. */
 const optionalText = z
   .string()
   .optional()
   .transform((v) => v?.trim() || undefined);
+
+const optionalLimit = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim() || undefined : v),
+  z.coerce.number().int().min(1).max(1_000_000).optional(),
+);
 
 /** Variáveis de ambiente do worker (validadas na partida; falha rápido se algo estiver errado). */
 export const workerEnvSchema = baseEnvSchema.extend({
@@ -38,8 +43,11 @@ export const workerEnvSchema = baseEnvSchema.extend({
   /** Atraso antes de avaliar uma janela, para os lotes do agente chegarem (provisório: 30 s). */
   DIAGNOSTICS_INGEST_LAG_MS: z.coerce.number().int().min(0).max(600_000).default(30_000),
   DIAGNOSTICS_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
-  /** Avisos de problema (T-127). URL pública do app, para os links; sem ela, avisos desligados. */
+  /** Alertas de problema (T-127). URL pública do app, para os links; sem ela, alertas desligados. */
   APP_URL: z.string().url().optional(),
+  /** Limite diário de e-mails de alerta (T-159), por organização e por pessoa. Ausente = sem limite. */
+  ALERTS_EMAIL_DAILY_LIMIT_ORG: optionalLimit,
+  ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT: optionalLimit,
   ALERTS_INTERVAL_MS: z.coerce.number().int().min(5_000).max(600_000).default(15_000),
   /** Assinaturas: pagamentos recebidos, vencimentos e avisos (docs/BILLING.md). */
   BILLING_INTERVAL_MS: z.coerce.number().int().min(1_000).max(600_000).default(5_000),
@@ -54,6 +62,12 @@ export const workerEnvSchema = baseEnvSchema.extend({
   TELEGRAM_BOT_TOKEN: optionalText.refine(
     (v) => v === undefined || /^\d+:[A-Za-z0-9_-]{30,}$/.test(v),
     'formato de token inválido',
+  ),
+  /** Chave que cifra o endereço dos canais do Microsoft Teams (T-161): 32 bytes em base64. A mesma na
+   * api e no worker. Para trocar: nova,antiga. Ausente = canal desligado. */
+  ALERT_WEBHOOK_KEY: optionalText.refine(
+    (v) => v === undefined || isWebhookKey(v),
+    'precisa ser 32 bytes em base64',
   ),
   /** SMTP de qualquer provedor (P-08). Sem SMTP_HOST, e-mails vão para EMAIL_OUTBOX_DIR. */
   SMTP_HOST: optionalText,

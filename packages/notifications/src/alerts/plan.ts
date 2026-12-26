@@ -35,6 +35,8 @@ export interface AlertItem {
 
 export interface AlertMessage {
   test?: boolean;
+  /** Junta os alertas que esperaram o limite diário de e-mails (T-159): lista todos. */
+  summary?: boolean;
   organizationName: string;
   opened: AlertItem[];
   resolved: AlertItem[];

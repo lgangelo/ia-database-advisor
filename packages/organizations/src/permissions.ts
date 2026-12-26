@@ -14,7 +14,7 @@ export const PERMISSIONS = {
   'findings.update': ['owner', 'admin', 'member'],
   /** Compartilhar um painel próprio com a organização (E10-08); criar painel só para si é org.read. */
   'panels.share': ['owner', 'admin', 'member'],
-  /** Criar, alterar, testar e remover destinos de aviso (E14). */
+  /** Criar, alterar, testar e remover destinos de alerta (E14). */
   'alerts.manage': ['owner', 'admin'],
   /** Situação da assinatura e o que ela libera, sem valores: todos precisam saber. */
   'billing.access': ['owner', 'admin', 'member', 'viewer', 'billing'],

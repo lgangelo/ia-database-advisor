@@ -131,9 +131,11 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env.staging (openssl rand -hex 32)}
       APP_URL: ${APP_PUBLIC_URL:-http://app.staging.localhost}
-      # Avisos (T-127): a api só sabe se o canal existe; senha e token ficam no worker.
+      # Alertas (T-127): a api só sabe se o canal existe; senha e token ficam no worker.
       SMTP_HOST: ${SMTP_HOST:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      # Microsoft Teams (T-161): cifra o endereço dos canais; a mesma chave na api e no worker.
+      ALERT_WEBHOOK_KEY: ${ALERT_WEBHOOK_KEY:-}
       # Cobrança (docs/BILLING.md): por padrão, organizações novas são piloto e nada é contratado pelo app.
       BILLING_NEW_ORGS: ${BILLING_NEW_ORGS:-pilot}
       BILLING_PROVIDER: ${BILLING_PROVIDER:-none}
@@ -182,14 +184,18 @@ services:
       LOG_LEVEL: ${WORKER_LOG_LEVEL:-info}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       EMAIL_OUTBOX_DIR: /var/lib/advisor/email-outbox
-      # Avisos de problema (T-127). Vazio = canal desligado; e-mail sem SMTP fica só na pasta acima.
+      # Alertas de problema (T-127). Vazio = canal desligado; e-mail sem SMTP fica só na pasta acima.
       APP_URL: ${APP_PUBLIC_URL:-http://app.staging.localhost}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      ALERT_WEBHOOK_KEY: ${ALERT_WEBHOOK_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
+      # Limite diário de e-mails de alerta (T-159). Vazio = sem limite.
+      ALERTS_EMAIL_DAILY_LIMIT_ORG: ${ALERTS_EMAIL_DAILY_LIMIT_ORG:-}
+      ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT: ${ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT:-}
       DATABASE_URL: postgres://advisor_app:${ADVISOR_APP_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/${STAGING_DB:-advisor_staging}
       METRICS_PUSH_URL: http://victoriametrics:8428
       # Diagnósticos (Sprint 6): leitura das séries dos agentes para o rule engine.

@@ -33,6 +33,16 @@ describe('config da API em produção', () => {
     ]);
   });
 
+  it('chave do Teams: vazia desliga o canal, tamanho errado não sobe e não ecoa', () => {
+    const key = Buffer.alloc(32, 1).toString('base64');
+    const load = (ALERT_WEBHOOK_KEY: string) => loadApiConfig({ ...base, ALERT_WEBHOOK_KEY });
+    expect(load('').ALERT_WEBHOOK_KEY).toBeUndefined();
+    expect(load(`${key},${key}`).ALERT_WEBHOOK_KEY).toBe(`${key},${key}`);
+    const issues = problems({ ...base, ALERT_WEBHOOK_KEY: 'chave-curta' });
+    expect(issues.map((i) => i.variable)).toEqual(['ALERT_WEBHOOK_KEY']);
+    expect(JSON.stringify(issues)).not.toContain('chave-curta');
+  });
+
   it('pagamento simulado só com confirmação explícita; o padrão é tudo desligado', () => {
     const prod = { ...base, NODE_ENV: 'production' };
     expect(loadApiConfig(prod)).toMatchObject({

@@ -42,7 +42,11 @@ import {
   TechnicalReportService,
 } from '@advisor/diagnostics';
 import { OnboardingService } from '@advisor/onboarding';
-import { AlertDestinationsService } from '@advisor/notifications';
+import {
+  AlertDestinationsService,
+  MaintenanceWindowsService,
+  webhookCipher,
+} from '@advisor/notifications';
 import { PanelsService } from '@advisor/panels';
 import type { HttpMetrics } from '@advisor/monitoring';
 import { type DynamicModule, Module, type Type } from '@nestjs/common';
@@ -64,6 +68,7 @@ import { BlockingController } from './instances/blocking.controller';
 import { InstancesController } from './instances/instances.controller';
 import { OrgOverviewController } from './instances/overview.controller';
 import { AlertsController } from './alerts/alerts.controller';
+import { MaintenanceController } from './alerts/maintenance.controller';
 import { PanelsController } from './panels/panels.controller';
 import { MonthlySummaryController } from './reports/monthly-summary.controller';
 import { ReportController } from './reports/report.controller';
@@ -102,6 +107,7 @@ import {
   HOST_DASHBOARD_SERVICE,
   PANELS_SERVICE,
   ALERTS_SERVICE,
+  MAINTENANCE_SERVICE,
   BILLING_SERVICE,
   ENTITLEMENTS_SERVICE,
   PAYMENT_PROVIDER,
@@ -294,12 +300,15 @@ function agentGatewayServices(deps: AppDeps) {
     entitlements,
     emailAvailable: Boolean(config.SMTP_HOST),
     telegramBot: config.TELEGRAM_BOT_USERNAME,
+    webhookCipher: config.ALERT_WEBHOOK_KEY ? webhookCipher(config.ALERT_WEBHOOK_KEY) : undefined,
   });
+  const maintenance = new MaintenanceWindowsService({ pool: deps.pool });
   return {
     billing,
     entitlements,
     paymentProvider,
     alerts,
+    maintenance,
     panels,
     agents,
     instances,
@@ -337,6 +346,7 @@ export const API_CONTROLLERS: readonly Type[] = [
   MonthlySummaryController,
   PanelsController,
   AlertsController,
+  MaintenanceController,
   LatestDataController,
   BillingController,
   PublicPlansController,
@@ -413,6 +423,7 @@ export class AppModule {
         { provide: MONTHLY_SUMMARY_SERVICE, useValue: gateway.monthlySummary },
         { provide: HOST_DASHBOARD_SERVICE, useValue: gateway.hostDashboard },
         { provide: ALERTS_SERVICE, useValue: gateway.alerts },
+        { provide: MAINTENANCE_SERVICE, useValue: gateway.maintenance },
         { provide: PANELS_SERVICE, useValue: gateway.panels },
         { provide: LATEST_DATA_SERVICE, useValue: gateway.latestData },
         TenantGuard,

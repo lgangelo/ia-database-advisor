@@ -8,6 +8,7 @@ import {
   redisUrlSchema,
   z,
 } from '@advisor/config';
+import { isWebhookKey } from '@advisor/notifications';
 
 /**
  * URL pública que entra em links e no comando de instalação (`curl <url> | sudo bash`): https,
@@ -94,6 +95,12 @@ const apiEnvObject = baseEnvSchema.extend({
   TELEGRAM_BOT_USERNAME: optionalText.refine(
     (v) => v === undefined || /^[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]$/.test(v),
     'use o nome do bot, sem @',
+  ),
+  /** Chave que cifra o endereço dos canais do Microsoft Teams (T-161): 32 bytes em base64. A mesma na
+   * api e no worker. Para trocar: nova,antiga. Ausente = canal desligado. */
+  ALERT_WEBHOOK_KEY: optionalText.refine(
+    (v) => v === undefined || isWebhookKey(v),
+    'precisa ser 32 bytes em base64',
   ),
   /** GET /api/v1/openapi.json (T-116). Sem valor: ligado fora de produção, desligado em produção. */
   OPENAPI_ENABLED: z.enum(['true', 'false']).optional(),

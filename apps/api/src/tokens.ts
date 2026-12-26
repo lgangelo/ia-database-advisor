@@ -26,6 +26,7 @@ export const REPORT_SERVICE = Symbol('REPORT_SERVICE');
 export const MONTHLY_SUMMARY_SERVICE = Symbol('MONTHLY_SUMMARY_SERVICE');
 export const HOST_DASHBOARD_SERVICE = Symbol('HOST_DASHBOARD_SERVICE');
 export const ALERTS_SERVICE = Symbol('ALERTS_SERVICE');
+export const MAINTENANCE_SERVICE = Symbol('MAINTENANCE_SERVICE');
 export const BILLING_SERVICE = Symbol('BILLING_SERVICE');
 export const ENTITLEMENTS_SERVICE = Symbol('ENTITLEMENTS_SERVICE');
 /** Provedor de pagamento, ou `null` com a contratação desligada. */

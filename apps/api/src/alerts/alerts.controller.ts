@@ -26,12 +26,12 @@ import { ZodPipe } from '../http/zod.pipe';
 import { Can, CurrentTenant, type TenantContextHttp, TenantGuard } from '../orgs/tenant.guard';
 import { ALERTS_SERVICE } from '../tokens';
 
-const actorOf = (auth: AuthContext, t: TenantContextHttp): AlertActor => ({
+export const actorOf = (auth: AuthContext, t: TenantContextHttp): AlertActor => ({
   orgId: t.orgId,
   userId: auth.userId,
 });
 
-/** Destinos de aviso (E14, T-127): quem lê a organização vê; só `alerts.manage` altera. */
+/** Destinos de alerta (E14, T-127): quem lê a organização vê; só `alerts.manage` altera. */
 @Controller('api/v1/orgs/:orgId/alerts')
 @UseGuards(TenantGuard)
 export class AlertsController {
