@@ -89,7 +89,7 @@ Sprint 1 acima. Sprint 2:
 > E04-06, E05-02 a E05-05, E06-01, E06-02 e E06-04, E07-01, E07-03 e E07-04. **Em parte:** E04-04
 > (mesma transação no lugar do evento), E04-07 (troca só na próxima fatura, P-51), E04-08 (fatura sem
 > documento fiscal, P-16), E06-05 (sem IA, usuários e exportação) e E07-02 (sem escolha de método).
-> **Faltam:** E03-07, E03-08, E04-01, E05-01, E05-06 a E05-09, E06-03 e E06-06. Contratação desligada
+> **Faltam:** E03-07, E03-08, E04-01, E05-06 a E05-09, E06-03 e E06-06. Contratação desligada
 > por padrão; nenhuma cobrança real é possível.
 
 ### Épico 03 — Catálogo e trial
@@ -113,7 +113,7 @@ Sprint 1 acima. Sprint 2:
 - E04-08 Invoice → ⛔ emissão fiscal.
 
 ### Épico 05 — Gateway e webhooks
-- E05-01 Relatório comparativo Mercado Pago × Asaas × Stripe (PIX, PIX Automático, recorrência em cartão, webhooks, sandbox, taxas) → entregue para decisão ⛔.
+- E05-01 Relatório comparativo Mercado Pago × Asaas × Stripe (PIX, PIX Automático, recorrência em cartão, webhooks, sandbox, taxas) → entregue para decisão ⛔. **Pronto:** [comparação](pesquisas/gateway-de-pagamento.md), aguardando a escolha.
 - E05-02 Interface `PaymentProvider` + adapter `fake` → billing testável sem gateway.
 - E05-03 Endpoint `/webhooks/:provider` com verificação de assinatura → assinatura inválida = 401 e nada persistido.
 - E05-04 Persistência + idempotência de BillingEvent → evento repetido processado uma vez.
