@@ -182,7 +182,10 @@ func TestIntegrationRealCollection(t *testing.T) {
 	}
 	// O setup do teste faz backup do banco do Query Store e cria advisor_sembackup sem nenhum.
 	if v := find(t, slow1, sqlserver.CollectorBackups, "db_backup_recorded", db(qsDB)); v != 1 {
-		t.Errorf("backup do banco %s não encontrado no msdb: %+v", qsDB, c.Statuses())
+		rows, err := sa.Query(ctx, "master", "SELECT d.name, CONVERT(varchar(30), d.create_date, 121) AS criado, "+
+			"CONVERT(varchar(30), b.backup_finish_date, 121) AS copia, b.type, b.server_name, @@SERVERNAME AS servidor "+
+			"FROM sys.databases AS d LEFT JOIN msdb.dbo.backupset AS b ON b.database_name = d.name WHERE d.database_id > 4")
+		t.Errorf("backup do banco %s não encontrado (%v): %+v; msdb: %+v (%v)", qsDB, v, c.Statuses(), rows, err)
 	}
 	if v := find(t, slow1, sqlserver.CollectorBackups, "db_backup_age_ms", db(qsDB)); v > 3_600_000 {
 		t.Errorf("idade do backup recém-feito: %v ms", v)
