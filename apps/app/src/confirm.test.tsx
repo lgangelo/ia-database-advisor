@@ -39,10 +39,8 @@ describe('confirmação de ação perigosa (T-166)', () => {
   });
 
   it('nenhuma tela usa a caixa de confirmação do navegador', () => {
-    // Avisos é de outra entrega em andamento e troca depois.
-    const pending = ['Alerts.tsx'];
     const files = readdirSync(__dirname, { recursive: true, encoding: 'utf8' }).filter(
-      (f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx') && !pending.some((p) => f.endsWith(p)),
+      (f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'),
     );
     const using = files.filter((f) =>
       readFileSync(join(__dirname, f), 'utf8').includes('window.confirm'),

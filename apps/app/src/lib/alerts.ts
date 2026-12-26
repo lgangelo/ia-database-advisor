@@ -57,6 +57,12 @@ export function alertProblem(d: AlertDestination): string | null {
   return ERRORS[d.lastError] ?? 'O último envio falhou. Tentaremos de novo.';
 }
 
+/** Quem deixa de receber quando o destino é pausado ou removido (T-166). */
+export const alertAudience = (d: AlertDestination): string =>
+  d.channel === 'email'
+    ? `${d.name}. Os outros destinos continuam recebendo.`
+    : `Todos que leem os avisos de ${d.name} no ${CHANNEL_LABELS[d.channel]}. Os outros destinos continuam recebendo.`;
+
 /** Limite diário de e-mails (T-159): quantos avisos esperam e quando chegam. */
 export function dailyLimitText(d: AlertDestination, timeZone?: string): string | null {
   if (!d.dailyLimit) return null;

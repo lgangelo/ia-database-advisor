@@ -11,10 +11,12 @@ import type {
 } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { Field, Notice } from '@/components/ui';
 import {
   ALERT_LEVELS,
   ALERT_STATE_LABELS,
+  alertAudience,
   alertProblem,
   CHANNEL_LABELS,
   dailyLimitText,
@@ -48,7 +50,7 @@ function TeamsSteps() {
 function WebhookField({ error }: { error: string | undefined }) {
   return (
     <Field
-      label="Endereço do webhook"
+      label="Endereço do canal (webhook)"
       name="webhookUrl"
       error={error}
       type="url"
@@ -65,6 +67,7 @@ function WebhookField({ error }: { error: string | undefined }) {
 /** Para onde avisar quando um problema abre ou se resolve (E14). */
 export function Alerts() {
   const ws = useWorkspace();
+  const confirm = useConfirm();
   const base = `/orgs/${encodeURIComponent(ws.org?.id ?? '')}`;
   const manage = ws.org ? canManageMembers(ws.org.role) : false;
   const [data, setData] = useState<ListAlertDestinationsResponse | null>(null);
@@ -377,7 +380,7 @@ export function Alerts() {
             const limit = dailyLimitText(d);
             // Pausar ou remover apaga o que esperava o resumo: quem clica precisa saber.
             const lost = d.dailyLimit?.waiting
-              ? ` O que espera o resumo (${d.dailyLimit.waiting}) não será enviado.`
+              ? ` ${d.dailyLimit.waiting === 1 ? 'O aviso que espera' : `Os ${d.dailyLimit.waiting} avisos que esperam`} o resumo não ${d.dailyLimit.waiting === 1 ? 'será enviado' : 'serão enviados'}.`
               : '';
             const ready = d.state === 'active' || d.state === 'failing';
             const unlinked = d.state === 'waiting_link' || d.state === 'link_expired';
@@ -495,8 +498,19 @@ export function Alerts() {
                         type="button"
                         className="secondary"
                         disabled={busy}
-                        onClick={() => {
-                          if (d.enabled && lost && !window.confirm(`Pausar ${d.name}?${lost}`)) {
+                        onClick={async () => {
+                          // Pausar só pede confirmação quando apaga aviso que esperava.
+                          if (
+                            d.enabled &&
+                            lost &&
+                            !(await confirm({
+                              title: `Pausar os avisos de ${d.name}?`,
+                              effect: `Os envios param até você retomar.${lost}`,
+                              undo: 'Em parte. Você pode retomar quando quiser, mas o que esperava não volta.',
+                              affected: alertAudience(d),
+                              action: 'Pausar',
+                            }))
+                          ) {
                             return;
                           }
                           patch(
@@ -513,8 +527,18 @@ export function Alerts() {
                       type="button"
                       className="danger"
                       disabled={busy}
-                      onClick={() => {
-                        if (window.confirm(`Parar de avisar ${d.name} e remover?${lost}`)) {
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: `Remover ${d.name} dos avisos?`,
+                          effect: `Os avisos param na hora e o histórico de envios deste destino é apagado.${lost}`,
+                          undo:
+                            d.channel === 'email'
+                              ? 'Em parte. Você pode cadastrar a pessoa de novo, mas o histórico não volta.'
+                              : 'Em parte. Você pode conectar de novo, mas o histórico não volta.',
+                          affected: alertAudience(d),
+                          action: 'Remover',
+                        });
+                        if (ok) {
                           void act(() => api.delete(`${base}/alerts/${d.id}`), 'Destino removido.');
                         }
                       }}

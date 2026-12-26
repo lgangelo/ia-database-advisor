@@ -206,7 +206,7 @@ Sprint 1 acima. Sprint 2:
 - E10-31 Menu em grupos (T-163) e vocabulário comum com o termo técnico ao lado (T-164,
   [GLOSSARIO](GLOSSARIO.md)). Código pronto, Aguardando VM.
 - E10-32 Tabelas em cartões no celular e borda dos campos com contraste (T-165) e diálogo único das
-  ações perigosas (T-166). Código pronto, Aguardando VM. Falta trocar a confirmação da tela Avisos.
+  ações perigosas (T-166). Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

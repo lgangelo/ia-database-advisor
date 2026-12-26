@@ -2,6 +2,7 @@ import type { AlertDestination } from '@advisor/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   ALERT_LEVELS,
+  alertAudience,
   alertProblem,
   dailyLimitText,
   isTelegramUrl,
@@ -54,6 +55,11 @@ describe('avisos', () => {
     expect(text(0)).toContain('Novos avisos chegam num resumo a partir de 27/12, 00:00');
     expect(text(1)).toContain('1 aviso espera e chega');
     expect(text(3)).toContain('3 avisos esperam e chegam');
+  });
+
+  it('diz quem deixa de receber', () => {
+    expect(alertAudience(base)).toContain('Todos que leem os avisos de Plantão no Telegram');
+    expect(alertAudience({ ...base, channel: 'email', name: 'Ana' })).toMatch(/^Ana\. Os outros/);
   });
 
   it('toda gravidade da API tem uma opção na tela', () => {

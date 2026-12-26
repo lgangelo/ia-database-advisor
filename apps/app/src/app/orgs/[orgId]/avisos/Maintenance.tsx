@@ -8,6 +8,7 @@ import type {
   MaintenanceWindow,
 } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { Field, Notice } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { scheduleText, untilText, WEEKDAY_NAMES, zoneLabel, zoneOptions } from '@/lib/maintenance';
@@ -21,6 +22,7 @@ const STATE: Record<MaintenanceWindow['state'], string> = {
 /** Janelas de manutenção (E10-28): o problema aparece, o aviso espera. */
 export function Maintenance({ base, manage }: { base: string; manage: boolean }) {
   const url = `${base}/maintenance-windows`;
+  const confirm = useConfirm();
   const [items, setItems] = useState<MaintenanceWindow[] | null>(null);
   /** `new` ou a janela em edição. */
   const [editing, setEditing] = useState<MaintenanceWindow | 'new' | null>(null);
@@ -127,12 +129,26 @@ export function Maintenance({ base, manage }: { base: string; manage: boolean })
                     className="danger"
                     disabled={busy}
                     aria-label={`Remover ${w.name}`}
-                    onClick={() => {
-                      const now =
-                        w.state === 'active'
-                          ? ' Os avisos de problemas ainda abertos saem em seguida.'
-                          : '';
-                      if (window.confirm(`Remover a janela ${w.name}?${now}`)) {
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `Remover a janela "${w.name}"?`,
+                        effect: {
+                          active:
+                            'A manutenção acaba agora. Os avisos dos problemas ainda abertos saem em seguida.',
+                          scheduled: 'Os avisos passam a sair normalmente nesse horário.',
+                          ended: 'A janela sai da lista. Ela já terminou e não muda nenhum aviso.',
+                        }[w.state],
+                        undo:
+                          w.state === 'active'
+                            ? 'Em parte. Você pode criar outra janela, mas os avisos que saírem não voltam.'
+                            : 'Sim. Basta criar a janela de novo.',
+                        affected:
+                          w.state === 'ended'
+                            ? 'Ninguém.'
+                            : `Quem recebe avisos ${w.target.type === 'server' ? 'do servidor' : 'do banco'} ${w.target.name}.`,
+                        action: 'Remover janela',
+                      });
+                      if (ok) {
                         void act(() => api.delete(`${url}/${w.id}`), 'Janela removida.');
                       }
                     }}
