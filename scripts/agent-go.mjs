@@ -28,21 +28,33 @@ if (probe.error || probe.status !== 0) {
 }
 process.stdout.write(`[agent] ${probe.stdout.trim()}\n`);
 
-function step(label, cmd, args) {
-  process.stdout.write(`[agent] ${label}\n`);
-  const r = spawnSync(cmd, args, { cwd: agentDir, env, stdio: 'inherit' });
-  if (r.status !== 0) {
-    process.stderr.write(`[agent] falhou: ${label}\n`);
-    process.exit(r.status ?? 1);
-  }
+let failed = false;
+
+/** Falha de uma etapa. No GitHub Actions vira anotação: aparece na página da execução, sem abrir o log. */
+function fail(label, output) {
+  failed = true;
+  process.stderr.write(`[agent] falhou: ${label}\n`);
+  if (process.env.GITHUB_ACTIONS !== 'true') return;
+  const lines = output.split('\n').filter((l) => l.trim() && !/^(ok|\?)\s/.test(l));
+  const text = lines.slice(0, 60).join('\n').slice(0, 3500);
+  const escaped = text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  process.stdout.write(`::error title=${label}::${escaped}\n`);
 }
 
-const fmt = spawnSync('gofmt', ['-l', '.'], { cwd: agentDir, env, encoding: 'utf8' });
-if (fmt.status !== 0 || fmt.stdout.trim() !== '') {
-  process.stderr.write(
-    `[agent] gofmt: arquivos fora do padrão (rode gofmt -w):\n${fmt.stdout}${fmt.stderr ?? ''}\n`,
-  );
-  process.exit(1);
+function step(label, cmd, args) {
+  process.stdout.write(`[agent] ${label}\n`);
+  const r = spawnSync(cmd, args, { cwd: agentDir, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+  process.stdout.write(r.stdout ?? '');
+  process.stderr.write(r.stderr ?? '');
+  if (r.status !== 0) fail(label, `${r.stderr ?? ''}\n${r.stdout ?? ''}`);
 }
-step('go vet ./...', 'go', ['vet', './...']);
-step('go test ./...', 'go', ['test', '-count=1', './...']);
+
+// As três etapas rodam sempre: uma falha de formatação não esconde a dos testes.
+const fmt = spawnSync('gofmt', ['-d', '.'], { cwd: agentDir, env, encoding: 'utf8' });
+if (fmt.status !== 0 || fmt.stdout.trim() !== '') {
+  process.stderr.write(`${fmt.stdout}${fmt.stderr ?? ''}\n`);
+  fail('gofmt (rode gofmt -w)', `${fmt.stdout}${fmt.stderr ?? ''}`);
+}
+step('go vet', 'go', ['vet', './...']);
+step('go test', 'go', ['test', '-count=1', './...']);
+if (failed) process.exit(1);
