@@ -120,7 +120,7 @@ describe.skipIf(!hasPostgres)('Microsoft Teams com PostgreSQL real', () => {
     await service.test(actorA, id);
     await dispatcher.runOnce();
     expect(sent.map((s) => s.url)).toEqual([hook('segredo-a')]);
-    expect(sent[0]!.card).toContain('os avisos estão chegando aqui');
+    expect(sent[0]!.card).toContain('os alertas estão chegando aqui');
 
     failure = new AppError('forbidden', 'teams_webhook_rejected', 'x');
     await service.test(actorA, id);

@@ -23,7 +23,7 @@ describe('decideEmail', () => {
     expect([6, 7, 9, 10].map(at)).toEqual(['send', 'last', 'last', 'hold']);
   });
 
-  it('quem já tem aviso esperando não recebe um mais novo antes', () => {
+  it('quem já tem alerta esperando não recebe um mais novo antes', () => {
     expect(decideEmail({ ...base, waiting: true })).toBe('hold');
     expect(decideEmail({ ...base, limits: {}, waiting: true })).toBe('hold');
   });
@@ -91,13 +91,13 @@ describe('summarize', () => {
       appUrl: 'https://app.exemplo.test',
       orgId: 'o1',
     });
-    expect(mail.subject).toBe('Resumo de avisos: 100 problemas, 13 críticos abertos');
+    expect(mail.subject).toBe('Resumo de alertas: 100 problemas, 13 críticos abertos');
     for (const i of out[0]!.opened) expect(mail.text).toContain(`/diagnosticos/${i.findingId}`);
     expect(mail.text).not.toContain('E mais');
   });
 });
 
-it('o último e-mail do dia leva o aviso normal e diz que o resto vem num resumo', () => {
+it('o último e-mail do dia leva o alerta normal e diz que o resto vem num resumo', () => {
   const mail = renderAlertEmail('a@b.test', msg([item('a')]), {
     appUrl: 'https://app.exemplo.test',
     orgId: 'o1',

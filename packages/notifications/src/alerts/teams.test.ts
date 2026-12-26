@@ -65,7 +65,7 @@ describe('renderTeams', () => {
 
   it('teste', () => {
     const card = renderTeams(message({ test: true, opened: [] }), ctx);
-    expect(JSON.stringify(card)).toContain('os avisos estão chegando aqui');
+    expect(JSON.stringify(card)).toContain('os alertas estão chegando aqui');
   });
 });
 

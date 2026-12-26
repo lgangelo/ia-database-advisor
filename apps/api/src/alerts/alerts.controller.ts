@@ -31,7 +31,7 @@ export const actorOf = (auth: AuthContext, t: TenantContextHttp): AlertActor => 
   userId: auth.userId,
 });
 
-/** Destinos de aviso (E14, T-127): quem lê a organização vê; só `alerts.manage` altera. */
+/** Destinos de alerta (E14, T-127): quem lê a organização vê; só `alerts.manage` altera. */
 @Controller('api/v1/orgs/:orgId/alerts')
 @UseGuards(TenantGuard)
 export class AlertsController {

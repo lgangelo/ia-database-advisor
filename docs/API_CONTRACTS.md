@@ -134,7 +134,7 @@ Schemas em `packages/contracts/src/http/onboarding.ts` e `dashboard.ts`. Ver: `o
 | `GET /orgs/:orgId/panels/:panelId` | org.read | `Panel` com `layout`; se o gravado não abre no formato atual, `layout: null` e `layoutError`. Privado de outra pessoa → `404` |
 | `PATCH /orgs/:orgId/panels/:panelId` | dono + CSRF; 120/min por IP | `{ revision, name?, visibility?, layout? }`; revisão desatualizada → `409 PANEL_REVISION_CONFLICT` |
 | `DELETE /orgs/:orgId/panels/:panelId` | dono + CSRF | `204` |
-| `GET /orgs/:orgId/alerts` | org.read | Destinos de aviso (`dailyLimit: { waiting, resumesAt }` quando o limite de e-mails do dia acabou): `{ items: AlertDestination[], channels: { email, telegram, teams }, limit }`; `target` é sempre `null` no Teams. **E14** |
+| `GET /orgs/:orgId/alerts` | org.read | Destinos de alerta (`dailyLimit: { waiting, resumesAt }` quando o limite de e-mails do dia acabou): `{ items: AlertDestination[], channels: { email, telegram, teams }, limit }`; `target` é sempre `null` no Teams. **E14** |
 | `POST /orgs/:orgId/alerts` | alerts.manage + CSRF; 60/min por IP | `{ channel: 'email', userId }` `{ channel: 'telegram', name }` ou `{ channel: 'teams', name, webhookUrl }`, mais `minSeverity` (padrão `HIGH`) e `notifyResolved` → `201 { destination, link }`; `link` só no Telegram e só nesta resposta. `409 ALERT_DESTINATION_EXISTS`, `422 ALERT_CHANNEL_UNAVAILABLE`, `422 ALERT_DESTINATION_NOT_READY`, limite → `403` |
 | `PATCH /orgs/:orgId/alerts/:destinationId` | alerts.manage + CSRF | `{ name?, minSeverity?, notifyResolved?, enabled?, webhookUrl? }` (`webhookUrl` só no Teams); pausar descarta o que estava na fila |
 | `DELETE /orgs/:orgId/alerts/:destinationId` | alerts.manage + CSRF | `204`; apaga a conversa e o histórico de envios |
@@ -143,7 +143,7 @@ Schemas em `packages/contracts/src/http/onboarding.ts` e `dashboard.ts`. Ver: `o
 | `GET /orgs/:orgId/maintenance-windows` | org.read | Janelas de manutenção: `{ items: MaintenanceWindow[] }`, com `state` (`active`/`scheduled`/`ended`) e `activeUntil`. **E10-28** |
 | `POST /orgs/:orgId/maintenance-windows` | alerts.manage + CSRF | `{ name, target: { type: 'server' \| 'instance', id }, schedule }` → `201`. `schedule`: `{ kind: 'once', timezone, start, end }` (hora local, até 31 dias) ou `{ kind: 'weekly', timezone, weekdays, startTime, endTime }` (0 = domingo; fim menor que o início termina no dia seguinte). `422 MAINTENANCE_SCHEDULE_INVALID`, `MAINTENANCE_LIMIT_REACHED` (200 por organização) |
 | `PATCH /orgs/:orgId/maintenance-windows/:windowId` | alerts.manage + CSRF | Corpo inteiro, igual ao da criação |
-| `DELETE /orgs/:orgId/maintenance-windows/:windowId` | alerts.manage + CSRF | `204`; os avisos que esperavam saem em seguida |
+| `DELETE /orgs/:orgId/maintenance-windows/:windowId` | alerts.manage + CSRF | `204`; os alertas que esperavam saem em seguida |
 
 ### 1.3 Mapeamento das rotas do documento mestre (§19) para o padrão proposto
 

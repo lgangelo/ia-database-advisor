@@ -53,7 +53,7 @@ describe('config do worker', () => {
     expect(cfg.LOG_LEVEL).toBe('info');
   });
 
-  it('limite diário de avisos: vazio é sem limite, valor inválido não sobe', () => {
+  it('limite diário de alertas: vazio é sem limite, valor inválido não sobe', () => {
     const load = (v: string) =>
       loadWorkerConfig({ REDIS_URL: 'redis://redis:6379', ALERTS_EMAIL_DAILY_LIMIT_ORG: v });
     expect(load('').ALERTS_EMAIL_DAILY_LIMIT_ORG).toBeUndefined();

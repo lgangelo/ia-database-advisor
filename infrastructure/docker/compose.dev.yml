@@ -96,7 +96,7 @@ services:
       LOG_LEVEL: ${WORKER_LOG_LEVEL:-info}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       EMAIL_OUTBOX_DIR: /var/lib/advisor/email-outbox
-      # Avisos de problema (T-127). Vazio = canal desligado; e-mail sem SMTP fica só na pasta acima.
+      # Alertas de problema (T-127). Vazio = canal desligado; e-mail sem SMTP fica só na pasta acima.
       APP_URL: ${APP_PUBLIC_URL:-http://app.localhost}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       ALERT_WEBHOOK_KEY: ${ALERT_WEBHOOK_KEY:-}
@@ -105,7 +105,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
-      # Limite diário de e-mails de aviso (T-159). Vazio = sem limite.
+      # Limite diário de e-mails de alerta (T-159). Vazio = sem limite.
       ALERTS_EMAIL_DAILY_LIMIT_ORG: ${ALERTS_EMAIL_DAILY_LIMIT_ORG:-}
       ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT: ${ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT:-}
       # Expurgo de organizações encerradas há 30 dias (E01-23); papel advisor_app, sem DELETE direto.
@@ -151,7 +151,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env (openssl rand -hex 32)}
       APP_URL: ${APP_PUBLIC_URL:-http://app.localhost}
-      # Avisos (T-127): a api só sabe se o canal existe; senha e token ficam no worker.
+      # Alertas (T-127): a api só sabe se o canal existe; senha e token ficam no worker.
       SMTP_HOST: ${SMTP_HOST:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       # Microsoft Teams (T-161): cifra o endereço dos canais; a mesma chave na api e no worker.
@@ -205,6 +205,9 @@ services:
       context: ../..
       dockerfile: apps/app/Dockerfile
     image: advisor-dev-app
+    environment:
+      # Data e commit, no rodapé do menu (scripts/vm/set-version.sh grava no .env).
+      ADVISOR_VERSION: ${ADVISOR_VERSION:-}
     networks: [edge]
     labels:
       - 'traefik.enable=true'

@@ -5,7 +5,7 @@ import type {
   HostDashboard,
   HostSupportStatus,
 } from '@advisor/contracts';
-import { formatBytes, formatValue, NO_DATA, timeSeriesOption } from './dashboard';
+import { formatBytes, formatValue, NO_DATA } from './dashboard';
 
 /**
  * Página do servidor (E09-25, T-121): textos e formatação. Sem dado, a tela explica o motivo;
@@ -36,7 +36,7 @@ export function hostStatusText(status: HostSupportStatus): { title: string; body
     case 'os_not_supported':
       return {
         title: 'Coleta do servidor ainda não disponível neste sistema',
-        body: 'Por enquanto o agente coleta as métricas da máquina só no Linux. Os bancos deste servidor continuam monitorados normalmente.',
+        body: 'Por enquanto o agente coleta CPU, memória, disco e rede da máquina só no Linux. Os bancos são acompanhados normalmente.',
       };
     case 'no_data':
       return {
@@ -46,20 +46,18 @@ export function hostStatusText(status: HostSupportStatus): { title: string; body
   }
 }
 
-/** Gráfico de bytes por segundo: mesmo gráfico dos painéis, com "/s" nos valores. */
-export function rateSeriesOption(
-  series: readonly DashboardSeries[],
-  theme: Parameters<typeof timeSeriesOption>[1],
-) {
-  return timeSeriesOption(series, theme, { perSecond: true });
-}
-
-/** Carga tem fração (1,17): o eixo não pode arredondar para inteiro como as contagens. */
-export function loadSeriesOption(
-  series: readonly DashboardSeries[],
-  theme: Parameters<typeof timeSeriesOption>[1],
-) {
-  return timeSeriesOption(series, theme, { format: formatLoad });
+/** Memória usada como parte do total, para o minigráfico do cartão em porcentagem. */
+export function usedShare(
+  used: DashboardSeries | undefined,
+  total: number,
+): DashboardSeries | undefined {
+  return (
+    used && {
+      ...used,
+      unit: 'ratio',
+      points: used.points.map(([t, v]) => [t, v === null ? null : v / total]),
+    }
+  );
 }
 
 /** O que a carga quer dizer, comparada ao número de CPUs. */

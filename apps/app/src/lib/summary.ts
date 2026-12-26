@@ -69,7 +69,7 @@ export interface AttentionItem {
   /** Efeito que deve passar junto com este problema. */
   also: string | null;
   since: string | null;
-  /** "Em manutenção até…", quando o aviso está esperando (T-158). */
+  /** "Em manutenção até…", quando o alerta está esperando (T-158). */
   maintenance?: string | null;
   /** Caminho a partir da organização. */
   href: string;

@@ -138,13 +138,13 @@ describe('mensagens', () => {
     const mail = renderAlertEmail('a@b.test', message(2, 'ERP\r\nBcc: x@y.z'), ctx);
     expect(mail.subject).toBe('[Crítico] O banco está fora do ar: ERP Bcc: x@y.z e mais 1');
     expect(mail.html).toContain('ACME &lt;b&gt;');
-    expect(mail.text).toContain('/orgs/org1/avisos');
+    expect(mail.text).toContain('/orgs/org1/alertas');
   });
 
   it('teste e resolvido', () => {
     const test = { organizationName: 'A', opened: [], resolved: [], test: true };
-    expect(renderTelegram(test, ctx)).toContain('os avisos estão chegando aqui');
-    expect(renderAlertEmail('a@b.test', test, ctx).subject).toBe('Teste de aviso do Advisor');
+    expect(renderTelegram(test, ctx)).toContain('os alertas estão chegando aqui');
+    expect(renderAlertEmail('a@b.test', test, ctx).subject).toBe('Teste de alerta do Advisor');
     const [d] = planDeliveries('A', [closed()], [target({ announced: new Set(['f1']) })]);
     expect(renderTelegram(d!.message, ctx)).toContain(
       'Resolvido: Consultas travadas (ficou aberto por 12 min)',

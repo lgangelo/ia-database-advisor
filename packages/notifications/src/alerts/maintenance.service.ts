@@ -77,7 +77,7 @@ function toDto(r: Row): MaintenanceWindow {
 
 /**
  * Janelas de manutenção (E10-28, T-158). O papel (`alerts.manage`) é conferido na API; quem segura
- * e solta os avisos é o AlertDispatcher, com a mesma função SQL usada aqui.
+ * e solta os alertas é o AlertDispatcher, com a mesma função SQL usada aqui.
  */
 export class MaintenanceWindowsService {
   constructor(private readonly deps: { pool: pg.Pool }) {}

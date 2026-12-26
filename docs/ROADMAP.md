@@ -201,7 +201,7 @@ Sprint 1 acima. Sprint 2:
 - E10-27 `db setup` do PostgreSQL que pede senha no acesso local (T-157). Código pronto, aguarda VM e a versão 0.4.0 do agente.
 - E10-25 Banco que nunca mandou dados mostra o que falta (instalar o agente, agente sem sinal ou ligar o banco) e o comando, na própria tela. Código pronto, Aguardando VM.
 - E10-28 Janela de manutenção por banco ou servidor, única ou semanal, com fuso (T-158). Código pronto, Aguardando VM.
-- E10-29 Limite diário de e-mails de aviso por organização e por pessoa, com resumo no dia seguinte (T-159). Código pronto, Aguardando VM; os números dependem de P-64.
+- E10-29 Limite diário de e-mails de alerta por organização e por pessoa, com resumo no dia seguinte (T-159). Código pronto, Aguardando VM; os números dependem de P-64.
 - E10-30 Canal Microsoft Teams por webhook dos Fluxos de trabalho, com endereço cifrado e teste (T-160, T-161). Código pronto, Aguardando VM e um teste num Teams de verdade.
 - E10-31 Menu em grupos (T-163) e vocabulário comum com o termo técnico ao lado (T-164,
   [GLOSSARIO](GLOSSARIO.md)). Código pronto, Aguardando VM.
@@ -209,6 +209,7 @@ Sprint 1 acima. Sprint 2:
   ações perigosas (T-166). Código pronto, Aguardando VM.
 - E10-33 Resumo do mês para gestores: tempo no ar, problemas, tempo até resolver, backup, espaço, três pontos de atenção com o que fazer, comparação e o que faltou de dado; seletor de mês e impressão em A4 (T-167 a T-169). Código pronto, Aguardando VM.
 - E10-34 E-mail do resumo do mês, opcional e desligado por padrão, só com o link (T-170). Código pronto, Aguardando VM com SMTP.
+- E10-39 Gráficos mais informativos nas páginas do banco e do servidor (T-180): valor de agora em destaque, tabela de agora, mínimo e máximo, áreas, limite tracejado e esperas empilhadas por motivo. Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.
@@ -241,7 +242,7 @@ Sprint 1 acima. Sprint 2:
 - E12-06 Chat contextual.
 
 ### Épico 14 — Avisos de problema (D-23)
-- E14-01 Avisos por e-mail e Telegram: abriu, agravou, resolveu; gravidade mínima por destino; agrupamento; teste e estado de entrega na tela. Código pronto (T-127), Aguardando VM. Configuração em [AVISOS.md](AVISOS.md).
+- E14-01 Alertas por e-mail e Telegram: abriu, agravou, resolveu; gravidade mínima por destino; agrupamento; teste e estado de entrega na tela. Código pronto (T-127), Aguardando VM. Configuração em [ALERTAS.md](ALERTAS.md).
 - E14-02 Microsoft Teams e webhook genérico → novos canais na mesma estrutura.
 - E14-03 WhatsApp → ⛔ custo por mensagem e provedor.
 - E14-04 Horário de silêncio, filtro por banco e lembrete de problema aberto há muito tempo.

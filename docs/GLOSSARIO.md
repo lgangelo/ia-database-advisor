@@ -19,6 +19,7 @@ técnico vem entre parênteses, no detalhe ou na própria medida, e nunca some p
 | Problema                  | finding                   | Algo que uma regra encontrou num banco ou servidor, com evidências          | achado, ocorrência            |
 | Gravidade                 | severity                  | Crítico, alto, médio, baixo ou informativo                                  | severidade, criticidade       |
 | Diagnósticos              | findings                  | A tela que lista os problemas                                               |                               |
+| Alerta                    | alert                     | Mensagem enviada quando um problema abre, piora ou se resolve               | aviso (como nome da tela)     |
 | Evidência                 | evidence                  | A medida que comprova o problema                                            |                               |
 | Verificação               | evaluation                | Cada vez que as regras conferem os dados                                    | avaliação                     |
 | Situação                  | status, state             | Como algo está agora                                                        | status, estado                |
@@ -40,7 +41,6 @@ técnico vem entre parênteses, no detalhe ou na própria medida, e nunca some p
 | Desempenho                | performance               | Dimensão dos problemas ligados a lentidão                                   | performance                   |
 | Bloco                     | widget                    | Cada quadro de um painel                                                    | widget                        |
 | Aparelhos conectados      | login sessions            | Navegadores com a sua conta aberta; "sessões" fica para as sessões do banco | sessões ativas (como título)  |
-| Aviso                     | alert                     | Mensagem enviada quando um problema aparece, piora ou se resolve            |                               |
-| Destino de aviso          | alert destination         | Pessoa, conversa do Telegram ou canal do Teams que recebe avisos            |                               |
-| Janela de manutenção      | maintenance window        | Período combinado em que o problema aparece, mas ninguém recebe aviso       |                               |
+| Destino de alerta         | alert destination         | Pessoa, conversa do Telegram ou canal do Teams que recebe alertas           |                               |
+| Janela de manutenção      | maintenance window        | Período combinado em que o problema aparece, mas ninguém recebe alerta      |                               |
 | Endereço do canal (webhook) | webhook URL               | Endereço secreto que o Teams cria para receber mensagens                    |                               |

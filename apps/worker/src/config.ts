@@ -43,9 +43,9 @@ export const workerEnvSchema = baseEnvSchema.extend({
   /** Atraso antes de avaliar uma janela, para os lotes do agente chegarem (provisório: 30 s). */
   DIAGNOSTICS_INGEST_LAG_MS: z.coerce.number().int().min(0).max(600_000).default(30_000),
   DIAGNOSTICS_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
-  /** Avisos de problema (T-127). URL pública do app, para os links; sem ela, avisos desligados. */
+  /** Alertas de problema (T-127). URL pública do app, para os links; sem ela, alertas desligados. */
   APP_URL: z.string().url().optional(),
-  /** Limite diário de e-mails de aviso (T-159), por organização e por pessoa. Ausente = sem limite. */
+  /** Limite diário de e-mails de alerta (T-159), por organização e por pessoa. Ausente = sem limite. */
   ALERTS_EMAIL_DAILY_LIMIT_ORG: optionalLimit,
   ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT: optionalLimit,
   ALERTS_INTERVAL_MS: z.coerce.number().int().min(5_000).max(600_000).default(15_000),

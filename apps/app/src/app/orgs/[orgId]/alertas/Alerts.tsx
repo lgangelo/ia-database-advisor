@@ -9,7 +9,7 @@ import type {
   Member,
   TelegramLink,
 } from '@advisor/contracts';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { Field, Notice } from '@/components/ui';
@@ -33,10 +33,10 @@ type Form = AlertChannel | null;
 const FORM_TITLE: Record<AlertChannel, string> = {
   telegram: 'Conectar Telegram',
   teams: 'Conectar Microsoft Teams',
-  email: 'Avisar por e-mail',
+  email: 'Alertar por e-mail',
 };
 
-/** Nomes dos menus conforme a ajuda da Microsoft (docs/AVISOS.md). */
+/** Nomes dos menus conforme a ajuda da Microsoft (docs/ALERTAS.md). */
 function TeamsSteps() {
   return (
     <ol className="steps-list">
@@ -63,6 +63,27 @@ function WebhookField({ error }: { error: string | undefined }) {
     />
   );
 }
+
+const CHANNELS = [
+  {
+    id: 'telegram',
+    label: 'Telegram',
+    text: 'Mensagem na hora, no celular. Pode ser uma conversa só sua ou um grupo da equipe.',
+    action: 'Conectar Telegram',
+  },
+  {
+    id: 'teams',
+    label: 'Microsoft Teams',
+    text: 'Mensagem num canal da equipe. Quem está no canal lê.',
+    action: 'Conectar Teams',
+  },
+  {
+    id: 'email',
+    label: 'E-mail',
+    text: 'Para pessoas que já são membros desta organização.',
+    action: 'Alertar por e-mail',
+  },
+] as const satisfies readonly { id: AlertChannel; label: string; text: string; action: string }[];
 
 /** Para onde avisar quando um problema abre ou se resolve (E14). */
 export function Alerts() {
@@ -99,6 +120,12 @@ export function Alerts() {
       .then(setMembers)
       .catch((err: unknown) => setError(errorMessage(err)));
   }, [form, base]);
+
+  // O formulário abre abaixo dos cartões: sem rolar, no celular parece que nada aconteceu.
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (form || replacing) panel.current?.scrollIntoView({ block: 'start' });
+  }, [form, replacing]);
 
   // Enquanto o link está aberto, acompanha a conexão; o link vale 15 minutos.
   const linkingId = linking?.id;
@@ -162,7 +189,7 @@ export function Alerts() {
         if (r.link) setLinking({ id: r.destination.id, link: r.link });
       },
       {
-        email: 'Pronto. Esta pessoa vai receber os avisos por e-mail.',
+        email: 'Pronto. Esta pessoa vai receber os alertas por e-mail.',
         teams: 'Canal salvo. Use "Enviar teste" e confira no Teams se a mensagem chegou.',
         telegram: null,
       }[channel],
@@ -203,61 +230,56 @@ export function Alerts() {
       <div className="page-head">
         <div>
           <p className="eyebrow">{ws.org?.name}</p>
-          <h1>Avisos</h1>
+          <h1>Alertas</h1>
           <p className="muted">
             Receba uma mensagem quando um problema aparecer e quando ele se resolver.
           </p>
         </div>
-        {manage && anyChannel && (
-          <div className="row">
-            {channels.telegram && (
-              <button type="button" disabled={busy} onClick={() => openForm('telegram')}>
-                Conectar Telegram
-              </button>
-            )}
-            {channels.teams && (
-              <button
-                type="button"
-                className={channels.telegram ? 'secondary' : undefined}
-                disabled={busy}
-                onClick={() => openForm('teams')}
-              >
-                Conectar Teams
-              </button>
-            )}
-            {channels.email && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => openForm('email')}
-              >
-                Avisar por e-mail
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       {notice && <Notice>{notice}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
       {!anyChannel && (
         <Notice kind="warning">
-          Nenhum canal de aviso está ligado nesta plataforma. Enquanto isso, os problemas aparecem
-          só em Diagnósticos.
+          Nenhum canal está ligado ainda, então ninguém recebe mensagem. Enquanto isso, os problemas
+          aparecem só em <a href={`${base}/diagnosticos`}>Diagnósticos</a>.
         </Notice>
       )}
 
       {items.some((d) => d.dailyLimit) && (
         <Notice kind="warning">
-          O limite de e-mails de hoje foi atingido. Nenhum aviso se perde: os que faltam chegam num
+          O limite de e-mails de hoje foi atingido. Nenhum alerta se perde: os que faltam chegam num
           resumo amanhã. Até lá, acompanhe em Diagnósticos.
         </Notice>
       )}
 
+      <section aria-labelledby="canais">
+        <h2 id="canais">Onde receber</h2>
+        <ul className="channel-list">
+          {CHANNELS.map((c) => (
+            <li key={c.id} className="panel">
+              <h3>{c.label}</h3>
+              <p className="muted">{c.text}</p>
+              {!channels[c.id] ? (
+                <p>
+                  <strong>Ainda não ligado.</strong>{' '}
+                  <span className="muted">Quem cuida da plataforma precisa ligar este canal.</span>
+                </p>
+              ) : manage ? (
+                <button type="button" disabled={busy} onClick={() => openForm(c.id)}>
+                  {c.action}
+                </button>
+              ) : (
+                <p className="muted">Quem administra a organização escolhe quem recebe.</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
       {manage && form && (
-        <section className="panel panel-accent" aria-labelledby="novo-aviso">
-          <h2 id="novo-aviso">{FORM_TITLE[form]}</h2>
+        <section ref={panel} className="panel panel-accent" aria-labelledby="novo-alerta">
+          <h2 id="novo-alerta">{FORM_TITLE[form]}</h2>
           {form === 'teams' && <TeamsSteps />}
           <form onSubmit={create} key={form}>
             {form !== 'email' ? (
@@ -313,7 +335,7 @@ export function Alerts() {
       )}
 
       {manage && replacing && (
-        <section className="panel panel-accent" aria-labelledby="trocar-endereco">
+        <section ref={panel} className="panel panel-accent" aria-labelledby="trocar-endereco">
           <h2 id="trocar-endereco">Trocar o endereço de {replacing.name}</h2>
           <TeamsSteps />
           <form onSubmit={replaceWebhook} key={replacing.id}>
@@ -365,7 +387,7 @@ export function Alerts() {
         anyChannel &&
         !form && (
           <section className="panel">
-            <h2>Ninguém recebe avisos ainda</h2>
+            <h2>Ninguém recebe alertas ainda</h2>
             <p className="muted">
               {manage
                 ? 'Se um banco parar agora, só quem estiver com esta página aberta vai saber.'
@@ -374,13 +396,13 @@ export function Alerts() {
           </section>
         )
       ) : (
-        <ul className="alert-list" aria-label="Destinos de aviso">
+        <ul className="alert-list" aria-label="Destinos de alerta">
           {items.map((d) => {
             const problem = alertProblem(d);
             const limit = dailyLimitText(d);
             // Pausar ou remover apaga o que esperava o resumo: quem clica precisa saber.
             const lost = d.dailyLimit?.waiting
-              ? ` ${d.dailyLimit.waiting === 1 ? 'O aviso que espera' : `Os ${d.dailyLimit.waiting} avisos que esperam`} o resumo não ${d.dailyLimit.waiting === 1 ? 'será enviado' : 'serão enviados'}.`
+              ? ` ${d.dailyLimit.waiting === 1 ? 'O alerta que espera' : `Os ${d.dailyLimit.waiting} alertas que esperam`} o resumo não ${d.dailyLimit.waiting === 1 ? 'será enviado' : 'serão enviados'}.`
               : '';
             const ready = d.state === 'active' || d.state === 'failing';
             const unlinked = d.state === 'waiting_link' || d.state === 'link_expired';
@@ -499,12 +521,12 @@ export function Alerts() {
                         className="secondary"
                         disabled={busy}
                         onClick={async () => {
-                          // Pausar só pede confirmação quando apaga aviso que esperava.
+                          // Pausar só pede confirmação quando apaga alerta que esperava.
                           if (
                             d.enabled &&
                             lost &&
                             !(await confirm({
-                              title: `Pausar os avisos de ${d.name}?`,
+                              title: `Pausar os alertas de ${d.name}?`,
                               effect: `Os envios param até você retomar.${lost}`,
                               undo: 'Em parte. Você pode retomar quando quiser, mas o que esperava não volta.',
                               affected: alertAudience(d),
@@ -516,7 +538,7 @@ export function Alerts() {
                           patch(
                             d,
                             { enabled: !d.enabled },
-                            d.enabled ? 'Avisos pausados.' : 'Avisos retomados.',
+                            d.enabled ? 'Alertas pausados.' : 'Alertas retomados.',
                           );
                         }}
                       >
@@ -529,8 +551,8 @@ export function Alerts() {
                       disabled={busy}
                       onClick={async () => {
                         const ok = await confirm({
-                          title: `Remover ${d.name} dos avisos?`,
-                          effect: `Os avisos param na hora e o histórico de envios deste destino é apagado.${lost}`,
+                          title: `Remover ${d.name} dos alertas?`,
+                          effect: `Os alertas param na hora e o histórico de envios deste destino é apagado.${lost}`,
                           undo:
                             d.channel === 'email'
                               ? 'Em parte. Você pode cadastrar a pessoa de novo, mas o histórico não volta.'

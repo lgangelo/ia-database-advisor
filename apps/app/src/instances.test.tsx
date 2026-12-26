@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Databases } from '@/app/orgs/[orgId]/servidores/Databases';
 import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
+import { ServerBanks } from '@/components/instances/ServerBanks';
 
 const inst: DatabaseInstance = {
   id: '0193f6a0-1111-7222-8333-000000000001',
@@ -43,6 +44,29 @@ describe('cadastro de banco', () => {
     );
     expect(html).toContain('Nenhum servidor ativo');
     expect(html).not.toContain('<form');
+  });
+});
+
+describe('bancos na página do servidor', () => {
+  const html = (agent: (typeof agents)[number], manage: boolean) =>
+    renderToStaticMarkup(
+      <ServerBanks
+        agent={agent}
+        banks={[]}
+        base="/orgs/o1"
+        manage={manage}
+        onChanged={() => undefined}
+      />,
+    );
+
+  it('servidor sem banco oferece o cadastro ali mesmo, também no Windows', () => {
+    expect(html(agents[0]!, true)).toContain('Adicionar banco');
+    expect(html(agents[2]!, true)).toContain('Adicionar banco');
+  });
+
+  it('sem permissão ou com o agente revogado, não oferece', () => {
+    expect(html(agents[0]!, false)).toBe('');
+    expect(html(agents[1]!, true)).toBe('');
   });
 });
 

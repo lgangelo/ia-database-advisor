@@ -145,12 +145,13 @@ export class TelegramLinker {
       const org = escapeHtml(link?.organization_name ?? '');
       reply =
         rows[0]?.result === 'linked'
-          ? `✅ Pronto! Os avisos de <b>${org}</b> vão chegar nesta conversa.`
+          ? `✅ Pronto! Os alertas de <b>${org}</b> vão chegar nesta conversa.`
           : rows[0]?.result === 'already_linked'
-            ? `Esta conversa já recebe os avisos de <b>${org}</b>.`
-            : 'Este link venceu ou já foi usado. Gere outro no Advisor, em Avisos.';
+            ? `Esta conversa já recebe os alertas de <b>${org}</b>.`
+            : 'Este link venceu ou já foi usado. Gere outro no Advisor, em Alertas.';
     } else if (u.chatType === 'private') {
-      reply = 'Para receber avisos aqui, abra o Advisor, entre em Avisos e use Conectar Telegram.';
+      reply =
+        'Para receber alertas aqui, abra o Advisor, entre em Alertas e use Conectar Telegram.';
     } else {
       return;
     }

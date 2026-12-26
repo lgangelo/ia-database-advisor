@@ -26,7 +26,7 @@ export type NavKey =
   | 'resumo'
   | 'servidores'
   | 'diagnosticos'
-  | 'avisos'
+  | 'alertas'
   | 'membros'
   | 'atividade'
   | 'configuracoes';
@@ -79,7 +79,7 @@ export function orgNav(orgId: string, role: Role, onboardingDone: boolean | null
       group: 'problemas',
       href: `${base}/diagnosticos`,
     },
-    { key: 'avisos', label: 'Avisos', group: 'problemas', href: `${base}/avisos` },
+    { key: 'alertas', label: 'Alertas', group: 'problemas', href: `${base}/alertas` },
     {
       key: 'servidores',
       label: 'Servidores e agentes',
@@ -129,7 +129,7 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
     'paineis',
     'servidores',
     'diagnosticos',
-    'avisos',
+    'alertas',
     'coletas',
     'resumo',
     'membros',
@@ -159,11 +159,11 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'instance.updated': 'Banco alterado',
   'instance.removed': 'Banco removido',
   'finding.status_changed': 'Situação de problema alterada',
-  'alert_destination.created': 'Destino de aviso criado',
-  'alert_destination.linked': 'Telegram conectado aos avisos',
+  'alert_destination.created': 'Destino de alerta criado',
+  'alert_destination.linked': 'Telegram conectado aos alertas',
   'alert_destination.link_renewed': 'Link do Telegram gerado de novo',
-  'alert_destination.updated': 'Destino de aviso alterado',
-  'alert_destination.removed': 'Destino de aviso removido',
+  'alert_destination.updated': 'Destino de alerta alterado',
+  'alert_destination.removed': 'Destino de alerta removido',
   'maintenance_window.created': 'Janela de manutenção criada',
   'maintenance_window.updated': 'Janela de manutenção alterada',
   'maintenance_window.removed': 'Janela de manutenção removida',

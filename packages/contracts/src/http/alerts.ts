@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { type FindingSeverity, findingSeveritySchema } from './findings';
 
 /**
- * Avisos de problema (E14, D-23): `/api/v1/orgs/:orgId/alerts`. Um destino é um membro (e-mail),
+ * Alertas de problema (E14, D-23): `/api/v1/orgs/:orgId/alerts`. Um destino é um membro (e-mail),
  * uma conversa do Telegram ou um canal do Microsoft Teams, com a gravidade mínima que ele quer receber.
  */
 export const alertChannelSchema = z.enum(['email', 'telegram', 'teams']);
@@ -18,7 +18,7 @@ export const SEVERITY_RANK: Record<FindingSeverity, number> = {
 };
 
 /**
- * - `active`: recebe avisos. - `paused`: desligado por alguém.
+ * - `active`: recebe alertas. - `paused`: desligado por alguém.
  * - `waiting_link`: Telegram ainda não conectado. - `link_expired`: o link de conexão venceu.
  * - `failing`: o último envio falhou (`lastError`). - `unavailable`: a pessoa saiu da organização
  *   ou não confirmou o e-mail.
@@ -50,7 +50,7 @@ export const alertDestinationSchema = z.object({
   lastError: z.string().nullable(),
   lastSentAt: z.string().nullable(),
   /**
-   * Só em e-mail e só quando o limite diário foi atingido: avisos que esperam o resumo e quando os
+   * Só em e-mail e só quando o limite diário foi atingido: alertas que esperam o resumo e quando os
    * envios voltam. Null = recebe normalmente.
    */
   dailyLimit: z

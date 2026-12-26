@@ -186,7 +186,7 @@ describe.skipIf(!hasPostgres)('limite diário de e-mails com PostgreSQL real', (
     await worker.runOnce();
     expect(emails).toHaveLength(4);
     const summary = emails[2]!;
-    expect(summary.subject).toBe('Resumo de avisos: 3 problemas, 1 crítico aberto');
+    expect(summary.subject).toBe('Resumo de alertas: 3 problemas, 1 crítico aberto');
     for (const id of [first, ...waiting]) expect(summary.text).toContain(`/diagnosticos/${id}`);
     expect(summary.text.match(/^Resolvido:/gm)).toHaveLength(2);
     // O problema novo vem depois do resumo, e de novo é o último do dia.

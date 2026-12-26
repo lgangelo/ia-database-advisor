@@ -1,5 +1,5 @@
 /**
- * Janelas de manutenção com PostgreSQL real (RLS FORCE): horário, espera do aviso, auditoria,
+ * Janelas de manutenção com PostgreSQL real (RLS FORCE): horário, espera do alerta, auditoria,
  * isolamento e expurgo. Roda na VM (pnpm test:integration).
  */
 import type { SaveMaintenanceWindowRequest } from '@advisor/contracts';
@@ -178,7 +178,7 @@ describe.skipIf(!hasPostgres)('janelas de manutenção com PostgreSQL real', () 
     expect(r!.summer.toISOString()).toBe('2026-07-15T14:00:00.000Z');
   });
 
-  it('segura o aviso na janela e o envia quando ela acaba, se o problema continua', async () => {
+  it('segura o alerta na janela e o envia quando ela acaba, se o problema continua', async () => {
     const w = await service.create(actorA, windowNow(instanceA()));
     expect(w).toMatchObject({ state: 'active', createdBy: 'Pessoa', target: { name: 'ERP' } });
     const [still, gone] = [newId(), newId()];

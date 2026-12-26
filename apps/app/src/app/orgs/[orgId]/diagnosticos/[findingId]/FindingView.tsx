@@ -214,8 +214,8 @@ export function FindingContent(props: {
       </div>
       {finding.maintenanceUntil && (
         <Notice>
-          {maintenanceText(finding)}. O aviso só sai se o problema continuar depois disso.{' '}
-          <a href={`${base}/avisos#manutencao`}>Ver janelas</a>
+          {maintenanceText(finding)}. O alerta só sai se o problema continuar depois disso.{' '}
+          <a href={`${base}/alertas#manutencao`}>Ver janelas</a>
         </Notice>
       )}
       {props.children}
@@ -269,7 +269,7 @@ export function FindingContent(props: {
         {!resolved && (
           <p className="muted">
             Quando o problema passar, ele se resolve sozinho. &quot;Estou cuidando&quot; mostra seu
-            nome aqui para a equipe, sem enviar aviso; silenciar tira da lista de atenção.
+            nome aqui para a equipe, sem enviar alerta; silenciar tira da lista de atenção.
           </p>
         )}
       </section>

@@ -20,7 +20,7 @@ export const SUMMARY_MAX_ITEMS = 100;
 export type EmailDecision = 'send' | 'last' | 'hold';
 
 /**
- * Função pura. `last` é o último e-mail do dia: leva o aviso e diz que o resto vem num resumo.
+ * Função pura. `last` é o último e-mail do dia: leva o alerta e diz que o resto vem num resumo.
  * A cota da organização guarda uma vaga para cada pessoa que ainda não soube do limite, para
  * ninguém parar de receber sem explicação.
  */
@@ -28,9 +28,9 @@ export function decideEmail(p: {
   limits: EmailDailyLimits;
   organizationSent: number;
   recipientSent: number;
-  /** Esta pessoa já recebeu o último do dia, ou já tem aviso esperando o resumo. */
+  /** Esta pessoa já recebeu o último do dia, ou já tem alerta esperando o resumo. */
   waiting: boolean;
-  /** Outras pessoas que recebem avisos e ainda não souberam do limite hoje. */
+  /** Outras pessoas que recebem alertas e ainda não souberam do limite hoje. */
   othersUntold: number;
 }): EmailDecision {
   const org = (p.limits.perOrganization ?? Infinity) - p.organizationSent;
@@ -172,7 +172,7 @@ export function summarize(
   return out;
 }
 
-/** Virou o dia: o que esperava vira resumo na fila normal, na frente dos avisos novos. */
+/** Virou o dia: o que esperava vira resumo na fila normal, na frente dos alertas novos. */
 export async function releaseHeld(client: Queryable, orgId: string): Promise<number> {
   const { rows } = await client.query<{
     id: string;

@@ -86,13 +86,13 @@ export const ErrorCodes = {
   PANEL_REVISION_CONFLICT: 'PANEL_REVISION_CONFLICT',
   /** Widget fixado num banco que não existe (ou foi removido) nesta organização. */
   PANEL_INSTANCE_UNKNOWN: 'PANEL_INSTANCE_UNKNOWN',
-  /** Esta pessoa ou conversa já recebe avisos desta organização. */
+  /** Esta pessoa ou conversa já recebe alertas desta organização. */
   ALERT_DESTINATION_EXISTS: 'ALERT_DESTINATION_EXISTS',
   /** O canal (e-mail, Telegram ou Teams) não está configurado nesta plataforma. */
   ALERT_CHANNEL_UNAVAILABLE: 'ALERT_CHANNEL_UNAVAILABLE',
   /** O destino ainda não pode receber (Telegram não conectado, pausado ou membro fora). */
   ALERT_DESTINATION_NOT_READY: 'ALERT_DESTINATION_NOT_READY',
-  /** O limite diário de e-mails de aviso desta pessoa ou da organização foi atingido. */
+  /** O limite diário de e-mails de alerta desta pessoa ou da organização foi atingido. */
   ALERT_DAILY_LIMIT_REACHED: 'ALERT_DAILY_LIMIT_REACHED',
   /** Janela de manutenção com horário que não vale (já terminou, fuso desconhecido). */
   MAINTENANCE_SCHEDULE_INVALID: 'MAINTENANCE_SCHEDULE_INVALID',

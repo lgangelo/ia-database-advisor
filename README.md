@@ -53,7 +53,8 @@ Os e-mails de desenvolvimento (verificação, convites) ficam no volume do worke
 A cada rodada:
 
 ```bash
-bash scripts/vm-test.sh
+bash scripts/vm-test.sh          # validação completa
+bash scripts/vm/update.sh        # só publica a main (os testes do commit rodam no CI)
 ```
 
 O script imprime um resumo `PASS/FAIL` curto, pronto para colar no chat. Ele também sobe o `worker`

@@ -19,7 +19,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // nos scripts e seriam bloqueadas. O app é autenticado, então não perde cache útil.
   await connection();
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" data-version={process.env.ADVISOR_VERSION || undefined}>
       <body>
         <a href="#conteudo" className="skip-link">
           Pular para o conteúdo

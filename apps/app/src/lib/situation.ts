@@ -194,7 +194,7 @@ export function serverSituation(
     headline: banks.length ? 'Tudo certo com este servidor' : 'Servidor enviando dados',
     detail: banks.length
       ? 'O agente está enviando dados e não há problema aberto na máquina nem nos bancos dela.'
-      : 'Nenhum banco foi adicionado a este servidor ainda. O uso da máquina está nos gráficos abaixo.',
+      : 'O agente está no ar. Nenhum banco foi adicionado a este servidor ainda.',
     ...none,
   };
 }

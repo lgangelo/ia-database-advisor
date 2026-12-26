@@ -1,5 +1,5 @@
 /**
- * Avisos com PostgreSQL real (papel advisor_app, RLS FORCE): evento do achado → entrega → envio,
+ * Alertas com PostgreSQL real (papel advisor_app, RLS FORCE): evento do achado → entrega → envio,
  * conexão do Telegram e isolamento entre organizações. Roda na VM (pnpm test:integration).
  */
 import { AppError, createLogger, newId, systemClock } from '@advisor/core';
@@ -119,7 +119,7 @@ const start = (chatId: string, url: string) =>
     text: `/start ${tokenOf(url)}`,
   });
 
-describe.skipIf(!hasPostgres)('avisos com PostgreSQL real', () => {
+describe.skipIf(!hasPostgres)('alertas com PostgreSQL real', () => {
   beforeAll(async () => {
     await resetSchema(migrator);
     await runMigrations(migrator);

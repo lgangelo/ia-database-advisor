@@ -264,7 +264,7 @@ describe('navegação do app', () => {
     const groups = navGroups(orgNav(ORG_A, 'owner', false));
     expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
       ['Acompanhar', expect.arrayContaining(['Visão geral', 'Painel geral', 'Meus painéis'])],
-      ['Problemas', ['Diagnósticos', 'Avisos']],
+      ['Problemas', ['Diagnósticos', 'Alertas']],
       ['Administrar', ['Servidores e agentes', 'Membros', 'Atividade', 'Configurações']],
     ]);
     // Nenhum item se perde ao agrupar, e grupo vazio não aparece.

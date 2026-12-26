@@ -1,10 +1,13 @@
 import type { DashboardSeries, InstanceDashboard, TableUsage } from '@advisor/contracts';
 import { type ReactNode, useCallback } from 'react';
 import {
+  chartFormatter,
   type ChartOptions,
   type ChartTheme,
   formatDurationMs,
   formatValue,
+  isLimitSeries,
+  seriesStats,
   timeSeriesOption,
 } from '@/lib/dashboard';
 import {
@@ -17,6 +20,7 @@ import {
   scanAdvice,
   unusedIndexRows,
 } from '@/lib/usage';
+import { ChartStats } from './ChartStats';
 import { EChart } from './EChart';
 import { Widget } from './Widgets';
 
@@ -34,20 +38,31 @@ export function TimeChartWidget(props: {
 }) {
   const { series, options } = props;
   const option = useCallback(
-    (t: ChartTheme) => timeSeriesOption(series, t, options),
+    (t: ChartTheme) => timeSeriesOption(series, t, { ...options, noLegend: true }),
     [series, options],
   );
+  const first = series.find((s) => !isLimitSeries(s));
+  const now = first && !options?.bars ? seriesStats(first)?.now : undefined;
   return (
-    <Widget title={props.title} wide note={series.length ? props.note : undefined}>
+    <Widget
+      title={props.title}
+      wide
+      value={
+        now === undefined || options?.stack ? undefined : chartFormatter(first!.unit, options)(now)
+      }
+      note={series.length ? props.note : undefined}
+    >
       {series.length ? (
         <EChart
           option={option}
           label={props.label}
+          height={240}
           {...(props.group ? { group: props.group } : {})}
         />
       ) : (
         <p className="muted empty">{props.empty}</p>
       )}
+      {series.length > 0 && !options?.bars && <ChartStats series={series} options={options} />}
     </Widget>
   );
 }

@@ -51,13 +51,13 @@ export const heading = (i: AlertItem) =>
   `${LABEL[i.severity]}${i.escalated ? ' (ficou mais grave)' : ''}: ${i.title}`;
 export const closedLine = (i: AlertItem) =>
   `Resolvido: ${i.title}${i.durationMs === undefined ? '' : ` (ficou aberto por ${durationText(i.durationMs)})`}`;
-/** Um aviso que demorou a sair (canal fora do ar) diz desde quando o problema existe. */
+/** Um alerta que demorou a sair (canal fora do ar) diz desde quando o problema existe. */
 export const sinceLine = (i: AlertItem, c: RenderContext): string[] => {
   const ms = i.since ? (c.now ?? new Date()).getTime() - Date.parse(i.since) : 0;
   return ms >= SINCE_FROM_MS ? [`Começou há ${durationText(ms)}`] : [];
 };
 export const more = (n: number) => `E mais ${n}. Veja todos no Advisor.`;
-export const TEST_TEXT = 'Teste do Advisor: os avisos estão chegando aqui.';
+export const TEST_TEXT = 'Teste do Advisor: os alertas estão chegando aqui.';
 
 export function renderTelegram(m: AlertMessage, c: RenderContext): string {
   const org = escapeHtml(m.organizationName);
@@ -83,15 +83,15 @@ export function renderTelegram(m: AlertMessage, c: RenderContext): string {
 }
 
 const LAST_TODAY =
-  'Este é o último e-mail de avisos de hoje: o limite diário foi atingido. O que acontecer até amanhã chega num resumo. Enquanto isso, acompanhe em Diagnósticos.';
-const SUMMARY = 'Estes avisos esperaram o limite diário de e-mails. A situação é a de agora.';
+  'Este é o último e-mail de alertas de hoje: o limite diário foi atingido. O que acontecer até amanhã chega num resumo. Enquanto isso, acompanhe em Diagnósticos.';
+const SUMMARY = 'Estes alertas esperaram o limite diário de e-mails. A situação é a de agora.';
 
 function subject(m: AlertMessage): string {
-  if (m.test) return 'Teste de aviso do Advisor';
+  if (m.test) return 'Teste de alerta do Advisor';
   if (m.summary) {
     const n = m.opened.length + m.resolved.length;
     const critical = m.opened.filter((i) => i.severity === 'CRITICAL').length;
-    return `Resumo de avisos: ${n} ${n === 1 ? 'problema' : 'problemas'}${critical ? `, ${critical} ${critical === 1 ? 'crítico aberto' : 'críticos abertos'}` : ''}`;
+    return `Resumo de alertas: ${n} ${n === 1 ? 'problema' : 'problemas'}${critical ? `, ${critical} ${critical === 1 ? 'crítico aberto' : 'críticos abertos'}` : ''}`;
   }
   const first = m.opened[0];
   if (first) {
@@ -117,7 +117,7 @@ export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext):
   // O resumo não corta nada: é a única notícia que a pessoa terá desses problemas.
   const max = m.summary ? Infinity : MAX_ITEMS;
   if (c.lastToday) add('Último e-mail de hoje', [LAST_TODAY], listUrl(c));
-  if (m.summary) add('Resumo de avisos', [SUMMARY], listUrl(c));
+  if (m.summary) add('Resumo de alertas', [SUMMARY], listUrl(c));
   if (m.test) add(TEST_TEXT, []);
   for (const i of m.opened.slice(0, max)) {
     const meaning = i.meaning ? [i.meaning] : [];
@@ -129,7 +129,7 @@ export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext):
   }
   if (m.resolved.length > max) add(more(m.resolved.length - max), [], listUrl(c));
 
-  const settings = `${c.appUrl}/orgs/${c.orgId}/avisos`;
+  const settings = `${c.appUrl}/orgs/${c.orgId}/alertas`;
   const footer = `Você recebe este e-mail pela organização ${m.organizationName}. Quem administra a organização pode mudar isso em:`;
   text.push(`${footer}\n${settings}`);
   return {
@@ -142,7 +142,7 @@ export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext):
     html:
       '<!doctype html><html lang="pt-BR"><body style="font-family:Arial,sans-serif;color:#1c1c1c;max-width:600px">' +
       html.join('') +
-      `<p style="color:#666;font-size:13px;margin-top:32px">${escapeHtml(footer)} <a href="${escapeHtml(settings)}">Avisos</a>.</p>` +
+      `<p style="color:#666;font-size:13px;margin-top:32px">${escapeHtml(footer)} <a href="${escapeHtml(settings)}">Alertas</a>.</p>` +
       '</body></html>',
   };
 }

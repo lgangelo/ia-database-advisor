@@ -43,7 +43,7 @@ const ERRORS: Record<string, string> = {
   teams_rate_limited: 'O Teams pediu para esperar. Tentaremos de novo.',
   alert_webhook_unreadable: 'O endereço guardado não pôde ser lido. Troque o endereço.',
   email_daily_limit: 'O teste não saiu: o limite de e-mails do dia já tinha sido atingido.',
-  alert_recipient_unavailable: 'Não havia quem recebesse este aviso.',
+  alert_recipient_unavailable: 'Não havia quem recebesse este alerta.',
 };
 
 /** Explica o estado que pede atenção; null quando não há nada a dizer. */
@@ -61,9 +61,9 @@ export function alertProblem(d: AlertDestination): string | null {
 export const alertAudience = (d: AlertDestination): string =>
   d.channel === 'email'
     ? `${d.name}. Os outros destinos continuam recebendo.`
-    : `Todos que leem os avisos de ${d.name} no ${CHANNEL_LABELS[d.channel]}. Os outros destinos continuam recebendo.`;
+    : `Todos que leem os alertas de ${d.name} no ${CHANNEL_LABELS[d.channel]}. Os outros destinos continuam recebendo.`;
 
-/** Limite diário de e-mails (T-159): quantos avisos esperam e quando chegam. */
+/** Limite diário de e-mails (T-159): quantos alertas esperam e quando chegam. */
 export function dailyLimitText(d: AlertDestination, timeZone?: string): string | null {
   if (!d.dailyLimit) return null;
   const { waiting, resumesAt } = d.dailyLimit;
@@ -76,10 +76,10 @@ export function dailyLimitText(d: AlertDestination, timeZone?: string): string |
   });
   const queue =
     waiting === 0
-      ? 'Novos avisos chegam num resumo'
+      ? 'Novos alertas chegam num resumo'
       : waiting === 1
-        ? '1 aviso espera e chega num resumo'
-        : `${waiting} avisos esperam e chegam num resumo`;
+        ? '1 alerta espera e chega num resumo'
+        : `${waiting} alertas esperam e chegam num resumo`;
   return `Limite de e-mails de hoje atingido. ${queue} a partir de ${when}.`;
 }
 

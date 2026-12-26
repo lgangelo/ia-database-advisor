@@ -19,7 +19,7 @@ const STATE: Record<MaintenanceWindow['state'], string> = {
   ended: 'Terminada',
 };
 
-/** Janelas de manutenção (E10-28): o problema aparece, o aviso espera. */
+/** Janelas de manutenção (E10-28): o problema aparece, o alerta espera. */
 export function Maintenance({ base, manage }: { base: string; manage: boolean }) {
   const url = `${base}/maintenance-windows`;
   const confirm = useConfirm();
@@ -73,8 +73,8 @@ export function Maintenance({ base, manage }: { base: string; manage: boolean })
         )}
       </div>
       <p className="muted">
-        Durante a janela os problemas aparecem nas telas, mas ninguém recebe aviso. Se o problema
-        continuar quando ela acabar, o aviso sai.
+        Durante a janela os problemas aparecem nas telas, mas ninguém recebe alerta. Se o problema
+        continuar quando ela acabar, o alerta sai.
       </p>
       {notice && <Notice>{notice}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
@@ -134,18 +134,18 @@ export function Maintenance({ base, manage }: { base: string; manage: boolean })
                         title: `Remover a janela "${w.name}"?`,
                         effect: {
                           active:
-                            'A manutenção acaba agora. Os avisos dos problemas ainda abertos saem em seguida.',
-                          scheduled: 'Os avisos passam a sair normalmente nesse horário.',
-                          ended: 'A janela sai da lista. Ela já terminou e não muda nenhum aviso.',
+                            'A manutenção acaba agora. Os alertas dos problemas ainda abertos saem em seguida.',
+                          scheduled: 'Os alertas passam a sair normalmente nesse horário.',
+                          ended: 'A janela sai da lista. Ela já terminou e não muda nenhum alerta.',
                         }[w.state],
                         undo:
                           w.state === 'active'
-                            ? 'Em parte. Você pode criar outra janela, mas os avisos que saírem não voltam.'
+                            ? 'Em parte. Você pode criar outra janela, mas os alertas que saírem não voltam.'
                             : 'Sim. Basta criar a janela de novo.',
                         affected:
                           w.state === 'ended'
                             ? 'Ninguém.'
-                            : `Quem recebe avisos ${w.target.type === 'server' ? 'do servidor' : 'do banco'} ${w.target.name}.`,
+                            : `Quem recebe alertas ${w.target.type === 'server' ? 'do servidor' : 'do banco'} ${w.target.name}.`,
                         action: 'Remover janela',
                       });
                       if (ok) {

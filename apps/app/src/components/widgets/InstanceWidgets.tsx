@@ -1,8 +1,9 @@
 import type { InstanceDashboard } from '@advisor/contracts';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { timeAgo } from '@/lib/agents';
 import { type CollectorState, missingReasons } from '@/lib/coverage';
 import {
+  type ChartOptions,
   type ChartTheme,
   collectorName,
   coverageText,
@@ -13,7 +14,9 @@ import {
   waitClassLabel,
   waitHeatmapOption,
 } from '@/lib/dashboard';
+import { formatWaiting, waitSeries } from '@/lib/waits';
 import { EChart } from './EChart';
+import { TimeChartWidget } from './UsageWidgets';
 import { TopNWidget, Widget } from './Widgets';
 
 /** Widgets de um banco usados na página dele e nos painéis (mesmo conteúdo nos dois). */
@@ -99,6 +102,30 @@ export function WaitsHeatmapWidget(props: {
         <p className="muted empty">{waitsEmptyText(waits)}</p>
       )}
     </Widget>
+  );
+}
+
+/** Esperas empilhadas por motivo: quanto o banco esperou e por quê, no mesmo gráfico. */
+export function WaitsStackWidget(props: {
+  waits: InstanceDashboard['waits'];
+  marks?: ChartOptions['marks'];
+}) {
+  const { waits, marks } = props;
+  const series = useMemo(() => (hasWaits(waits) ? waitSeries(waits) : []), [waits]);
+  const options = useMemo(
+    () => ({ ...(marks ? { marks } : {}), stack: true, format: formatWaiting }),
+    [marks],
+  );
+  return (
+    <TimeChartWidget
+      group="banco"
+      title="Onde o banco perde tempo?"
+      label="Gráfico das operações esperando ao mesmo tempo, por motivo"
+      series={series}
+      options={options}
+      empty={waitsEmptyText(waits)}
+      note="Média de operações esperando (waits) ao mesmo tempo. A cor que mais ocupa espaço é o motivo que mais atrasa o banco."
+    />
   );
 }
 

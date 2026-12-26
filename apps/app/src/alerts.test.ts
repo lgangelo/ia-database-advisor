@@ -24,7 +24,7 @@ const base: AlertDestination = {
   dailyLimit: null,
 };
 
-describe('avisos', () => {
+describe('alertas', () => {
   it('explica só o que pede atenção, sem mostrar código interno', () => {
     expect(alertProblem(base)).toBeNull();
     expect(alertProblem({ ...base, state: 'paused' })).toBeNull();
@@ -45,20 +45,20 @@ describe('avisos', () => {
     );
   });
 
-  it('limite diário: diz quantos avisos esperam e quando chegam', () => {
+  it('limite diário: diz quantos alertas esperam e quando chegam', () => {
     const text = (waiting: number) =>
       dailyLimitText(
         { ...base, dailyLimit: { waiting, resumesAt: '2026-12-27T03:00:00Z' } },
         'America/Sao_Paulo',
       );
     expect(dailyLimitText(base)).toBeNull();
-    expect(text(0)).toContain('Novos avisos chegam num resumo a partir de 27/12, 00:00');
-    expect(text(1)).toContain('1 aviso espera e chega');
-    expect(text(3)).toContain('3 avisos esperam e chegam');
+    expect(text(0)).toContain('Novos alertas chegam num resumo a partir de 27/12, 00:00');
+    expect(text(1)).toContain('1 alerta espera e chega');
+    expect(text(3)).toContain('3 alertas esperam e chegam');
   });
 
   it('diz quem deixa de receber', () => {
-    expect(alertAudience(base)).toContain('Todos que leem os avisos de Plantão no Telegram');
+    expect(alertAudience(base)).toContain('Todos que leem os alertas de Plantão no Telegram');
     expect(alertAudience({ ...base, channel: 'email', name: 'Ana' })).toMatch(/^Ana\. Os outros/);
   });
 
@@ -75,7 +75,7 @@ describe('avisos', () => {
   });
 
   it('está no menu', () => {
-    expect(orgNav('o1', 'viewer', true).map((i) => i.key)).toContain('avisos');
-    expect(activeNav('/orgs/o1/avisos', 'o1')).toBe('avisos');
+    expect(orgNav('o1', 'viewer', true).map((i) => i.key)).toContain('alertas');
+    expect(activeNav('/orgs/o1/alertas', 'o1')).toBe('alertas');
   });
 });

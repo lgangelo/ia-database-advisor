@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * Janelas de manutenção (E10-28, T-158): `/api/v1/orgs/:orgId/maintenance-windows`. Durante a
- * janela o problema continua nas telas, marcado, e o aviso só sai se ele ainda estiver aberto no fim.
+ * janela o problema continua nas telas, marcado, e o alerta só sai se ele ainda estiver aberto no fim.
  */
 export const maintenanceTargetSchema = z.object({
   /** `server` vale para a máquina e para todos os bancos dela. */
