@@ -140,7 +140,7 @@ export function buildHostDashboard(
     series: {
       cpu: [
         seriesOf('cpu', 'Uso de CPU', 'ratio', b, drawn('host_cpu_usage_ratio')),
-        seriesOf('iowait', 'Espera de E/S (iowait)', 'ratio', b, drawn('host_cpu_iowait_ratio')),
+        seriesOf('iowait', 'Espera por disco (iowait)', 'ratio', b, drawn('host_cpu_iowait_ratio')),
       ],
       load: [
         seriesOf('load1', 'Carga (1 min)', 'count', b, drawn('host_load1')),
@@ -148,7 +148,7 @@ export function buildHostDashboard(
       ],
       memory: [
         seriesOf('memory_used', 'Memória usada', 'bytes', b, memUsed),
-        seriesOf('swap_used', 'Swap usada', 'bytes', b, swapUsed),
+        seriesOf('swap_used', 'Memória em disco (swap)', 'bytes', b, swapUsed),
       ],
       diskThroughput: [
         ...perLabel(of('host_disk_read_bytes_total'), 'device', b, (d, g) => [

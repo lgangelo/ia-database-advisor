@@ -200,7 +200,8 @@ Sprint 1 acima. Sprint 2:
 - E10-26 `db setup` do SQL Server e do Oracle, no Linux e no Windows (T-156). Código pronto, aguarda VM, um Windows com SQL Server e a versão 0.4.0 do agente.
 - E10-27 `db setup` do PostgreSQL que pede senha no acesso local (T-157). Código pronto, aguarda VM e a versão 0.4.0 do agente.
 - E10-25 Banco que nunca mandou dados mostra o que falta (instalar o agente, agente sem sinal ou ligar o banco) e o comando, na própria tela. Código pronto, Aguardando VM.
-- E10-31 Menu em grupos (T-163). Código pronto, Aguardando VM.
+- E10-31 Menu em grupos (T-163) e vocabulário comum com o termo técnico ao lado (T-164,
+  [GLOSSARIO](GLOSSARIO.md)). Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

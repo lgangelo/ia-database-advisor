@@ -121,7 +121,7 @@ export function Databases(props: {
               <thead>
                 <tr>
                   <th scope="col">Banco</th>
-                  <th scope="col">Engine</th>
+                  <th scope="col">Tipo de banco</th>
                   <th scope="col">Ambiente</th>
                   <th scope="col">Servidor</th>
                   <th scope="col">Coleta</th>
@@ -313,7 +313,7 @@ function EditForm(props: { s: InstanceLiveStatus; base: string; onSaved: () => v
         error={apiErr?.fieldError('name')}
       />
       <div className="field">
-        <label htmlFor={id('engine')}>Engine</label>
+        <label htmlFor={id('engine')}>Tipo de banco</label>
         <select id={id('engine')} name="engine" defaultValue={i.engine} disabled={engineLocked}>
           {ENGINE_OPTIONS.map((o) => (
             <option key={o.engine} value={o.engine} disabled={o.disabled && o.engine !== i.engine}>
@@ -323,7 +323,7 @@ function EditForm(props: { s: InstanceLiveStatus; base: string; onSaved: () => v
         </select>
         {engineLocked && (
           <span className="muted">
-            Já houve coleta: para trocar a engine, remova e cadastre de novo.
+            Já houve coleta: para trocar o tipo de banco, remova e cadastre de novo.
           </span>
         )}
       </div>

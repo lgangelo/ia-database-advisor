@@ -108,9 +108,9 @@ export function trendOf(stat: DashboardStat): Trend | null {
 const COLLECTOR_AREAS: Record<string, string> = {
   instance: 'Instância',
   sessions: 'Sessões e conexões',
-  locks: 'Locks e bloqueios',
-  waits: 'Waits',
-  deadlocks: 'Deadlocks',
+  locks: 'Bloqueios (locks)',
+  waits: 'Esperas (waits)',
+  deadlocks: 'Conflitos (deadlocks)',
   databases: 'Bancos',
   database_size: 'Tamanho dos bancos',
   stat_database: 'Estatísticas dos bancos',
@@ -119,7 +119,7 @@ const COLLECTOR_AREAS: Record<string, string> = {
   query_store: 'Duração das consultas (Query Store)',
   permissions: 'Permissões',
   table_stats: 'Estatísticas das tabelas',
-  table_scans: 'Varreduras e uso de índices',
+  table_scans: 'Leituras completas e uso de índices',
   missing_indexes: 'Índices ausentes sugeridos',
   backups: 'Backup dos bancos',
   index_usage: 'Uso dos índices',
@@ -137,16 +137,20 @@ export function collectorName(collector: string): string {
   return COLLECTOR_AREAS[collector.split('.').slice(1).join('.')] ?? collector;
 }
 
+/** Nome legível e o técnico ao lado: "Esperas (sqlserver.waits)", sem repetir o termo. */
 export function collectorLabel(collector: string): string {
-  const area = collector.split('.').slice(1).join('.');
-  return COLLECTOR_AREAS[area] ? `${COLLECTOR_AREAS[area]} (${collector})` : collector;
+  const name = COLLECTOR_AREAS[collector.split('.').slice(1).join('.')];
+  return name ? `${name.replace(/ \([^)]*\)$/, '')} (${collector})` : collector;
 }
+
+export const collectorsFailingText = (n: number): string =>
+  `Coleta incompleta: ${n} ${n === 1 ? 'coletor' : 'coletores'} com falha`;
 
 /** Classes de espera normalizadas pelo agente; desconhecida aparece como veio. */
 const WAIT_CLASS_LABELS: Record<string, string> = {
   lock: 'Bloqueio (lock)',
-  latch: 'Latches internos',
-  buffer_latch: 'Latch de página',
+  latch: 'Travas internas (latches)',
+  buffer_latch: 'Travas de página (latches)',
   buffer_io: 'Disco: dados',
   other_disk_io: 'Disco: outros',
   tran_log_io: 'Disco: log',
@@ -157,7 +161,7 @@ const WAIT_CLASS_LABELS: Record<string, string> = {
   transaction: 'Transações',
   parallelism: 'Paralelismo',
   memory: 'Memória',
-  tracing: 'Trace',
+  tracing: 'Rastreamento (trace)',
   full_text_search: 'Busca textual',
   log_rate_governor: 'Limite do log',
   replication: 'Replicação',
@@ -179,19 +183,19 @@ export function hasWaits(w: InstanceDashboard['waits']): boolean {
 
 export const METRIC_LABELS: Record<MetricName, string> = {
   db_up: 'Disponibilidade',
-  db_collector_up: 'Estado dos coletores',
+  db_collector_up: 'Situação dos coletores',
   db_connections_total: 'Conexões abertas',
   db_connections_max: 'Limite de conexões',
   db_connections_usable_max: 'Limite utilizável de conexões',
   db_active_sessions: 'Sessões ativas',
   db_blocked_sessions: 'Sessões bloqueadas',
-  db_deadlocks_total: 'Deadlocks',
+  db_deadlocks_total: 'Conflitos (deadlocks)',
   db_transactions_total: 'Transações',
   db_database_size_bytes: 'Tamanho dos bancos',
-  db_database_state: 'Estado dos bancos',
-  db_cache_hit_ratio: 'Acerto de cache',
+  db_database_state: 'Situação dos bancos',
+  db_cache_hit_ratio: 'Leituras pela memória (cache)',
   db_query_duration_ms: 'Duração das consultas',
-  db_wait_duration_ms: 'Waits',
+  db_wait_duration_ms: 'Esperas (waits)',
   db_cpu_usage_ratio: 'CPU',
   db_io_read_bytes_total: 'Leitura em disco',
   db_io_write_bytes_total: 'Escrita em disco',
@@ -210,8 +214,8 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_table_stats_modified_rows: 'Linhas modificadas desde as estatísticas',
   db_table_live_rows: 'Linhas por tabela',
   db_table_stats_age_ms: 'Idade das estatísticas',
-  db_table_seq_scans_total: 'Varreduras sequenciais',
-  db_table_seq_rows_read_total: 'Linhas lidas em varredura',
+  db_table_seq_scans_total: 'Leituras completas de tabela (varreduras)',
+  db_table_seq_rows_read_total: 'Linhas lidas em leituras completas',
   db_table_index_scans_total: 'Buscas por índice',
   db_table_unused_indexes: 'Índices sem uso',
   db_table_missing_index_uses_total: 'Usos de índices ausentes',
@@ -229,13 +233,13 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_tablespace_used_bytes: 'Espaço usado nas tablespaces',
   // Servidor do agente (escopo host, T-121).
   host_cpu_usage_ratio: 'CPU do servidor',
-  host_cpu_iowait_ratio: 'Espera por E/S (iowait)',
+  host_cpu_iowait_ratio: 'Espera por disco (iowait)',
   host_load1: 'Carga (1 min)',
   host_cpu_count: 'CPUs',
   host_memory_total_bytes: 'Memória total',
   host_memory_available_bytes: 'Memória disponível',
-  host_swap_total_bytes: 'Swap total',
-  host_swap_used_bytes: 'Swap em uso',
+  host_swap_total_bytes: 'Memória em disco (swap) total',
+  host_swap_used_bytes: 'Memória em disco (swap) em uso',
   host_filesystem_size_bytes: 'Tamanho do sistema de arquivos',
   host_filesystem_available_bytes: 'Espaço disponível',
   host_disk_read_bytes_total: 'Leitura do disco',
@@ -248,7 +252,7 @@ export const METRIC_LABELS: Record<MetricName, string> = {
 
 /** Texto da cobertura: quantas métricas do catálogo chegaram, para a engine deste banco. */
 export function coverageText(c: InstanceDashboard['coverage']): string {
-  if (!c.expected.length) return 'Nenhuma métrica prevista para esta engine.';
+  if (!c.expected.length) return 'Nenhuma métrica prevista para este tipo de banco.';
   return `${c.received.length} de ${c.expected.length} métricas recebidas no intervalo (${nf0.format(c.ratio * 100)}%).`;
 }
 
@@ -257,7 +261,7 @@ export function connectionCapacityText(d: InstanceDashboard): string {
   const max = d.stats.connectionsUsableMax.current;
   const open = d.stats.connections.current;
   if (open === null && max === null) return NO_DATA;
-  if (max === 0) return 'sem limite configurado na instância';
+  if (max === 0) return 'sem limite configurado no banco';
   if (max === null)
     return `${formatValue(open, 'connections')} abertas; limite ainda não informado`;
   return `${formatValue(open, 'connections')} de ${formatValue(max, 'connections')} utilizáveis`;

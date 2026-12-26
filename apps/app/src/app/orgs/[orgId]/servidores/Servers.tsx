@@ -163,7 +163,7 @@ export function Servers() {
               <thead>
                 <tr>
                   <th scope="col">Servidor</th>
-                  <th scope="col">Status</th>
+                  <th scope="col">Situação</th>
                   <th scope="col">Máquina</th>
                   <th scope="col">Último sinal</th>
                   {manage && <th scope="col">Ações</th>}

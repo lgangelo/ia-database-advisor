@@ -36,7 +36,7 @@ export function Sessions() {
         window.location.assign('/entrar');
         return;
       }
-      setNotice(`Sessão encerrada: ${deviceLabel(s.userAgent)}.`);
+      setNotice(`Acesso encerrado: ${deviceLabel(s.userAgent)}.`);
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -53,10 +53,10 @@ export function Sessions() {
       const { revoked } = await api.post<{ revoked: number }>('/me/sessions/revoke-others');
       setNotice(
         revoked === 0
-          ? 'Não havia outras sessões abertas.'
+          ? 'Não havia outros aparelhos conectados.'
           : revoked === 1
-            ? '1 sessão encerrada nos outros aparelhos.'
-            : `${revoked} sessões encerradas nos outros aparelhos.`,
+            ? 'Acesso encerrado em 1 aparelho.'
+            : `Acesso encerrado em ${revoked} aparelhos.`,
       );
       await load();
     } catch (err) {
@@ -77,15 +77,15 @@ export function Sessions() {
           <li>
             <a href="/">Organizações</a>
           </li>
-          <li aria-current="page">Sessões ativas</li>
+          <li aria-current="page">Aparelhos conectados</li>
         </ol>
       </nav>
       <div className="page-head">
         <div>
-          <h1>Sessões ativas</h1>
+          <h1>Aparelhos conectados</h1>
           <p className="muted">
-            Aparelhos e navegadores conectados à sua conta. Se não reconhecer algum, encerre a
-            sessão e troque a senha.
+            Aparelhos e navegadores com a sua conta aberta (sessões ativas). Se não reconhecer
+            algum, encerre o acesso dele e troque a senha.
           </p>
         </div>
         {others > 0 && (
@@ -98,7 +98,7 @@ export function Sessions() {
       {error && <Notice kind="error">{error}</Notice>}
 
       <section className="panel" aria-labelledby="sessoes">
-        <h2 id="sessoes">{items.length === 1 ? '1 sessão' : `${items.length} sessões`}</h2>
+        <h2 id="sessoes">{items.length === 1 ? '1 aparelho' : `${items.length} aparelhos`}</h2>
         <div className="table-wrap">
           <table>
             <thead>

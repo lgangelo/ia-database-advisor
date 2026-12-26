@@ -98,8 +98,8 @@ export function LatestData() {
         <p className="eyebrow">{ws.org?.name}</p>
         <h1>Últimas coletas</h1>
         <p className="muted">
-          O último valor de cada métrica, quando chegou e de qual coletor. O que não chegou também
-          aparece, com o motivo quando o sistema sabe.
+          O último valor de cada métrica, quando chegou e qual parte do agente a leu (coletor). O
+          que não chegou também aparece, com o motivo quando o sistema sabe.
         </p>
       </div>
     </div>
@@ -213,16 +213,16 @@ export function LatestData() {
               onClose={() => setFilters({ series: null })}
             />
           )}
-          <section className="panel panel-flush" aria-label="Séries coletadas">
+          <section className="panel panel-flush" aria-label="Métricas coletadas">
             {data.items.length === 0 ? (
-              <p className="empty">Nenhuma série com estes filtros.</p>
+              <p className="empty">Nenhuma métrica com estes filtros.</p>
             ) : (
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
                       <th scope="col">Métrica</th>
-                      <th scope="col">Rótulos</th>
+                      <th scope="col">Detalhe (rótulos)</th>
                       <th scope="col">Último valor</th>
                       <th scope="col">Horário</th>
                       <th scope="col">Coletor</th>
@@ -257,7 +257,7 @@ export function LatestData() {
                 Anterior
               </button>
               <span className="muted">
-                Página {filters.page} de {pages} · {data.total} séries
+                Página {filters.page} de {pages} · {data.total} métricas
               </span>
               <button
                 type="button"
@@ -295,9 +295,7 @@ export function TargetSummary({ data }: { data: LatestDataResponse }) {
             >
               {target.agent.name}
             </span>{' '}
-            <span className="muted">
-              último heartbeat {timeAgo(target.agent.lastHeartbeatAt, now)}
-            </span>
+            <span className="muted">último sinal {timeAgo(target.agent.lastHeartbeatAt, now)}</span>
           </dd>
         </div>
         <div>
@@ -320,11 +318,11 @@ export function TargetSummary({ data }: { data: LatestDataResponse }) {
 export function CollectorsTable({ data }: { data: LatestDataResponse }) {
   const now = new Date(data.generatedAt);
   return (
-    <section className="panel panel-flush" aria-label="Estado dos coletores">
+    <section className="panel panel-flush" aria-label="Situação dos coletores">
       <div className="section-head panel-pad">
         <h2>Coletores</h2>
         <p className="muted">
-          Estado do último heartbeat do agente e execuções vistas nos últimos{' '}
+          Situação no último sinal do agente e execuções vistas nos últimos{' '}
           {formatInterval(data.windowMs)}.
         </p>
       </div>
@@ -333,7 +331,7 @@ export function CollectorsTable({ data }: { data: LatestDataResponse }) {
           <thead>
             <tr>
               <th scope="col">Coletor</th>
-              <th scope="col">Estado</th>
+              <th scope="col">Situação</th>
               <th scope="col">Última execução</th>
               <th scope="col">Último sucesso</th>
               <th scope="col">Execuções (falhas)</th>
@@ -535,7 +533,7 @@ function HistoryPanel(props: {
             height={260}
           />
         ) : (
-          <p className="empty">Sem amostras desta série no intervalo escolhido.</p>
+          <p className="empty">Sem dados desta métrica no intervalo escolhido.</p>
         ))}
     </section>
   );

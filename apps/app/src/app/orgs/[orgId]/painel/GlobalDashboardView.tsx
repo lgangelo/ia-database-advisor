@@ -10,7 +10,13 @@ import { BankStateDonut } from '@/components/widgets/Donut';
 import { TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, errorMessage } from '@/lib/api';
-import { CONNECTION_USAGE_NOTE, ENGINE_LABELS, formatValue, NO_DATA } from '@/lib/dashboard';
+import {
+  collectorsFailingText,
+  CONNECTION_USAGE_NOTE,
+  ENGINE_LABELS,
+  formatValue,
+  NO_DATA,
+} from '@/lib/dashboard';
 import { useFleetList } from '@/lib/fleet';
 import { BANK_LIST } from '@/lib/fleet-specs';
 import { globalDashboardQuery, useDashboardFilters } from '@/lib/filters';
@@ -93,7 +99,7 @@ export function GlobalDashboardView() {
         <>
           {!data.metricsAvailable && (
             <Notice kind="warning">
-              As métricas estão indisponíveis no momento. Os achados abaixo continuam valendo.
+              As métricas estão indisponíveis no momento. Os problemas abaixo continuam valendo.
             </Notice>
           )}
           {data.instances.length === 0 && (
@@ -113,10 +119,10 @@ export function GlobalDashboardView() {
               <BankStateDonut rows={data.instances} open={open} />
             </Widget>
             <TopNWidget
-              title="Achados abertos por severidade"
+              title="Problemas abertos por gravidade"
               items={severityRows(data.totals.findingsBySeverity)}
               format={(v) => String(v)}
-              empty="Nenhum achado aberto."
+              empty="Nenhum problema aberto."
               note={<a href={`${base}/diagnosticos`}>Ver diagnósticos →</a>}
             />
             <TopNWidget
@@ -151,8 +157,8 @@ export function GlobalDashboardView() {
                       <th scope="col">Situação</th>
                       <th scope="col">Sessões ativas</th>
                       <th scope="col">Conexões</th>
-                      <th scope="col">Achados abertos</th>
-                      <th scope="col">Última amostra</th>
+                      <th scope="col">Problemas abertos</th>
+                      <th scope="col">Último dado</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -184,7 +190,7 @@ export function GlobalDashboardView() {
                             <>
                               <br />
                               <span className="muted">
-                                {r.collectorsFailing} coletor(es) com falha
+                                {collectorsFailingText(r.collectorsFailing)}
                               </span>
                             </>
                           )}

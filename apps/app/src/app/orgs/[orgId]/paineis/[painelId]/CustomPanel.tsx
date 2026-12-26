@@ -289,7 +289,7 @@ export function CustomPanel({ id }: { id: string }) {
         />
       ) : layout.widgets.length === 0 ? (
         <p className="muted empty">
-          {current.mine ? 'Painel vazio. Use “Editar” para adicionar widgets.' : 'Painel vazio.'}
+          {current.mine ? 'Painel vazio. Use “Editar” para adicionar blocos.' : 'Painel vazio.'}
         </p>
       ) : (
         <>

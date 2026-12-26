@@ -216,7 +216,7 @@ export function TechnicalReportView({
           {r.coverage.firstSampleAt && (
             <>
               {' '}
-              · primeira amostra {date(r.coverage.firstSampleAt)}, última{' '}
+              · primeiro dado {date(r.coverage.firstSampleAt)}, último{' '}
               {date(r.coverage.lastSampleAt)}
             </>
           )}
@@ -227,11 +227,11 @@ export function TechnicalReportView({
               <tr>
                 <th>Coletor</th>
                 <th>Ciclo</th>
-                <th className="num">Amostras</th>
+                <th className="num">Coletas</th>
                 <th className="num">Cobertura</th>
                 <th className="num">Lacunas</th>
                 <th>Maior lacuna</th>
-                <th>Estado</th>
+                <th>Situação</th>
               </tr>
             </thead>
             <tbody>
@@ -292,19 +292,19 @@ export function TechnicalReportView({
       </section>
 
       <section className="report-section">
-        <h2>4. Achados</h2>
+        <h2>4. Problemas</h2>
         <FindingGroup
           title="Em aberto, ainda não reconhecidos"
           items={f.open}
           total={f.totals.open}
-          empty="Nenhum achado em aberto."
+          empty="Nenhum problema em aberto."
           date={date}
         />
         <FindingGroup
           title="Em aberto, já reconhecidos"
           items={f.acknowledged}
           total={f.totals.acknowledged}
-          empty="Nenhum achado reconhecido."
+          empty="Nenhum problema reconhecido."
           date={date}
         />
         {f.totals.suppressed > 0 && (
@@ -320,7 +320,7 @@ export function TechnicalReportView({
           title="Resolvidos no período"
           items={f.resolved}
           total={f.totals.resolved}
-          empty="Nenhum achado resolvido no período."
+          empty="Nenhum problema resolvido no período."
           date={date}
         />
       </section>
@@ -356,7 +356,7 @@ export function TechnicalReportView({
             </tbody>
           </table>
         ) : (
-          <p className="report-meta">Nenhuma amostra de tamanho dos bancos no período.</p>
+          <p className="report-meta">Nenhum dado de tamanho dos bancos no período.</p>
         )}
         {r.capacity.databasesTruncated && (
           <p className="report-meta">Listados os {r.capacity.databases.length} maiores.</p>
@@ -364,7 +364,7 @@ export function TechnicalReportView({
         <p>
           <span className="report-label">Conexões:</span>{' '}
           {r.capacity.connections.peak === null
-            ? 'sem amostras no período.'
+            ? 'sem dados no período.'
             : `pico de ${r.capacity.connections.peak.toLocaleString('pt-BR')} em ${date(r.capacity.connections.peakAt)}` +
               (r.capacity.connections.usableMax
                 ? ` de ${r.capacity.connections.usableMax.toLocaleString('pt-BR')} utilizáveis (${pct(r.capacity.connections.peakUsageRatio)}).`
@@ -426,8 +426,8 @@ export function TechnicalReportView({
       </section>
 
       <footer className="report-footer">
-        Montado automaticamente, por regras fixas e sem IA, a partir da telemetria coletada pelo
-        agente e dos achados do rule engine. Esta versão não tem nota de saúde (Health Score).
+        Montado automaticamente, por regras fixas e sem IA, a partir dos dados coletados pelo agente
+        e dos problemas que as regras encontraram. Esta versão não tem nota de saúde (Health Score).
       </footer>
     </article>
   );

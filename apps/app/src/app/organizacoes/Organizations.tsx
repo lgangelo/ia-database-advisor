@@ -188,7 +188,7 @@ export function Organizations() {
               <thead>
                 <tr>
                   <th scope="col">Organização</th>
-                  <th scope="col">Status</th>
+                  <th scope="col">Situação</th>
                   <th scope="col">Encerrada em</th>
                   <th scope="col">Apagada em</th>
                   <th scope="col">Ações</th>

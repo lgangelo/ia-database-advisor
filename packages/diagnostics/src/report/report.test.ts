@@ -233,7 +233,7 @@ describe('laudo técnico — montagem (T-114)', () => {
     expect(r.summary.conclusive).toBe(false);
     expect(r.summary.headline).toMatch(/não dá para concluir que o banco está saudável/);
     expect(r.summary.points).toContain(
-      'Com a cobertura baixa, a ausência de achados não indica que o banco está saudável.',
+      'Com a cobertura baixa, a ausência de problemas não indica que o banco está saudável.',
     );
   });
 

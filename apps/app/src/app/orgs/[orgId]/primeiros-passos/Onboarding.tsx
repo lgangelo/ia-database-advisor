@@ -293,7 +293,7 @@ function LiveStatus({ data, base }: { data: OnboardingResponse; base: string }) 
   return (
     <section className="panel panel-flush" aria-labelledby="status-titulo">
       <h2 id="status-titulo" className="panel-pad">
-        Status ao vivo
+        Situação ao vivo
       </h2>
       <div className="table-wrap">
         <table>
@@ -356,7 +356,7 @@ function LiveRow({ s, base }: { s: InstanceLiveStatus; base: string }) {
             ))}
             {s.partialCoverage.map((p) => (
               <li key={p.collector}>
-                <strong>Cobertura parcial</strong> ({p.code}) em {p.collector}: {p.message}
+                <strong>Coleta incompleta</strong> ({p.code}) em {p.collector}: {p.message}
               </li>
             ))}
           </ul>

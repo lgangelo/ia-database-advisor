@@ -209,14 +209,14 @@ export function DatabaseStatesWidget({ d }: { d: InstanceDashboard }) {
     <Widget
       title="Quais bancos não estão no ar?"
       wide
-      note="A instância responde, mas estes bancos não. Os outros números desta página não incluem eles."
+      note="O servidor de banco (instância) responde, mas estes bancos não. Os outros números desta página não incluem eles."
     >
       <div className="table-wrap">
         <table className="usage-table">
           <thead>
             <tr>
               <th scope="col">Banco</th>
-              <th scope="col">Estado</th>
+              <th scope="col">Situação</th>
               <th scope="col">O que quer dizer</th>
             </tr>
           </thead>
