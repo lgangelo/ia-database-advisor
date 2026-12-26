@@ -264,6 +264,7 @@ Regras: payload contém **IDs**, nunca dados sensíveis; todo job carrega `orgId
 
 - Escrita: `POST /api/v1/import` (JSON lines) apenas pelo módulo `telemetry`.
 - Leitura: apenas via `MetricsQueryService`, que recebe consulta estruturada (métrica, filtros permitidos, janela, step) e monta MetricsQL com `organization_id` e `instance_id` injetados; consulta livre vinda do frontend **não existe**. Implementado em E10-02 (T-57): `rawSeries({ orgId, instanceId }, { metrics, startMs, endMs })` exporta amostras cruas (`/api/v1/export`) para o rule engine, depois de conferir o banco sob RLS.
+- Janela: até 24 h, amostras cruas; 7 e 30 dias, a última amostra de cada passo (`last_over_time`, no máximo 2.000 pontos por série), sem média nem interpolação (T-129).
 - Janela limitada pelo `retention_days` do entitlement.
 
 ## 5. Backend ↔ LLM

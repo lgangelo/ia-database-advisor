@@ -10,7 +10,7 @@ describe('filtros globais na URL (E10-09)', () => {
       environment: 'staging',
       range: '6h',
     });
-    expect(parseFilters('?banco=1%20OR%201=1&ambiente=prod&intervalo=7d', '1h')).toEqual({
+    expect(parseFilters('?banco=1%20OR%201=1&ambiente=prod&intervalo=90d', '1h')).toEqual({
       instanceId: null,
       environment: null,
       range: '1h',

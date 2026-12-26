@@ -1699,6 +1699,71 @@ button.text-link:hover:not(:disabled) {
   }
 }
 
+/* Grade só de blocos largos: o último ocupa a linha toda apenas quando sobra sozinho. */
+@media (min-width: 72rem) {
+  .widget-grid-pairs > .widget-wide:last-child:nth-child(even) {
+    grid-column: span 2;
+  }
+}
+
+.section-title {
+  margin: var(--space-6) 0 0;
+  font-size: 1.15rem;
+}
+
+.section-lead {
+  margin: 0.25rem 0 0;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: 0.5rem 0.6rem;
+}
+
+.usage-table th {
+  white-space: normal;
+}
+
+.usage-table code {
+  overflow-wrap: anywhere;
+}
+
+.usage-table td {
+  vertical-align: top;
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table .topn-bar {
+  display: block;
+  min-width: 4rem;
+  margin-top: 0.35rem;
+}
+
+.problem-marks {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-small);
+}
+
+.problem-marks > li::before {
+  content: '';
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: var(--space-2);
+  border-radius: 2px;
+  background: var(--color-warning);
+  opacity: 0.5;
+}
+
+.problem-marks > .mark-serious::before {
+  background: var(--color-danger);
+}
+
 .widget-title {
   margin: 0 0 var(--space-2);
   font-size: var(--font-size-small);

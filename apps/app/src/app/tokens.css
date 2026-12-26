@@ -42,6 +42,12 @@
   /* Estados */
   --color-success: #4ade80;
   --color-warning: #facc15;
+
+  /* Séries de gráfico: ordem fixa, validada para daltonismo sobre #111114. */
+  --chart-1: #e8752a;
+  --chart-2: #3987e5;
+  --chart-3: #199e70;
+  --chart-4: #9085e9;
   --color-danger: #ff6b6b;
   --color-notice-bg: rgb(250 204 21 / 0.06);
   --color-notice-border: rgb(250 204 21 / 0.3);

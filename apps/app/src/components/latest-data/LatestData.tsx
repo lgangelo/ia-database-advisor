@@ -496,7 +496,7 @@ function HistoryPanel(props: {
       </div>
       <div className="filter-bar" role="group" aria-label="Intervalo do histórico">
         <div className="segmented" role="group" aria-label="Intervalo">
-          {RANGE_OPTIONS.map((r) => (
+          {RANGE_OPTIONS.filter((r) => r.key !== '7d' && r.key !== '30d').map((r) => (
             <button
               key={r.key}
               type="button"

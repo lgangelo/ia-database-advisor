@@ -33,10 +33,12 @@ export function EChart(props: {
       if (disposed) return;
       core.use([
         charts.LineChart,
+        charts.BarChart,
         charts.HeatmapChart,
         components.GridComponent,
         components.TooltipComponent,
         components.LegendComponent,
+        components.MarkAreaComponent,
         components.VisualMapComponent,
         renderers.CanvasRenderer,
       ]);

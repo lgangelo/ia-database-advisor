@@ -1,6 +1,6 @@
 import {
   type DashboardRange,
-  dashboardRangeSchema,
+  latestDataRangeSchema,
   type LatestDataCollector,
   type LatestDataItem,
   type LatestDataReasonCode,
@@ -50,7 +50,7 @@ export function parseLatestFilters(search: string): LatestDataFilters {
   const collector = q.get(LATEST_PARAMS.collector);
   const status = latestDataStatusSchema.safeParse(q.get(LATEST_PARAMS.status));
   const page = Number(q.get(LATEST_PARAMS.page));
-  const range = dashboardRangeSchema.safeParse(q.get(LATEST_PARAMS.range));
+  const range = latestDataRangeSchema.safeParse(q.get(LATEST_PARAMS.range));
   const series = q.get(LATEST_PARAMS.series);
   return {
     instanceId: id && UUID.test(id) ? id.toLowerCase() : null,

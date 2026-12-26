@@ -19,6 +19,9 @@ import { dashboardRangeSchema, dashboardSeriesSchema } from './dashboard';
  * O alvo hoje é sempre um banco (`instance`). As métricas de servidor (T-121, `host_*`) vão
  * entrar como um segundo tipo de alvo, `host`, sem mudar o formato das linhas.
  */
+/** Histórico lê amostras cruas: no máximo 24 h. */
+export const latestDataRangeSchema = dashboardRangeSchema.exclude(['7d', '30d']);
+
 export const latestDataTargetTypeSchema = z.enum(['instance']);
 export type LatestDataTargetType = z.infer<typeof latestDataTargetTypeSchema>;
 
@@ -183,7 +186,7 @@ export const latestDataHistoryQuerySchema = z.object({
   metric: metricNameSchema,
   /** JSON com os rótulos da série (os da linha da tela). Sem ele: série sem rótulos. */
   labels: latestDataHistoryLabelsSchema.optional(),
-  range: dashboardRangeSchema.default('1h'),
+  range: latestDataRangeSchema.default('1h'),
 });
 export type LatestDataHistoryQuery = z.infer<typeof latestDataHistoryQuerySchema>;
 

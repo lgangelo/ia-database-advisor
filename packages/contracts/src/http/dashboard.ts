@@ -8,18 +8,23 @@ import { databaseInstanceSchema, instanceEnvironmentSchema } from './agents';
  * consulta nem fala com o VictoriaMetrics.
  */
 
-/** Intervalos aceitos. O maior é o teto de janela do MetricsQueryService (24 h). */
+/** Intervalos aceitos. Acima de 24 h a leitura é por amostragem (retenção: 30 dias). */
 export const DASHBOARD_RANGES = {
   '15m': 15 * 60_000,
   '1h': 60 * 60_000,
   '6h': 6 * 60 * 60_000,
   '24h': 24 * 60 * 60_000,
+  '7d': 7 * 24 * 60 * 60_000,
+  '30d': 30 * 24 * 60 * 60_000,
 } as const;
-export const dashboardRangeSchema = z.enum(['15m', '1h', '6h', '24h']);
+export const dashboardRangeSchema = z.enum(['15m', '1h', '6h', '24h', '7d', '30d']);
 export type DashboardRange = z.infer<typeof dashboardRangeSchema>;
 
-/** Quantos intervalos (pontos) cada série tem, qualquer que seja a janela. */
+/** Quantos intervalos (pontos) cada série tem. */
 export const DASHBOARD_BUCKETS = 60;
+/** Em 30 dias, um ponto por dia: com 12 h, dia e noite alternados escondem a tendência. */
+export const dashboardBuckets = (range: DashboardRange) =>
+  range === '30d' ? 30 : DASHBOARD_BUCKETS;
 
 export const instanceDashboardQuerySchema = z.object({
   range: dashboardRangeSchema.default('1h'),
@@ -56,6 +61,37 @@ export const dashboardTopItemSchema = z.object({
 });
 export type DashboardTopItem = z.infer<typeof dashboardTopItemSchema>;
 
+/** Consulta pelo id do motor (nunca o texto), somada no período medido. */
+export const statementUsageSchema = z.object({
+  database: z.string(),
+  queryId: z.string(),
+  executions: z.number(),
+  /** execuções × duração média, somado (ms). */
+  totalMs: z.number(),
+  avgMs: z.number(),
+  /** Parte do tempo de todas as consultas medidas (0 a 1). */
+  share: z.number(),
+  /** Leituras lógicas médias por execução; null se o motor não informa. */
+  avgReads: z.number().nullable(),
+});
+export type StatementUsage = z.infer<typeof statementUsageSchema>;
+
+/** Uso de uma tabela no período. null = o motor não informa ou não chegou. */
+export const tableUsageSchema = z.object({
+  database: z.string(),
+  table: z.string(),
+  liveRows: z.number().nullable(),
+  /** Leituras da tabela inteira no período, e linhas lidas nelas. */
+  fullScans: z.number().nullable(),
+  fullScanRows: z.number().nullable(),
+  indexScans: z.number().nullable(),
+  unusedIndexes: z.number().nullable(),
+  /** SQL Server: buscas que usariam um índice que não existe, e o maior ganho estimado (0 a 1). */
+  missingIndexUses: z.number().nullable(),
+  missingIndexGain: z.number().nullable(),
+});
+export type TableUsage = z.infer<typeof tableUsageSchema>;
+
 export const instanceDashboardSchema = z.object({
   instance: databaseInstanceSchema,
   range: z.object({
@@ -85,7 +121,28 @@ export const instanceDashboardSchema = z.object({
   series: z.object({
     sessions: z.array(dashboardSeriesSchema),
     connections: z.array(dashboardSeriesSchema),
+    /** Transações por segundo (soma dos bancos). */
+    transactions: z.array(dashboardSeriesSchema),
+    /** Bytes por segundo lidos e escritos em disco. */
+    io: z.array(dashboardSeriesSchema),
+    cache: z.array(dashboardSeriesSchema),
+    cpu: z.array(dashboardSeriesSchema),
+    /** Deadlocks em cada intervalo (contagem). */
+    deadlocks: z.array(dashboardSeriesSchema),
+    /** Tamanho por banco: os 3 maiores e a soma dos demais. */
+    size: z.array(dashboardSeriesSchema),
   }),
+  /** Período anterior de mesma duração, já no eixo do atual. Vazio sem dado antigo. */
+  previous: z.object({
+    transactions: z.array(dashboardSeriesSchema),
+    connections: z.array(dashboardSeriesSchema),
+  }),
+  /** Consultas que mais somaram tempo. Em 7 e 30 dias, só as últimas 24 h (`windowMs`). */
+  statements: z.object({ windowMs: z.number(), items: z.array(statementUsageSchema) }),
+  /** Tabelas medidas pelo agente (as de maior uso; não é a lista completa do banco). */
+  tables: z.array(tableUsageSchema),
+  /** Quanto os bancos cresceram entre a primeira e a última medida; null com uma medida só. */
+  growth: z.object({ changeBytes: z.number(), spanMs: z.number() }).nullable(),
   waits: z.object({
     /** Classes de wait em ordem decrescente de tempo total (no máximo 12). */
     classes: z.array(z.string()),

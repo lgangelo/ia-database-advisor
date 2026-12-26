@@ -179,6 +179,7 @@ Sprint 1 acima. Sprint 2:
 - E10-12 Visão geral para quem já monitora: situação em uma frase, o que olhar primeiro em linguagem comum (com o nome técnico ao lado) e cada banco. Só reorganiza achados e métricas existentes, sem limiar novo; falta de dado nunca aparece como saúde. Antes da primeira coleta, continua a lista de próximos passos. Código pronto (`apps/app/src/lib/summary.ts`), Aguardando VM.
 - E10-13 Achado em linguagem comum: significado e ação primeiro, parte técnica recolhida, horário local, nomes e unidades legíveis (também no laudo); DB-006 dominada por lock aponta para a DB-002 aberta no mesmo banco. Só apresentação (`apps/app/src/lib/finding-text.ts`): regra, limiar e evidência gravada não mudam. Código pronto, Aguardando VM.
 - E10-14 Achado de bloqueio mostra quem o causa: número da sessão, usuário, programa e tempo com a transação aberta (T-123). Feito para PostgreSQL e SQL Server; Oracle depois.
+- E10-15 Gráficos do que já é coletado (T-129): movimento, cache, disco, conflitos, consultas mais pesadas, tabelas e índices, crescimento com previsão, períodos de 7 e 30 dias, comparação com o período anterior e problemas marcados. Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

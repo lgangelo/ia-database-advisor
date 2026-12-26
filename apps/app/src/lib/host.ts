@@ -51,18 +51,7 @@ export function rateSeriesOption(
   series: readonly DashboardSeries[],
   theme: Parameters<typeof timeSeriesOption>[1],
 ) {
-  const base = timeSeriesOption(series, theme);
-  return {
-    ...base,
-    tooltip: {
-      ...base.tooltip,
-      valueFormatter: (v: unknown) => formatRate(typeof v === 'number' ? v : null),
-    },
-    yAxis: {
-      ...base.yAxis,
-      axisLabel: { ...base.yAxis.axisLabel, formatter: (v: number) => formatRate(v) },
-    },
-  };
+  return timeSeriesOption(series, theme, { perSecond: true });
 }
 
 /** Carga tem fração (1,17): o eixo não pode arredondar para inteiro como as contagens. */

@@ -1,5 +1,6 @@
 import {
   DASHBOARD_BUCKETS,
+  dashboardBuckets,
   DASHBOARD_RANGES,
   type DashboardPoint,
   type DashboardRange,
@@ -12,12 +13,15 @@ import {
   type InstanceEnvironment,
   type InstanceHealth,
   type InstanceDashboard,
+  type DashboardSeries,
   METRIC_CATALOG,
   type MetricName,
   type MetricUnit,
 } from '@advisor/contracts';
 import { AppError, type Clock, isAppError } from '@advisor/core';
 import type { MetricsQueryService, RawSeries } from './query.service';
+import { deadlockSeries, growthOf, sizeSeries, statementUsage, tableUsage } from './usage';
+import { isLongWindow, readWindow, SAMPLES_PER_BUCKET } from './window';
 
 /**
  * Dashboard por banco (E10-03, E10-06). Só lê pelo `MetricsQueryService` (escopo de tenant,
@@ -34,8 +38,10 @@ export interface Buckets {
 
 export function makeBuckets(endMs: number, rangeMs: number, count = DASHBOARD_BUCKETS): Buckets {
   const stepMs = Math.max(1000, Math.ceil(rangeMs / count / 1000) * 1000);
-  // Alinha o fim ao passo: o mesmo instante gera os mesmos intervalos (cache e comparação).
-  const alignedEnd = Math.ceil(endMs / stepMs) * stepMs;
+  // Alinha o fim ao passo: o mesmo instante gera os mesmos intervalos (cache e comparação). Nas
+  // janelas longas o ponto tem horas, e o fim cairia no futuro: alinha à amostragem.
+  const align = stepMs * count > DASHBOARD_RANGES['24h'] ? stepMs / SAMPLES_PER_BUCKET : stepMs;
+  const alignedEnd = Math.ceil(endMs / align) * align;
   return { startMs: alignedEnd - stepMs * count, endMs: alignedEnd, stepMs, count };
 }
 
@@ -44,7 +50,7 @@ function bucketOf(b: Buckets, t: number): number {
   return Math.floor((t - b.startMs) / b.stepMs);
 }
 
-const byTime = (s: RawSeries) => [...s.samples].sort((a, c) => a.t - c.t);
+const byTime = (s: Pick<RawSeries, 'samples'>) => [...s.samples].sort((a, c) => a.t - c.t);
 
 /**
  * Gauges somados entre séries (ex.: sessões de cada `database`): em cada intervalo, o último valor
@@ -61,6 +67,67 @@ export function gaugeBuckets(series: readonly RawSeries[], b: Buckets): (number 
     for (const [i, v] of last) out[i] = (out[i] ?? 0) + v;
   }
   return out;
+}
+
+/** Valor de cada ponto quando há várias amostras nele. */
+export type PointValue = 'last' | 'peak' | 'mean';
+
+/** Até quantas vezes o espaço normal entre amostras o último valor ainda vale no gráfico. */
+const HOLD_GAPS = 2.5;
+
+/**
+ * Como `gaugeBuckets`, para gráfico: com coleta mais lenta que o ponto (tamanho dos bancos a cada
+ * 5 min, janela de 15 min), o último valor vale até a coleta seguinte. Buraco maior que o normal
+ * continua buraco. `peak`: o maior valor de cada ponto, para um pico curto não sumir em 24 h.
+ */
+export function heldBuckets(
+  series: readonly RawSeries[],
+  b: Buckets,
+  value: PointValue = 'last',
+): (number | null)[] {
+  const out: (number | null)[] = Array.from({ length: b.count }, () => null);
+  for (const s of value === 'peak' ? [sumByTime(series)] : series) {
+    const samples = byTime(s);
+    const hold = HOLD_GAPS * typicalGap(samples);
+    const found = new Map<number, number[]>();
+    for (const { t, v } of samples) {
+      const i = bucketOf(b, t);
+      if (i >= 0) found.set(i, [...(found.get(i) ?? []), v]);
+    }
+    const pick = (v: readonly number[]) =>
+      value === 'peak'
+        ? Math.max(...v)
+        : value === 'mean'
+          ? v.reduce((x, y) => x + y, 0) / v.length
+          : v[v.length - 1]!;
+    let k = -1;
+    for (let i = 0; i < b.count; i++) {
+      const start = b.startMs + i * b.stepMs;
+      while (k + 1 < samples.length && samples[k + 1]!.t < start) k++;
+      const before = samples[k];
+      const own = found.get(i);
+      const v = own
+        ? pick(own)
+        : before && start - before.t <= hold && hold > 0
+          ? before.v
+          : undefined;
+      // Depois da última amostra não há coleta seguinte para confirmar: só até o presente medido.
+      if (v !== undefined && (own || k + 1 < samples.length)) out[i] = (out[i] ?? 0) + v;
+    }
+  }
+  return out;
+}
+
+/** Soma séries da mesma coleta (mesmo horário): sessões por banco viram o total de cada instante. */
+function sumByTime(series: readonly RawSeries[]): Pick<RawSeries, 'samples'> {
+  const at = new Map<number, number>();
+  for (const s of series) for (const { t, v } of s.samples) at.set(t, (at.get(t) ?? 0) + v);
+  return { samples: [...at].map(([t, v]) => ({ t, v })) };
+}
+
+function typicalGap(sorted: readonly { t: number }[]): number {
+  const gaps = sorted.slice(1).map((p, k) => p.t - sorted[k]!.t);
+  return gaps.sort((x, y) => x - y)[Math.floor((gaps.length - 1) / 2)] ?? 0;
 }
 
 /**
@@ -100,8 +167,7 @@ export function counterRateBuckets(series: readonly RawSeries[], b: Buckets): (n
   const at = (t: number) => Math.floor((t - b.startMs) / b.stepMs);
   for (const s of series) {
     const samples = byTime(s);
-    const gaps = samples.slice(1).map((p, k) => p.t - samples[k]!.t);
-    const typical = [...gaps].sort((x, y) => x - y)[Math.floor((gaps.length - 1) / 2)] ?? 0;
+    const typical = typicalGap(samples);
     const sum = new Map<number, { rise: number; ms: number }>();
     for (let k = 1; k < samples.length; k++) {
       const prev = samples[k - 1]!;
@@ -177,6 +243,8 @@ export function buildInstanceDashboard(
   b: Buckets,
   raw: readonly RawSeries[],
   now: Date,
+  /** Amostras do período anterior, já deslocadas para o eixo do atual. */
+  previous: readonly RawSeries[] = [],
 ): InstanceDashboard {
   const of = (m: MetricName) => raw.filter((s) => s.metric === m && s.samples.length > 0);
 
@@ -184,6 +252,8 @@ export function buildInstanceDashboard(
   const blocked = of('db_blocked_sessions');
   const conns = of('db_connections_total');
   const usable = of('db_connections_usable_max');
+  // Em janela longa, o último valor do dia cai sempre na mesma hora: vale o pico.
+  const level: PointValue = isLongWindow(b) ? 'peak' : 'last';
   const activeB = gaugeBuckets(active, b);
   const blockedB = gaugeBuckets(blocked, b);
   const connsB = gaugeBuckets(conns, b);
@@ -231,6 +301,20 @@ export function buildInstanceDashboard(
     })
     .sort((x, y) => x.collector.localeCompare(y.collector));
 
+  const rate = (m: MetricName, from: readonly RawSeries[] = raw) =>
+    counterRateBuckets(
+      from.filter((s) => s.metric === m),
+      b,
+    ).map((v) => (v === null ? null : v * 1000));
+  /** Série só quando algum ponto tem valor: gráfico vazio vira texto, não linha em zero. */
+  const line = (
+    key: string,
+    label: string,
+    unit: MetricUnit,
+    values: readonly (number | null)[],
+  ): DashboardSeries[] =>
+    values.some((v) => v !== null) ? [{ key, label, unit, points: points(b, values) }] : [];
+
   const up = latestValue(of('db_up'));
   const expected = METRIC_CATALOG.filter((m) => m.engines.includes(instance.engine)).map(
     (m) => m.name,
@@ -267,24 +351,82 @@ export function buildInstanceDashboard(
     },
     series: {
       sessions: [
-        { key: 'active', label: 'Sessões ativas', unit: 'sessions', points: points(b, activeB) },
+        {
+          key: 'active',
+          label: 'Sessões ativas',
+          unit: 'sessions',
+          points: points(b, heldBuckets(active, b, 'peak')),
+        },
         {
           key: 'blocked',
           label: 'Sessões bloqueadas',
           unit: 'sessions',
-          points: points(b, blockedB),
+          points: points(b, heldBuckets(blocked, b, 'peak')),
         },
       ],
       connections: [
-        { key: 'open', label: 'Conexões abertas', unit: 'connections', points: points(b, connsB) },
         {
-          key: 'usable_max',
-          label: 'Limite utilizável',
+          key: 'open',
+          label: 'Conexões abertas',
           unit: 'connections',
-          points: points(b, usableB),
+          points: points(b, heldBuckets(conns, b, level)),
         },
+        // 0 = sem limite configurado (SQL Server): não é uma linha no gráfico.
+        ...(usableB.some((v) => v !== null && v > 0)
+          ? [
+              {
+                key: 'usable_max',
+                label: 'Limite utilizável',
+                unit: 'connections' as const,
+                points: points(b, heldBuckets(usable, b, level)),
+              },
+            ]
+          : []),
       ],
+      transactions: line(
+        'transactions',
+        'Transações por segundo',
+        'count',
+        rate('db_transactions_total'),
+      ),
+      io: [
+        ...line('read', 'Leitura', 'bytes', rate('db_io_read_bytes_total')),
+        ...line('write', 'Escrita', 'bytes', rate('db_io_write_bytes_total')),
+      ],
+      cache: line(
+        'cache',
+        'Acerto de cache',
+        'ratio',
+        heldBuckets(of('db_cache_hit_ratio'), b, 'mean'),
+      ),
+      cpu: line('cpu', 'CPU do banco', 'ratio', heldBuckets(of('db_cpu_usage_ratio'), b, 'mean')),
+      deadlocks: deadlockSeries(of('db_deadlocks_total'), b),
+      size: sizeSeries(of('db_database_size_bytes'), b),
     },
+    previous: {
+      transactions: line(
+        'previous',
+        'Período anterior',
+        'count',
+        rate('db_transactions_total', previous),
+      ),
+      connections: line(
+        'previous',
+        'Período anterior',
+        'connections',
+        heldBuckets(
+          previous.filter((s) => s.metric === 'db_connections_total'),
+          b,
+          level,
+        ),
+      ),
+    },
+    statements: {
+      windowMs: Math.min(b.stepMs * b.count, DASHBOARD_RANGES['24h']),
+      items: statementUsage(raw, isLongWindow(b) ? 0 : b.startMs),
+    },
+    tables: tableUsage(raw, b),
+    growth: growthOf(of('db_database_size_bytes')),
     waits: {
       classes: shown.map((w) => w.cls),
       buckets: Array.from({ length: b.count }, (_, i) => b.startMs + i * b.stepMs),
@@ -304,7 +446,7 @@ export function buildInstanceDashboard(
 
 export interface InstanceDashboardServiceDeps {
   instances: { get(orgId: string, instanceId: string): Promise<DatabaseInstance> };
-  metrics: Pick<MetricsQueryService, 'rawSeries'>;
+  metrics: Pick<MetricsQueryService, 'rawSeries' | 'sampledSeries'>;
   clock: Clock;
 }
 
@@ -317,6 +459,8 @@ export const DASHBOARD_CACHE_MS: Record<DashboardRange, number> = {
   '1h': 15_000,
   '6h': 30_000,
   '24h': 60_000,
+  '7d': 5 * 60_000,
+  '30d': 10 * 60_000,
 };
 /** Painéis guardados por processo; ao passar, sai o mais antigo. */
 const DASHBOARD_CACHE_MAX = 500;
@@ -332,6 +476,16 @@ const DASHBOARD_METRICS: readonly MetricName[] = METRIC_CATALOG.filter(
   (m) => m.scope === 'instance',
 ).map((m) => m.name);
 
+/** Precisam de todas as amostras: nas janelas longas valem as últimas 24 h (ver `readWindow`). */
+const EXACT_METRICS: readonly MetricName[] = [
+  'db_collector_up',
+  'db_statement_executions',
+  'db_statement_duration_ms',
+  'db_statement_cpu_ms',
+  'db_statement_logical_reads',
+];
+const COMPARED_METRICS: readonly MetricName[] = ['db_transactions_total', 'db_connections_total'];
+
 export class InstanceDashboardService {
   private readonly cache = new Map<string, { until: number; value: Promise<InstanceDashboard> }>();
 
@@ -340,7 +494,7 @@ export class InstanceDashboardService {
   async get(orgId: string, instanceId: string, range: DashboardRange): Promise<InstanceDashboard> {
     // RLS: banco de outra organização ou inexistente → 404 antes de qualquer leitura de métricas.
     const instance = await this.deps.instances.get(orgId, instanceId);
-    return this.build(orgId, instance, range);
+    return this.build(orgId, instance, range, { compare: true });
   }
 
   /**
@@ -353,14 +507,16 @@ export class InstanceDashboardService {
     orgId: string,
     instance: DatabaseInstance,
     range: DashboardRange,
+    /** `compare`: lê também o período anterior (só a página do banco usa). */
+    opts: { compare?: boolean } = {},
   ): Promise<InstanceDashboard> {
-    const key = `${orgId}|${instance.id}|${range}`;
+    const key = `${orgId}|${instance.id}|${range}|${opts.compare ? 'c' : ''}`;
     const now = this.deps.clock.now().getTime();
     let hit = this.cache.get(key);
     if (!hit || hit.until <= now) {
       const entry = {
         until: now + DASHBOARD_CACHE_MS[range],
-        value: this.compute(orgId, instance, range),
+        value: this.compute(orgId, instance, range, opts.compare === true),
       };
       this.cache.delete(key);
       this.cache.set(key, entry);
@@ -380,17 +536,37 @@ export class InstanceDashboardService {
     orgId: string,
     instance: DatabaseInstance,
     range: DashboardRange,
+    compare: boolean,
   ): Promise<InstanceDashboard> {
     const instanceId = instance.id;
     const now = this.deps.clock.now();
-    const b = makeBuckets(now.getTime(), DASHBOARD_RANGES[range]);
+    const b = makeBuckets(now.getTime(), DASHBOARD_RANGES[range], dashboardBuckets(range));
+    const scope = { orgId, instanceId };
+    const { metrics } = this.deps;
+    const spanMs = b.stepMs * b.count;
     let raw: RawSeries[];
+    let previous: RawSeries[];
     try {
-      raw = await this.deps.metrics.rawSeries(
-        { orgId, instanceId },
-        // O primeiro ponto do contador precisa da amostra anterior ao início: um passo a mais.
-        { metrics: DASHBOARD_METRICS, startMs: b.startMs - b.stepMs, endMs: b.endMs },
-      );
+      [raw, previous] = await Promise.all([
+        readWindow(
+          {
+            raw: (q) => metrics.rawSeries(scope, q),
+            sampled: (q) => metrics.sampledSeries(scope, q),
+          },
+          DASHBOARD_METRICS,
+          EXACT_METRICS,
+          b,
+          now.getTime(),
+        ),
+        compare
+          ? metrics.sampledSeries(scope, {
+              metrics: COMPARED_METRICS,
+              startMs: b.startMs - spanMs,
+              endMs: b.startMs,
+              stepMs: Math.max(60_000, b.stepMs / SAMPLES_PER_BUCKET),
+            })
+          : [],
+      ]);
     } catch (err) {
       if (isAppError(err)) throw err;
       throw new AppError(
@@ -401,7 +577,12 @@ export class InstanceDashboardService {
         { cause: err },
       );
     }
-    return buildInstanceDashboard(instance, range, b, raw, now);
+    const shifted = previous.map((s) => ({
+      ...s,
+      // −1 ms: o passo t traz a última amostra até t, que é do ponto que termina ali.
+      samples: s.samples.map(({ t, v }) => ({ t: t + spanMs - 1, v })),
+    }));
+    return buildInstanceDashboard(instance, range, b, raw, now, shifted);
   }
 }
 

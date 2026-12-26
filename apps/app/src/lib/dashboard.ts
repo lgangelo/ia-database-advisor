@@ -19,6 +19,8 @@ export const RANGE_OPTIONS: { key: DashboardRange; label: string }[] = [
   { key: '1h', label: '1 h' },
   { key: '6h', label: '6 h' },
   { key: '24h', label: '24 h' },
+  { key: '7d', label: '7 dias' },
+  { key: '30d', label: '30 dias' },
 ];
 
 export const NO_DATA = 'sem dado';
@@ -232,6 +234,8 @@ export interface ChartTheme {
   grid: string;
   surface: string;
   series: string[];
+  danger: string;
+  warning: string;
   heat: [string, string];
 }
 
@@ -240,7 +244,10 @@ export const DEFAULT_THEME: ChartTheme = {
   muted: '#8b8b95',
   grid: '#222228',
   surface: '#111114',
-  series: ['#ff8a3d', '#ff6b6b', '#ffc46b', '#4ade80'],
+  // Validadas no fundo escuro para daltonismo (laranja e vermelho lado a lado se confundiam).
+  series: ['#e8752a', '#3987e5', '#199e70', '#9085e9'],
+  danger: '#ff6b6b',
+  warning: '#ffc46b',
   heat: ['#17171b', '#ff8a3d'],
 };
 
@@ -254,11 +261,13 @@ export function readTheme(el: Element | null): ChartTheme {
     grid: v('--color-border', DEFAULT_THEME.grid),
     surface: v('--color-surface-2', DEFAULT_THEME.surface),
     series: [
-      v('--color-accent', DEFAULT_THEME.series[0]!),
-      v('--color-danger', DEFAULT_THEME.series[1]!),
-      v('--color-accent-2', DEFAULT_THEME.series[2]!),
-      v('--color-success', DEFAULT_THEME.series[3]!),
+      v('--chart-1', DEFAULT_THEME.series[0]!),
+      v('--chart-2', DEFAULT_THEME.series[1]!),
+      v('--chart-3', DEFAULT_THEME.series[2]!),
+      v('--chart-4', DEFAULT_THEME.series[3]!),
     ],
+    danger: v('--color-danger', DEFAULT_THEME.danger),
+    warning: v('--color-warning', DEFAULT_THEME.warning),
     heat: [
       v('--color-surface-2', DEFAULT_THEME.heat[0]),
       v('--color-accent', DEFAULT_THEME.heat[1]),
@@ -313,17 +322,79 @@ export function bytesAxis(max: number): { interval: number; max: number } | null
 /** Contagens só têm valor inteiro: o eixo não pode dividir em 0,2 (vira "0 0 1 1"). */
 const INTEGER_UNITS: readonly MetricUnit[] = ['count', 'sessions', 'connections'];
 
+const dayFmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
+/** Rótulo do eixo: hora até 24 h; acima disso, o dia (a hora sozinha não diz qual dia). */
+export const axisTime = (spanMs: number) => (ms: number) =>
+  spanMs > 26 * 3_600_000 ? dayFmt.format(new Date(ms)) : formatTime(ms);
+
+/** Contagem por segundo: "0,4/s", "120/s". */
+export const formatPerSecond = (v: number | null) =>
+  v === null || !Number.isFinite(v)
+    ? NO_DATA
+    : `${v > 0 && v < 0.1 ? '< 0,1' : (v < 100 ? nf1 : nf0).format(v)}/s`;
+
+export interface ChartOptions {
+  /** Mesma medida no período anterior: linha tracejada e apagada, atrás. */
+  previous?: readonly DashboardSeries[];
+  /** Faixas de problema. */
+  marks?: readonly { startMs: number; endMs: number; serious: boolean }[];
+  /** Valores já são por segundo. */
+  perSecond?: boolean;
+  bars?: boolean;
+  /** Eixo ajustado aos valores (razão sempre perto de 100%, tamanho que muda pouco). */
+  zoom?: boolean;
+}
+
 /** Opção do ECharts para série temporal (linhas). Buracos de coleta ficam como buracos. */
-export function timeSeriesOption(series: readonly DashboardSeries[], theme: ChartTheme) {
+export function timeSeriesOption(
+  series: readonly DashboardSeries[],
+  theme: ChartTheme,
+  opts: ChartOptions = {},
+) {
   const unit = series[0]?.unit ?? 'count';
   const top = Math.max(0, ...series.flatMap((s) => s.points.map(([, v]) => v ?? 0)));
-  const scale = unit === 'bytes' ? bytesAxis(top) : null;
+  const previous = opts.previous ?? [];
+  const highest = Math.max(top, ...previous.flatMap((s) => s.points.map(([, v]) => v ?? 0)));
+  const scale = unit === 'bytes' && !opts.zoom ? bytesAxis(highest) : null;
+  const xs = series[0]?.points ?? [];
+  const spanMs = xs.length ? xs[xs.length - 1]![0] - xs[0]![0] : 0;
+  const show = (v: number | null) =>
+    opts.perSecond
+      ? unit === 'bytes'
+        ? v === null
+          ? NO_DATA
+          : `${formatBytes(v)}/s`
+        : formatPerSecond(v)
+      : formatValue(v, unit);
+  // Faixa mais fina que isso não se vê no gráfico.
+  const minMark = spanMs / 150;
+  const markArea = opts.marks?.length
+    ? {
+        markArea: {
+          silent: true,
+          data: opts.marks.map((m) => [
+            {
+              xAxis: Math.max(m.startMs, xs[0]?.[0] ?? 0),
+              itemStyle: { color: m.serious ? theme.danger : theme.warning, opacity: 0.12 },
+            },
+            { xAxis: Math.max(m.endMs, m.startMs + minMark) },
+          ]),
+        },
+      }
+    : {};
   return {
     animation: false,
     color: theme.series,
     textStyle: { color: theme.text, fontFamily: 'inherit' },
     grid: { left: 64, right: 16, top: 32, bottom: 28 },
-    legend: { top: 0, textStyle: { color: theme.muted }, icon: 'roundRect' },
+    legend: {
+      show: series.length + previous.length > 1,
+      top: 0,
+      itemWidth: 14,
+      itemHeight: 4,
+      textStyle: { color: theme.muted },
+      icon: 'roundRect',
+    },
     tooltip: {
       trigger: 'axis',
       axisPointer: {
@@ -332,37 +403,55 @@ export function timeSeriesOption(series: readonly DashboardSeries[], theme: Char
       backgroundColor: theme.surface,
       borderColor: theme.grid,
       textStyle: { color: theme.text },
-      valueFormatter: (v: unknown) => formatValue(typeof v === 'number' ? v : null, unit),
+      valueFormatter: (v: unknown) => show(typeof v === 'number' ? v : null),
     },
     xAxis: {
       type: 'time',
       axisLine: { lineStyle: { color: theme.grid } },
-      axisLabel: { color: theme.muted, formatter: (v: number) => formatTime(v) },
+      axisLabel: { color: theme.muted, hideOverlap: true, formatter: axisTime(spanMs) },
       splitLine: { show: false },
     },
     yAxis: {
       type: 'value',
-      min: 0,
+      ...(opts.zoom ? { scale: true, ...(unit === 'ratio' ? { max: 1 } : {}) } : { min: 0 }),
       ...(scale ?? {}),
-      ...(INTEGER_UNITS.includes(unit) ? { minInterval: 1 } : {}),
-      axisLabel: { color: theme.muted, formatter: (v: number) => formatValue(v, unit) },
+      ...(INTEGER_UNITS.includes(unit) && !opts.perSecond ? { minInterval: 1 } : {}),
+      axisLabel: { color: theme.muted, formatter: (v: number) => show(v) },
       splitLine: { lineStyle: { color: theme.grid } },
     },
-    series: series.map((s) => ({
-      name: s.label,
-      type: 'line',
-      // Buraco continua buraco (sem ligar pontos); ponto isolado aparece como marcador.
-      showSymbol: hasIsolatedPoints(s.points),
-      symbolSize: 4,
-      connectNulls: false,
-      step: false,
-      data: s.points,
-    })),
+    series: [
+      ...previous.map((s) => ({
+        name: s.label,
+        type: 'line',
+        showSymbol: false,
+        connectNulls: false,
+        color: theme.muted,
+        lineStyle: { type: 'dashed', width: 1.5, opacity: 0.7 },
+        data: s.points,
+      })),
+      ...series.map((s, i) => ({
+        name: s.label,
+        ...(i === 0 ? markArea : {}),
+        type: opts.bars ? 'bar' : 'line',
+        color: theme.series[i % theme.series.length],
+        lineStyle: { width: 2 },
+        itemStyle: opts.bars ? { borderRadius: [4, 4, 0, 0] } : {},
+        barMaxWidth: 10,
+        // Buraco continua buraco (sem ligar pontos); ponto isolado aparece como marcador.
+        showSymbol: hasIsolatedPoints(s.points),
+        symbolSize: 4,
+        connectNulls: false,
+        step: false,
+        data: s.points,
+      })),
+    ],
   };
 }
 
 /** Opção do ECharts para o mapa de calor de waits (ms de espera por segundo, por classe). */
 export function waitHeatmapOption(waits: InstanceDashboard['waits'], theme: ChartTheme) {
+  const { buckets } = waits;
+  const at = axisTime((buckets[buckets.length - 1] ?? 0) - (buckets[0] ?? 0));
   const max = waits.cells.reduce((m, c) => Math.max(m, c[2]), 0);
   return {
     animation: false,
@@ -373,12 +462,12 @@ export function waitHeatmapOption(waits: InstanceDashboard['waits'], theme: Char
       borderColor: theme.grid,
       textStyle: { color: theme.text },
       formatter: (p: { value: [number, number, number] }) =>
-        `${escapeHtml(waitClassLabel(waits.classes[p.value[1]] ?? ''))} · ${formatTime(waits.buckets[p.value[0]] ?? 0)}<br/>` +
+        `${escapeHtml(waitClassLabel(waits.classes[p.value[1]] ?? ''))} · ${formatStamp(waits.buckets[p.value[0]] ?? 0)}<br/>` +
         `${nf1.format(p.value[2])} ms de espera por segundo`,
     },
     xAxis: {
       type: 'category',
-      data: waits.buckets.map((b) => formatTime(b)),
+      data: waits.buckets.map((b) => at(b)),
       axisLabel: { color: theme.muted },
       axisLine: { lineStyle: { color: theme.grid } },
       splitArea: { show: false },
@@ -417,6 +506,13 @@ export function seriesSummary(s: DashboardSeries): string {
   if (!values.length) return `${s.label}: ${NO_DATA} no intervalo.`;
   const max = Math.max(...values);
   const last = values[values.length - 1]!;
+  // Em 7 e 30 dias cada ponto resume horas: o último ponto não é o valor de agora.
+  const stepMs = s.points.length > 1 ? s.points[1]![0] - s.points[0]![0] : 0;
+  if (stepMs > 3_600_000) {
+    const min = Math.min(...values);
+    if (min === max) return `${s.label}: estável em ${formatValue(max, s.unit)}.`;
+    return `${s.label}: de ${formatValue(min, s.unit)} a ${formatValue(max, s.unit)} no gráfico.`;
+  }
   return `${s.label}: último ${formatValue(last, s.unit)}, máximo ${formatValue(max, s.unit)}.`;
 }
 

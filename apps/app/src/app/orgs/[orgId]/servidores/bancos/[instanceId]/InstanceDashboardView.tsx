@@ -1,34 +1,44 @@
 'use client';
 
-import type { AgentSummary, FindingSummary, InstanceDashboard } from '@advisor/contracts';
+import type {
+  AgentSummary,
+  DashboardSeries,
+  FindingSummary,
+  InstanceDashboard,
+  MetricName,
+} from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
 import { Notice } from '@/components/ui';
-import { EChart } from '@/components/widgets/EChart';
 import {
   CollectorsWidget,
   CoverageWidget,
   TopWaitsWidget,
   WaitsHeatmapWidget,
 } from '@/components/widgets/InstanceWidgets';
-import { FindingsListWidget, StatWidget, TopNWidget, Widget } from '@/components/widgets/Widgets';
+import {
+  FullScansWidget,
+  MissingIndexesWidget,
+  StatementsWidget,
+  TimeChartWidget,
+  UnusedIndexesWidget,
+} from '@/components/widgets/UsageWidgets';
+import { FindingsListWidget, StatWidget, TopNWidget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
-import { collectorStates } from '@/lib/coverage';
-import {
-  connectionCapacityText,
-  formatBytes,
-  ENGINE_LABELS,
-  seriesSummary,
-  timeSeriesOption,
-} from '@/lib/dashboard';
+import { collectorStates, isCollected, missingReason } from '@/lib/coverage';
+import { connectionCapacityText, formatBytes, ENGINE_LABELS, seriesSummary } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
+import { comparisonText, growthText, markText, problemMarks } from '@/lib/usage';
 
 /** O agente coleta a cada 15–60 s; o painel acompanha sem recarregar a página. */
 const POLL_MS = 30_000;
+
+const measured = (series: readonly DashboardSeries[]) =>
+  series.filter((s) => s.points.some(([, v]) => v !== null));
 
 /**
  * Painel por banco (E10-03) com os widgets padronizados (E10-06). Tudo vem da API, que lê o
@@ -46,6 +56,7 @@ export function InstanceDashboardView() {
   const range = filters.range;
   const [data, setData] = useState<InstanceDashboard | null>(null);
   const [findings, setFindings] = useState<FindingSummary[] | null>(null);
+  const [resolved, setResolved] = useState<FindingSummary[]>([]);
   const [findingsError, setFindingsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
@@ -63,10 +74,14 @@ export function InstanceDashboardView() {
       );
     }
     try {
-      const list = await api.get<{ items: FindingSummary[] }>(
-        `${base}/findings?state=open&instanceId=${encodeURIComponent(params.instanceId)}&limit=20`,
-      );
+      const url = (state: string, limit: number) =>
+        `${base}/findings?state=${state}&instanceId=${encodeURIComponent(params.instanceId)}&limit=${limit}`;
+      const [list, past] = await Promise.all([
+        api.get<{ items: FindingSummary[] }>(url('open', 20)),
+        api.get<{ items: FindingSummary[] }>(url('resolved', 50)),
+      ]);
       setFindings(list.items);
+      setResolved(past.items);
       setFindingsError(null);
     } catch (err) {
       // Papel sem leitura de achados (ex.: billing) ou falha: o resto do painel continua.
@@ -89,26 +104,31 @@ export function InstanceDashboardView() {
     return () => window.clearInterval(t);
   }, [load]);
 
-  const sessionsOption = useMemo(
-    () =>
-      data
-        ? (t: Parameters<typeof timeSeriesOption>[1]) => timeSeriesOption(data.series.sessions, t)
-        : null,
-    [data],
-  );
-  const connectionsOption = useMemo(
-    () =>
-      data
-        ? (t: Parameters<typeof timeSeriesOption>[1]) =>
-            timeSeriesOption(data.series.connections, t)
-        : null,
-    [data],
-  );
+  // Estável entre renderizações: o gráfico só é refeito quando os dados mudam.
+  const charts = useMemo(() => {
+    if (!data) return null;
+    const known = [...(findings ?? []), ...resolved];
+    const marks = problemMarks(known, data.range, Date.parse(data.generatedAt));
+    const shaded = marks.filter((m) => !m.whole);
+    return {
+      marks,
+      marked: { marks: shaded },
+      connections: { marks: shaded, previous: data.previous.connections },
+      transactions: { marks: shaded, previous: data.previous.transactions, perSecond: true },
+      io: { perSecond: true },
+      zoom: { zoom: true },
+      bars: { bars: true },
+    };
+  }, [data, findings, resolved]);
 
   if (error && !data) return <Notice kind="error">{error}</Notice>;
-  if (!data) return <p className="loading">Carregando…</p>;
+  if (!data || !charts) return <p className="loading">Carregando…</p>;
   const { instance, stats } = data;
   const states = collectorStates(agents, instance);
+  const why = (metric: MetricName) => missingReason(data, states, metric);
+  const none = (metric: MetricName) => why(metric) ?? 'Nenhum dado neste período.';
+  const has = (metric: MetricName) => isCollected(instance.engine, metric);
+  const long = filters.range === '7d' || filters.range === '30d';
 
   return (
     <>
@@ -181,42 +201,149 @@ export function InstanceDashboardView() {
             detail={connectionCapacityText(data)}
           />
           <StatWidget title="Acerto de cache" stat={stats.cacheHitRatio} />
-
-          <Widget title="Sessões" wide note={data.series.sessions.map(seriesSummary).join(' ')}>
-            {sessionsOption && (
-              <EChart
-                option={sessionsOption}
-                label="Gráfico de sessões ativas e bloqueadas no intervalo"
-              />
-            )}
-          </Widget>
-          <Widget
-            title="Capacidade: conexões"
-            wide
-            note={`Limite utilizável: quantas conexões um login comum consegue abrir. ${data.series.connections.map(seriesSummary).join(' ')}`}
-          >
-            {connectionsOption && (
-              <EChart
-                option={connectionsOption}
-                label="Gráfico de conexões abertas e limite utilizável"
-              />
-            )}
-          </Widget>
-
-          <WaitsHeatmapWidget title="Waits por classe" waits={data.waits} wide />
-          <TopWaitsWidget title="Top waits no intervalo" waits={data.waits} />
-          <TopNWidget
-            title="Maiores bancos"
-            items={data.topDatabasesBySize}
-            format={formatBytes}
-            empty="Tamanho dos bancos ainda não recebido."
-          />
-
-          <CollectorsWidget title="Coletores" d={data} />
-          <CoverageWidget title="Cobertura" d={data} states={states} />
-
-          <FindingsListWidget items={findings} base={base} error={findingsError} />
         </div>
+      )}
+      {data.hasData && (
+        <>
+          <h2 className="section-title">Uso e movimento</h2>
+          <p className="muted section-lead">
+            {long
+              ? filters.range === '30d'
+                ? 'Um ponto por dia; sessões e conexões mostram o maior valor do dia. Picos curtos podem não aparecer na linha, mas os problemas encontrados continuam marcados.'
+                : 'Um ponto a cada 3 horas, mais ou menos; sessões e conexões mostram o maior valor de cada ponto. Picos curtos podem não aparecer na linha, mas os problemas encontrados continuam marcados.'
+              : charts.marks.length > 0
+                ? 'As faixas coloridas mostram quando houve problema. Um problema que dura o período inteiro aparece só na lista.'
+                : 'Nenhum problema encontrado neste período.'}
+          </p>
+          {charts.marks.length > 0 && (
+            <ul className="problem-marks" aria-label="Problemas marcados nos gráficos">
+              {charts.marks.map((m) => (
+                <li key={m.id} className={m.serious ? 'mark-serious' : undefined}>
+                  <a href={`${base}/diagnosticos/${m.id}`}>{markText(m)}</a>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="widget-grid widget-grid-pairs">
+            {has('db_transactions_total') && (
+              <TimeChartWidget
+                title="Quanto movimento o banco teve?"
+                label="Gráfico de transações por segundo, com o período anterior"
+                series={data.series.transactions}
+                options={charts.transactions}
+                empty={none('db_transactions_total')}
+                note={
+                  <>
+                    Transações por segundo.{' '}
+                    {comparisonText(data.series.transactions, data.previous.transactions)}
+                  </>
+                }
+              />
+            )}
+            <TimeChartWidget
+              title="Quantas operações rodam ao mesmo tempo?"
+              label="Gráfico de sessões ativas e bloqueadas"
+              series={measured(data.series.sessions)}
+              options={charts.marked}
+              empty={none('db_active_sessions')}
+              note={data.series.sessions.map(seriesSummary).join(' ')}
+            />
+            <TimeChartWidget
+              title="Ainda cabem novas conexões?"
+              label="Gráfico de conexões abertas e limite utilizável"
+              series={measured(data.series.connections)}
+              options={charts.connections}
+              empty={none('db_connections_total')}
+              note={
+                <>
+                  {data.series.connections.map(seriesSummary).join(' ')}{' '}
+                  {comparisonText(data.series.connections.slice(0, 1), data.previous.connections)}
+                </>
+              }
+            />
+            {has('db_cpu_usage_ratio') && (
+              <TimeChartWidget
+                title="Quanto processador o banco usa?"
+                label="Gráfico do uso de CPU do banco"
+                series={data.series.cpu}
+                empty={none('db_cpu_usage_ratio')}
+              />
+            )}
+            {has('db_cache_hit_ratio') && (
+              <TimeChartWidget
+                title="A memória está dando conta?"
+                label="Gráfico do acerto de cache"
+                series={data.series.cache}
+                options={charts.zoom}
+                empty={none('db_cache_hit_ratio')}
+                note="Parte das leituras atendida pela memória, sem ir ao disco. Quedas longas pedem atenção."
+              />
+            )}
+            {has('db_io_read_bytes_total') && (
+              <TimeChartWidget
+                title="Quanto o banco usa o disco?"
+                label="Gráfico de bytes lidos e escritos por segundo"
+                series={data.series.io}
+                options={charts.io}
+                empty={none('db_io_read_bytes_total')}
+              />
+            )}
+            {has('db_deadlocks_total') && (
+              <TimeChartWidget
+                title="Houve operações canceladas por conflito?"
+                label="Gráfico de deadlocks por intervalo"
+                series={(stats.deadlocks.total ?? 0) > 0 ? data.series.deadlocks : []}
+                options={charts.bars}
+                empty={
+                  stats.deadlocks.total === 0
+                    ? 'Nenhum conflito (deadlock) no período.'
+                    : none('db_deadlocks_total')
+                }
+                note="Deadlock: duas operações se travam e o banco cancela uma delas."
+              />
+            )}
+          </div>
+
+          <h2 className="section-title">Consultas e esperas</h2>
+          <div className="widget-grid widget-grid-pairs">
+            <StatementsWidget d={data} empty={none('db_statement_duration_ms')} />
+            <WaitsHeatmapWidget title="Onde o banco perde tempo?" waits={data.waits} wide />
+          </div>
+
+          <h2 className="section-title">Tabelas e espaço</h2>
+          <div className="widget-grid widget-grid-pairs">
+            <TimeChartWidget
+              title="Os bancos estão crescendo?"
+              label="Gráfico do tamanho dos bancos"
+              series={data.series.size}
+              empty={none('db_database_size_bytes')}
+              note={growthText(data.growth)}
+            />
+            {has('db_table_seq_scans_total') && (
+              <FullScansWidget d={data} empty={why('db_table_seq_scans_total')} />
+            )}
+            {has('db_table_missing_index_uses_total') && (
+              <MissingIndexesWidget d={data} empty={why('db_table_missing_index_uses_total')} />
+            )}
+            {has('db_table_unused_indexes') && (
+              <UnusedIndexesWidget d={data} empty={why('db_table_unused_indexes')} />
+            )}
+          </div>
+
+          <h2 className="section-title">Problemas e coleta</h2>
+          <div className="widget-grid">
+            <TopWaitsWidget title="Maiores esperas no período" waits={data.waits} />
+            <TopNWidget
+              title="Maiores bancos"
+              items={data.topDatabasesBySize}
+              format={formatBytes}
+              empty="Tamanho dos bancos ainda não recebido."
+            />
+            <CollectorsWidget title={long ? 'Coletores (últimas 24 h)' : 'Coletores'} d={data} />
+            <CoverageWidget title="Cobertura" d={data} states={states} />
+            <FindingsListWidget items={findings} base={base} error={findingsError} />
+          </div>
+        </>
       )}
     </>
   );

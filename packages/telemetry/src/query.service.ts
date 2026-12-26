@@ -27,6 +27,13 @@ export interface VmExportLine {
 export interface MetricsReader {
   /** `selector` é um seletor de série MetricsQL já montado pelo MetricsQueryService. */
   exportRaw(selector: string, startMs: number, endMs: number): Promise<VmExportLine[]>;
+  /** Última amostra crua de cada passo, nos instantes startMs, startMs + stepMs… até endMs. */
+  sampleLast(
+    selector: string,
+    startMs: number,
+    endMs: number,
+    stepMs: number,
+  ): Promise<VmExportLine[]>;
 }
 
 /**
@@ -57,6 +64,37 @@ export class VictoriaMetricsReader implements MetricsReader {
       .filter((l) => l.trim().length > 0)
       .map((l) => JSON.parse(l) as VmExportLine);
   }
+
+  /**
+   * Janelas longas: `last_over_time` devolve uma amostra que existiu, não uma média nem um valor
+   * interpolado; passo sem amostra fica sem ponto.
+   */
+  async sampleLast(
+    selector: string,
+    startMs: number,
+    endMs: number,
+    stepMs: number,
+  ): Promise<VmExportLine[]> {
+    const params = new URLSearchParams({
+      query: `last_over_time(${selector}[${stepMs}ms]) keep_metric_names`,
+      start: (startMs / 1000).toFixed(3),
+      end: (endMs / 1000).toFixed(3),
+      step: `${stepMs}ms`,
+    });
+    const res = await this.fetchImpl(
+      `${this.baseUrl.replace(/\/+$/, '')}/api/v1/query_range?${params.toString()}`,
+      { signal: AbortSignal.timeout(this.timeoutMs) },
+    );
+    if (!res.ok) throw new Error(`VictoriaMetrics recusou a consulta (HTTP ${res.status})`);
+    const body = (await res.json()) as {
+      data: { result: { metric: Record<string, string>; values: [number, string][] }[] };
+    };
+    return body.data.result.map((r) => ({
+      metric: r.metric,
+      timestamps: r.values.map(([t]) => Math.round(t * 1000)),
+      values: r.values.map(([, v]) => Number(v)),
+    }));
+  }
 }
 
 /** Testes: séries em memória, filtradas pelo seletor como o VictoriaMetrics faria. */
@@ -82,6 +120,23 @@ export class MemoryMetricsReader implements MetricsReader {
       })
       .filter((l) => l.timestamps.length > 0);
   }
+
+  async sampleLast(
+    selector: string,
+    startMs: number,
+    endMs: number,
+    stepMs: number,
+  ): Promise<VmExportLine[]> {
+    const lines = await this.exportRaw(selector, startMs - stepMs + 1, endMs);
+    return lines.map((l) => {
+      const last = new Map<number, number>();
+      l.timestamps.forEach((t, i) =>
+        last.set(startMs + Math.ceil((t - startMs) / stepMs) * stepMs, l.values[i]!),
+      );
+      const kept = [...last].filter(([t]) => t <= endMs);
+      return { metric: l.metric, timestamps: kept.map(([t]) => t), values: kept.map(([, v]) => v) };
+    });
+  }
 }
 
 export interface MetricsScope {
@@ -99,6 +154,14 @@ export interface RawSeriesQuery {
   readonly metrics: readonly MetricName[];
   readonly startMs: number;
   readonly endMs: number;
+}
+
+/** Com passo, o custo não cresce com a janela: vale a retenção inteira e o período anterior. */
+const MAX_SAMPLED_RANGE_MS = 62 * 24 * 60 * 60_000;
+const MAX_SAMPLED_POINTS = 2000;
+
+export interface SampledSeriesQuery extends RawSeriesQuery {
+  readonly stepMs: number;
 }
 
 export interface MetricsQueryServiceDeps {
@@ -127,7 +190,10 @@ export class MetricsQueryService {
     return `{__name__=~"${metrics.join('|')}",organization_id="${scope.orgId}",agent_id="${scope.agentId}"}`;
   }
 
-  private checkQuery(query: RawSeriesQuery, scope: 'instance' | 'host'): MetricName[] {
+  private checkQuery(
+    query: RawSeriesQuery & { stepMs?: number },
+    scope: 'instance' | 'host',
+  ): MetricName[] {
     const metrics = [...new Set(query.metrics)];
     if (
       !metrics.length ||
@@ -136,7 +202,12 @@ export class MetricsQueryService {
       throw new AppError('internal', 'METRICS_QUERY_INVALID', 'Métrica fora do catálogo.');
     }
     const range = query.endMs - query.startMs;
-    if (!Number.isFinite(range) || range < 0 || range > this.maxRangeMs) {
+    const { stepMs } = query;
+    const max = stepMs === undefined ? this.maxRangeMs : MAX_SAMPLED_RANGE_MS;
+    const badStep =
+      stepMs !== undefined &&
+      (!Number.isInteger(stepMs) || stepMs < 1000 || range / stepMs > MAX_SAMPLED_POINTS);
+    if (!Number.isFinite(range) || range < 0 || range > max || badStep) {
       throw new AppError('internal', 'METRICS_QUERY_INVALID', 'Janela de consulta inválida.');
     }
     return metrics;
@@ -167,7 +238,25 @@ export class MetricsQueryService {
    * Métricas do servidor de um agente (T-121). O agente precisa ser da organização (RLS; revogado
    * vale, para ver o histórico): sem isso, nenhuma consulta ao VictoriaMetrics.
    */
-  async hostRawSeries(scope: HostMetricsScope, query: RawSeriesQuery): Promise<RawSeries[]> {
+  hostRawSeries(scope: HostMetricsScope, query: RawSeriesQuery): Promise<RawSeries[]> {
+    return this.readHost(scope, query);
+  }
+
+  /** Mesma conferência de acesso, com a última amostra de cada passo (7 e 30 dias). */
+  hostSampledSeries(scope: HostMetricsScope, query: SampledSeriesQuery): Promise<RawSeries[]> {
+    return this.readHost(scope, query);
+  }
+
+  private fetchLines(selector: string, q: RawSeriesQuery & { stepMs?: number }) {
+    return q.stepMs === undefined
+      ? this.deps.reader.exportRaw(selector, q.startMs, q.endMs)
+      : this.deps.reader.sampleLast(selector, q.startMs, q.endMs, q.stepMs);
+  }
+
+  private async readHost(
+    scope: HostMetricsScope,
+    query: RawSeriesQuery & { stepMs?: number },
+  ): Promise<RawSeries[]> {
     if (!isUuid(scope.orgId) || !isUuid(scope.agentId)) {
       throw new AppError('internal', 'METRICS_SCOPE_INVALID', 'Escopo de métricas inválido.');
     }
@@ -177,11 +266,7 @@ export class MetricsQueryService {
       return rows.length > 0;
     });
     if (!found) throw new AppError('not_found', ErrorCodes.NOT_FOUND, 'Agente não encontrado.');
-    const lines = await this.deps.reader.exportRaw(
-      MetricsQueryService.hostSelector(scope, metrics),
-      query.startMs,
-      query.endMs,
-    );
+    const lines = await this.fetchLines(MetricsQueryService.hostSelector(scope, metrics), query);
     return this.toRaw(
       lines,
       metrics,
@@ -191,7 +276,19 @@ export class MetricsQueryService {
     );
   }
 
-  async rawSeries(scope: MetricsScope, query: RawSeriesQuery): Promise<RawSeries[]> {
+  rawSeries(scope: MetricsScope, query: RawSeriesQuery): Promise<RawSeries[]> {
+    return this.readInstance(scope, query);
+  }
+
+  /** Mesma conferência de acesso, com a última amostra de cada passo (7 e 30 dias). */
+  sampledSeries(scope: MetricsScope, query: SampledSeriesQuery): Promise<RawSeries[]> {
+    return this.readInstance(scope, query);
+  }
+
+  private async readInstance(
+    scope: MetricsScope,
+    query: RawSeriesQuery & { stepMs?: number },
+  ): Promise<RawSeries[]> {
     if (!isUuid(scope.orgId) || !isUuid(scope.instanceId)) {
       throw new AppError('internal', 'METRICS_SCOPE_INVALID', 'Escopo de métricas inválido.');
     }
@@ -209,11 +306,7 @@ export class MetricsQueryService {
       throw new AppError('not_found', ErrorCodes.NOT_FOUND, 'Banco não encontrado.');
     }
 
-    const lines = await this.deps.reader.exportRaw(
-      MetricsQueryService.selector(scope, metrics),
-      query.startMs,
-      query.endMs,
-    );
+    const lines = await this.fetchLines(MetricsQueryService.selector(scope, metrics), query);
     return this.toRaw(
       lines,
       metrics,

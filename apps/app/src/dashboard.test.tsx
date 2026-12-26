@@ -52,7 +52,20 @@ function dashboard(stats: Partial<InstanceDashboard['stats']> = {}): InstanceDas
       deadlocks: { total: null },
       ...stats,
     },
-    series: { sessions: [], connections: [] },
+    series: {
+      sessions: [],
+      connections: [],
+      transactions: [],
+      io: [],
+      cache: [],
+      cpu: [],
+      deadlocks: [],
+      size: [],
+    },
+    previous: { transactions: [], connections: [] },
+    statements: { windowMs: 3_600_000, items: [] },
+    tables: [],
+    growth: null,
     waits: { classes: [], buckets: [], cells: [], top: [] },
     topDatabasesBySize: [],
     collectors: [],
@@ -171,6 +184,17 @@ describe('opções do ECharts', () => {
       timeSeriesOption([{ ...series[0]!, unit: 'ratio' }], DEFAULT_THEME).yAxis,
     ).not.toHaveProperty('minInterval');
     expect(seriesSummary(series[0]!)).toBe('Ativas: último 4, máximo 4.');
+    // 30 dias: o ponto é o pico do dia, então não se fala em "último".
+    expect(
+      seriesSummary({
+        ...series[0]!,
+        points: [
+          [0, 3],
+          [86_400_000, null],
+          [172_800_000, 9],
+        ],
+      }),
+    ).toBe('Ativas: de 3 a 9 no gráfico.');
     expect(seriesSummary({ ...series[0]!, points: [[0, null]] })).toBe(
       `Ativas: ${NO_DATA} no intervalo.`,
     );

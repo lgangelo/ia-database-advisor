@@ -142,6 +142,9 @@ const unavailableReader: MetricsReader = {
   exportRaw: async () => {
     throw new Error('VICTORIAMETRICS_URL não configurado');
   },
+  sampleLast: async () => {
+    throw new Error('VICTORIAMETRICS_URL não configurado');
+  },
 };
 
 function agentGatewayServices(deps: AppDeps) {

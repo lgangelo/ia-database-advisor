@@ -93,6 +93,10 @@ describe('MetricsQueryService (E10-02)', () => {
         line(ORG_B, INST_B, 'db_up', [1], [1]),
         line(ORG_A, INST_A, 'db_up', [1], [0]),
       ],
+      sampleLast: async () => [
+        line(ORG_B, INST_B, 'db_up', [1], [1]),
+        line(ORG_A, INST_A, 'db_up', [1], [0]),
+      ],
     };
     const service = new MetricsQueryService({
       pool: fakePool({ [INST_A]: ORG_A }),
@@ -103,6 +107,46 @@ describe('MetricsQueryService (E10-02)', () => {
       { metrics: ['db_up'], startMs: 0, endMs: 10 },
     );
     expect(out.map((s) => s.labels.instance_id)).toEqual([INST_A]);
+    const sampled = await service.sampledSeries(
+      { orgId: ORG_A, instanceId: INST_A },
+      { metrics: ['db_up'], startMs: 0, endMs: 10_000, stepMs: 1000 },
+    );
+    expect(sampled.map((s) => s.labels.instance_id)).toEqual([INST_A]);
+  });
+
+  it('leitura por passo: confere o dono e recusa passo ou janela sem limite', async () => {
+    const { service, reader } = setup();
+    const q = { metrics: ['db_up' as const], startMs: 0, endMs: 30 * 86_400_000 };
+    await expect(
+      service.sampledSeries({ orgId: ORG_A, instanceId: INST_B }, { ...q, stepMs: 3_600_000 }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    for (const stepMs of [0, 1.5, 60_000]) {
+      await expect(
+        service.sampledSeries({ orgId: ORG_A, instanceId: INST_A }, { ...q, stepMs }),
+      ).rejects.toMatchObject({ code: 'METRICS_QUERY_INVALID' });
+    }
+    expect(reader.selectors).toEqual([]);
+  });
+
+  it('VictoriaMetricsReader usa last_over_time para janelas longas', async () => {
+    let url = '';
+    const fetchImpl = (async (u: string) => {
+      url = u;
+      return Response.json({
+        data: { result: [{ metric: { __name__: 'db_up' }, values: [[3600, '1']] }] },
+      });
+    }) as unknown as typeof fetch;
+    const reader = new VictoriaMetricsReader('http://vm:8428/', 1000, fetchImpl);
+    const lines = await reader.sampleLast('{__name__=~"db_up"}', 0, 7_200_000, 3_600_000);
+    expect(lines).toEqual([
+      { metric: { __name__: 'db_up' }, timestamps: [3_600_000], values: [1] },
+    ]);
+    const parsed = new URL(url);
+    expect(parsed.pathname).toBe('/api/v1/query_range');
+    expect(parsed.searchParams.get('query')).toBe(
+      'last_over_time({__name__=~"db_up"}[3600000ms]) keep_metric_names',
+    );
+    expect(parsed.searchParams.get('step')).toBe('3600000ms');
   });
 
   it('recusa escopo que não é UUID, métrica fora do catálogo e janela grande demais', async () => {

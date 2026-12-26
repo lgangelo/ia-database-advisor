@@ -45,6 +45,19 @@ export function missingReasons(
   return [...groups].map(([reason, metrics]) => ({ reason, metrics }));
 }
 
+/** Motivo de uma métrica não ter chegado; null quando chegou. */
+export function missingReason(
+  d: Pick<InstanceDashboard, 'instance' | 'coverage'>,
+  states: readonly CollectorState[] | null,
+  metric: MetricName,
+): string | null {
+  return d.coverage.missing.includes(metric) ? reasonFor(metric, d.instance, states) : null;
+}
+
+/** O agente sabe coletar esta métrica nesta engine? Se não, a tela nem mostra o gráfico. */
+export const isCollected = (engine: DatabaseInstance['engine'], metric: MetricName) =>
+  Boolean(metricSource(engine, metric));
+
 function reasonFor(
   metric: MetricName,
   instance: InstanceDashboard['instance'],

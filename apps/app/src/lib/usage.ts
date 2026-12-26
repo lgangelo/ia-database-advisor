@@ -1,0 +1,144 @@
+import type {
+  DashboardSeries,
+  DatabaseEngine,
+  FindingSummary,
+  InstanceDashboard,
+  TableUsage,
+} from '@advisor/contracts';
+
+import { formatBytes, formatStamp, formatUptime } from './dashboard';
+import { plainFinding } from './summary';
+
+/** Textos e contas dos gráficos do banco (T-129): puros, testáveis sem navegador. */
+
+const nf0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+export const formatCount = (n: number) => (n < 10_000 ? nf0.format(n) : compact.format(n));
+
+/** Problema desenhado como faixa no gráfico, para ligar o que se vê ao que foi avisado. */
+export interface ProblemMark {
+  id: string;
+  title: string;
+  startMs: number;
+  endMs: number;
+  serious: boolean;
+  open: boolean;
+  /** Dura o período inteiro: vai só na lista, porque pintar tudo não mostra nada. */
+  whole: boolean;
+}
+
+const MAX_MARKS = 8;
+
+export function problemMarks(
+  findings: readonly FindingSummary[],
+  range: { startMs: number; endMs: number },
+  nowMs: number,
+): ProblemMark[] {
+  const until = Math.min(range.endMs, nowMs);
+  return findings
+    .filter((f) => f.severity !== 'LOW' && f.severity !== 'INFO')
+    .map((f) => ({
+      id: f.id,
+      title: plainFinding(f).title,
+      startMs: Date.parse(f.firstSeenAt),
+      endMs: f.resolvedAt ? Date.parse(f.resolvedAt) : until,
+      serious: f.severity === 'CRITICAL' || f.severity === 'HIGH',
+      open: !f.resolvedAt,
+    }))
+    .filter((m) => m.endMs >= range.startMs && m.startMs <= until)
+    .map((m) => ({
+      ...m,
+      whole: m.startMs <= range.startMs && m.endMs >= until,
+    }))
+    .sort((a, b) => Number(b.serious) - Number(a.serious) || b.startMs - a.startMs)
+    .slice(0, MAX_MARKS)
+    .sort((a, b) => a.startMs - b.startMs);
+}
+
+export const markText = (m: ProblemMark) =>
+  m.open
+    ? `${m.title}: desde ${formatStamp(m.startMs)}, ainda aberto`
+    : `${m.title}: ${formatStamp(m.startMs)}, durante ${formatUptime(m.endMs - m.startMs)}`;
+
+/** Média dos pontos medidos; null sem ponto. */
+export function averageOf(series: readonly DashboardSeries[]): number | null {
+  const v = series.flatMap((s) => s.points.flatMap(([, x]) => (x === null ? [] : [x])));
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+
+/** "18% acima do período anterior". null sem base de comparação. */
+export function comparisonText(
+  current: readonly DashboardSeries[],
+  previous: readonly DashboardSeries[],
+): string | null {
+  const now = averageOf(current);
+  const before = averageOf(previous);
+  if (now === null || before === null || before === 0) return null;
+  // Período anterior quase todo sem dado não serve de comparação.
+  const measured = (s: readonly DashboardSeries[]) =>
+    s.flatMap((x) => x.points).filter(([, v]) => v !== null).length;
+  if (measured(previous) < measured(current) / 2) return null;
+  const change = Math.round(((now - before) / before) * 100);
+  if (change === 0) return 'Na média, igual ao período anterior.';
+  return `Na média, ${nf0.format(Math.abs(change))}% ${change > 0 ? 'acima' : 'abaixo'} do período anterior.`;
+}
+
+const DAY = 24 * 60 * 60_000;
+/** Menos que isso é pouco para projetar um mês. */
+const MIN_FORECAST_SPAN = 3 * DAY;
+
+export function growthText(g: InstanceDashboard['growth']): string {
+  if (!g) return 'Ainda não há duas medidas para comparar.';
+  const span = formatUptime(g.spanMs);
+  if (g.changeBytes === 0) return `Sem mudança de tamanho em ${span}.`;
+  const verb = g.changeBytes > 0 ? 'Cresceu' : 'Diminuiu';
+  const base = `${verb} ${formatBytes(Math.abs(g.changeBytes))} em ${span}.`;
+  if (g.changeBytes < 0) return base;
+  if (g.spanMs < MIN_FORECAST_SPAN) {
+    return `${base} Escolha 7 ou 30 dias para ver a previsão.`;
+  }
+  return `${base} Nesse ritmo, mais ${formatBytes((g.changeBytes / g.spanMs) * 30 * DAY)} em 30 dias.`;
+}
+
+/** Tabela pequena lida por inteiro é normal: ler tudo sai mais barato que usar o índice. */
+const SMALL_TABLE_ROWS = 10_000;
+
+export function fullScanRows(tables: readonly TableUsage[]): TableUsage[] {
+  return tables
+    .filter((t) => (t.fullScans ?? 0) > 0 && (t.fullScanRows ?? 0) > 0)
+    .sort((a, b) => b.fullScanRows! - a.fullScanRows!)
+    .slice(0, 8);
+}
+
+export function scanAdvice(t: TableUsage): string {
+  const perScan = (t.fullScanRows ?? 0) / Math.max(1, t.fullScans ?? 0);
+  if (perScan < SMALL_TABLE_ROWS) return 'Tabela pequena: é normal';
+  return (t.indexScans ?? 0) > (t.fullScans ?? 0) * 10
+    ? 'Às vezes: veja relatórios e rotinas'
+    : 'Vale avaliar um índice';
+}
+
+export const missingIndexRows = (tables: readonly TableUsage[]) =>
+  tables
+    .filter((t) => (t.missingIndexUses ?? 0) > 0 && t.missingIndexGain !== null)
+    .sort(
+      (a, b) =>
+        b.missingIndexUses! * b.missingIndexGain! - a.missingIndexUses! * a.missingIndexGain!,
+    )
+    .slice(0, 8);
+
+export const unusedIndexRows = (tables: readonly TableUsage[]) =>
+  tables
+    .filter((t) => (t.unusedIndexes ?? 0) > 0)
+    .sort((a, b) => b.unusedIndexes! - a.unusedIndexes! || a.table.localeCompare(b.table));
+
+/** Onde achar o texto da consulta: o Advisor só recebe o identificador. */
+export function queryTextHint(engine: DatabaseEngine): string {
+  const where =
+    engine === 'postgresql'
+      ? 'na coluna queryid da pg_stat_statements'
+      : engine === 'sqlserver'
+        ? 'na coluna query_hash da sys.dm_exec_query_stats'
+        : 'na coluna SQL_ID da V$SQL';
+  return `O texto das consultas não sai do seu servidor. Para ver qual é, procure o número ${where}.`;
+}
