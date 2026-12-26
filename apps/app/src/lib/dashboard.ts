@@ -390,6 +390,8 @@ export interface ChartOptions {
   limits?: readonly ChartLimit[];
   /** Troca o formato padrão da unidade. */
   format?: (v: number) => string;
+  /** Início do eixo do tempo, quando não há medida antes disso (ver `dataStart`). */
+  from?: number | null | undefined;
   /** Valores já são por segundo. */
   perSecond?: boolean;
   bars?: boolean;
@@ -425,6 +427,33 @@ export function seriesStats(s: DashboardSeries): { now?: number; min: number; ma
     min: Math.min(...values),
     max: Math.max(...values),
   };
+}
+
+/**
+ * Onde o eixo do tempo começa quando boa parte do período é de antes da primeira medida (banco
+ * recém-conectado): sem isto o gráfico é um ponto no canto. null = mostra o período inteiro.
+ */
+export function dataStart(
+  range: { startMs: number; endMs: number; stepMs: number },
+  lists: readonly (readonly DashboardSeries[])[],
+): { firstMs: number; from: number } | null {
+  let firstMs = Infinity;
+  for (const s of lists.flat())
+    for (const [t, v] of s.points)
+      if (v !== null) {
+        firstMs = Math.min(firstMs, t);
+        break;
+      }
+  const span = range.endMs - range.startMs;
+  if (!Number.isFinite(firstMs) || firstMs - range.startMs < span / 4) return null;
+  // Pelo menos dez pontos de largura, para duas medidas não ocuparem o gráfico todo.
+  return { firstMs, from: Math.min(firstMs, range.endMs - 10 * range.stepMs) };
+}
+
+/** Rótulos do eixo com as casas que a escala pede: "0,1% 0,1% 0,1%" não diz nada. */
+export function axisDigits(span: number): number {
+  if (!(span > 0)) return 0;
+  return Math.min(4, Math.max(0, -Math.floor(Math.log10(span / 5))));
 }
 
 /** Problemas sobrepostos viram trechos lado a lado, com a cor do mais grave: somar as faixas sujava o gráfico. */
@@ -473,6 +502,12 @@ export function chartTooltip(
   return [escapeHtml(formatStamp(at)), ...lines, ...problems].join('<br/>');
 }
 
+const axisNumber = (unit: MetricUnit, span: number) => {
+  const scale = unit === 'ratio' ? 100 : 1;
+  const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: axisDigits(span * scale) });
+  return (v: number | null) => `${nf.format((v ?? 0) * scale)}${unit === 'ratio' ? '%' : '/s'}`;
+};
+
 /** Opção do ECharts para série temporal (linhas). Buracos de coleta ficam como buracos. */
 export function timeSeriesOption(
   series: readonly DashboardSeries[],
@@ -492,13 +527,19 @@ export function timeSeriesOption(
   const highest = Math.max(top, ...previous.flatMap((s) => s.points.map(([, v]) => v ?? 0)));
   const scale = unit === 'bytes' && !opts.zoom ? bytesAxis(highest) : null;
   const xs = series[0]?.points ?? [];
-  const spanMs = xs.length ? xs[xs.length - 1]![0] - xs[0]![0] : 0;
+  const startMs = opts.from ?? xs[0]?.[0] ?? 0;
+  const spanMs = xs.length ? xs[xs.length - 1]![0] - startMs : 0;
   const show = chartFormatter(unit, opts);
   const drawn = series.flatMap((s) => s.points.map(([, v]) => v)).filter((v) => v !== null);
   const axis =
     unit === 'bytes' && opts.zoom && drawn.length
       ? bytesFormatter(Math.min(...drawn), highest)
-      : show;
+      : !opts.format && (unit === 'ratio' || (opts.perSecond && unit !== 'bytes'))
+        ? axisNumber(
+            unit,
+            opts.zoom && drawn.length ? highest - Math.min(...drawn) || highest : highest,
+          )
+        : show;
   const stepMs = xs.length > 1 ? xs[1]![0] - xs[0]![0] : 0;
   // Limite muito acima das medidas achataria a linha: só o primeiro aparece sempre.
   const limits = (opts.limits ?? []).filter((l, i) => i === 0 || l.value <= highest * 1.5);
@@ -522,7 +563,7 @@ export function timeSeriesOption(
           silent: true,
           data: mergeMarks(opts.marks).map((m) => [
             {
-              xAxis: Math.max(m.startMs, xs[0]?.[0] ?? 0),
+              xAxis: Math.max(m.startMs, startMs),
               itemStyle: { color: m.serious ? theme.danger : theme.warning, opacity: 0.1 },
             },
             { xAxis: Math.max(m.endMs, m.startMs + minMark) },
@@ -566,6 +607,7 @@ export function timeSeriesOption(
     },
     xAxis: {
       type: 'time',
+      min: opts.from ?? null,
       axisLine: { lineStyle: { color: theme.grid } },
       axisLabel: { color: theme.muted, hideOverlap: true, formatter: axisTime(spanMs) },
       splitLine: { show: false },
@@ -717,6 +759,19 @@ export const ENGINE_LABELS: Record<DatabaseEngine, string> = {
 export const CONNECTION_USAGE_NOTE =
   'Conexões abertas sobre o limite que um login comum consegue usar.';
 
+/** Uso do limite de conexões; sem limite no banco, quantas estão abertas (e não "sem dado"). */
+export function connectionStat(d: InstanceDashboard) {
+  const noLimit = d.stats.connectionsUsableMax.current === 0;
+  return {
+    title: noLimit ? 'Conexões abertas' : 'Uso de conexões',
+    stat: noLimit ? d.stats.connections : d.stats.connectionUsage,
+    trail: noLimit
+      ? d.series.connections.find((s) => s.key === 'open')
+      : statTrails(d).connectionUsage,
+    detail: connectionCapacityText(d),
+  };
+}
+
 /** Séries do minigráfico ao lado de cada número. */
 export function statTrails(d: InstanceDashboard) {
   const of = (list: readonly DashboardSeries[], key: string) => list.find((s) => s.key === key);
@@ -741,7 +796,11 @@ export function statTrails(d: InstanceDashboard) {
  * Traços do minigráfico num quadro de 100 × 24. A escala parte do zero (0 a 100% para razão), para
  * uma oscilação pequena não parecer grande; buraco de coleta interrompe o traço.
  */
-export function sparklinePaths(series: DashboardSeries): string[] {
+export function sparklinePaths(full: DashboardSeries): string[] {
+  // Banco recém-conectado: o traço começa perto da primeira medida, como nos gráficos.
+  const first = full.points.findIndex(([, v]) => v !== null);
+  const skip = first < full.points.length / 4 ? 0 : Math.min(first, full.points.length - 10);
+  const series = skip > 0 ? { ...full, points: full.points.slice(skip) } : full;
   const values = series.points.flatMap(([, v]) => (v === null ? [] : [v]));
   if (values.length < 2) return [];
   const top = series.unit === 'ratio' ? Math.max(1, ...values) : Math.max(...values);
@@ -767,3 +826,7 @@ export function sparklineArea(path: string): string {
   const x = (p: string) => p.split(' ')[0];
   return `${path}L${x(points[points.length - 1]!)} 24L${x(points[0]!)} 24Z`;
 }
+
+/** Por que os gráficos não cobrem o período pedido. */
+export const startText = (firstMs: number) =>
+  `Os gráficos começam em ${formatStamp(firstMs)}: não há medida antes disso.`;

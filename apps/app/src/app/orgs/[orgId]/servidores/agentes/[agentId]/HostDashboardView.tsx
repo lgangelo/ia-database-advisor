@@ -13,11 +13,11 @@ import { FilterBar } from '@/components/dashboards/FilterBar';
 import { ServerBanks } from '@/components/instances/ServerBanks';
 import { SituationPanel } from '@/components/overview/SituationPanel';
 import { Notice } from '@/components/ui';
-import { TimeChartWidget } from '@/components/widgets/UsageWidgets';
+import { ChartStart, TimeChartWidget } from '@/components/widgets/UsageWidgets';
 import { StatWidget, Widget } from '@/components/widgets/Widgets';
 import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
-import { formatBytes, formatUptime } from '@/lib/dashboard';
+import { dataStart, formatBytes, formatUptime, startText } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { SEVERITY_LABELS } from '@/lib/findings';
 import {
@@ -174,6 +174,7 @@ export function HostDashboardView() {
     const s = data.series;
     const total = data.stats.memoryTotal.current;
     return {
+      start: dataStart(data.range, Object.values(s)),
       rate: { perSecond: true },
       fraction: { format: formatLoad },
       memoryLimit: total ? { limits: [{ value: total, label: 'Total' }] } : {},
@@ -306,107 +307,110 @@ export function HostDashboardView() {
               </p>
             </Widget>
           </div>
-          <div className="widget-grid widget-grid-pairs">
-            <TimeChartWidget
-              group="servidor"
-              title="O processador dá conta?"
-              label="Gráfico de uso de CPU e espera por disco no intervalo"
-              series={charts.cpu}
-              empty="Nenhuma medida de CPU no intervalo."
-              note="Espera por disco (iowait) é o processador parado aguardando o disco responder."
-            />
-            <TimeChartWidget
-              group="servidor"
-              title="Sobra memória?"
-              label="Gráfico de memória e swap em uso no intervalo"
-              series={charts.memory}
-              options={charts.memoryLimit}
-              empty="Nenhuma medida de memória no intervalo."
-            />
-            <TimeChartWidget
-              group="servidor"
-              title="Há fila por processador (carga)?"
-              label="Gráfico da carga do servidor e do número de CPUs"
-              series={charts.load}
-              options={charts.fraction}
-              empty="Nenhuma medida de carga no intervalo."
-              note="Carga acima da linha de CPUs quer dizer tarefas esperando a vez."
-            />
-            <Widget
-              title="Espaço em cada disco (sistemas de arquivos)"
-              wide
-              note="Valor mais recente de cada disco, do mais cheio para o mais vazio."
-            >
-              {data.filesystems.length === 0 ? (
-                <p className="muted empty">Nenhum sistema de arquivos recebido no intervalo.</p>
-              ) : (
-                <div className="table-wrap">
-                  <table className="usage-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Disco (montagem)</th>
-                        <th scope="col">Em uso</th>
-                        <th scope="col">Livre</th>
-                        <th scope="col">Tamanho</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.filesystems.map((f) => {
-                        const t = filesystemText(f);
-                        return (
-                          <tr key={f.mount}>
-                            <td>
-                              <code>{f.mount}</code>
-                            </td>
-                            <td data-label="Em uso">
-                              {t.used}
-                              {f.usedRatio !== null && (
-                                <span className="topn-bar" aria-hidden="true">
-                                  <span
-                                    style={{
-                                      width: `${Math.max(2, Math.round(f.usedRatio * 100))}%`,
-                                    }}
-                                  />
-                                </span>
-                              )}
-                            </td>
-                            <td data-label="Livre">{t.free}</td>
-                            <td data-label="Tamanho">{t.size}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Widget>
+          {charts.start && <p className="muted section-lead">{startText(charts.start.firstMs)}</p>}
+          <ChartStart value={charts.start?.from ?? null}>
+            <div className="widget-grid widget-grid-pairs">
+              <TimeChartWidget
+                group="servidor"
+                title="O processador dá conta?"
+                label="Gráfico de uso de CPU e espera por disco no intervalo"
+                series={charts.cpu}
+                empty="Nenhuma medida de CPU no intervalo."
+                note="Espera por disco (iowait) é o processador parado aguardando o disco responder."
+              />
+              <TimeChartWidget
+                group="servidor"
+                title="Sobra memória?"
+                label="Gráfico de memória e swap em uso no intervalo"
+                series={charts.memory}
+                options={charts.memoryLimit}
+                empty="Nenhuma medida de memória no intervalo."
+              />
+              <TimeChartWidget
+                group="servidor"
+                title="Há fila por processador (carga)?"
+                label="Gráfico da carga do servidor e do número de CPUs"
+                series={charts.load}
+                options={charts.fraction}
+                empty="Nenhuma medida de carga no intervalo."
+                note="Carga acima da linha de CPUs quer dizer tarefas esperando a vez."
+              />
+              <Widget
+                title="Espaço em cada disco (sistemas de arquivos)"
+                wide
+                note="Valor mais recente de cada disco, do mais cheio para o mais vazio."
+              >
+                {data.filesystems.length === 0 ? (
+                  <p className="muted empty">Nenhum sistema de arquivos recebido no intervalo.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="usage-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Disco (montagem)</th>
+                          <th scope="col">Em uso</th>
+                          <th scope="col">Livre</th>
+                          <th scope="col">Tamanho</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.filesystems.map((f) => {
+                          const t = filesystemText(f);
+                          return (
+                            <tr key={f.mount}>
+                              <td>
+                                <code>{f.mount}</code>
+                              </td>
+                              <td data-label="Em uso">
+                                {t.used}
+                                {f.usedRatio !== null && (
+                                  <span className="topn-bar" aria-hidden="true">
+                                    <span
+                                      style={{
+                                        width: `${Math.max(2, Math.round(f.usedRatio * 100))}%`,
+                                      }}
+                                    />
+                                  </span>
+                                )}
+                              </td>
+                              <td data-label="Livre">{t.free}</td>
+                              <td data-label="Tamanho">{t.size}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Widget>
 
-            <TimeChartWidget
-              group="servidor"
-              title="Quanto os discos leem e gravam?"
-              label="Gráfico de bytes lidos e escritos por disco"
-              series={charts.disk}
-              options={charts.rate}
-              empty="Nenhum disco recebido no intervalo."
-            />
-            <TimeChartWidget
-              group="servidor"
-              title="Os discos estão no limite?"
-              label="Gráfico do tempo ocupado de cada disco"
-              series={charts.busy}
-              empty="Nenhum disco recebido no intervalo."
-              note="Fração do tempo em que cada disco ficou ocupado em cada intervalo."
-            />
-            <TimeChartWidget
-              group="servidor"
-              title="Quanto passa pela rede?"
-              label="Gráfico de bytes recebidos e enviados por interface"
-              series={charts.network}
-              options={charts.rate}
-              empty="Nenhuma interface de rede recebida no intervalo."
-            />
-            <HostCollectorsWidget agent={agent} />
-          </div>
+              <TimeChartWidget
+                group="servidor"
+                title="Quanto os discos leem e gravam?"
+                label="Gráfico de bytes lidos e escritos por disco"
+                series={charts.disk}
+                options={charts.rate}
+                empty="Nenhum disco recebido no intervalo."
+              />
+              <TimeChartWidget
+                group="servidor"
+                title="Os discos estão no limite?"
+                label="Gráfico do tempo ocupado de cada disco"
+                series={charts.busy}
+                empty="Nenhum disco recebido no intervalo."
+                note="Fração do tempo em que cada disco ficou ocupado em cada intervalo."
+              />
+              <TimeChartWidget
+                group="servidor"
+                title="Quanto passa pela rede?"
+                label="Gráfico de bytes recebidos e enviados por interface"
+                series={charts.network}
+                options={charts.rate}
+                empty="Nenhuma interface de rede recebida no intervalo."
+              />
+              <HostCollectorsWidget agent={agent} />
+            </div>
+          </ChartStart>
         </>
       )}
     </>
