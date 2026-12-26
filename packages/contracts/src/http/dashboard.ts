@@ -93,18 +93,70 @@ export const tableUsageSchema = z.object({
 export type TableUsage = z.infer<typeof tableUsageSchema>;
 
 export const backupStatusSchema = z.object({
-  /** Banco (SQL Server) ou rotina de backup por script (PostgreSQL e Oracle). */
+  /** Banco (SQL Server e Oracle com RMAN) ou rotina de backup por script (PostgreSQL e Oracle). */
   database: z.string(),
   recorded: z.boolean(),
   ageMs: z.number(),
-  /** null = modelo SIMPLE, sem backup de log. */
+  /** null = sem backup de log (modelo SIMPLE; Oracle fora do modo ARCHIVELOG). */
   logAgeMs: z.number().nullable(),
-  /** Só na rotina por script: maior espera normal entre execuções; null no SQL Server. */
+  /** Espera normal entre execuções (rotina por script) ou ritmo observado (RMAN); null no SQL Server. */
   intervalMs: z.number().nullable(),
-  /** Só na rotina por script: false = a última execução falhou; null no SQL Server. */
+  /** false = a última execução falhou; null no SQL Server. */
   lastRunOk: z.boolean().nullable(),
 });
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
+
+export const backupKindSchema = z.enum(['full', 'incremental', 'log']);
+export type BackupKind = z.infer<typeof backupKindSchema>;
+
+/** Último backup de cada tipo (T-171). Tipo ausente = nenhum no histórico lido. */
+export const backupHistorySchema = z.object({
+  database: z.string(),
+  /** Backups de dados com erro nas últimas 24 h; null sem essa medida. */
+  failures24h: z.number().nullable(),
+  kinds: z.array(
+    z.object({
+      kind: backupKindSchema,
+      startedAt: z.string().nullable(),
+      finishedAt: z.string(),
+      durationMs: z.number().nullable(),
+      /** Ritmo observado; null com poucos registros. */
+      intervalMs: z.number().nullable(),
+    }),
+  ),
+});
+export type BackupHistory = z.infer<typeof backupHistorySchema>;
+
+/** Banco de reserva (T-171). Os limites da defasagem saem de `standbyLimits`. */
+export const standbyStatusSchema = z.object({
+  name: z.string(),
+  lagMs: z.number().nullable(),
+  /** Os dados de até este instante já estão no banco de reserva. */
+  appliedUntil: z.string().nullable(),
+  /** Chegada do último arquivo de log. */
+  lastSyncAt: z.string().nullable(),
+  intervalMs: z.number().nullable(),
+  plannedDelayMs: z.number().nullable(),
+  /** O envio dos logs está válido; null sem essa medida. */
+  destinationOk: z.boolean().nullable(),
+});
+export type StandbyStatus = z.infer<typeof standbyStatusSchema>;
+
+/** Rotina agendada, em formato comum a todos os motores (T-172). */
+export const routineStatusSchema = z.object({
+  database: z.string(),
+  name: z.string(),
+  /** Código de ROUTINE_STATE. */
+  state: z.number(),
+  lastRunAt: z.string().nullable(),
+  lastRunOk: z.boolean().nullable(),
+  durationMs: z.number().nullable(),
+  nextRunAt: z.string().nullable(),
+  delayMs: z.number().nullable(),
+  intervalMs: z.number().nullable(),
+  failures24h: z.number().nullable(),
+});
+export type RoutineStatus = z.infer<typeof routineStatusSchema>;
 
 export const databaseStateSchema = z.object({
   database: z.string(),
@@ -186,6 +238,8 @@ export const instanceDashboardSchema = z.object({
     pageLife: z.array(dashboardSeriesSchema),
     /** Espera média por operação de leitura e de escrita (ms), em todos os bancos. */
     ioLatency: z.array(dashboardSeriesSchema),
+    /** Defasagem de cada banco de reserva (ms). */
+    standbyLag: z.array(dashboardSeriesSchema),
     /** Uso do log nos 3 bancos mais cheios. */
     logUsed: z.array(dashboardSeriesSchema),
     /** Memória total e livre do servidor. */
@@ -202,6 +256,18 @@ export const instanceDashboardSchema = z.object({
   tables: z.array(tableUsageSchema),
   /** Backup de cada banco na última coleta (SQL Server) ou de cada rotina por script (PostgreSQL e Oracle); vazio sem coleta recente. */
   backups: z.array(backupStatusSchema),
+  /** Detalhe por tipo de backup (Oracle com RMAN); vazio sem coleta recente. */
+  backupHistory: z.array(backupHistorySchema),
+  /** Bancos de reserva; null = não verificado, lista vazia = nenhum conhecido. */
+  standbys: z.array(standbyStatusSchema).nullable(),
+  /** Rotinas agendadas, as de problema primeiro; null = não verificado. */
+  routines: z
+    .object({
+      /** Total no banco: pode ser maior que a lista (teto de séries). */
+      total: z.number(),
+      items: z.array(routineStatusSchema),
+    })
+    .nullable(),
   /** SQL Server: bancos que não estão ONLINE na última coleta, ou que saíram da lista na janela. */
   databaseStates: z.array(databaseStateSchema),
   /** Os 3 bancos que mais esperaram pelo disco no período. */

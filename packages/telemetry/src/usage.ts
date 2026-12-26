@@ -186,7 +186,7 @@ export function growthOf(series: readonly RawSeries[]): InstanceDashboard['growt
 }
 
 /** Coleta lenta roda a cada 5 min ou mais (até 1 h): mais velho que isto não diz como está agora. */
-const BACKUP_FRESH_MS = 2 * 60 * 60_000;
+export const BACKUP_FRESH_MS = 2 * 60 * 60_000;
 
 /** Última leitura de backup de cada banco, com a idade trazida para agora. */
 export function backupStatus(raw: readonly RawSeries[], nowMs: number): BackupStatus[] {

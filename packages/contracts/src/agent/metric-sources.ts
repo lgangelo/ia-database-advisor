@@ -9,6 +9,9 @@ import type { Engine, MetricName } from '../metrics/catalog';
  * engine precisa ser igual ao que o pacote do agente emite, e todo coletor precisa existir em
  * `COLLECTOR_CYCLES`. Métrica do catálogo que a engine aceita mas nenhum coletor envia ainda
  * (ex.: CPU no PostgreSQL) aparece na tela como "o agente ainda não coleta nesta engine".
+ *
+ * O backup do Oracle tem dois caminhos (RMAN e rotina por script) com as mesmas métricas: vale o
+ * primeiro da lista.
  */
 export const METRIC_SOURCES: Readonly<
   Record<Engine, Readonly<Record<string, readonly MetricName[]>>>
@@ -120,6 +123,37 @@ export const METRIC_SOURCES: Readonly<
       'db_statement_duration_ms',
       'db_statement_cpu_ms',
       'db_statement_logical_reads',
+    ],
+    // Antes de oracle.backups: as métricas em comum explicam-se pelo RMAN, o caminho normal no Oracle.
+    'oracle.rman': [
+      'db_backup_recorded',
+      'db_backup_age_ms',
+      'db_backup_log_age_ms',
+      'db_backup_interval_ms',
+      'db_backup_last_run_ok',
+      'db_backup_kind_age_ms',
+      'db_backup_kind_duration_ms',
+      'db_backup_kind_interval_ms',
+      'db_backup_failures',
+    ],
+    'oracle.standby': [
+      'db_standby_count',
+      'db_standby_lag_ms',
+      'db_standby_sync_age_ms',
+      'db_standby_interval_ms',
+      'db_standby_planned_delay_ms',
+      'db_standby_destination_ok',
+    ],
+    'oracle.routines': [
+      'db_routine_count',
+      'db_routine_state',
+      'db_routine_last_run_age_ms',
+      'db_routine_last_run_ok',
+      'db_routine_duration_ms',
+      'db_routine_next_run_ms',
+      'db_routine_delay_ms',
+      'db_routine_interval_ms',
+      'db_routine_failures',
     ],
     'oracle.backups': [
       'db_backup_recorded',

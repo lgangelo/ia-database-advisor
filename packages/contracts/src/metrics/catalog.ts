@@ -56,8 +56,11 @@ export const metricLabelSchema = z.enum([
   'query_id',
   'tablespace',
   'contents',
-  // Rotina de backup por script (T-135): nome dado no servidor, nunca o comando.
+  // Rotina agendada no banco (T-172) ou rotina de backup por script (T-135): só o nome, nunca o comando.
   'routine',
+  // Tipo do backup (full, incremental, log) e nome do banco de reserva (T-171).
+  'kind',
+  'standby',
   // Servidor (escopo host, T-121): ponto de montagem, disco e interface de rede.
   'mount',
   'device',
@@ -419,7 +422,7 @@ export const METRIC_CATALOG = [
     labels: ['database', 'routine'],
     engines: ['sqlserver', 'postgresql', 'oracle'],
     description:
-      '1 se há backup (DB-013). SQL Server, por banco (database): completo ou diferencial nos últimos 35 dias do histórico (msdb.dbo.backupset). PostgreSQL e Oracle, por rotina (routine): alguma execução com sucesso do script acompanhado pelo agente.',
+      '1 se há backup (DB-013). SQL Server, por banco (database): completo ou diferencial nos últimos 35 dias do histórico (msdb.dbo.backupset). Oracle, pelo banco inteiro (database): completo ou incremental no histórico do RMAN; não é enviado quando a cópia pode estar sendo feita no banco de reserva. PostgreSQL e Oracle, por rotina (routine): alguma execução com sucesso do script acompanhado pelo agente.',
   }),
   metric('db_backup_age_ms', {
     type: 'gauge',
@@ -427,31 +430,184 @@ export const METRIC_CATALOG = [
     labels: ['database', 'routine'],
     engines: ['sqlserver', 'postgresql', 'oracle'],
     description:
-      'Tempo desde o último backup. SQL Server: completo ou diferencial do banco; sem nenhum (db_backup_recorded = 0), conta desde a criação do banco ou o início dos 35 dias; bancos de sistema, somente leitura e em Always On não entram. PostgreSQL e Oracle: desde o fim da última execução com sucesso da rotina; sem nenhuma, desde o cadastro dela.',
+      'Tempo desde o último backup. SQL Server: completo ou diferencial do banco; sem nenhum (db_backup_recorded = 0), conta desde a criação do banco ou o início dos 35 dias; bancos de sistema, somente leitura e em Always On não entram. Oracle com RMAN: desde o fim do último completo ou incremental. PostgreSQL e Oracle: desde o fim da última execução com sucesso da rotina; sem nenhuma, desde o cadastro dela.',
   }),
   metric('db_backup_interval_ms', {
     type: 'gauge',
     unit: 'ms',
-    labels: ['routine'],
+    labels: ['database', 'routine'],
     engines: ['postgresql', 'oracle'],
     description:
-      'Maior espera normal entre duas execuções da rotina de backup, tirada do horário do cron (ex.: só em dias úteis = 72 h, por causa do fim de semana).',
+      'Espera normal entre dois backups. Oracle com RMAN (database): em 9 de cada 10 vezes o seguinte veio antes disso, nos últimos 35 dias; só com três intervalos ou mais. Por rotina (routine): maior espera entre duas execuções, tirada do horário do cron (ex.: só em dias úteis = 72 h, por causa do fim de semana).',
   }),
   metric('db_backup_last_run_ok', {
     type: 'gauge',
     unit: 'bool',
-    labels: ['routine'],
+    labels: ['database', 'routine'],
     engines: ['postgresql', 'oracle'],
     description:
-      '0 se a última execução terminada da rotina de backup devolveu código de saída diferente de zero; 1 se deu certo ou se ainda não houve nenhuma.',
+      'Oracle com RMAN (database): 0 se o último backup de dados terminou com erro. Por rotina (routine): 0 se a última execução terminada da rotina de backup devolveu código de saída diferente de zero; 1 se deu certo ou se ainda não houve nenhuma.',
   }),
   metric('db_backup_log_age_ms', {
     type: 'gauge',
     unit: 'ms',
     labels: ['database'],
-    engines: ['sqlserver'],
+    engines: ['sqlserver', 'oracle'],
     description:
-      'Tempo desde o último backup do log de transações, só nos modelos de recuperação FULL e BULK_LOGGED. Sem nenhum, conta como db_backup_age_ms.',
+      'Tempo desde o último backup do log: SQL Server só nos modelos de recuperação FULL e BULK_LOGGED; Oracle só em modo ARCHIVELOG (arquivos de log no RMAN). Sem nenhum, conta como db_backup_age_ms.',
+  }),
+  metric('db_backup_kind_age_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'kind'],
+    engines: ['oracle'],
+    description:
+      'Tempo desde o fim do último backup certo de cada tipo (kind): full (completo ou incremental de nível 0), incremental ou log (arquivos de log). Tipo que nunca apareceu no histórico não é enviado. Oracle: V$RMAN_BACKUP_JOB_DETAILS.',
+  }),
+  metric('db_backup_kind_duration_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'kind'],
+    engines: ['oracle'],
+    description: 'Duração do último backup certo de cada tipo (kind).',
+  }),
+  metric('db_backup_kind_interval_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'kind'],
+    engines: ['oracle'],
+    description:
+      'Ritmo observado de cada tipo de backup: em 9 de cada 10 vezes o seguinte veio antes disso. Só com três intervalos ou mais no histórico.',
+  }),
+  metric('db_backup_failures', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database'],
+    engines: ['oracle'],
+    description: 'Backups de dados que terminaram com erro nas últimas 24 h.',
+  }),
+  metric('db_standby_count', {
+    type: 'gauge',
+    unit: 'count',
+    labels: [],
+    engines: ['oracle'],
+    description:
+      'Bancos de reserva (standby) conhecidos por este banco; 1 se ele próprio é o de reserva. 0 = consultado e nenhum encontrado (cópia de logs por script próprio, sem Data Guard, não aparece): nunca é problema.',
+  }),
+  metric('db_standby_lag_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['standby'],
+    engines: ['oracle'],
+    description:
+      'Defasagem do banco de reserva: há quanto tempo são os dados mais novos já aplicados nele. Oracle: APPLIED_SCN ou último log aplicado, visto do principal; V$DATAGUARD_STATS ou o ponto de recuperação dos arquivos, visto do próprio standby.',
+  }),
+  metric('db_standby_sync_age_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['standby'],
+    engines: ['oracle'],
+    description: 'Tempo desde a chegada do último arquivo de log no banco de reserva.',
+  }),
+  metric('db_standby_interval_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['standby'],
+    engines: ['oracle'],
+    description:
+      'Ritmo observado de chegada dos logs nos últimos 7 dias (em 9 de cada 10 vezes o seguinte veio antes disso). Não é enviado com aplicação em tempo real.',
+  }),
+  metric('db_standby_planned_delay_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['standby'],
+    engines: ['oracle'],
+    description:
+      'Atraso combinado na configuração do banco de reserva (DELAY). Só é enviado quando existe.',
+  }),
+  metric('db_standby_destination_ok', {
+    type: 'gauge',
+    unit: 'bool',
+    labels: ['standby'],
+    engines: ['oracle'],
+    description:
+      '1 se o envio de logs para o banco de reserva está válido; 0 com erro, adiado ou desligado.',
+  }),
+  metric('db_routine_count', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database'],
+    engines: ['oracle'],
+    description:
+      'Rotinas agendadas no banco, sem as internas do motor. 0 = consultado e nenhuma encontrada.',
+  }),
+  metric('db_routine_state', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database', 'routine'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Situação da rotina agendada (ROUTINE_STATE): 0 desativada, 1 agendada, 2 em execução, 3 parada pelo próprio banco depois de falhas, 4 concluída. Só o nome da rotina é enviado, nunca o comando; as de problema primeiro, até o teto de séries. Oracle: CDB_SCHEDULER_JOBS (Scheduler e DBMS_JOB).',
+  }),
+  metric('db_routine_last_run_age_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'routine'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Tempo desde o início da última execução da rotina. Não é enviado se ela nunca rodou.',
+  }),
+  metric('db_routine_last_run_ok', {
+    type: 'gauge',
+    unit: 'bool',
+    labels: ['database', 'routine'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      '1 se a última execução terminada da rotina deu certo; 0 se falhou. Execução interrompida não conta.',
+  }),
+  metric('db_routine_duration_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'routine'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description: 'Duração da última execução da rotina.',
+  }),
+  metric('db_routine_next_run_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'routine'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description: 'Tempo que falta para a próxima execução da rotina.',
+  }),
+  metric('db_routine_delay_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'routine'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Quanto a execução prevista já passou da hora sem começar; 0 em dia. Só para rotina agendada.',
+  }),
+  metric('db_routine_interval_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database', 'routine'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description: 'Espera entre a última execução e a próxima prevista: o ritmo da rotina.',
+  }),
+  metric('db_routine_failures', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database', 'routine'],
+    engines: ['oracle'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description: 'Execuções da rotina que falharam nas últimas 24 h.',
   }),
   metric('db_statement_executions', {
     type: 'gauge',

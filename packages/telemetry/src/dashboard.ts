@@ -20,6 +20,13 @@ import {
 } from '@advisor/contracts';
 import { AppError, type Clock, isAppError } from '@advisor/core';
 import type { MetricsQueryService, RawSeries } from './query.service';
+import {
+  backupHistory,
+  notApplicable,
+  routineStatus,
+  standbyLag,
+  standbyStatus,
+} from './continuity';
 import { ioLatency, logUsage, volumeUsage } from './server-usage';
 import {
   backupStatus,
@@ -328,9 +335,10 @@ export function buildInstanceDashboard(
   const logs = logUsage(raw, b, level);
 
   const up = latestValue(of('db_up'));
-  const expected = METRIC_CATALOG.filter((m) => m.engines.includes(instance.engine)).map(
-    (m) => m.name,
-  );
+  const optional = notApplicable(raw);
+  const expected = METRIC_CATALOG.filter(
+    (m) => m.engines.includes(instance.engine) && (!optional.has(m.name) || of(m.name).length > 0),
+  ).map((m) => m.name);
   const received = expected.filter((m) => of(m).length > 0);
   const missing = expected.filter((m) => !received.includes(m));
 
@@ -422,6 +430,7 @@ export function buildInstanceDashboard(
         heldBuckets(of('db_page_life_expectancy_ms'), b, 'mean'),
       ),
       ioLatency: latency.series,
+      standbyLag: standbyLag(of('db_standby_lag_ms'), b),
       logUsed: logs.series,
       serverMemory: [
         ...line('total', 'Total', 'bytes', heldBuckets(of('db_server_memory_total_bytes'), b)),
@@ -452,6 +461,9 @@ export function buildInstanceDashboard(
     },
     tables: tableUsage(raw, b),
     backups: backupStatus(raw, now.getTime()),
+    backupHistory: backupHistory(raw, now.getTime()),
+    standbys: standbyStatus(raw, now.getTime()),
+    routines: routineStatus(raw, now.getTime()),
     databaseStates: databaseStates(of('db_database_state')),
     ioByDatabase: latency.databases,
     logs: logs.databases,
