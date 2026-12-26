@@ -183,8 +183,9 @@ export function Servers() {
           </form>
           {newOs === 'windows' && (
             <Notice kind="warning">
-              O agente para Windows ainda não foi publicado. Para acompanhar um SQL Server em
-              Windows hoje, instale o agente em uma máquina Linux que alcance o banco pela rede.
+              O agente para Windows ainda não tem versão final. Se houver uma versão de teste, a
+              próxima tela avisa. Para um servidor em uso pela empresa, instale o agente em uma
+              máquina Linux que alcance o banco pela rede.
             </Notice>
           )}
           {formError && !formApiErr?.fieldError('name') && (
