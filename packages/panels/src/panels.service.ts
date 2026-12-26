@@ -178,6 +178,8 @@ export class PanelsService {
           actor.orgId,
           'panels.max',
           Number(used[0]!.n),
+          1,
+          client,
         );
         await this.assertInstances(client, layout);
         const id = newId();

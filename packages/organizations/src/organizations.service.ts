@@ -38,7 +38,21 @@ export interface OrganizationsServiceDeps {
   logger: Logger;
   outbox: EmailOutbox;
   appUrl: string;
+  /**
+   * Ligação com a parte comercial, feita por quem monta a aplicação (este pacote não conhece o
+   * billing). Rodam na mesma transação: se falharem, a organização não é criada nem encerrada.
+   */
+  hooks?: {
+    created?: OrganizationHook;
+    closing?: OrganizationHook;
+  };
 }
+
+export type OrganizationHook = (
+  client: pg.PoolClient,
+  actor: { orgId: string; userId: string },
+  meta: RequestMeta,
+) => Promise<void>;
 
 interface OrgRow {
   id: string;
@@ -183,6 +197,7 @@ export class OrganizationsService {
         ip: meta.ip ?? null,
         metadata: { slug: org.slug },
       });
+      await this.deps.hooks?.created?.(client, { orgId, userId }, meta);
       return { organization: toOrganization(org), role: 'owner' };
     });
   }
@@ -302,6 +317,11 @@ export class OrganizationsService {
           ip: meta.ip ?? null,
           metadata: { purgeAfter: purgeAfter.toISOString(), invitationsRevoked: revoked ?? 0 },
         });
+        await this.deps.hooks?.closing?.(
+          client,
+          { orgId: actor.orgId, userId: actor.userId },
+          meta,
+        );
         return {
           organization: toOrganization(closed[0]!),
           closedAt: now.toISOString(),

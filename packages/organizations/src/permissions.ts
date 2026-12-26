@@ -16,6 +16,9 @@ export const PERMISSIONS = {
   'panels.share': ['owner', 'admin', 'member'],
   /** Criar, alterar, testar e remover destinos de aviso (E14). */
   'alerts.manage': ['owner', 'admin'],
+  /** Situação da assinatura e o que ela libera, sem valores: todos precisam saber. */
+  'billing.access': ['owner', 'admin', 'member', 'viewer', 'billing'],
+  /** Plano, faturas, contratação e cancelamento. */
   'billing.manage': ['owner', 'billing'],
   'audit.read': ['owner', 'admin'],
 } as const satisfies Record<string, readonly Role[]>;

@@ -119,7 +119,8 @@ export class IngestionService {
       );
     }
     const batch = parsed.data;
-    const { entitlements } = this.deps;
+    // Uma leitura da política por lote.
+    const entitlements = await this.deps.entitlements.pinned(agent.orgId);
     await entitlements.assertFeature(agent.orgId, 'telemetry.ingest');
     // Métricas do servidor (T-121): só com o recurso liberado (a config só liga a coleta assim).
     const hostItems = batch.host ?? [];
