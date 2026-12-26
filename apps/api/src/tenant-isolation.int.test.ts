@@ -3,7 +3,7 @@
  * (papel advisor_app, sem BYPASSRLS). Duas organizações, todos os endpoints de organização,
  * todos os papéis. Nenhum acesso cruzado pode passar.
  */
-import type { EmailJob } from '@advisor/contracts';
+import { type EmailJob, monthlySummarySchema } from '@advisor/contracts';
 import { FixedClock, newId } from '@advisor/core';
 import { purgeClosedOrganizations, runMigrations, withTenant } from '@advisor/database';
 import { resetSchema, testPools, watchPlans } from '@advisor/database/testing';
@@ -92,6 +92,8 @@ beforeAll(async () => {
     rateLimitStore: unlimitedRateLimitStore,
     emailOutbox: { enqueue: async (j) => void sent.push(j) },
     metricsReader,
+    // Só diz que o e-mail existe (resumo mensal): nada é enviado, a fila é a de teste.
+    env: { SMTP_HOST: 'smtp.exemplo.test' },
   });
 
   ownerA = await signUp('owner-a@exemplo.test', 'Owner A');
@@ -201,6 +203,10 @@ describe('isolamento entre organizações', () => {
       { revision: 1, name: 'x' },
     ],
     ['delete', `/api/v1/orgs/${orgId}/panels/0193f6c2-0000-7000-8000-000000000001`],
+    // Resumo mensal (E10-33).
+    ['get', `/api/v1/orgs/${orgId}/monthly-summary`],
+    ['get', `/api/v1/orgs/${orgId}/monthly-summary/2020-01`],
+    ['patch', `/api/v1/orgs/${orgId}/monthly-summary/email`, { enabled: true }],
     // Assinatura e faturas (E03 a E07).
     ['get', `/api/v1/orgs/${orgId}/billing/access`],
     ['get', `/api/v1/orgs/${orgId}/billing/entitlements`],
@@ -755,6 +761,108 @@ describe('dashboard por banco (E10-03)', () => {
   });
 });
 
+describe('resumo mensal (E10-33, T-169)', () => {
+  const url = (org: string, rest = '') => `/api/v1/orgs/${org}/monthly-summary${rest}`;
+
+  it('todos os papéis com leitura abrem; billing não; cada organização vê só os próprios dados', async () => {
+    await seedFinding(orgA, ownerA.userId);
+    // O achado acima usa o now() do banco; o relógio da API parou no começo da suíte.
+    h.clock.set(new Date());
+    const list = await http().get(url(orgA)).set(headers(viewerA)).expect(200);
+    const month = list.body.months[0].month as string;
+    expect(list.body.months[0].closed).toBe(false);
+    for (const s of [ownerA, adminA, memberA, viewerA]) {
+      const res = await http()
+        .get(url(orgA, `/${month}`))
+        .set(headers(s))
+        .expect(200);
+      const summary = monthlySummarySchema.parse(res.body);
+      expect(summary.totals.opened).toBeGreaterThanOrEqual(1);
+      expect(summary.attention[0]!.action).toBe('Verifique o serviço');
+      // Sem nenhuma coleta: não inventa tempo no ar.
+      expect(summary.totals.uptimeRatio).toBeNull();
+    }
+    for (const path of ['', `/${month}`]) {
+      const denied = await http().get(url(orgA, path)).set(headers(billingA)).expect(403);
+      expect(denied.body.code).toBe('ORG_FORBIDDEN');
+    }
+    const b = await http()
+      .get(url(orgB, `/${month}`))
+      .set(headers(ownerB))
+      .expect(200);
+    // Os ids do resumo de cada uma são exatamente os que o banco guarda para ela.
+    const a = await http()
+      .get(url(orgA, `/${month}`))
+      .set(headers(ownerA))
+      .expect(200);
+    const idsOf = (org: string, table: string, where: string) =>
+      withTenant(appPool, { orgId: org }, async ({ client }) =>
+        (
+          await client.query<{ id: string }>(
+            `SELECT id FROM ${table} WHERE organization_id = $1 AND ${where}`,
+            [org],
+          )
+        ).rows.map((r) => r.id),
+      );
+    for (const [org, body] of [
+      [orgA, a.body],
+      [orgB, b.body],
+    ] as const) {
+      const banks = await idsOf(org, 'database_instances', 'deleted_at IS NULL');
+      const found = await idsOf(org, 'findings', 'true');
+      expect(body.banks.map((x: { id: string }) => x.id).sort()).toEqual(banks.sort());
+      for (const x of body.attention) expect(found).toContain(x.findingId);
+    }
+
+    // Retrato gravado em A: B nem fica sabendo que existe.
+    await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+      client.query(
+        `INSERT INTO monthly_summaries (organization_id, month, version, data)
+         VALUES ($1, '2020-02-01', 1, $2)`,
+        [orgA, JSON.stringify({ ...b.body, month: '2020-02', closed: true })],
+      ),
+    );
+    await http().get(url(orgA, '/2020-02')).set(headers(viewerA)).expect(200);
+    await http().get(url(orgB, '/2020-02')).set(headers(ownerB)).expect(404);
+    const listB = await http().get(url(orgB)).set(headers(ownerB)).expect(200);
+    expect(listB.body.months).toHaveLength(1);
+    await http().get(url(orgA, '/2020-13')).set(headers(viewerA)).expect(400);
+    await http().get(url(orgA, '/2020-03')).set(headers(viewerA)).expect(404);
+  });
+
+  it('e-mail: desligado por padrão, cada pessoa mexe só no próprio, sem repetir a auditoria', async () => {
+    const enabled = async (s: Session, org = orgA) =>
+      (await http().get(url(org)).set(headers(s)).expect(200)).body.email.enabled as boolean;
+    const set = (s: Session, body: object) =>
+      http().patch(url(orgA, '/email')).set(headers(s)).send(body);
+    expect(await enabled(viewerA)).toBe(false);
+    await set(billingA, { enabled: true }).expect(403);
+    // Não dá para escolher outra pessoa.
+    await set(adminA, { enabled: true, userId: viewerA.userId }).expect(400);
+    await http()
+      .patch(url(orgA, '/email'))
+      .set({ Cookie: viewerA.cookie })
+      .send({ enabled: true })
+      .expect(403);
+    await set(viewerA, { enabled: true }).expect(200);
+    await set(viewerA, { enabled: true }).expect(200);
+    expect(await enabled(viewerA)).toBe(true);
+    expect(await enabled(ownerA)).toBe(false);
+    expect(await enabled(ownerB, orgB)).toBe(false);
+    await set(viewerA, { enabled: false }).expect(200);
+    expect(await enabled(viewerA)).toBe(false);
+    const audit = await http()
+      .get(`/api/v1/orgs/${orgA}/audit-logs?limit=100`)
+      .set(headers(ownerA))
+      .expect(200);
+    expect(
+      audit.body.items
+        .map((e: { action: string }) => e.action)
+        .filter((a: string) => a.startsWith('monthly_summary.')),
+    ).toEqual(['monthly_summary.email_disabled', 'monthly_summary.email_enabled']);
+  });
+});
+
 describe('painéis personalizáveis (E10-08, E10-10)', () => {
   const W = (id: string, extra: Record<string, unknown> = {}) => ({
     id,
@@ -1263,6 +1371,9 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
         'alert_destinations',
         'alert_events',
         'alert_deliveries',
+        'monthly_summaries',
+        'monthly_summary_days',
+        'monthly_summary_subscribers',
       ]) {
         await c.query(`ALTER TABLE advisor.${t} NO FORCE ROW LEVEL SECURITY`);
       }
@@ -1343,6 +1454,24 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       ),
     );
 
+    // Resumo mensal (0018): sai por ON DELETE CASCADE.
+    await withTenant(appPool, { orgId: orgG }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO monthly_summaries (organization_id, month, version, data)
+         VALUES ($1, '2020-01-01', 1, '{}')`,
+        [orgG],
+      );
+      await client.query(
+        `INSERT INTO monthly_summary_days (organization_id, instance_id, day, data)
+         VALUES ($1, $2, '2020-01-01', '{}')`,
+        [orgG, instanceG.body.id],
+      );
+      await client.query(
+        'INSERT INTO monthly_summary_subscribers (organization_id, user_id) VALUES ($1, $2)',
+        [orgG, ownerB.userId],
+      );
+    });
+
     // Só owner, e digitando o nome certo.
     await http()
       .post(`/api/v1/orgs/${orgG}/close`)
@@ -1418,6 +1547,9 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       'alert_destinations WHERE organization_id',
       'alert_events WHERE organization_id',
       'alert_deliveries WHERE organization_id',
+      'monthly_summaries WHERE organization_id',
+      'monthly_summary_days WHERE organization_id',
+      'monthly_summary_subscribers WHERE organization_id',
     ]) {
       expect(await countAsOwner(`SELECT count(*) AS n FROM advisor.${t} = $1`, [orgG])).toBe(0);
     }

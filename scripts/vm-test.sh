@@ -137,14 +137,16 @@ signing_pipeline() {
   # A assinatura de verdade (certificado e chave de release) não existe ainda: required é testado
   # com chave descartável no pnpm verify (scripts/signing/signing.test.mjs).
   local tmp; tmp="$(mktemp -d)"
-  git archive --format=tar HEAD agent | docker run --rm -i "${GO_MOD[@]}" \
+  # O primeiro build usa o cache dos testes; o segundo parte do zero, num cache vazio só dele. Os dois
+  # têm de ser idênticos: um resto de cache que mudasse o binário apareceria aqui.
+  git archive --format=tar HEAD agent | docker run --rm -i "${GO_CACHE[@]}" \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
     "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x && cd agent
     go mod download >&2
     mkdir -p /out/1 /out/2
     for i in 1 2; do
-      go clean -cache
+      if [ $i = 2 ]; then GOCACHE="$(mktemp -d)"; export GOCACHE; fi
       GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X main.version=0.0.0-vm" -o /out/$i/advisor-agent_linux_amd64 ./cmd/advisor-agent
       GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X main.version=0.0.0-vm" -o /out/$i/advisor-agent_windows_amd64.exe ./cmd/advisor-agent
     done
@@ -303,7 +305,8 @@ sqlserver_collector_one() {
 ORA_IMAGE="${ORA_IMAGE:-container-registry.oracle.com/database/free:latest}"
 ORA_NAME=advisor-oracle-test
 ORA_PORT=15210
-ORA_SYS_PW=""
+# Aqui, e não em oracle_prepare: ela roda em $(...), e o valor se perderia no subprocesso.
+ORA_SYS_PW="Sys1x$(openssl rand -hex 12)"
 oracle_prepare() { # imprime no stdout só o motivo do SKIP; o resto vai para o log
   "${COMPOSE[@]}" stop >/dev/null 2>&1 || true
   docker rm -f "$ORA_NAME" >/dev/null 2>&1 || true
@@ -313,7 +316,6 @@ oracle_prepare() { # imprime no stdout só o motivo do SKIP; o resto vai para o 
     return 1
   fi
   echo "memória disponível antes do Oracle: $(free -m | awk '/^Mem:/ {print $7}') MB" >>"$LOG"
-  ORA_SYS_PW="Sys1x$(openssl rand -hex 12)"
   if ! docker run -d --name "$ORA_NAME" -e "ORACLE_PWD=$ORA_SYS_PW" -p "127.0.0.1:$ORA_PORT:1521" "$ORA_IMAGE" >>"$LOG" 2>&1; then
     echo "o contêiner $ORA_IMAGE não iniciou (detalhe no log)"
     return 1
@@ -744,6 +746,8 @@ traefik_bind() {
 api_restart() { # api_restart [VAR=valor...]: recria ou religa só a api e espera o Traefik entregá-la
   # "saudável" no compose não basta: o Traefik leva alguns segundos para enxergar o contêiner
   # recriado e até lá responde 404. /api/v1/me sem sessão → 401 quando a api atende pela rota.
+  # Lê o .env de novo: valor antigo exportado por um passo anterior venceria o do arquivo.
+  set -a; . infrastructure/docker/.env; set +a
   env "$@" "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 180 api >/dev/null 2>&1 || return 1
   local bind code="" _; bind="$(traefik_bind)"
   for _ in $(seq 1 60); do

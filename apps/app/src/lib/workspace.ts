@@ -23,6 +23,7 @@ export type NavKey =
   | 'painel'
   | 'paineis'
   | 'coletas'
+  | 'resumo'
   | 'servidores'
   | 'diagnosticos'
   | 'avisos'
@@ -30,9 +31,12 @@ export type NavKey =
   | 'atividade'
   | 'configuracoes';
 
+export type NavGroupKey = 'acompanhar' | 'problemas' | 'administrar';
+
 export interface NavItem {
   key: NavKey;
   label: string;
+  group: NavGroupKey;
   /** Sem href: a área ainda não existe e aparece como "em breve" (nada fictício como pronto). */
   href: string | null;
 }
@@ -44,32 +48,74 @@ export interface NavItem {
 export function orgNav(orgId: string, role: Role, onboardingDone: boolean | null): NavItem[] {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   if (role === 'billing') {
-    return [{ key: 'configuracoes', label: 'Configurações', href: billingPath(orgId) }];
+    return [
+      {
+        key: 'configuracoes',
+        label: 'Configurações',
+        group: 'administrar',
+        href: billingPath(orgId),
+      },
+    ];
   }
   const items: NavItem[] = [
-    { key: 'visao-geral', label: 'Visão geral', href: base },
+    { key: 'visao-geral', label: 'Visão geral', group: 'acompanhar', href: base },
     ...(onboardingDone === false
       ? [
           {
             key: 'primeiros-passos' as const,
             label: 'Primeiros passos',
+            group: 'acompanhar' as const,
             href: `${base}/primeiros-passos`,
           },
         ]
       : []),
-    { key: 'painel', label: 'Painel geral', href: `${base}/painel` },
-    { key: 'paineis', label: 'Meus painéis', href: `${base}/paineis` },
-    { key: 'coletas', label: 'Últimas coletas', href: `${base}/coletas` },
-    { key: 'servidores', label: 'Servidores e agentes', href: `${base}/servidores` },
-    { key: 'diagnosticos', label: 'Diagnósticos', href: `${base}/diagnosticos` },
-    { key: 'avisos', label: 'Avisos', href: `${base}/avisos` },
-    { key: 'membros', label: 'Membros', href: `${base}/membros` },
+    { key: 'painel', label: 'Painel geral', group: 'acompanhar', href: `${base}/painel` },
+    { key: 'paineis', label: 'Meus painéis', group: 'acompanhar', href: `${base}/paineis` },
+    { key: 'resumo', label: 'Resumo do mês', group: 'acompanhar', href: `${base}/resumo` },
+    { key: 'coletas', label: 'Últimas coletas', group: 'acompanhar', href: `${base}/coletas` },
+    {
+      key: 'diagnosticos',
+      label: 'Diagnósticos',
+      group: 'problemas',
+      href: `${base}/diagnosticos`,
+    },
+    { key: 'avisos', label: 'Avisos', group: 'problemas', href: `${base}/avisos` },
+    {
+      key: 'servidores',
+      label: 'Servidores e agentes',
+      group: 'administrar',
+      href: `${base}/servidores`,
+    },
+    { key: 'membros', label: 'Membros', group: 'administrar', href: `${base}/membros` },
   ];
   if (role === 'owner' || role === 'admin') {
-    items.push({ key: 'atividade', label: 'Atividade', href: `${base}/atividade` });
+    items.push({
+      key: 'atividade',
+      label: 'Atividade',
+      group: 'administrar',
+      href: `${base}/atividade`,
+    });
   }
-  items.push({ key: 'configuracoes', label: 'Configurações', href: `${base}/configuracoes` });
+  items.push({
+    key: 'configuracoes',
+    label: 'Configurações',
+    group: 'administrar',
+    href: `${base}/configuracoes`,
+  });
   return items;
+}
+
+const NAV_GROUPS: { key: NavGroupKey; label: string }[] = [
+  { key: 'acompanhar', label: 'Acompanhar' },
+  { key: 'problemas', label: 'Problemas' },
+  { key: 'administrar', label: 'Administrar' },
+];
+
+/** O menu em grupos, na ordem da tela; grupo sem item para o papel não aparece. */
+export function navGroups(items: readonly NavItem[]) {
+  return NAV_GROUPS.map((g) => ({ ...g, items: items.filter((i) => i.group === g.key) })).filter(
+    (g) => g.items.length > 0,
+  );
 }
 
 /** Item ativo a partir do caminho da URL. */
@@ -85,6 +131,7 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
     'diagnosticos',
     'avisos',
     'coletas',
+    'resumo',
     'membros',
     'atividade',
     'configuracoes',
@@ -111,18 +158,20 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'instance.created': 'Banco cadastrado',
   'instance.updated': 'Banco alterado',
   'instance.removed': 'Banco removido',
-  'finding.status_changed': 'Situação de achado alterada',
+  'finding.status_changed': 'Situação de problema alterada',
   'alert_destination.created': 'Destino de aviso criado',
   'alert_destination.linked': 'Telegram conectado aos avisos',
   'alert_destination.link_renewed': 'Link do Telegram gerado de novo',
   'alert_destination.updated': 'Destino de aviso alterado',
   'alert_destination.removed': 'Destino de aviso removido',
   'report.generated': 'Laudo técnico gerado',
+  'monthly_summary.email_enabled': 'Resumo mensal por e-mail ligado',
+  'monthly_summary.email_disabled': 'Resumo mensal por e-mail desligado',
   'panel.created': 'Painel criado',
   'panel.shared': 'Painel compartilhado com a organização',
   'panel.unshared': 'Painel deixou de ser compartilhado',
   'panel.removed': 'Painel removido',
-  'organization.external_data_purged': 'Dados de telemetria apagados',
+  'organization.external_data_purged': 'Dados coletados apagados',
   'subscription.trial_started': 'Período de teste iniciado',
   'subscription.trial_ended': 'Período de teste encerrado',
   'subscription.contract_started': 'Contratação iniciada',

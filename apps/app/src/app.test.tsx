@@ -8,6 +8,7 @@ import {
   auditActionLabel,
   inviteSkippedKey,
   inviteStepState,
+  navGroups,
   orgNav,
   pickCurrentOrg,
 } from '@/lib/workspace';
@@ -257,6 +258,18 @@ describe('navegação do app', () => {
     expect(owner.map((i) => i.key)).toContain('atividade');
     expect(orgNav(ORG_A, 'member', false).map((i) => i.key)).not.toContain('atividade');
     expect(orgNav(ORG_A, 'viewer', false).map((i) => i.key)).toContain('configuracoes');
+  });
+
+  it('menu em três grupos, com Painel geral e Meus painéis separados', () => {
+    const groups = navGroups(orgNav(ORG_A, 'owner', false));
+    expect(groups.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
+      ['Acompanhar', expect.arrayContaining(['Visão geral', 'Painel geral', 'Meus painéis'])],
+      ['Problemas', ['Diagnósticos', 'Avisos']],
+      ['Administrar', ['Servidores e agentes', 'Membros', 'Atividade', 'Configurações']],
+    ]);
+    // Nenhum item se perde ao agrupar, e grupo vazio não aparece.
+    expect(groups.flatMap((g) => g.items)).toHaveLength(orgNav(ORG_A, 'owner', false).length);
+    expect(navGroups(orgNav(ORG_A, 'billing', null)).map((g) => g.key)).toEqual(['administrar']);
   });
 
   it('marca o item ativo pelo caminho', () => {

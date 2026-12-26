@@ -242,15 +242,20 @@ export function InstanceDashboardView() {
         </div>
       ) : (
         <div className="widget-grid">
-          <StatWidget title="Sessões ativas" stat={stats.activeSessions} trail={trails.active} />
+          <StatWidget
+            title="Sessões ativas"
+            stat={stats.activeSessions}
+            trail={trails.active}
+            detail="Operações em andamento no banco"
+          />
           <StatWidget
             title="Sessões bloqueadas"
             stat={stats.blockedSessions}
             trail={trails.blocked}
             detail={
               stats.deadlocks.total === null
-                ? 'Deadlocks: sem dado'
-                : `Deadlocks no intervalo: ${stats.deadlocks.total}`
+                ? 'Conflitos (deadlocks): sem dado'
+                : `Conflitos (deadlocks) no intervalo: ${stats.deadlocks.total}`
             }
           />
           <StatWidget
@@ -261,7 +266,7 @@ export function InstanceDashboardView() {
           />
           {has('db_cache_hit_ratio') && (
             <StatWidget
-              title="Acerto de cache"
+              title="Leituras pela memória (cache)"
               stat={stats.cacheHitRatio}
               trail={data.series.cache[0]}
               higherIsBetter
@@ -345,7 +350,7 @@ export function InstanceDashboardView() {
               <TimeChartWidget
                 group="banco"
                 title="A memória está dando conta?"
-                label="Gráfico do acerto de cache"
+                label="Gráfico das leituras atendidas pela memória"
                 series={data.series.cache}
                 options={charts.zoom}
                 empty={none('db_cache_hit_ratio')}
@@ -366,7 +371,7 @@ export function InstanceDashboardView() {
               <TimeChartWidget
                 group="banco"
                 title="Houve operações canceladas por conflito?"
-                label="Gráfico de deadlocks por intervalo"
+                label="Gráfico de conflitos (deadlocks) por intervalo"
                 series={(stats.deadlocks.total ?? 0) > 0 ? data.series.deadlocks : []}
                 options={charts.bars}
                 empty={
@@ -441,15 +446,18 @@ export function InstanceDashboardView() {
 
           <h2 className="section-title">Problemas e coleta</h2>
           <div className="widget-grid">
-            <TopWaitsWidget title="Maiores esperas no período" waits={data.waits} />
+            <TopWaitsWidget title="Maiores esperas (waits)" waits={data.waits} />
             <TopNWidget
               title="Maiores bancos"
               items={data.topDatabasesBySize}
               format={formatBytes}
               empty="Tamanho dos bancos ainda não recebido."
             />
-            <CollectorsWidget title={long ? 'Coletores (últimas 24 h)' : 'Coletores'} d={data} />
-            <CoverageWidget title="Cobertura" d={data} states={states} />
+            <CollectorsWidget
+              title={long ? 'Coletores do agente (últimas 24 h)' : 'Coletores do agente'}
+              d={data}
+            />
+            <CoverageWidget title="Métricas que chegam (cobertura)" d={data} states={states} />
             <FindingsListWidget items={findings} base={base} error={findingsError} />
           </div>
         </>

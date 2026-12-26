@@ -10,11 +10,12 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
+import { ServerBanks } from '@/components/instances/ServerBanks';
 import { SituationPanel } from '@/components/overview/SituationPanel';
 import { Notice } from '@/components/ui';
 import { EChart } from '@/components/widgets/EChart';
 import { StatWidget, Widget } from '@/components/widgets/Widgets';
-import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, timeAgo } from '@/lib/agents';
+import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { formatBytes, formatUptime, seriesSummary, timeSeriesOption } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
@@ -50,7 +51,7 @@ const DOT: Record<string, string> = {
 function HostCollectorsWidget(props: { agent: AgentSummary }) {
   const rows = hostCollectorRows(props.agent);
   return (
-    <Widget title="Coleta do servidor" wide note="Estado informado pelo agente no último sinal.">
+    <Widget title="Coleta do servidor" wide note="Situação informada pelo agente no último sinal.">
       {rows.length === 0 ? (
         <p className="muted empty">
           O agente ainda não informou a coleta do servidor: a versão instalada não tem essa coleta
@@ -223,20 +224,19 @@ export function HostDashboardView() {
         <SituationPanel situation={serverSituation(agent, banks, findings)} base={base} />
       )}
       <HostFindings items={findings} base={base} />
-      {banks && banks.length > 0 && (
-        <section className="panel situation" aria-labelledby="bancos">
-          <h2 id="bancos">Bancos neste servidor</h2>
-          <ul className="plain-list">
-            {banks.map((b) => (
-              <li key={b.id}>
-                <a href={`${base}/servidores/bancos/${encodeURIComponent(b.id)}`}>{b.name}</a>{' '}
-                <span className={`tone-${b.state.level}`}>{b.state.label}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {checked && (
+        <ServerBanks
+          agent={agent}
+          banks={banks}
+          base={base}
+          manage={ws.org ? canManageAgents(ws.org.role) : false}
+          onChanged={() => void load()}
+        />
       )}
-      <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
+      {/* Sem métricas da máquina neste sistema, não há intervalo a escolher. */}
+      {data.status !== 'os_not_supported' && (
+        <FilterBar filters={filters} onChange={setFilters} hideEnvironment />
+      )}
       {error && <Notice kind="error">{error}</Notice>}
 
       {why ? (
@@ -267,7 +267,7 @@ export function HostDashboardView() {
             }
           />
           <StatWidget
-            title="Espera de E/S (iowait)"
+            title="Espera por disco (iowait)"
             stat={stats.cpuIowait}
             trail={data.series.cpu[1]}
           />
@@ -289,7 +289,7 @@ export function HostDashboardView() {
             }
           />
           <StatWidget
-            title="Swap em uso"
+            title="Memória em disco (swap)"
             stat={stats.swapUsed}
             detail={
               stats.swapTotal.current === null
@@ -309,7 +309,7 @@ export function HostDashboardView() {
             <EChart
               group="servidor"
               option={charts.cpu}
-              label="Gráfico de uso de CPU e iowait no intervalo"
+              label="Gráfico de uso de CPU e espera por disco no intervalo"
             />
           </Widget>
           <Widget title="Memória" wide note={data.series.memory.map(seriesSummary).join(' ')}>
@@ -332,9 +332,9 @@ export function HostDashboardView() {
             />
           </Widget>
           <Widget
-            title="Espaço por sistema de arquivos"
+            title="Espaço em cada disco (sistemas de arquivos)"
             wide
-            note="Valor mais recente de cada montagem, da mais cheia para a mais vazia."
+            note="Valor mais recente de cada disco, do mais cheio para o mais vazio."
           >
             {data.filesystems.length === 0 ? (
               <p className="muted empty">Nenhum sistema de arquivos recebido no intervalo.</p>
@@ -343,7 +343,7 @@ export function HostDashboardView() {
                 <table>
                   <thead>
                     <tr>
-                      <th scope="col">Montagem</th>
+                      <th scope="col">Disco (montagem)</th>
                       <th scope="col">Em uso</th>
                       <th scope="col">Livre</th>
                       <th scope="col">Tamanho</th>
@@ -357,9 +357,9 @@ export function HostDashboardView() {
                           <td>
                             <code>{f.mount}</code>
                           </td>
-                          <td>{t.used}</td>
-                          <td>{t.free}</td>
-                          <td>{t.size}</td>
+                          <td data-label="Em uso">{t.used}</td>
+                          <td data-label="Livre">{t.free}</td>
+                          <td data-label="Tamanho">{t.size}</td>
                         </tr>
                       );
                     })}

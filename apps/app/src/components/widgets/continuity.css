@@ -229,38 +229,3 @@
   margin: 0 0 var(--space-3);
   font-size: 1.25rem;
 }
-
-/* No celular cada rotina vira um cartão, com o nome da coluna (data-label) ao lado do valor. */
-@media screen and (max-width: 639.98px) {
-  .cont-routines,
-  .cont-routines tbody,
-  .cont-routines tr,
-  .cont-routines td {
-    display: block;
-  }
-  .cont-routines thead {
-    display: none;
-  }
-  .cont-routines tr {
-    padding: 0.75rem;
-    border-bottom: 1px solid var(--color-border);
-  }
-  .cont-routines tr:last-child {
-    border-bottom: 0;
-  }
-  .cont-routines td {
-    padding: 0.25rem 0;
-    border-bottom: 0;
-  }
-  .cont-routines td[data-label] {
-    display: flow-root;
-    padding-left: 8.5rem;
-  }
-  .cont-routines td[data-label]::before {
-    content: attr(data-label);
-    float: left;
-    width: 7.75rem;
-    margin-left: -8.5rem;
-    color: var(--color-text-muted);
-  }
-}

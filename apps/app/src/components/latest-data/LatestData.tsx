@@ -98,8 +98,8 @@ export function LatestData() {
         <p className="eyebrow">{ws.org?.name}</p>
         <h1>Últimas coletas</h1>
         <p className="muted">
-          O último valor de cada métrica, quando chegou e de qual coletor. O que não chegou também
-          aparece, com o motivo quando o sistema sabe.
+          O último valor de cada métrica, quando chegou e qual parte do agente a leu (coletor). O
+          que não chegou também aparece, com o motivo quando o sistema sabe.
         </p>
       </div>
     </div>
@@ -213,16 +213,16 @@ export function LatestData() {
               onClose={() => setFilters({ series: null })}
             />
           )}
-          <section className="panel panel-flush" aria-label="Séries coletadas">
+          <section className="panel panel-flush" aria-label="Métricas coletadas">
             {data.items.length === 0 ? (
-              <p className="empty">Nenhuma série com estes filtros.</p>
+              <p className="empty">Nenhuma métrica com estes filtros.</p>
             ) : (
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
                       <th scope="col">Métrica</th>
-                      <th scope="col">Rótulos</th>
+                      <th scope="col">Detalhe (rótulos)</th>
                       <th scope="col">Último valor</th>
                       <th scope="col">Horário</th>
                       <th scope="col">Coletor</th>
@@ -257,7 +257,7 @@ export function LatestData() {
                 Anterior
               </button>
               <span className="muted">
-                Página {filters.page} de {pages} · {data.total} séries
+                Página {filters.page} de {pages} · {data.total} métricas
               </span>
               <button
                 type="button"
@@ -295,9 +295,7 @@ export function TargetSummary({ data }: { data: LatestDataResponse }) {
             >
               {target.agent.name}
             </span>{' '}
-            <span className="muted">
-              último heartbeat {timeAgo(target.agent.lastHeartbeatAt, now)}
-            </span>
+            <span className="muted">último sinal {timeAgo(target.agent.lastHeartbeatAt, now)}</span>
           </dd>
         </div>
         <div>
@@ -320,11 +318,11 @@ export function TargetSummary({ data }: { data: LatestDataResponse }) {
 export function CollectorsTable({ data }: { data: LatestDataResponse }) {
   const now = new Date(data.generatedAt);
   return (
-    <section className="panel panel-flush" aria-label="Estado dos coletores">
+    <section className="panel panel-flush" aria-label="Situação dos coletores">
       <div className="section-head panel-pad">
         <h2>Coletores</h2>
         <p className="muted">
-          Estado do último heartbeat do agente e execuções vistas nos últimos{' '}
+          Situação no último sinal do agente e execuções vistas nos últimos{' '}
           {formatInterval(data.windowMs)}.
         </p>
       </div>
@@ -333,7 +331,7 @@ export function CollectorsTable({ data }: { data: LatestDataResponse }) {
           <thead>
             <tr>
               <th scope="col">Coletor</th>
-              <th scope="col">Estado</th>
+              <th scope="col">Situação</th>
               <th scope="col">Última execução</th>
               <th scope="col">Último sucesso</th>
               <th scope="col">Execuções (falhas)</th>
@@ -345,7 +343,7 @@ export function CollectorsTable({ data }: { data: LatestDataResponse }) {
             {data.collectors.map((c) => (
               <tr key={c.id}>
                 <td>{collectorLabel(c.id)}</td>
-                <td>
+                <td data-label="Situação">
                   <span
                     className={
                       c.state === 'ok' ? 'tone-ok' : c.state === 'error' ? 'tone-bad' : 'tone-warn'
@@ -354,21 +352,25 @@ export function CollectorsTable({ data }: { data: LatestDataResponse }) {
                     {COLLECTOR_STATE_LABELS[c.state]}
                   </span>
                 </td>
-                <td title={c.lastRunAt ?? undefined}>{timeAgo(c.lastRunAt, now)}</td>
-                <td title={c.lastSuccessAt ?? undefined}>{timeAgo(c.lastSuccessAt, now)}</td>
-                <td>
+                <td data-label="Última execução" title={c.lastRunAt ?? undefined}>
+                  {timeAgo(c.lastRunAt, now)}
+                </td>
+                <td data-label="Último sucesso" title={c.lastSuccessAt ?? undefined}>
+                  {timeAgo(c.lastSuccessAt, now)}
+                </td>
+                <td data-label="Execuções (falhas)">
                   {c.runsInWindow}
                   {c.failuresInWindow > 0 && (
                     <span className="tone-bad"> ({c.failuresInWindow})</span>
                   )}
                 </td>
-                <td>
+                <td data-label="Intervalo">
                   {formatInterval(c.intervalMs)}{' '}
                   <span className="muted">
                     {c.cycle === 'slow' ? 'ciclo lento' : 'ciclo rápido'}
                   </span>
                 </td>
-                <td>
+                <td data-label="Último erro">
                   {c.lastError ? (
                     <>
                       <span className="mono">{c.lastError.code}</span> {c.lastError.message}
@@ -413,7 +415,7 @@ export function ItemRow(props: {
         <br />
         <span className="mono muted">{item.metric}</span>
       </td>
-      <td>
+      <td data-label="Detalhe (rótulos)">
         {labels.length === 0 ? (
           <span className="muted">—</span>
         ) : (
@@ -424,7 +426,7 @@ export function ItemRow(props: {
           ))
         )}
       </td>
-      <td>
+      <td data-label="Último valor">
         {primaryValue(item)}
         {raw && (
           <>
@@ -433,11 +435,13 @@ export function ItemRow(props: {
           </>
         )}
       </td>
-      <td title={item.lastSampleAt ?? undefined}>
+      <td data-label="Horário" title={item.lastSampleAt ?? undefined}>
         {item.lastSampleAt ? timeAgo(item.lastSampleAt, new Date(props.now)) : '—'}
       </td>
-      <td>{item.collector ? <span className="mono">{item.collector}</span> : '—'}</td>
-      <td>
+      <td data-label="Coletor">
+        {item.collector ? <span className="mono">{item.collector}</span> : '—'}
+      </td>
+      <td data-label="Situação">
         <span className={STATUS_TONE[item.status]}>{STATUS_LABELS[item.status]}</span>
         {item.reason && (
           <>
@@ -535,7 +539,7 @@ function HistoryPanel(props: {
             height={260}
           />
         ) : (
-          <p className="empty">Sem amostras desta série no intervalo escolhido.</p>
+          <p className="empty">Sem dados desta métrica no intervalo escolhido.</p>
         ))}
     </section>
   );

@@ -22,7 +22,7 @@ export function CollectorsWidget({ title, d }: { title: string; d: InstanceDashb
   return (
     <Widget title={title} note={coverageText(d.coverage)}>
       {d.collectors.length === 0 ? (
-        <p className="muted empty">Nenhum coletor informou estado no intervalo.</p>
+        <p className="muted empty">Nenhum coletor informou a situação no intervalo.</p>
       ) : (
         <ul className="collector-list">
           {d.collectors.map((c) => (
@@ -85,7 +85,7 @@ export function WaitsHeatmapWidget(props: {
       {...(props.wide ? { wide: true } : {})}
       {...(some
         ? {
-            note: 'Tempo de espera por segundo em cada intervalo; quanto mais claro, mais espera.',
+            note: 'Tempo de espera (waits) por segundo em cada intervalo; quanto mais claro, mais espera.',
           }
         : {})}
     >
@@ -93,7 +93,7 @@ export function WaitsHeatmapWidget(props: {
         <EChart
           option={option}
           height={Math.max(160, 28 * waits.classes.length + 72)}
-          label={`Mapa de calor de waits: ${waits.classes.map(waitClassLabel).join(', ')}`}
+          label={`Mapa de calor das esperas (waits): ${waits.classes.map(waitClassLabel).join(', ')}`}
         />
       ) : (
         <p className="muted empty">{waitsEmptyText(waits)}</p>

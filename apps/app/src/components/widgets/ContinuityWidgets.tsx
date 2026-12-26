@@ -185,7 +185,7 @@ export function RoutinesWidget({ d, why }: { d: InstanceDashboard; why: Why }) {
       <p className={`verdict cont-lead verdict-${VERDICT[view.tone]}`}>{view.headline}</p>
       {rows.length > 0 && (
         <div className="table-wrap">
-          <table className="usage-table cont-routines">
+          <table className="usage-table">
             <thead>
               <tr>
                 <th scope="col">Rotina</th>

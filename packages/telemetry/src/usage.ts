@@ -148,7 +148,9 @@ export function databaseStates(series: readonly RawSeries[]): DatabaseState[] {
 export function deadlockSeries(series: readonly RawSeries[], b: Buckets): DashboardSeries[] {
   const values = counterIncreaseBuckets(series, b);
   if (values.every((v) => v === null)) return [];
-  return [{ key: 'deadlocks', label: 'Deadlocks', unit: 'count', points: points(b, values) }];
+  return [
+    { key: 'deadlocks', label: 'Conflitos (deadlocks)', unit: 'count', points: points(b, values) },
+  ];
 }
 
 const sizeAt = (group: readonly RawSeries[]) =>

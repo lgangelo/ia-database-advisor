@@ -38,8 +38,8 @@ export const WIDGET_CATALOG = {
   },
   'org.findings': {
     scope: 'org',
-    title: 'Achados abertos por severidade',
-    description: 'Achados abertos de todos os bancos filtrados.',
+    title: 'Problemas abertos por gravidade',
+    description: 'Problemas abertos de todos os bancos filtrados.',
     w: 4,
     h: 3,
     minW: 3,
@@ -57,7 +57,7 @@ export const WIDGET_CATALOG = {
   'org.instances': {
     scope: 'org',
     title: 'Bancos',
-    description: 'Tabela com estado, sessões, conexões, achados e última amostra.',
+    description: 'Tabela com situação, sessões, conexões, problemas e último dado.',
     w: 12,
     h: 4,
     minW: 6,
@@ -165,7 +165,7 @@ export const WIDGET_CATALOG = {
   'db.active_sessions': {
     scope: 'instance',
     title: 'Sessões ativas',
-    description: 'Número atual e tendência.',
+    description: 'Operações em andamento no banco: número atual e tendência.',
     w: 3,
     h: 2,
     minW: 2,
@@ -174,7 +174,7 @@ export const WIDGET_CATALOG = {
   'db.blocked_sessions': {
     scope: 'instance',
     title: 'Sessões bloqueadas',
-    description: 'Número atual, tendência e deadlocks no intervalo.',
+    description: 'Operações paradas à espera de outra, tendência e conflitos (deadlocks).',
     w: 3,
     h: 2,
     minW: 2,
@@ -191,8 +191,8 @@ export const WIDGET_CATALOG = {
   },
   'db.cache_hit': {
     scope: 'instance',
-    title: 'Acerto de cache',
-    description: 'Taxa de acerto do cache.',
+    title: 'Leituras pela memória (cache)',
+    description: 'Parte das leituras atendida pela memória, sem ir ao disco.',
     w: 3,
     h: 2,
     minW: 2,
@@ -201,7 +201,7 @@ export const WIDGET_CATALOG = {
   'db.cpu': {
     scope: 'instance',
     title: 'Uso de CPU',
-    description: 'CPU do banco, quando a engine informa.',
+    description: 'CPU do banco, quando o tipo de banco informa.',
     w: 3,
     h: 2,
     minW: 2,
@@ -227,7 +227,7 @@ export const WIDGET_CATALOG = {
   },
   'db.waits_heatmap': {
     scope: 'instance',
-    title: 'Waits por classe',
+    title: 'Esperas por tipo (waits)',
     description: 'Mapa de calor do tempo de espera.',
     w: 6,
     h: 4,
@@ -236,8 +236,8 @@ export const WIDGET_CATALOG = {
   },
   'db.top_waits': {
     scope: 'instance',
-    title: 'Top waits no intervalo',
-    description: 'As classes com mais espera.',
+    title: 'Maiores esperas (waits)',
+    description: 'Os tipos de espera que mais tomaram tempo.',
     w: 4,
     h: 3,
     minW: 3,
@@ -254,8 +254,8 @@ export const WIDGET_CATALOG = {
   },
   'db.collectors': {
     scope: 'instance',
-    title: 'Coletores',
-    description: 'Estado de cada coletor do agente.',
+    title: 'Coletores do agente',
+    description: 'Cada parte do agente que lê o banco e se está funcionando.',
     w: 4,
     h: 3,
     minW: 3,
@@ -263,7 +263,7 @@ export const WIDGET_CATALOG = {
   },
   'db.coverage': {
     scope: 'instance',
-    title: 'Cobertura',
+    title: 'Métricas que chegam (cobertura)',
     description: 'Quais métricas chegaram e quais faltam.',
     w: 4,
     h: 2,
@@ -272,8 +272,8 @@ export const WIDGET_CATALOG = {
   },
   'db.findings': {
     scope: 'instance',
-    title: 'Achados abertos',
-    description: 'Achados abertos do banco.',
+    title: 'Problemas abertos',
+    description: 'Problemas abertos do banco.',
     w: 6,
     h: 3,
     minW: 4,

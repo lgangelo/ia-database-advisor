@@ -137,7 +137,7 @@ function customDescription(p: PanelSummary): string {
       ? 'Seu, compartilhado na organização'
       : 'Só seu'
     : `De ${p.owner.name}`;
-  return `${who} · ${p.widgets} ${p.widgets === 1 ? 'widget' : 'widgets'} · alterado ${timeAgo(p.updatedAt)}`;
+  return `${who} · ${p.widgets} ${p.widgets === 1 ? 'bloco' : 'blocos'} · alterado ${timeAgo(p.updatedAt)}`;
 }
 
 function PanelCard(props: { href: string; title: string; description: string }) {

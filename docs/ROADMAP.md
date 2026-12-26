@@ -200,6 +200,12 @@ Sprint 1 acima. Sprint 2:
 - E10-26 `db setup` do SQL Server e do Oracle, no Linux e no Windows (T-156). Código pronto, aguarda VM, um Windows com SQL Server e a versão 0.4.0 do agente.
 - E10-27 `db setup` do PostgreSQL que pede senha no acesso local (T-157). Código pronto, aguarda VM e a versão 0.4.0 do agente.
 - E10-25 Banco que nunca mandou dados mostra o que falta (instalar o agente, agente sem sinal ou ligar o banco) e o comando, na própria tela. Código pronto, Aguardando VM.
+- E10-31 Menu em grupos (T-163) e vocabulário comum com o termo técnico ao lado (T-164,
+  [GLOSSARIO](GLOSSARIO.md)). Código pronto, Aguardando VM.
+- E10-32 Tabelas em cartões no celular e borda dos campos com contraste (T-165) e diálogo único das
+  ações perigosas (T-166). Código pronto, Aguardando VM. Falta trocar a confirmação da tela Avisos.
+- E10-33 Resumo do mês para gestores: tempo no ar, problemas, tempo até resolver, backup, espaço, três pontos de atenção com o que fazer, comparação e o que faltou de dado; seletor de mês e impressão em A4 (T-167 a T-169). Código pronto, Aguardando VM.
+- E10-34 E-mail do resumo do mês, opcional e desligado por padrão, só com o link (T-170). Código pronto, Aguardando VM com SMTP.
 - E10-35 Coleta do RMAN, do banco de reserva e das rotinas do Oracle (T-171, T-172, T-175). Código pronto, aguarda CI (Go), VM e nova versão do agente. Banco DR alimentado por script próprio: P-72.
 - E10-36 "Backup e DR" na página do banco Oracle: resposta em uma frase, fluxo, o que foi conferido e gráfico da defasagem (T-174). Código pronto, Aguardando VM.
 - E10-37 "Rotinas" na página do banco Oracle, com as que falharam ou atrasaram primeiro (T-174). Código pronto, Aguardando VM. SQL Server Agent: P-74.

@@ -485,6 +485,8 @@ agendador (a cada DIAGNOSTICS_INTERVAL_MS) → instances_due_for_evaluation() �
 
 Variáveis do worker: `VICTORIAMETRICS_URL` (obrigatória para ligar), `DIAGNOSTICS_INTERVAL_MS` (60 s, provisório), `DIAGNOSTICS_INGEST_LAG_MS` (30 s, provisório), `DIAGNOSTICS_CONCURRENCY` (4). Teste de ponta a ponta com PostgreSQL real em `packages/diagnostics/src/evaluator.int.test.ts`; no ambiente completo, o passo de diagnósticos do `vm-test.sh`.
 
+Resumo mensal (T-167): `MONTHLY_SUMMARY_INTERVAL_MS` (1 h) é o intervalo entre as rodadas que guardam os dias encerrados e fecham o mês; código em `packages/diagnostics/src/monthly/`.
+
 ## 5a. Linha de base histórica (E11-12, T-105)
 
 Para separar "está alto" de "está alto **para este banco, neste horário**", as regras de performance e capacidade com limiar provisório comparam o valor de agora com o **nível habitual da instância**. O limiar fixo continua valendo como **piso de segurança**.
