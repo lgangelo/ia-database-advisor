@@ -8,3 +8,4 @@ export * from './store';
 export * from './evaluator';
 export * from './findings.service';
 export * from './report';
+export * from './monthly';
