@@ -63,6 +63,8 @@ jobs:
       - name: Compilar e assinar com chave descartável
         shell: bash
         run: |
+          trap 'echo "::error::falhou na linha $LINENO: $(tail -n 6 "$RUNNER_TEMP/build.log" | tr "\n" " ")"' ERR
+          exec > >(tee "$RUNNER_TEMP/build.log") 2>&1
           export GNUPGHOME; GNUPGHOME="$(mktemp -d)"
           gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'CI Windows <ci@exemplo.test>' ed25519 sign 1d
           fpr="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
@@ -79,4 +81,8 @@ jobs:
           try {
             foreach ($i in 1..20) { try { irm http://localhost:3999/estado | Out-Null; break } catch { Start-Sleep -Milliseconds 500 } }
             & ./scripts/windows/install-e2e.ps1 -Base http://localhost:3999 -Layout (Resolve-Path saida-e2e).Path
+          } catch {
+            # Vira anotação: o motivo aparece na página da execução.
+            Write-Host "::error::$($_.Exception.Message -replace '\r?\n', ' ') $($_.InvocationInfo.PositionMessage -replace '\r?\n', ' ')"
+            throw
           } finally { Stop-Process -Id $mock.Id -Force }
