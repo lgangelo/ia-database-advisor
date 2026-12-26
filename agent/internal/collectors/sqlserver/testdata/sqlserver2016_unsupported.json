@@ -18,6 +18,7 @@
       {
         "database_id": 1,
         "database_name": "master",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0

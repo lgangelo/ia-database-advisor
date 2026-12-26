@@ -106,6 +106,15 @@ export const backupStatusSchema = z.object({
 });
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
 
+export const databaseStateSchema = z.object({
+  database: z.string(),
+  /** Código de sys.databases.state; null = saiu da lista (removido ou OFFLINE sem visibilidade). */
+  state: z.number().nullable(),
+  /** Última coleta em que o banco apareceu. */
+  lastSeenAt: z.string(),
+});
+export type DatabaseState = z.infer<typeof databaseStateSchema>;
+
 export const instanceDashboardSchema = z.object({
   instance: databaseInstanceSchema,
   range: z.object({
@@ -157,6 +166,8 @@ export const instanceDashboardSchema = z.object({
   tables: z.array(tableUsageSchema),
   /** Backup de cada banco na última coleta (SQL Server) ou de cada rotina por script (PostgreSQL e Oracle); vazio sem coleta recente. */
   backups: z.array(backupStatusSchema),
+  /** SQL Server: bancos que não estão ONLINE na última coleta, ou que saíram da lista na janela. */
+  databaseStates: z.array(databaseStateSchema),
   /** Quanto os bancos cresceram entre a primeira e a última medida; null com uma medida só. */
   growth: z.object({ changeBytes: z.number(), spanMs: z.number() }).nullable(),
   waits: z.object({

@@ -506,7 +506,7 @@ func checkSQLServer(e credentials.Entry, w io.Writer) int {
 	for _, d := range qs {
 		names = append(names, d.Name)
 	}
-	fmt.Fprintf(w, "Bancos online: %d; Query Store ligado (pelo cliente) em %d", len(caps.Databases), len(qs))
+	fmt.Fprintf(w, "Bancos online: %d; Query Store ligado (pelo cliente) em %d", len(caps.OnlineDatabases()), len(qs))
 	if len(names) > 0 {
 		fmt.Fprintf(w, ": %s", strings.Join(names, ", "))
 	}

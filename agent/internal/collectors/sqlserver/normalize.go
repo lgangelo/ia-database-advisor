@@ -45,6 +45,19 @@ func normSessions(rows []Row) ([]payload.TelemetrySample, error) {
 	return out, nil
 }
 
+// databaseStates: databases.sql → db_database_state por banco, em qualquer estado (DB-016). Banco sem
+// estado informado não gera amostra: a falta de dado nunca vira ONLINE.
+func databaseStates(dbs []Database) []payload.TelemetrySample {
+	out := make([]payload.TelemetrySample, 0, len(dbs))
+	for _, d := range dbs {
+		if d.State < 0 {
+			continue
+		}
+		out = append(out, sample("db_database_state", float64(d.State), map[string]string{"database": labelValue(d.Name)}))
+	}
+	return out
+}
+
 // normLocks: locks.sql → db_blocked_sessions por banco.
 func normLocks(rows []Row) ([]payload.TelemetrySample, error) {
 	out := make([]payload.TelemetrySample, 0, len(rows))

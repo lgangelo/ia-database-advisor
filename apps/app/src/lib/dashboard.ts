@@ -184,6 +184,7 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_deadlocks_total: 'Deadlocks',
   db_transactions_total: 'Transações',
   db_database_size_bytes: 'Tamanho dos bancos',
+  db_database_state: 'Estado dos bancos',
   db_cache_hit_ratio: 'Acerto de cache',
   db_query_duration_ms: 'Duração das consultas',
   db_wait_duration_ms: 'Waits',

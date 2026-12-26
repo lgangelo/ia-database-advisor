@@ -14,7 +14,7 @@ export const METRIC_SOURCES: Readonly<
   Record<Engine, Readonly<Record<string, readonly MetricName[]>>>
 > = {
   sqlserver: {
-    'sqlserver.instance': ['db_up'],
+    'sqlserver.instance': ['db_up', 'db_database_state'],
     'sqlserver.sessions': [
       'db_active_sessions',
       'db_connections_total',

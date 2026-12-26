@@ -56,6 +56,7 @@ var catalogEntries = []struct {
 	{"db_deadlocks_total", "counter", "count", nil, 0},
 	{"db_transactions_total", "counter", "count", []string{"database"}, 0},
 	{"db_database_size_bytes", "gauge", "bytes", []string{"database"}, 0},
+	{"db_database_state", "gauge", "count", []string{"database"}, 0},
 	{"db_cache_hit_ratio", "gauge", "ratio", nil, 0},
 	{"db_query_duration_ms", "gauge", "ms", []string{"database"}, 0},
 	{"db_wait_duration_ms", "counter", "ms", []string{"wait_class"}, 0},

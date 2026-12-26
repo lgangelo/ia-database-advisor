@@ -115,6 +115,18 @@ func TestIntegrationRealCollection(t *testing.T) {
 			t.Errorf("%s falhou: %+v", id, c.Statuses())
 		}
 	}
+	// O setup do teste deixa um banco em EMERGENCY, um em RESTORING e um OFFLINE.
+	if v := find(t, fast, "sqlserver.instance", "db_database_state", db("advisor_emergencia")); v != 5 {
+		t.Errorf("estado do banco em EMERGENCY: %v", v)
+	}
+	if v := find(t, fast, "sqlserver.instance", "db_database_state", db("advisor_restaurando")); v != 1 {
+		t.Errorf("estado do banco em RESTORING: %v", v)
+	}
+	for _, d := range caps.Databases {
+		if d.Name == "advisor_offline" {
+			t.Logf("o login vê o banco OFFLINE: estado %s", d.StateName())
+		}
+	}
 	if v := find(t, fast, "sqlserver.sessions", "db_connections_total", nil); v < 1 {
 		t.Errorf("conexões: %v", v)
 	}

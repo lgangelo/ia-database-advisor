@@ -161,6 +161,9 @@ const LABELS: Record<string, string> = {
   highUsedRatio: 'Uso alto',
   minSamples: 'Coletas seguidas mínimas',
   highIfFullWithinMs: 'Alto se encher em menos de',
+  state: 'Estado do banco',
+  recoveringMs: 'Tempo em recuperação para avisar',
+  restoringMs: 'Tempo em restauração para avisar',
 };
 
 /** Nome sem tradução (nome de banco, classe de espera, regra nova) aparece como veio. */

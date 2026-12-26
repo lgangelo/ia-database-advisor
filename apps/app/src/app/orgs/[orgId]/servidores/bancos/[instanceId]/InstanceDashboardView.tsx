@@ -20,6 +20,7 @@ import {
 } from '@/components/widgets/InstanceWidgets';
 import {
   BackupsWidget,
+  DatabaseStatesWidget,
   FullScansWidget,
   MissingIndexesWidget,
   StatementsWidget,
@@ -216,6 +217,7 @@ export function InstanceDashboardView() {
             trail={data.series.cache[0]}
             higherIsBetter
           />
+          <DatabaseStatesWidget d={data} />
         </div>
       )}
       {data.hasData && (

@@ -22,6 +22,7 @@ import { AppError, type Clock, isAppError } from '@advisor/core';
 import type { MetricsQueryService, RawSeries } from './query.service';
 import {
   backupStatus,
+  databaseStates,
   deadlockSeries,
   growthOf,
   sizeSeries,
@@ -434,6 +435,7 @@ export function buildInstanceDashboard(
     },
     tables: tableUsage(raw, b),
     backups: backupStatus(raw, now.getTime()),
+    databaseStates: databaseStates(of('db_database_state')),
     growth: growthOf(of('db_database_size_bytes')),
     waits: {
       classes: shown.map((w) => w.cls),

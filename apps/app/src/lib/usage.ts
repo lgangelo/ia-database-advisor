@@ -2,12 +2,17 @@ import type {
   BackupStatus,
   DashboardSeries,
   DatabaseEngine,
+  DatabaseState,
   FindingSummary,
   InstanceDashboard,
   TableUsage,
 } from '@advisor/contracts';
 
 import { backupState, beyondBackupHistory } from '@advisor/contracts/dist/backup';
+import {
+  sqlServerDatabaseState,
+  type SqlServerDatabaseState,
+} from '@advisor/contracts/dist/sqlserver-codes';
 import { formatBytes, formatStamp, formatUptime } from './dashboard';
 import { plainFinding } from './summary';
 
@@ -143,6 +148,47 @@ export function queryTextHint(engine: DatabaseEngine): string {
         ? 'na coluna query_hash da sys.dm_exec_query_stats'
         : 'na coluna SQL_ID da V$SQL';
   return `O texto das consultas não sai do seu servidor. Para ver qual é, procure o número ${where}.`;
+}
+
+const DATABASE_STATE_TEXT: Record<Exclude<SqlServerDatabaseState, 'ONLINE'>, string> = {
+  SUSPECT: 'Fora do ar: os arquivos podem estar danificados.',
+  RECOVERY_PENDING: 'Fora do ar: faltou um arquivo ou recurso para abrir.',
+  EMERGENCY: 'Em modo de emergência: só administradores entram.',
+  RECOVERING: 'Abrindo: a recuperação está em andamento.',
+  RESTORING: 'Em restauração. É normal na cópia de reserva de outro servidor.',
+  OFFLINE: 'Desligado por alguém, de propósito.',
+};
+
+export interface DatabaseStateRow {
+  database: string;
+  state: string;
+  text: string;
+  /** Estado que abre problema grave (DB-016). */
+  serious: boolean;
+}
+
+/** Bancos fora do ar, os graves primeiro. */
+export function databaseStateRows(list: readonly DatabaseState[]): DatabaseStateRow[] {
+  return list
+    .map((d) => {
+      const known = d.state === null ? null : sqlServerDatabaseState(d.state);
+      const [state, text] =
+        d.state === null
+          ? [
+              'Saiu da lista',
+              `Removido, renomeado ou desligado (OFFLINE). Visto por último em ${formatStamp(Date.parse(d.lastSeenAt))}.`,
+            ]
+          : known === null || known === 'ONLINE'
+            ? [`Código ${d.state}`, 'Estado que o Advisor ainda não conhece.']
+            : [known, DATABASE_STATE_TEXT[known]];
+      return {
+        database: d.database,
+        state,
+        text,
+        serious: known === 'SUSPECT' || known === 'RECOVERY_PENDING' || known === 'EMERGENCY',
+      };
+    })
+    .sort((a, b) => Number(b.serious) - Number(a.serious) || a.database.localeCompare(b.database));
 }
 
 const MAX_BACKUP_ROWS = 10;

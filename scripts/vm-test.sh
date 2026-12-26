@@ -177,7 +177,8 @@ sqlserver_collector() {
   # Coletor SQL Server (E09-10, E09-14, E09-22, E09-23) contra os contêineres oficiais Developer
   # da versão mais antiga e da mais nova suportadas (padrão provisório, P-27 / DECISIONS T-62).
   # Um de cada vez (cada um pede ~2 GB de RAM), só em 127.0.0.1, removido no fim. Para cada versão:
-  #   1. o "cliente" (sa) cria um banco e liga o Query Store nele (o agente nunca liga);
+  #   1. o "cliente" (sa) cria um banco e liga o Query Store nele (o agente nunca liga), e deixa outros
+  #      em EMERGENCY, RESTORING e OFFLINE (DB-016);
   #   2. o login de monitoramento é criado PELO SCRIPT DE GRANT da versão (agent/scripts/grants);
   #   3. "advisor-agent db add" com esse login: conexão, permissões e coleta de teste → exit 0;
   #   4. um login sem GRANT: "db add" sai com 3 e mostra o GRANT exato que falta;
@@ -228,6 +229,14 @@ sqlserver_collector_one() {
       CREATE DATABASE advisor_sembackup;
       ALTER DATABASE advisor_sembackup SET RECOVERY FULL;
       BACKUP DATABASE advisor_qs TO DISK = N'/var/opt/mssql/data/advisor_qs.bak';
+      CREATE DATABASE advisor_emergencia;
+      ALTER DATABASE advisor_emergencia SET EMERGENCY;
+      CREATE DATABASE advisor_offline;
+      ALTER DATABASE advisor_offline SET OFFLINE;
+      CREATE DATABASE advisor_restaurando;
+      ALTER DATABASE advisor_restaurando SET RECOVERY FULL;
+      BACKUP DATABASE advisor_restaurando TO DISK = N'/var/opt/mssql/data/advisor_restaurando.bak';
+      BACKUP LOG advisor_restaurando TO DISK = N'/var/opt/mssql/data/advisor_restaurando.trn' WITH NORECOVERY;
       CREATE LOGIN advisor_semgrant WITH PASSWORD = N'$mon_pw', CHECK_POLICY = OFF;" &&
     git show "HEAD:agent/scripts/grants/sqlserver/sqlserver-$year.sql" |
       docker exec -i "$name" bash -c "cat > /tmp/grant.sql" &&

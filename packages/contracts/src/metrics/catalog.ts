@@ -190,6 +190,14 @@ export const METRIC_CATALOG = [
     labels: ['database'],
     description: 'Tamanho alocado do banco (dados + log) em bytes.',
   }),
+  metric('db_database_state', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Estado do banco dentro da instância, no código de sys.databases.state (DB-016): 0 ONLINE, 1 RESTORING, 2 RECOVERING, 3 RECOVERY_PENDING, 4 SUSPECT, 5 EMERGENCY, 6 OFFLINE. É um código, não uma quantidade.',
+  }),
   metric('db_cache_hit_ratio', {
     type: 'gauge',
     unit: 'ratio',

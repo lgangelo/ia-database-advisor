@@ -112,6 +112,9 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 		want              float64
 	}{
 		{"sqlserver.instance", "db_up", nil, 1},
+		{"sqlserver.instance", "db_database_state", db("app"), 0},
+		{"sqlserver.instance", "db_database_state", db("quebrado"), 4},
+		{"sqlserver.instance", "db_database_state", db("espelho"), 1},
 		{"sqlserver.sessions", "db_connections_total", nil, 23},
 		{"sqlserver.sessions", "db_connections_max", nil, 32767},
 		{"sqlserver.sessions", "db_connections_usable_max", nil, 0},
@@ -143,6 +146,10 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 		}
 	}
 	caps := c.Capabilities()
+	// Banco fora do ar com Query Store ligado (quebrado) não é consultado nem conta como online.
+	if caps != nil && (len(caps.OnlineDatabases()) != 6 || !strings.Contains(strings.Join(caps.Warnings(), "\n"), "quebrado (SUSPECT), espelho (RESTORING)")) {
+		t.Errorf("bancos: %d online; avisos %v", len(caps.OnlineDatabases()), caps.Warnings())
+	}
 	if caps == nil || caps.Version.Major != 15 || len(caps.QueryStoreDatabases()) != 1 || len(caps.MissingPermissions()) != 0 {
 		t.Fatalf("capacidades: %+v", caps)
 	}

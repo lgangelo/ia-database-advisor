@@ -31,6 +31,7 @@
       {
         "database_id": 1,
         "database_name": "master",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0
@@ -38,6 +39,7 @@
       {
         "database_id": 2,
         "database_name": "tempdb",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0
@@ -45,6 +47,7 @@
       {
         "database_id": 3,
         "database_name": "model",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0
@@ -52,6 +55,7 @@
       {
         "database_id": 4,
         "database_name": "msdb",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 0
@@ -59,6 +63,7 @@
       {
         "database_id": 5,
         "database_name": "app",
+        "state": 0,
         "is_read_only": 0,
         "has_access": 1,
         "query_store_on": 1
@@ -66,9 +71,26 @@
       {
         "database_id": 6,
         "database_name": "legado",
+        "state": 0,
         "is_read_only": 1,
         "has_access": 0,
         "query_store_on": 1
+      },
+      {
+        "database_id": 7,
+        "database_name": "quebrado",
+        "state": 4,
+        "is_read_only": 0,
+        "has_access": 0,
+        "query_store_on": 1
+      },
+      {
+        "database_id": 8,
+        "database_name": "espelho",
+        "state": 1,
+        "is_read_only": 0,
+        "has_access": 0,
+        "query_store_on": null
       }
     ],
     "sqlserver.sessions": [

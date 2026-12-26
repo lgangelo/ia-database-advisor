@@ -21,7 +21,8 @@ export type RuleId =
   | 'DB-010'
   // DB-011 reservada: conformidade com a homologação do ERP (D-07).
   | 'DB-012'
-  | 'DB-013';
+  | 'DB-013'
+  | 'DB-016';
 
 /** Instante em milissegundos desde a época Unix (UTC). */
 export type EpochMs = number;

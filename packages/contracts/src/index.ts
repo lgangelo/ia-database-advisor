@@ -11,6 +11,7 @@ export * from './http/organizations';
 export * from './http/panels';
 export * from './http/problem';
 export * from './backup';
+export * from './sqlserver-codes';
 export * from './entitlements';
 export * from './plain-findings';
 export * from './queues/diagnostics';

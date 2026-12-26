@@ -9,6 +9,7 @@ import {
 } from '@/lib/dashboard';
 import {
   backupRows,
+  databaseStateRows,
   formatCount,
   fullScanRows,
   missingIndexRows,
@@ -197,6 +198,42 @@ export function UnusedIndexesWidget({ d, empty }: { d: InstanceDashboard; empty:
         },
       ]}
     />
+  );
+}
+
+/** Só aparece quando algum banco da instância não está ONLINE (SQL Server, DB-016). */
+export function DatabaseStatesWidget({ d }: { d: InstanceDashboard }) {
+  const rows = databaseStateRows(d.databaseStates);
+  if (rows.length === 0) return null;
+  return (
+    <Widget
+      title="Quais bancos não estão no ar?"
+      wide
+      note="A instância responde, mas estes bancos não. Os outros números desta página não incluem eles."
+    >
+      <div className="table-wrap">
+        <table className="usage-table">
+          <thead>
+            <tr>
+              <th scope="col">Banco</th>
+              <th scope="col">Estado</th>
+              <th scope="col">O que quer dizer</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.database}>
+                <td>
+                  <code>{r.database}</code>
+                </td>
+                <td>{r.serious ? <strong>{r.state}</strong> : r.state}</td>
+                <td>{r.text}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Widget>
   );
 }
 

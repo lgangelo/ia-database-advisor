@@ -196,7 +196,7 @@ func (c *Collector) instance(ctx context.Context) (Capabilities, payload.Telemet
 	}
 	if first {
 		attrs := []any{"instance_ref", c.ref, "version", caps.Version.Raw, "product", ProductName(caps.Version.Major),
-			"edition", caps.Edition, "databases", len(caps.Databases), "query_store_databases", len(caps.QueryStoreDatabases())}
+			"edition", caps.Edition, "databases", len(caps.OnlineDatabases()), "query_store_databases", len(caps.QueryStoreDatabases())}
 		c.log.Info("instância SQL Server conectada", attrs...)
 		for _, w := range caps.Warnings() {
 			c.log.Warn("aviso da instância SQL Server", "instance_ref", c.ref, "detail", w)
@@ -207,7 +207,8 @@ func (c *Collector) instance(ctx context.Context) (Capabilities, payload.Telemet
 		}
 	}
 	c.ok(CollectorInstance)
-	return caps, c.item(CollectorInstance, at, sample("db_up", 1, nil), sample("db_collector_up", 1, nil)), true
+	samples := append([]payload.TelemetrySample{sample("db_up", 1, nil), sample("db_collector_up", 1, nil)}, databaseStates(caps.Databases)...)
+	return caps, c.item(CollectorInstance, at, samples...), true
 }
 
 type normalizer func([]Row) ([]payload.TelemetrySample, error)
