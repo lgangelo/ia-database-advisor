@@ -40,6 +40,7 @@ import {
 } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { ENVIRONMENT_LABELS } from '@/lib/onboarding';
+import { useNewestOnly } from '@/lib/latest';
 import { bankSituation } from '@/lib/situation';
 import { comparisonText, growthText, markText, problemMarks } from '@/lib/usage';
 
@@ -70,12 +71,17 @@ export function InstanceDashboardView() {
   const [error, setError] = useState<string | null>(null);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
 
+  const newest = useNewestOnly();
   const load = useCallback(async () => {
     if (!orgId) return;
+    const isNewest = newest(range);
     try {
-      setData(await api.get<InstanceDashboard>(`${instanceUrl}/dashboard?range=${range}`));
+      const next = await api.get<InstanceDashboard>(`${instanceUrl}/dashboard?range=${range}`);
+      if (!isNewest()) return;
+      setData(next);
       setError(null);
     } catch (err) {
+      if (!isNewest()) return;
       setError(
         err instanceof ApiError && err.status === 404
           ? 'Banco não encontrado nesta organização.'
@@ -89,6 +95,7 @@ export function InstanceDashboardView() {
         api.get<{ items: FindingSummary[] }>(url('open', 20)),
         api.get<{ items: FindingSummary[] }>(url('resolved', 50)),
       ]);
+      if (!isNewest()) return;
       setFindings(list.items);
       setResolved(past.items);
       setFindingsError(null);
@@ -96,7 +103,7 @@ export function InstanceDashboardView() {
       // Papel sem leitura de achados (ex.: billing) ou falha: o resto do painel continua.
       setFindingsError(errorMessage(err));
     }
-  }, [base, instanceUrl, orgId, params.instanceId, range]);
+  }, [base, instanceUrl, newest, orgId, params.instanceId, range]);
 
   // Só explica a cobertura: sem o relato do agente, a tela diz que não sabe o motivo.
   useEffect(() => {

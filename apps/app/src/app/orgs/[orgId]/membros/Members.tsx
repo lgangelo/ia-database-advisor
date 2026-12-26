@@ -1,9 +1,10 @@
 'use client';
 
-import type { Invitation, Member, OrganizationWithRole, Page, Role } from '@advisor/contracts';
+import type { Invitation, Member, OrganizationWithRole, Role } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { Field, Notice } from '@/components/ui';
+import { allPages } from '@/lib/all-pages';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { assignableRoles, canManageMembers, ROLE_LABELS } from '@/lib/roles';
 
@@ -21,14 +22,15 @@ export function Members() {
   const [inviteError, setInviteError] = useState<Error | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Papel escolhido e ainda não salvo: a seta do teclado troca a opção, mas não o acesso. */
+  const [draft, setDraft] = useState<{ id: string; role: Role } | null>(null);
 
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   const load = useCallback(async () => {
     try {
       const o = await api.get<OrganizationWithRole>(base);
       setOrg(o);
-      const m = await api.get<Page<Member>>(`${base}/members?limit=100`);
-      setMembers(m.items);
+      setMembers(await allPages<Member>(`${base}/members`));
       if (canManageMembers(o.role)) {
         setInvitations((await api.get<{ items: Invitation[] }>(`${base}/invitations`)).items);
       }
@@ -71,9 +73,20 @@ export function Members() {
     setInviteError(null);
     setBusy(true);
     try {
-      await api.post(`${base}/invitations`, { email: form.get('email'), role: form.get('role') });
+      const sent = await api.post<Invitation>(`${base}/invitations`, {
+        email: form.get('email'),
+        role: form.get('role'),
+      });
       formEl.reset();
-      setNotice(`Convite enviado para ${String(form.get('email'))}.`);
+      if (sent.emailQueued === false) {
+        setNotice(null);
+        setError(
+          `O convite de ${sent.email} foi criado, mas o e-mail não saiu. Revogue o convite abaixo e envie de novo.`,
+        );
+      } else {
+        setError(null);
+        setNotice(`Convite enviado para ${sent.email}.`);
+      }
       await load();
     } catch (err) {
       setInviteError(err as Error);
@@ -169,26 +182,53 @@ export function Members() {
                     <td>{m.user.email}</td>
                     <td>
                       {editable ? (
-                        <select
-                          aria-label={`Papel de ${m.user.name}`}
-                          value={m.role}
-                          disabled={busy}
-                          onChange={(e) =>
-                            act(
-                              () =>
-                                api.patch(`${base}/members/${m.membershipId}`, {
-                                  role: e.target.value,
-                                }),
-                              `Papel de ${m.user.name} atualizado.`,
-                            )
-                          }
-                        >
-                          {roles.map((r) => (
-                            <option key={r} value={r}>
-                              {ROLE_LABELS[r]}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="row">
+                          <select
+                            aria-label={`Papel de ${m.user.name}`}
+                            value={draft?.id === m.membershipId ? draft.role : m.role}
+                            disabled={busy}
+                            onChange={(e) => {
+                              const role = e.target.value as Role;
+                              setDraft(role === m.role ? null : { id: m.membershipId, role });
+                            }}
+                          >
+                            {roles.map((r) => (
+                              <option key={r} value={r}>
+                                {ROLE_LABELS[r]}
+                              </option>
+                            ))}
+                          </select>
+                          {draft?.id === m.membershipId && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  const { role } = draft;
+                                  void act(
+                                    () => api.patch(`${base}/members/${m.membershipId}`, { role }),
+                                    `${m.user.name} agora é ${ROLE_LABELS[role]}.`,
+                                  ).then(() => setDraft(null));
+                                }}
+                              >
+                                Salvar papel
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={busy}
+                                onClick={() => setDraft(null)}
+                              >
+                                Cancelar
+                              </button>
+                              {draft.role === 'owner' && (
+                                <span className="muted" role="status">
+                                  Proprietário pode tudo, inclusive encerrar a organização.
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
                       ) : (
                         ROLE_LABELS[m.role]
                       )}

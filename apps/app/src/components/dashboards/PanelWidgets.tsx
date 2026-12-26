@@ -22,6 +22,7 @@ import {
 import { FindingsListWidget, StatWidget, TopNWidget, Widget } from '@/components/widgets/Widgets';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { useNewestOnly } from '@/lib/latest';
 import { collectorStates } from '@/lib/coverage';
 import {
   CONNECTION_USAGE_NOTE,
@@ -117,17 +118,22 @@ export function usePanelData(
     );
   }, [base, orgId, needsAgents]);
 
+  const newest = useNewestOnly();
   const reload = useCallback(async () => {
     if (!orgId) return;
+    const isNewest = newest(`${query} ${idsKey} ${filters.range}`);
     const jobs: Promise<void>[] = [];
     if (needsOrg) {
       jobs.push(
         api.get<GlobalDashboard>(`${base}/dashboard?${query}`).then(
           (g) => {
+            if (!isNewest()) return;
             setGlobal(g);
             setGlobalError(null);
           },
-          (err) => setGlobalError(errorMessage(err)),
+          (err) => {
+            if (isNewest()) setGlobalError(errorMessage(err));
+          },
         ),
       );
     }
@@ -158,7 +164,9 @@ export function usePanelData(
             }),
             (err) => ({ summary: null, summaryError: errorMessage(err), open: null }),
           ),
-        ]).then(([a, b]) => setManagement({ ...a, ...b })),
+        ]).then(([a, b]) => {
+          if (isNewest()) setManagement({ ...a, ...b });
+        }),
       );
     }
     const next = new Map<string, InstanceData>();
@@ -190,8 +198,8 @@ export function usePanelData(
       );
     }
     await Promise.all(jobs);
-    setInstances(next);
-  }, [base, filters.range, idsKey, needsManagement, needsOrg, orgId, query]);
+    if (isNewest()) setInstances(next);
+  }, [base, filters.range, idsKey, newest, needsManagement, needsOrg, orgId, query]);
 
   useEffect(() => {
     void reload();

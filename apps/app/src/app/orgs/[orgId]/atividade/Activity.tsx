@@ -4,6 +4,7 @@ import type { AuditLogEntry, Member, Page } from '@advisor/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { Notice } from '@/components/ui';
+import { allPages } from '@/lib/all-pages';
 import { api, errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/device';
 import { auditActionLabel } from '@/lib/workspace';
@@ -13,7 +14,7 @@ export function Activity() {
   const { org } = useWorkspace();
   const [items, setItems] = useState<AuditLogEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, string> | null>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -41,10 +42,9 @@ export function Activity() {
     if (!base) return;
     void loadPage(null);
     // Nomes de quem fez cada ação (só membros atuais; os demais aparecem como "ex-membro").
-    api
-      .get<Page<Member>>(`${base}/members?limit=100`)
-      .then((res) => setNames(Object.fromEntries(res.items.map((m) => [m.user.id, m.user.name]))))
-      .catch(() => setNames({}));
+    allPages<Member>(`${base}/members`)
+      .then((all) => setNames(Object.fromEntries(all.map((m) => [m.user.id, m.user.name]))))
+      .catch(() => setNames(null));
   }, [base, loadPage]);
 
   if (!org) return null;
@@ -52,7 +52,8 @@ export function Activity() {
 
   function actor(e: AuditLogEntry): string {
     if (e.actorType !== 'user' || !e.actorId) return 'Sistema';
-    return names[e.actorId] ?? 'Ex-membro';
+    // Sem a lista não dá para saber quem é: não chama ninguém de ex-membro por falha de leitura.
+    return names === null ? 'Pessoa da organização' : (names[e.actorId] ?? 'Ex-membro');
   }
 
   return (

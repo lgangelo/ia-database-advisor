@@ -59,3 +59,21 @@ export function Notice({
     </div>
   );
 }
+
+/** A conta não carregou: em vez de uma frase solta, dá para tentar de novo ou sair. */
+export function LoadFailed(props: { error: string; retry: () => void; leave: () => void }) {
+  return (
+    <>
+      <h1>Não conseguimos abrir sua conta</h1>
+      <Notice kind="error">{props.error}</Notice>
+      <div className="row">
+        <button type="button" onClick={props.retry}>
+          Tentar de novo
+        </button>
+        <button type="button" className="secondary" onClick={props.leave}>
+          Sair
+        </button>
+      </div>
+    </>
+  );
+}

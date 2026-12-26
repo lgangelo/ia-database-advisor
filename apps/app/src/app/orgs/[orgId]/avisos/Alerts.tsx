@@ -6,7 +6,6 @@ import type {
   FindingSeverity,
   ListAlertDestinationsResponse,
   Member,
-  Page,
   TelegramLink,
 } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
@@ -19,6 +18,7 @@ import {
   isTelegramUrl,
   levelValue,
 } from '@/lib/alerts';
+import { allPages } from '@/lib/all-pages';
 import { api, errorMessage } from '@/lib/api';
 import { canManageMembers } from '@/lib/roles';
 
@@ -51,9 +51,8 @@ export function Alerts() {
 
   useEffect(() => {
     if (form !== 'email') return;
-    api
-      .get<Page<Member>>(`${base}/members?limit=100`)
-      .then((m) => setMembers(m.items))
+    allPages<Member>(`${base}/members`)
+      .then(setMembers)
       .catch((err: unknown) => setError(errorMessage(err)));
   }, [form, base]);
 

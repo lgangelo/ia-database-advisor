@@ -27,7 +27,7 @@ import {
 import { billingPath } from '@/lib/billing';
 import { AccessBanner } from './AccessBanner';
 import { BrandMark } from './Brand';
-import { Notice } from './ui';
+import { LoadFailed, Notice } from './ui';
 
 interface Workspace {
   me: MeResponse;
@@ -67,6 +67,7 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
   const reload = useCallback(async () => {
     try {
       setMe(await api.get<MeResponse>('/me'));
+      setError(null);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -135,10 +136,11 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
     window.location.assign('/entrar');
   }
 
-  if (error) {
+  // Com a pessoa já carregada, uma falha ao recarregar não derruba a tela.
+  if (error && !me) {
     return (
-      <main id="conteudo">
-        <Notice kind="error">{error}</Notice>
+      <main id="conteudo" className="narrow">
+        <LoadFailed error={error} retry={reload} leave={logout} />
       </main>
     );
   }

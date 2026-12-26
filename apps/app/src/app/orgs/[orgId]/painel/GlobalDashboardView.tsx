@@ -12,6 +12,7 @@ import { api, errorMessage } from '@/lib/api';
 import { CONNECTION_USAGE_NOTE, ENGINE_LABELS, formatValue, NO_DATA } from '@/lib/dashboard';
 import { globalDashboardQuery, useDashboardFilters } from '@/lib/filters';
 import { SEVERITY_LABELS, SEVERITY_ORDER } from '@/lib/findings';
+import { useNewestOnly } from '@/lib/latest';
 import { capacityRows, HEALTH_LABELS, severityRows } from '@/lib/onboarding';
 
 const POLL_MS = 30_000;
@@ -29,15 +30,20 @@ export function GlobalDashboardView() {
   const [error, setError] = useState<string | null>(null);
   const base = org ? `/orgs/${encodeURIComponent(org.id)}` : '';
 
+  const newest = useNewestOnly();
   const load = useCallback(async () => {
     if (!base) return;
+    const isNewest = newest(query);
     try {
-      setData(await api.get<GlobalDashboard>(`${base}/dashboard?${query}`));
+      const next = await api.get<GlobalDashboard>(`${base}/dashboard?${query}`);
+      if (!isNewest()) return;
+      setData(next);
       setError(null);
     } catch (err) {
+      if (!isNewest()) return;
       setError(errorMessage(err));
     }
-  }, [base, query]);
+  }, [base, newest, query]);
 
   useEffect(() => {
     void load();

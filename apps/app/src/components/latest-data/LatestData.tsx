@@ -12,6 +12,7 @@ import { Notice } from '@/components/ui';
 import { EChart } from '@/components/widgets/EChart';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { useNewestOnly } from '@/lib/latest';
 import { collectorLabel, RANGE_OPTIONS, timeSeriesOption } from '@/lib/dashboard';
 import {
   COLLECTOR_STATE_LABELS,
@@ -66,19 +67,24 @@ export function LatestData() {
   const instanceId = filters.instanceId ?? instances?.[0]?.id ?? null;
   const query = instanceId ? latestDataQuery(filters, instanceId) : null;
 
+  const newest = useNewestOnly();
   const load = useCallback(async () => {
     if (!query) return;
+    const isNewest = newest(query);
     try {
-      setData(await api.get<LatestDataResponse>(`${base}/latest-data?${query}`));
+      const next = await api.get<LatestDataResponse>(`${base}/latest-data?${query}`);
+      if (!isNewest()) return;
+      setData(next);
       setError(null);
     } catch (err) {
+      if (!isNewest()) return;
       setError(
         err instanceof ApiError && err.status === 404
           ? 'Banco não encontrado nesta organização.'
           : errorMessage(err),
       );
     }
-  }, [base, query]);
+  }, [base, newest, query]);
 
   useEffect(() => {
     void load();

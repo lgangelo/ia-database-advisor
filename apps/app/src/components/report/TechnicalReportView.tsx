@@ -192,7 +192,7 @@ export function TechnicalReportView({
       <section className="report-section">
         <h2>1. Resumo</h2>
         <p className={r.summary.conclusive ? 'report-headline' : 'report-headline is-inconclusive'}>
-          {r.summary.headline}
+          {readableText(r.summary.headline, date)}
         </p>
         {!r.summary.conclusive && (
           <p className="report-warning">
@@ -202,7 +202,7 @@ export function TechnicalReportView({
         {r.summary.points.length > 0 && (
           <ul className="report-points">
             {r.summary.points.map((p) => (
-              <li key={p}>{p}</li>
+              <li key={p}>{readableText(p, date)}</li>
             ))}
           </ul>
         )}
@@ -420,7 +420,7 @@ export function TechnicalReportView({
         <h2>7. Limitações</h2>
         <ul className="report-limitations">
           {r.limitations.map((l, i) => (
-            <li key={`${l.kind}-${l.subject}-${i}`}>{l.text}</li>
+            <li key={`${l.kind}-${l.subject}-${i}`}>{readableText(l.text, date)}</li>
           ))}
         </ul>
       </section>

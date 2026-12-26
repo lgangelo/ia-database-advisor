@@ -48,6 +48,10 @@ export function readBrowserCookie(name: string): string | undefined {
 /** Nomes do cookie de CSRF, na ordem de preferência (o `__Host-` não pode ser plantado). */
 export const CSRF_COOKIE_NAMES = ['__Host-adv_csrf', 'adv_csrf'] as const;
 
+/** Sem resposta nesse tempo, a tela avisa em vez de esperar para sempre. Alteração e laudo demoram mais. */
+const READ_TIMEOUT_MS = 30_000;
+const SLOW_TIMEOUT_MS = 90_000;
+
 const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 /** Rotas em que um 401 é resposta esperada (não adianta tentar refresh). */
 const NO_REFRESH = [
@@ -100,6 +104,9 @@ export class ApiClient {
       method,
       headers,
       credentials: 'same-origin',
+      signal: AbortSignal.timeout(
+        MUTATING.has(method) || path.includes('/report') ? SLOW_TIMEOUT_MS : READ_TIMEOUT_MS,
+      ),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
 
@@ -119,10 +126,17 @@ export class ApiClient {
     this.refreshing ??= this.request<void>('POST', '/auth/refresh', undefined, true)
       .then(
         () => 'renewed' as const,
-        (err: unknown) =>
-          err instanceof ApiError && err.code === 'AUTH_REFRESH_CONCURRENT'
-            ? ('concurrent' as const)
-            : ('expired' as const),
+        (err: unknown) => {
+          if (err instanceof ApiError && err.code === 'AUTH_REFRESH_CONCURRENT') {
+            return 'concurrent' as const;
+          }
+          // Só a recusa encerra a sessão. Plataforma fora do ar ou rede caída é falha passageira:
+          // a tela mostra o erro e a pessoa continua onde estava.
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            return 'expired' as const;
+          }
+          throw err;
+        },
       )
       .finally(() => {
         this.refreshing = undefined;
@@ -178,6 +192,9 @@ export function errorMessage(err: unknown): string {
       MESSAGES[err.code] ??
       (err.status >= 500 ? 'Erro no servidor. Tente de novo em instantes.' : err.message)
     );
+  }
+  if (err instanceof Error && err.name === 'TimeoutError') {
+    return 'O servidor demorou demais para responder. Tente de novo em instantes.';
   }
   return 'Não foi possível falar com o servidor. Verifique sua conexão.';
 }

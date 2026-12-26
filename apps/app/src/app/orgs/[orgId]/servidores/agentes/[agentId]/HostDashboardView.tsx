@@ -23,6 +23,7 @@ import {
   rateSeriesOption,
   withData,
 } from '@/lib/host';
+import { useNewestOnly } from '@/lib/latest';
 import { type ServerBank, serverBanks, serverSituation } from '@/lib/situation';
 import type { FindingsList } from '@/lib/summary';
 
@@ -91,16 +92,19 @@ export function HostDashboardView() {
   const [banks, setBanks] = useState<ServerBank[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const newest = useNewestOnly();
   const load = useCallback(async () => {
     if (!orgId) return;
+    const isNewest = newest(range);
     try {
-      setData(
-        await api.get<HostDashboard>(
-          `${base}/agents/${encodeURIComponent(params.agentId)}/host-dashboard?range=${range}`,
-        ),
+      const next = await api.get<HostDashboard>(
+        `${base}/agents/${encodeURIComponent(params.agentId)}/host-dashboard?range=${range}`,
       );
+      if (!isNewest()) return;
+      setData(next);
       setError(null);
     } catch (err) {
+      if (!isNewest()) return;
       setError(
         err instanceof ApiError && err.status === 404
           ? 'Servidor não encontrado nesta organização.'
@@ -117,7 +121,7 @@ export function HostDashboardView() {
     } catch {
       setBanks(null);
     }
-  }, [base, orgId, params.agentId, range]);
+  }, [base, newest, orgId, params.agentId, range]);
 
   useEffect(() => {
     void load();

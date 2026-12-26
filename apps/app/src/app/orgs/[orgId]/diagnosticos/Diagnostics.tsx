@@ -6,6 +6,7 @@ import { useWorkspace } from '@/components/AppShell';
 import { Notice } from '@/components/ui';
 import { timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { useNewestOnly } from '@/lib/latest';
 import { DIMENSION_LABELS, SEVERITY_LABELS, SEVERITY_ORDER, STATUS_LABELS } from '@/lib/findings';
 import { plainFinding } from '@/lib/summary';
 
@@ -33,8 +34,10 @@ export function Diagnostics() {
   const [agents, setAgents] = useState<AgentSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const newest = useNewestOnly();
   const load = useCallback(async () => {
     if (!orgId) return;
+    const isNewest = newest(state);
     try {
       const [list, c, a] = await Promise.all([
         api.get<{ items: FindingSummary[]; total: number }>(
@@ -43,19 +46,21 @@ export function Diagnostics() {
         api.get<FindingsCounts>(`${base}/findings/counts`),
         api.get<{ items: AgentSummary[] }>(`${base}/agents`),
       ]);
+      if (!isNewest()) return;
       setItems(list.items);
       setTotal(list.total);
       setCounts(c);
       setAgents(a.items.filter((x) => x.status !== 'revoked'));
       setError(null);
     } catch (err) {
+      if (!isNewest()) return;
       setError(
         err instanceof ApiError && err.status === 404
           ? 'Organização não encontrada.'
           : errorMessage(err),
       );
     }
-  }, [base, orgId, state]);
+  }, [base, newest, orgId, state]);
 
   useEffect(() => {
     void load();

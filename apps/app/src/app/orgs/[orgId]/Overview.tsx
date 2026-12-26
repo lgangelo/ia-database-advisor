@@ -6,12 +6,12 @@ import type {
   GlobalDashboard,
   Member,
   OnboardingResponse,
-  Page,
 } from '@advisor/contracts';
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { HealthSummary } from '@/components/overview/HealthSummary';
 import { Notice } from '@/components/ui';
+import { allPages } from '@/lib/all-pages';
 import { api, errorMessage } from '@/lib/api';
 import { ROLE_LABELS, canManageMembers } from '@/lib/roles';
 import { findingsNote } from '@/lib/findings';
@@ -68,6 +68,7 @@ function MonitoringOverview() {
   const orgId = org?.id;
   const [summary, setSummary] = useState<OrgSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   useEffect(() => {
     if (!orgId) return;
@@ -85,11 +86,12 @@ function MonitoringOverview() {
         ]);
         if (!live) return;
         setSummary(summarize(data, open, resolved, agents?.items ?? null));
+        setUpdatedAt(new Date());
         setError(null);
       } catch (err) {
         if (!live) return;
-        // Resumo antigo não fica na tela dizendo que está tudo certo.
-        setSummary(null);
+        // Resumo antigo não fica na tela dizendo que está tudo certo, mas problema já visto não some.
+        setSummary((s) => (s && (s.level === 'problem' || s.level === 'attention') ? s : null));
         setError(errorMessage(err));
       }
     };
@@ -110,7 +112,18 @@ function MonitoringOverview() {
           <h1>{org.name}</h1>
         </div>
       </div>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && (
+        <Notice kind="error">
+          {error}
+          {summary && updatedAt && (
+            <>
+              {' '}
+              Abaixo, a situação às {updatedAt.toLocaleTimeString('pt-BR')}, que pode ter mudado.
+            </>
+          )}{' '}
+          Tentamos de novo a cada {POLL_MS / 1000} segundos.
+        </Notice>
+      )}
       {summary ? (
         <HealthSummary summary={summary} base={`/orgs/${encodeURIComponent(org.id)}`} />
       ) : (
@@ -132,9 +145,8 @@ function GettingStarted() {
   useEffect(() => {
     if (!org) return;
     setSkipped(localStorage.getItem(inviteSkippedKey(org.id)) === '1');
-    api
-      .get<Page<Member>>(`/orgs/${encodeURIComponent(org.id)}/members?limit=100`)
-      .then((res) => setMembers(res.items.length))
+    allPages<Member>(`/orgs/${encodeURIComponent(org.id)}/members`)
+      .then((all) => setMembers(all.length))
       .catch(() => setMembers(null));
     api
       .get<{ items: AgentSummary[] }>(`/orgs/${encodeURIComponent(org.id)}/agents`)

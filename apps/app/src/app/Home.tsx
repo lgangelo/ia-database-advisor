@@ -1,9 +1,9 @@
 'use client';
 
 import type { MeResponse, OrganizationWithRole } from '@advisor/contracts';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { AuthBrand } from '@/components/Brand';
-import { Field, Notice } from '@/components/ui';
+import { Field, LoadFailed, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { LAST_ORG_KEY, pickCurrentOrg } from '@/lib/workspace';
 
@@ -15,7 +15,8 @@ export function Home() {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null);
     api
       .get<MeResponse>('/me')
       .then((res) => {
@@ -26,11 +27,12 @@ export function Home() {
       })
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
+  useEffect(load, [load]);
 
   if (error) {
     return (
       <main id="conteudo" className="narrow">
-        <Notice kind="error">{error}</Notice>
+        <LoadFailed error={error} retry={load} leave={() => void logout()} />
       </main>
     );
   }
@@ -59,6 +61,15 @@ const STEPS = [
   },
 ] as const;
 
+async function logout() {
+  try {
+    await api.post('/auth/logout');
+  } catch {
+    // Sessão já inválida.
+  }
+  window.location.assign('/entrar');
+}
+
 function Onboarding({ me }: { me: MeResponse }) {
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,15 +90,6 @@ function Onboarding({ me }: { me: MeResponse }) {
       setError(err as Error);
       setBusy(false);
     }
-  }
-
-  async function logout() {
-    try {
-      await api.post('/auth/logout');
-    } catch {
-      // Sessão já inválida.
-    }
-    window.location.assign('/entrar');
   }
 
   const apiErr = error instanceof ApiError ? error : undefined;

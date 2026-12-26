@@ -575,6 +575,7 @@ export class OrganizationsService {
       },
     );
 
+    let emailQueued = true;
     try {
       await this.deps.outbox.enqueue({
         template: 'organization_invitation',
@@ -589,6 +590,7 @@ export class OrganizationsService {
         },
       });
     } catch (err) {
+      emailQueued = false;
       // O convite existe; pode ser revogado e refeito. Não desfaz por causa do e-mail.
       this.deps.logger.error(
         { err, requestId: meta.requestId },
@@ -601,6 +603,7 @@ export class OrganizationsService {
       role: input.role,
       expiresAt: expiresAt.toISOString(),
       createdAt: created.createdAt.toISOString(),
+      emailQueued,
     };
   }
 

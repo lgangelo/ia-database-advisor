@@ -99,6 +99,8 @@ export const invitationSchema = z.object({
   role: invitableRoleSchema,
   expiresAt: z.string(),
   createdAt: z.string(),
+  /** Só na resposta da criação: false = o convite existe, mas o e-mail não entrou na fila. */
+  emailQueued: z.boolean().optional(),
 });
 export type Invitation = z.infer<typeof invitationSchema>;
 

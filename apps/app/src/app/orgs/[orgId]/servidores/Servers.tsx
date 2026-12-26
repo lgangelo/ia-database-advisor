@@ -38,6 +38,8 @@ export function Servers() {
   const [formOpen, setFormOpen] = useState(false);
   const [issued, setIssued] = useState<IssuedCommand | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Falha da atualização automática: some sozinha quando volta. A de uma ação fica. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<Error | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,8 +50,9 @@ export function Servers() {
       setOrg(await api.get<OrganizationWithRole>(base));
       setAgents((await api.get<{ items: AgentSummary[] }>(`${base}/agents`)).items);
       setLive((await api.get<OnboardingResponse>(`${base}/onboarding`)).instances);
+      setLoadError(null);
     } catch (err) {
-      setError(
+      setLoadError(
         err instanceof ApiError && err.status === 404
           ? 'Organização não encontrada.'
           : errorMessage(err),
@@ -113,7 +116,7 @@ export function Servers() {
     }
   }
 
-  if (error && !org) return <Notice kind="error">{error}</Notice>;
+  if (loadError && !org) return <Notice kind="error">{loadError}</Notice>;
   if (!org) return <p className="loading">Carregando…</p>;
   const manage = canManageAgents(org.role);
   const formApiErr = formError instanceof ApiError ? formError : undefined;
@@ -143,6 +146,7 @@ export function Servers() {
         )}
       </div>
       {notice && <Notice>{notice}</Notice>}
+      {loadError && <Notice kind="error">{loadError}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
 
       {manage && formOpen && (
