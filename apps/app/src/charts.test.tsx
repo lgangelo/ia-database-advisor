@@ -1,7 +1,9 @@
 import type { DashboardSeries, FindingDetail } from '@advisor/contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  axisDigits,
   chartTooltip,
+  dataStart,
   DEFAULT_THEME,
   formatValue,
   sparklinePaths,
@@ -68,6 +70,11 @@ describe('minigráfico', () => {
     ]);
   });
 
+  it('banco recém-conectado: o traço não fica espremido no canto', () => {
+    const vazios = Array<null>(58).fill(null);
+    expect(sparklinePaths(serie('count', [...vazios, 5, 5]))).toEqual(['M88.9 2.0L100.0 2.0']);
+  });
+
   it('razão usa a escala de 0 a 100%; sem medidas, não desenha', () => {
     expect(sparklinePaths(serie('ratio', [0.5, 0.5]))).toEqual(['M0.0 12.0L100.0 12.0']);
     expect(sparklinePaths(serie('count', [null, 3, null]))).toEqual([]);
@@ -129,5 +136,39 @@ describe('gráfico da evidência', () => {
     expect(
       evidenceChart(finding({ ruleId: 'DB-001', evidence: [{ ...evidence, metric: 'db_up' }] })),
     ).toBeNull();
+  });
+});
+
+describe('banco recém-conectado', () => {
+  const range = { startMs: 0, endMs: 60 * 60_000, stepMs: 60_000 };
+  const vazio = (n: number) => Array<null>(n).fill(null);
+
+  it('o gráfico começa na primeira medida, com pelo menos dez pontos de largura', () => {
+    const poucos = serie('count', [...vazio(57), 1, 2, 3]);
+    expect(dataStart(range, [[poucos]])).toEqual({ firstMs: 57 * 60_000, from: 50 * 60_000 });
+    const meia = serie('count', [...vazio(30), ...Array<number>(30).fill(1)]);
+    expect(dataStart(range, [[poucos], [meia]])).toEqual({
+      firstMs: 30 * 60_000,
+      from: 30 * 60_000,
+    });
+    expect(timeSeriesOption([poucos], DEFAULT_THEME, { from: 5 }).xAxis.min).toBe(5);
+  });
+
+  it('com o período quase todo medido, ou sem medida nenhuma, mostra tudo', () => {
+    expect(dataStart(range, [[serie('count', [...vazio(5), 1])]])).toBeNull();
+    expect(dataStart(range, [[serie('count', vazio(60))], []])).toBeNull();
+  });
+});
+
+describe('rótulos do eixo', () => {
+  it('têm as casas que a escala pede, sem repetir', () => {
+    const rotulos = (unit: DashboardSeries['unit'], v: number, opts = {}) => {
+      const axis = timeSeriesOption([serie(unit, [0, v])], DEFAULT_THEME, opts).yAxis.axisLabel;
+      return [0, v / 2, v].map((x) => axis.formatter(x));
+    };
+    expect(rotulos('ratio', 0.0012)).toEqual(['0%', '0,06%', '0,12%']);
+    expect(rotulos('count', 0.3, { perSecond: true })).toEqual(['0/s', '0,15/s', '0,3/s']);
+    expect(rotulos('ratio', 0.8)).toEqual(['0%', '40%', '80%']);
+    expect(axisDigits(0)).toBe(0);
   });
 });

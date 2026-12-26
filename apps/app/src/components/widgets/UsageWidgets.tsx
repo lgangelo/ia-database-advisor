@@ -1,5 +1,5 @@
 import type { DashboardSeries, InstanceDashboard, TableUsage } from '@advisor/contracts';
-import { type ReactNode, useCallback } from 'react';
+import { createContext, type ReactNode, useCallback, useContext } from 'react';
 import {
   chartFormatter,
   type ChartOptions,
@@ -24,6 +24,9 @@ import { ChartStats } from './ChartStats';
 import { EChart } from './EChart';
 import { Widget } from './Widgets';
 
+/** Início do eixo do tempo de todos os gráficos da página, para o cursor continuar alinhado. */
+export const ChartStart = createContext<number | null>(null);
+
 /** Gráfico no tempo com título em forma de pergunta; sem dado, o motivo no lugar do gráfico. */
 export function TimeChartWidget(props: {
   title: string;
@@ -37,9 +40,10 @@ export function TimeChartWidget(props: {
   group?: string;
 }) {
   const { series, options } = props;
+  const from = useContext(ChartStart);
   const option = useCallback(
-    (t: ChartTheme) => timeSeriesOption(series, t, { ...options, noLegend: true }),
-    [series, options],
+    (t: ChartTheme) => timeSeriesOption(series, t, { ...options, from, noLegend: true }),
+    [series, options, from],
   );
   const first = series.find((s) => !isLimitSeries(s));
   const now = first && !options?.bars ? seriesStats(first)?.now : undefined;

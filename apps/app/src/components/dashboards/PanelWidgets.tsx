@@ -27,7 +27,7 @@ import { collectorStates } from '@/lib/coverage';
 import {
   collectorsFailingText,
   CONNECTION_USAGE_NOTE,
-  connectionCapacityText,
+  connectionStat,
   formatBytes,
   formatValue,
   NO_DATA,
@@ -494,14 +494,7 @@ function InstanceWidget(props: {
         />
       );
     case 'db.connection_usage':
-      return (
-        <StatWidget
-          title={title}
-          stat={d.stats.connectionUsage}
-          trail={statTrails(d).connectionUsage}
-          detail={connectionCapacityText(d)}
-        />
-      );
+      return <StatWidget {...connectionStat(d)} />;
     case 'db.cache_hit':
       return (
         <StatWidget

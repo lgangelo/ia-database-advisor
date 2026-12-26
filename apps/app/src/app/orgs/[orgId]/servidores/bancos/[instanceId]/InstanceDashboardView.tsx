@@ -28,6 +28,7 @@ import {
   FullScansWidget,
   MissingIndexesWidget,
   StatementsWidget,
+  ChartStart,
   TimeChartWidget,
   UnusedIndexesWidget,
 } from '@/components/widgets/UsageWidgets';
@@ -35,7 +36,14 @@ import { FindingsListWidget, StatWidget, TopNWidget } from '@/components/widgets
 import { canManageAgents, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { collectorStates, isCollected, missingReason } from '@/lib/coverage';
-import { connectionCapacityText, formatBytes, ENGINE_LABELS, statTrails } from '@/lib/dashboard';
+import {
+  connectionStat,
+  dataStart,
+  formatBytes,
+  ENGINE_LABELS,
+  startText,
+  statTrails,
+} from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { bankLink, ENVIRONMENT_LABELS } from '@/lib/onboarding';
 import { useNewestOnly } from '@/lib/latest';
@@ -139,6 +147,10 @@ export function InstanceDashboardView() {
     const shaded = marks.filter((m) => !m.whole);
     return {
       marks,
+      start: dataStart(data.range, [
+        ...Object.values(data.series),
+        ...Object.values(data.previous),
+      ]),
       marked: { marks: shaded },
       connections: { marks: shaded, previous: data.previous.connections },
       transactions: { marks: shaded, previous: data.previous.transactions, perSecond: true },
@@ -160,7 +172,11 @@ export function InstanceDashboardView() {
   const trails = statTrails(data);
   const states = collectorStates(agents, instance);
   const why = (metric: MetricName) => missingReason(data, states, metric);
-  const none = (metric: MetricName) => why(metric) ?? 'Nenhum dado neste período.';
+  const none = (metric: MetricName) =>
+    why(metric) ??
+    (metric.endsWith('_total')
+      ? 'Este gráfico compara duas coletas. Aparece quando houver a segunda, com movimento entre elas.'
+      : 'Nenhum dado neste período.');
   const has = (metric: MetricName) => isCollected(instance.engine, metric);
   const long = filters.range === '7d' || filters.range === '30d';
 
@@ -252,12 +268,7 @@ export function InstanceDashboardView() {
                 : `Conflitos (deadlocks) no intervalo: ${stats.deadlocks.total}`
             }
           />
-          <StatWidget
-            title="Uso de conexões"
-            stat={stats.connectionUsage}
-            trail={trails.connectionUsage}
-            detail={connectionCapacityText(data)}
-          />
+          <StatWidget {...connectionStat(data)} />
           {has('db_cache_hit_ratio') && (
             <StatWidget
               title="Leituras pela memória (cache)"
@@ -270,7 +281,7 @@ export function InstanceDashboardView() {
         </div>
       )}
       {data.hasData && (
-        <>
+        <ChartStart value={charts.start?.from ?? null}>
           <h2 className="section-title">Uso e movimento</h2>
           <p className="muted section-lead">
             {long
@@ -280,6 +291,7 @@ export function InstanceDashboardView() {
               : charts.marks.length > 0
                 ? 'As faixas coloridas mostram quando houve problema. Um problema que dura o período inteiro aparece só na lista.'
                 : 'Nenhum problema encontrado neste período.'}
+            {charts.start && ` ${startText(charts.start.firstMs)}`}
           </p>
           {charts.marks.length > 0 && (
             <ul className="problem-marks" aria-label="Problemas marcados nos gráficos">
@@ -433,7 +445,7 @@ export function InstanceDashboardView() {
             <CoverageWidget title="Métricas que chegam (cobertura)" d={data} states={states} />
             <FindingsListWidget items={findings} base={base} error={findingsError} />
           </div>
-        </>
+        </ChartStart>
       )}
     </>
   );
