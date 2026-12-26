@@ -66,9 +66,9 @@ export interface InstallerPlatforms {
 }
 
 const NOT_PUBLISHED =
-  'O instalador já existe, mas a versão assinada do agente ainda não foi publicada para download. O comando já está no formato final; até a publicação, ele não instala nada.';
+  'O instalador já existe, mas a versão assinada do agente ainda não foi publicada para download. Até lá, o comando não instala nada.';
 const WINDOWS_PENDING =
-  'O instalador para Windows ainda não foi publicado: falta o certificado de assinatura de código (Authenticode). O comando já está no formato final, mas ainda não instala nada. No Linux, o comando já funciona.';
+  'O instalador para Windows ainda não foi ligado nesta plataforma, então o comando não instalaria nada. No Linux, ele já funciona.';
 const WINDOWS_TEST =
   'Versão de teste, ainda sem o certificado que o Windows reconhece. O Windows ou o antivírus pode avisar ou bloquear. Use só em servidor de teste e, se bloquear, não desligue a proteção: nos envie a mensagem. Cole o comando no PowerShell aberto como administrador.';
 

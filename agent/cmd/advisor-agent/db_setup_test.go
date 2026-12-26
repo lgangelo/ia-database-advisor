@@ -28,6 +28,7 @@ type fakePG struct {
 	hbaRejected                     bool   // o PostgreSQL aponta erro na linha nova
 	backups                         []string
 	reloads                         int
+	adminPw                         string // o socket pede esta senha
 }
 
 func setupSetup(t *testing.T, servers []dbsetup.Server) (string, *fakePG) {
@@ -44,6 +45,12 @@ func setupSetup(t *testing.T, servers []dbsetup.Server) (string, *fakePG) {
 	discover = func([]string) []dbsetup.Server { return servers }
 	runAsOwner = func(_ context.Context, srv dbsetup.Server, in string) (string, error) {
 		f.calls = append(f.calls, in)
+		if f.adminPw != "" && srv.AdminPassword.Empty() {
+			return "psql: error: fe_sendauth: no password supplied\n", errors.New("exit status 2")
+		}
+		if f.adminPw != "" && (srv.AdminUser != "postgres" || srv.AdminPassword.Reveal() != f.adminPw) {
+			return "psql: error: FATAL: password authentication failed\n", errors.New("exit status 2")
+		}
 		switch {
 		case strings.Contains(in, "hba_file"):
 			bad := "0"
@@ -247,6 +254,38 @@ func typed(t *testing.T, text string) {
 	stdinFile = r
 }
 
+// pg_hba.conf que pede senha até no socket: o administrador digita a dele, que não é gravada.
+func TestDBSetupAsksAdminPassword(t *testing.T) {
+	cfg, f := setupSetup(t, oneServer)
+	f.adminPw = "Senha-Do-Postgres-1"
+	typed(t, f.adminPw+"\ns\n")
+	var out, errb bytes.Buffer
+	if code := run(setupArgs(cfg, "-admin-password-stdin"), &out, &errb); code != exitOK {
+		t.Fatalf("código %d\n%s\n%s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(errb.String(), "pede senha até no acesso local") || !strings.Contains(out.String(), "com a senha de postgres, que não é gravada") {
+		t.Errorf("textos:\n%s\n%s", out.String(), errb.String())
+	}
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(cfg), "databases.json"))
+	if err != nil || strings.Contains(string(b)+out.String()+errb.String()+strings.Join(f.calls, ""), f.adminPw) {
+		t.Errorf("a senha do administrador apareceu: %v", err)
+	}
+
+	cfg, f = setupSetup(t, oneServer)
+	f.adminPw = "Senha-Do-Postgres-1"
+	typed(t, "errada\n")
+	errb.Reset()
+	if code := run(setupArgs(cfg, "-admin-password-stdin", "-yes"), &out, &errb); code != exitFailure || !strings.Contains(errb.String(), "Confira a senha") {
+		t.Errorf("senha errada: %d %s", code, errb.String())
+	}
+	cfg, f = setupSetup(t, oneServer)
+	f.adminPw = "Senha-Do-Postgres-1"
+	errb.Reset()
+	if code := run(setupArgs(cfg, "-yes"), &out, &errb); code != exitUsage || !strings.Contains(errb.String(), "-admin-password-stdin") {
+		t.Errorf("sem terminal: %d %s", code, errb.String())
+	}
+}
+
 func TestDBSetupOffersHBA(t *testing.T) {
 	for _, c := range []struct {
 		name, answers string
@@ -317,7 +356,8 @@ func TestDBSetupRefusals(t *testing.T) {
 		{"antigo", oneServer, func(f *fakePG) { f.version = "140009" }, nil, exitPermission, "PostgreSQL 14 não é suportado"},
 		{"papel inválido", oneServer, nil, []string{"-user", `x";drop`}, exitUsage, "-user inválido"},
 		{"socket do root", []dbsetup.Server{{Port: 5432, SocketDir: "/tmp"}}, nil, nil, exitUsage, "é do root"},
-		{"engine", oneServer, nil, []string{"-engine", "oracle"}, exitUsage, "db grants -engine oracle"},
+		{"engine", oneServer, nil, []string{"-engine", "mysql"}, exitUsage, "informe -engine"},
+		{"opção de outra engine", oneServer, nil, []string{"-host", "pg01"}, exitUsage, "-host não vale para postgresql"},
 	}
 	for _, c := range cases {
 		cfg, f := setupSetup(t, c.servers)

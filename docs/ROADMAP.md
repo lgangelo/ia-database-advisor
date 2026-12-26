@@ -197,6 +197,8 @@ Sprint 1 acima. Sprint 2:
 - E10-22 Busca, situação, ordem e páginas em Servidores, Bancos, Painel geral e Diagnósticos (T-153). Código pronto, Aguardando VM.
 - E10-23 Primeiros passos numa tela só, mensagem para quem cuida do servidor, convite com prévia, senha visível e reenvio da confirmação (T-154). Código pronto, Aguardando VM.
 - E10-24 `db setup` oferece acrescentar a linha do agente no `pg_hba.conf` (T-155). Código pronto, aguarda VM e a versão 0.3.1 do agente.
+- E10-26 `db setup` do SQL Server e do Oracle, no Linux e no Windows (T-156). Código pronto, aguarda VM, um Windows com SQL Server e a versão 0.4.0 do agente.
+- E10-27 `db setup` do PostgreSQL que pede senha no acesso local (T-157). Código pronto, aguarda VM e a versão 0.4.0 do agente.
 - E10-25 Banco que nunca mandou dados mostra o que falta (instalar o agente, agente sem sinal ou ligar o banco) e o comando, na própria tela. Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**

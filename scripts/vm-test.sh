@@ -277,6 +277,18 @@ sqlserver_collector_one() {
       cat /tmp/semgrant.out
       test $code = 3
       grep -q "GRANT CONNECT ANY DATABASE TO \[advisor_semgrant\];" /tmp/semgrant.out
+      echo "--- db setup (T-156): cria o login com o acesso do sa, coleta e grava; de novo, recusa"
+      setup() { printf "%s\n" "$ADVISOR_MSSQL_SA_PASSWORD" | "$bin" db setup -config /nao-existe.json -engine sqlserver \
+        -instance-ref 0193f6c2-7a1b-7c3d-8e4f-00000000000b -name vm-setup -host 127.0.0.1 -port "$ADVISOR_MSSQL_PORT" \
+        -admin-password-stdin -yes -no-restart "$@" 2>&1; }
+      setup | tee /tmp/setup.out
+      grep -q "\[ok      \] sqlserver.backups" /tmp/setup.out
+      "$bin" db test -config /nao-existe.json -instance-ref 0193f6c2-7a1b-7c3d-8e4f-00000000000b >/dev/null
+      if grep -rqF "$ADVISOR_MSSQL_SA_PASSWORD" /tmp/setup.out "$ADVISOR_AGENT_DATA_DIR"; then echo "ERRO: senha do sa gravada"; exit 1; fi
+      code=0; setup >/tmp/setup2.out || code=$?
+      test $code = 2
+      grep -q "já existe neste SQL Server" /tmp/setup2.out
+      setup -reuse-role | grep "cadastrado"
       echo "--- coleta real (go test -tags integration)"
       go test -count=1 -tags integration -run Integration -v ./internal/collectors/sqlserver/'
   } || rc=1
@@ -329,7 +341,9 @@ oracle_collector() {
   # 2. "advisor-agent db add -engine oracle" com ele: versão, CDB/PDB, permissões, coleta de teste → exit 0;
   # 3. um usuário só com CREATE SESSION: "db add" sai com 3 e mostra o GRANT exato que falta;
   # 4. go test -tags integration: coleta real do root e da FREEPDB1, catálogo, escrita recusada.
-  local mon_pw; mon_pw="Mon1x$(openssl rand -hex 12)"
+  local mon_pw ora_ip; mon_pw="Mon1x$(openssl rand -hex 12)"
+  # Pelo IP do contêiner a conexão deixa de ser local: o db setup exige a criptografia nativa do Oracle.
+  ora_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$ORA_NAME")"
   git show "HEAD:agent/scripts/grants/oracle/oracle-23.sql" | docker exec -i "$ORA_NAME" bash -c "cat > /tmp/grant.sql" || return 1
   # Sem acento na conferência: o SQL*Plus do contêiner troca "á" por "??" conforme o NLS_LANG.
   # A senha vai pela entrada padrão (o script a pede com ACCEPT … HIDE), nunca na linha de comando.
@@ -348,6 +362,7 @@ SQL
     -e ADVISOR_ORA_HOST=127.0.0.1 -e "ADVISOR_ORA_PORT=$ORA_PORT" -e ADVISOR_ORA_SERVICE=FREE \
     -e ADVISOR_ORA_USER=C##ADVISOR_MONITOR -e "ADVISOR_ORA_PASSWORD=$mon_pw" -e ADVISOR_ORA_MAJOR=23 \
     -e ADVISOR_ORA_PDB=FREEPDB1 -e ADVISOR_AGENT_PLATFORM_URL=https://localhost \
+    -e "ADVISOR_ORA_SYS_PASSWORD=$ORA_SYS_PW" -e "ADVISOR_ORA_IP=$ora_ip" \
     "$GO_IMAGE" bash -euo pipefail -c '
     mkdir /repo && cd /repo && tar -x && cd agent
     export ADVISOR_AGENT_DATA_DIR="$(mktemp -d)"
@@ -376,6 +391,18 @@ SQL
     test $code = 3
     grep -qF "GRANT SELECT ON SYS.V_\$SESSION TO \"C##ADVISOR_SEMGRANT\"" /tmp/semgrant.out
     if grep -qF "$ADVISOR_ORA_PASSWORD" /tmp/semgrant.out; then echo "ERRO: senha em texto"; exit 1; fi
+    echo "--- db setup (T-156): cria o usuário com o acesso do SYS, coleta e grava; de novo, recusa"
+    setup() { printf "%s\n" "$ADVISOR_ORA_SYS_PASSWORD" | "$bin" db setup -config /nao-existe.json -engine oracle \
+      -instance-ref 0193f6c2-7a1b-7c3d-8e4f-00000000000c -name vm-setup -admin-password-stdin -yes -no-restart "$@" 2>&1; }
+    setup -host 127.0.0.1 -port "$ADVISOR_ORA_PORT" -service FREE | tee /tmp/setup.out
+    grep -q "\[ok      \] oracle.tablespaces" /tmp/setup.out
+    if grep -rqF "$ADVISOR_ORA_SYS_PASSWORD" /tmp/setup.out "$ADVISOR_AGENT_DATA_DIR"; then echo "ERRO: senha do SYS gravada"; exit 1; fi
+    code=0; setup -host 127.0.0.1 -port "$ADVISOR_ORA_PORT" -service FREE >/tmp/setup2.out || code=$?
+    test $code = 2
+    grep -q "já existe neste Oracle" /tmp/setup2.out
+    echo "--- db setup pela rede (criptografia nativa exigida) e entrando por uma PDB"
+    setup -host "$ADVISOR_ORA_IP" -port 1521 -service FREEPDB1 -user C##ADVISOR_PDB | tee /tmp/setup3.out
+    grep -q "contêiner FREEPDB1" /tmp/setup3.out
     echo "--- coleta real (go test -tags integration)"
     go test -count=1 -tags integration -run Integration -v ./internal/collectors/oracle/'
 }
@@ -522,6 +549,18 @@ test "$(md5sum <"$(ls $hba.advisor-*)")" = "$recusando"
 cat "$(ls $hba.advisor-*)" >$hba
 sed -i 1d $hba
 test "$(md5sum <$hba)" = "$antes"
+echo "--- socket que pede senha (scram-sha-256 no local): usa a do administrador, sem gravar"
+cp -p $hba /tmp/hba.antes
+sed -i 's/^local\(.*\)peer/local\1scram-sha-256/' $hba
+sql "SELECT pg_reload_conf()" >/dev/null
+sleep 1
+printf '%s\n' "$POSTGRES_PASSWORD" | advisor-agent db setup -config /nao-existe.json -engine postgresql -name vm-test -yes \
+  -instance-ref 11111111-2222-4333-8444-555555555556 -user advisor_senha -admin-password-stdin -no-restart 2>&1 | tee /tmp/s4.out
+grep -q "com a senha de postgres" /tmp/s4.out
+if grep -rqF "$POSTGRES_PASSWORD" /tmp/s4.out /var/lib/advisor-agent; then echo "ERRO: senha do administrador gravada"; exit 1; fi
+cat /tmp/hba.antes >$hba
+setpriv --reuid=postgres --regid=postgres --clear-groups /usr/lib/postgresql/17/bin/pg_ctl reload -s
+sleep 1
 echo "--- sem root: recusa"
 code=0; setpriv --reuid=postgres --regid=postgres --clear-groups env ADVISOR_AGENT_DATA_DIR=/tmp/x \
   advisor-agent db setup -config /nao-existe.json -engine postgresql -instance-ref 11111111-2222-4333-8444-555555555555 -yes || code=$?
@@ -1788,6 +1827,10 @@ step "worker: fila de e-mail e expurgo de organizações iniciados" worker_runni
 step "roteamento do traefik (whoami.localhost)" traefik_route
 step "site público via traefik (localhost, sem porta publicada)" marketing_route
 step "app e api na mesma origem via traefik (app.localhost)" app_route
+# Só onde o instalador já foi ligado uma vez: cada versão nova do agente precisa dos scripts dela no ar.
+if grep -q '^AGENT_INSTALLER_AVAILABLE=true' infrastructure/docker/.env 2>/dev/null; then
+  step "instalador do agente: scripts da última versão publicada conferidos e no ar" bash scripts/vm/enable-installer.sh
+fi
 step "limite de tentativas: contadores da rodada anterior do teste zerados" reset_test_rate_limits
 step "fluxo ponta a ponta: cadastro → e-mail → login → organização → membros → sessões → redefinir senha" app_flow
 step "agent gateway: pré-cadastro → enrollment → heartbeat → config → telemetria no VictoriaMetrics" agent_flow

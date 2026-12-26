@@ -39,11 +39,19 @@ func runAsOwnerOS(ctx context.Context, srv dbsetup.Server, stdin string) (string
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, psql, "-X", "-q", "-A", "-t", "-w", "-v", "ON_ERROR_STOP=1",
-		"-h", srv.SocketDir, "-p", strconv.Itoa(srv.Port), "-d", "postgres", "-f", "-")
+	args := []string{"-X", "-q", "-A", "-t", "-w", "-v", "ON_ERROR_STOP=1",
+		"-h", srv.SocketDir, "-p", strconv.Itoa(srv.Port), "-d", "postgres", "-f", "-"}
+	if srv.AdminUser != "" {
+		args = append(args, "-U", srv.AdminUser)
+	}
+	cmd := exec.CommandContext(ctx, psql, args...)
 	cmd.Dir = "/"
 	// Ambiente mínimo: nada de PGPASSWORD, PGHOST ou .psqlrc herdados de quem rodou o sudo.
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/", "LC_ALL=C.UTF-8", "PGAPPNAME=advisor-agent-setup"}
+	if !srv.AdminPassword.Empty() {
+		// Pelo ambiente, que só o root e o dono do servidor leem; nunca nos argumentos.
+		cmd.Env = append(cmd.Env, "PGPASSWORD="+srv.AdminPassword.Reveal())
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{
 		Uid: uint32(srv.OwnerUID), Gid: uint32(srv.OwnerGID), Groups: []uint32{}}}
 	cmd.Stdin = bytes.NewBufferString(stdin)
@@ -67,6 +75,9 @@ func ownerShellOS(ctx context.Context, srv dbsetup.Server, script, stdin string,
 	}
 	return out.String(), nil
 }
+
+// elevatedOS só interessa no Windows; aqui vale o usuário root.
+func elevatedOS() bool { return false }
 
 func restartAgentOS() error {
 	out, err := exec.Command("systemctl", "restart", "advisor-agent").CombinedOutput()

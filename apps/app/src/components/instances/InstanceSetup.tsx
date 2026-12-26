@@ -148,6 +148,21 @@ const ENVIRONMENT_OPTIONS = (
   Object.entries(ENVIRONMENT_LABELS) as [DatabaseInstance['environment'], string][]
 ).map(([value, label]) => ({ value, label }));
 
+const SETUP_TEXT: Record<DatabaseEngine, { where: string; manual: string }> = {
+  postgresql: {
+    where: 'Se o banco roda no mesmo servidor do agente, rode este comando no terminal dele:',
+    manual: 'Banco em outro servidor, em contêiner ou na nuvem',
+  },
+  sqlserver: {
+    where: 'Rode este comando no servidor do agente. O SQL Server pode estar nele ou em outro:',
+    manual: 'Fazer passo a passo, com o DBA criando o usuário',
+  },
+  oracle: {
+    where: 'Rode este comando no servidor do agente. O Oracle pode estar nele ou em outro:',
+    manual: 'Fazer passo a passo, com o DBA criando o usuário',
+  },
+};
+
 /**
  * Conexão de um banco no agente. Quando o agente instalado tem o `db setup` (T-122), um comando só,
  * com o caminho manual recolhido; senão, os passos manuais.
@@ -165,18 +180,33 @@ export function GrantSteps(props: {
       <h3>
         {instance.name} <span className="muted">· {supportedEngine(instance.engine).label}</span>
       </h3>
-      <p>Se o banco roda no mesmo servidor do agente, rode este comando no terminal dele:</p>
+      <p>{SETUP_TEXT[instance.engine].where}</p>
+      {os === 'windows' && <p className="muted">Use o PowerShell aberto como administrador.</p>}
       <CommandBlock
         text={setup}
         message={databaseHandoff({ database: instance.name, command: setup })}
       />
+      {instance.engine === 'sqlserver' && (
+        <p className="muted">
+          {os === 'windows'
+            ? 'O acesso é com a sua conta do Windows, que precisa ser administradora do SQL Server. Se não for, acrescente -admin-user sa.'
+            : 'O comando pede a senha do sa (ou de outro administrador, com -admin-user).'}{' '}
+          Esse acesso só é usado na hora e não é gravado.
+        </p>
+      )}
+      {instance.engine === 'oracle' && (
+        <p className="muted">
+          O comando pergunta o endereço, o service name e a senha do SYS. Esse acesso só é usado na
+          hora e não é gravado.
+        </p>
+      )}
       <p className="muted">
-        Ele mostra o que vai fazer e pede confirmação. Depois cria um usuário só de leitura com
-        senha aleatória, testa a coleta e reinicia o agente. A senha fica só nesse servidor. O banco
-        aparece com dados no painel em 1 a 2 minutos.
+        Ele mostra o que vai fazer e pede confirmação. Depois cria um usuário só de leitura, testa a
+        coleta e reinicia o agente. A senha desse usuário é aleatória e fica só no servidor do
+        agente. O banco aparece com dados no painel em 1 a 2 minutos.
       </p>
       <details>
-        <summary>Banco em outro servidor, em contêiner ou na nuvem</summary>
+        <summary>{SETUP_TEXT[instance.engine].manual}</summary>
         <ManualSteps instance={instance} os={os} />
       </details>
     </div>

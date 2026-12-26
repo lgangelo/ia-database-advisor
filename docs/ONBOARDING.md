@@ -141,9 +141,9 @@ Permissões por versão (as mesmas em todas; nenhuma dá acesso a dados de tabel
 
 Por quê: `pg_monitor` reúne `pg_read_all_stats` (ver o estado das sessões de todos os usuários em `pg_stat_activity`, o tamanho de bancos sem `CONNECT` e as estatísticas do `pg_stat_statements`), `pg_read_all_settings` e `pg_stat_scan_tables`. O script também deixa o papel com `default_transaction_read_only`, `statement_timeout = 15s`, `lock_timeout = 1s` e `CONNECTION LIMIT 5`, e recusa mexer num papel existente que seja superusuário. O `pg_stat_statements` só é lido se o cliente já o instalou (e carregou em `shared_preload_libraries`): o agente nunca instala extensão. O texto das queries nunca é lido.
 
-#### Um comando só: `db setup` (T-122; Linux, banco no mesmo servidor do agente)
+#### Um comando só: `db setup` (T-122, T-156)
 
-A partir da próxima versão do agente (0.1.1), o app mostra só este comando:
+**PostgreSQL** (Linux, no mesmo servidor do agente, a partir do agente 0.1.1). O app mostra só este comando:
 
 `sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref <id do banco no app> -name "ERP"`
 
@@ -156,7 +156,20 @@ O que ele faz, depois de mostrar o plano e pedir confirmação (`-yes` pula):
 
 Se o papel já existe, o comando para sem mexer nele: escolha outro nome com `-user` ou, se ninguém mais usa o papel, `-reuse-role` (troca a senha). Se o login por senha for recusado (comum no Rocky Linux e no RHEL, que usam `ident`), ele mostra a linha que falta no `pg_hba.conf` e, a partir do agente 0.3.1, oferece acrescentá-la (T-155): pede outra confirmação, guarda uma cópia do arquivo ao lado e recarrega a configuração, sem reiniciar o PostgreSQL. Com `-yes`, só faz isso junto de `-allow-pg-hba`. Se a pessoa não aceitar ou algo falhar, o papel criado é apagado e o arquivo volta ao que era. Com Patroni, a linha entra na configuração dele, à mão. Numa réplica, recusa: o papel é criado no primário. Se o comando for interrompido no meio, o papel pode ficar criado; rode de novo com `-reuse-role`.
 
-Agente 0.1.0, banco em outro servidor, em contêiner ou na nuvem: use o passo a passo abaixo. SQL Server e Oracle ainda não têm `db setup`.
+Se o PostgreSQL pede senha até no acesso local (`md5` ou `scram-sha-256` na linha `local` do `pg_hba.conf`), o comando pergunta a senha do `postgres` (ou de outro superusuário, com `-admin-user`), a partir do agente 0.4.0 (T-157). Ela só é usada na hora e não é gravada.
+
+PostgreSQL em outro servidor, em contêiner ou na nuvem: use o passo a passo abaixo.
+
+**SQL Server e Oracle** (Linux e Windows, no mesmo servidor do agente ou em outro, a partir do agente 0.4.0). No Windows, use o PowerShell aberto como administrador:
+
+`sudo /opt/advisor-agent/bin/advisor-agent db setup -engine sqlserver -instance-ref <id do banco no app> -name "ERP"`
+
+1. Pergunta o endereço do banco e, no Oracle, o service name (`-host`, `-port`, `-instance` e `-service` pulam a pergunta).
+2. Entra uma vez como administrador. No Windows, o SQL Server usa a sua conta; se ela não for administradora do banco, acrescente `-admin-user sa`. No Linux, pede a senha do `sa`. No Oracle, pede a do `SYS`. Esse acesso não é gravado.
+3. Mostra o plano e pede confirmação. Cria o login `advisor_agent` (no Oracle, `C##ADVISOR_AGENT`) com o script do `db grants` e uma senha aleatória.
+4. Testa uma coleta real, grava a credencial e reinicia o agente. Se falhar, apaga o login criado.
+
+SQL Server em outro servidor com certificado próprio: o comando avisa e só segue se você aceitar. SQL Server que só aceita contas do Windows: o agente entra com a conta do serviço dele, sem senha, se estiver na mesma máquina.
 
 #### Passo a passo manual
 

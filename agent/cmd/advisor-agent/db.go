@@ -32,7 +32,7 @@ const (
 const dbUsage = `Uso: advisor-agent db <comando> [opções]
 
 Comandos:
-  setup    PostgreSQL neste servidor (Linux): cria o usuário, gera a senha e cadastra, num comando só
+  setup    liga um banco num comando só: cria o usuário só de leitura, gera a senha, testa e cadastra
   add      cadastra um banco: testa conexão, permissões e uma coleta real; só grava se tudo passar
   test     testa de novo um banco cadastrado
   list     lista os bancos cadastrados (sem senha)
@@ -41,6 +41,8 @@ Comandos:
 
 Exemplos:
   sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref <uuid do app> -name ERP
+  advisor-agent db setup -engine sqlserver -instance-ref <uuid do app> -name ERP
+  advisor-agent db setup -engine oracle -instance-ref <uuid do app> -name ERP
   advisor-agent db add -instance-ref <uuid do app> -name ERP -host sql01 -user advisor_monitor
   advisor-agent db add -engine postgresql -instance-ref <uuid> -host pg01 -database app -user advisor_monitor
   advisor-agent db add -engine oracle -instance-ref <uuid> -host ora01 -service ORCLCDB -user C##ADVISOR_MONITOR

@@ -72,6 +72,20 @@ describe('passos de permissão do banco', () => {
     expect(old).toContain('db add -engine postgresql');
   });
 
+  it('SQL Server e Oracle com agente 0.4.0: um comando, dizendo qual acesso ele pede', () => {
+    const render = (engine: 'sqlserver' | 'oracle', os: 'linux' | 'windows') =>
+      renderToStaticMarkup(
+        <GrantSteps instance={{ ...inst, engine }} os={os} agentVersion="0.4.0" />,
+      ).split('<details>');
+    expect(render('sqlserver', 'windows')[0]).toContain('sua conta do Windows');
+    expect(render('sqlserver', 'windows')[0]).toContain('PowerShell aberto como administrador');
+    expect(render('sqlserver', 'linux')[0]).toContain('senha do sa');
+    const [main, manual] = render('oracle', 'linux');
+    expect(main).toContain('db setup -engine oracle');
+    expect(main).toContain('service name e a senha do SYS');
+    expect(manual).toContain('db add -engine oracle');
+  });
+
   it('PostgreSQL: os quatro comandos podem ser copiados', () => {
     const html = renderToStaticMarkup(<GrantSteps instance={inst} os="linux" />);
     expect(html.match(/>Copiar</g)).toHaveLength(4);

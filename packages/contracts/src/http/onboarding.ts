@@ -221,6 +221,9 @@ function quoteName(name: string): string {
  */
 export const DB_SETUP_MIN_AGENT_VERSION = '0.1.1';
 
+/** Primeira versão com o `db setup` do SQL Server e do Oracle, no Linux e no Windows (T-156). */
+export const DB_SETUP_NETWORK_MIN_AGENT_VERSION = '0.4.0';
+
 /** versão >= mínimo. Sem versão, formato desconhecido ou pré-lançamento do mínimo: false. */
 export function agentVersionAtLeast(version: string | null | undefined, min: string): boolean {
   const parse = (v: string) => /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(v);
@@ -235,8 +238,9 @@ export function agentVersionAtLeast(version: string | null | undefined, min: str
 }
 
 /**
- * Comando único que conecta um banco no mesmo servidor do agente (T-122). null quando ainda não
- * existe: hoje só PostgreSQL, no Linux, com agente a partir de DB_SETUP_MIN_AGENT_VERSION.
+ * Comando único que conecta um banco (T-122, T-156), rodado no servidor do agente. null quando o
+ * agente instalado ainda não o tem. PostgreSQL: só no Linux e na mesma máquina do agente. SQL Server e
+ * Oracle: também em outro servidor; o que falta (endereço, serviço, senha) o próprio comando pergunta.
  */
 export function dbSetupCommand(
   engine: DatabaseEngine,
@@ -244,9 +248,11 @@ export function dbSetupCommand(
   os: AgentOs,
   agentVersion: string | null | undefined,
 ): string | null {
-  if (engine !== 'postgresql' || os !== 'linux') return null;
-  if (!agentVersionAtLeast(agentVersion, DB_SETUP_MIN_AGENT_VERSION)) return null;
-  return `${AGENT_BINARY[os]} db setup -engine postgresql -instance-ref ${instance.id} -name ${quoteName(instance.name)}`;
+  if (engine === 'postgresql' && os !== 'linux') return null;
+  const min =
+    engine === 'postgresql' ? DB_SETUP_MIN_AGENT_VERSION : DB_SETUP_NETWORK_MIN_AGENT_VERSION;
+  if (!agentVersionAtLeast(agentVersion, min)) return null;
+  return `${AGENT_BINARY[os]} db setup -engine ${engine} -instance-ref ${instance.id} -name ${quoteName(instance.name)}`;
 }
 
 /**

@@ -155,7 +155,7 @@ describe('disponibilidade do instalador por sistema', () => {
     expect(st.available).toBe(true);
     expect(st.platforms.linux).toEqual({ available: true, message: expect.stringMatching(/root/) });
     expect(st.platforms.windows.available).toBe(false);
-    expect(st.platforms.windows.message).toMatch(/Windows ainda não foi publicado.*Authenticode/);
+    expect(st.platforms.windows.message).toMatch(/Windows ainda não foi ligado nesta plataforma/);
     expect(st.message).toMatch(/Disponível para Linux/);
   });
 

@@ -135,11 +135,14 @@ export function InstallCommand({
           <strong>Versão de teste para Windows.</strong> {installer.message}
         </Notice>
       )}
-      <p className="muted">
-        Rode como administrador no servidor. O comando vale uma única vez, até{' '}
-        {new Date(enrollment.expiresAt).toLocaleString('pt-BR')}. Ele não aparece de novo: se
-        perder, gere outro (o anterior deixa de valer).
-      </p>
+      {/* Comando que ainda não instala nada não aparece: seria copiado e daria erro no servidor. */}
+      {installer.available && (
+        <p className="muted">
+          Rode como administrador no servidor. O comando vale uma única vez, até{' '}
+          {new Date(enrollment.expiresAt).toLocaleString('pt-BR')}. Ele não aparece de novo: se
+          perder, gere outro (o anterior deixa de valer).
+        </p>
+      )}
       <div className="row" role="group" aria-label="Sistema operacional do comando">
         {(['linux', 'windows'] as const).map((o) => (
           <button
@@ -156,13 +159,17 @@ export function InstallCommand({
           </button>
         ))}
       </div>
-      <pre className="command">
-        <code>{command}</code>
-      </pre>
+      {installer.available && (
+        <pre className="command">
+          <code>{command}</code>
+        </pre>
+      )}
       <div className="row">
-        <button type="button" onClick={() => copy('command')}>
-          {copied === 'command' ? 'Copiado' : 'Copiar comando'}
-        </button>
+        {installer.available && (
+          <button type="button" onClick={() => copy('command')}>
+            {copied === 'command' ? 'Copiado' : 'Copiar comando'}
+          </button>
+        )}
         {installer.available && (
           <button type="button" className="secondary" onClick={() => copy('message')}>
             {copied === 'message'

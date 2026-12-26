@@ -30,6 +30,10 @@ type Target struct {
 	User     string
 	Password logging.Secret
 	TLS      string // "" = disable
+	// SYSDBA e NativeEncryption são só do db setup: entrar como administrador e exigir a criptografia
+	// nativa do Oracle Net, para a senha nova não passar em texto pela rede.
+	SYSDBA           bool
+	NativeEncryption bool
 }
 
 // Validate confere os campos (mensagens em pt-BR).
@@ -83,6 +87,12 @@ func (t Target) dsn() string {
 		opts["SSL"], opts["SSL VERIFY"] = "true", "false"
 	case "verify-full":
 		opts["SSL"], opts["SSL VERIFY"] = "true", "true"
+	}
+	if t.SYSDBA {
+		opts["DBA PRIVILEGE"] = "SYSDBA"
+	}
+	if t.NativeEncryption {
+		opts["ENCRYPTION"] = "REQUIRED"
 	}
 	return go_ora.BuildUrl(t.Host, port, t.Service, t.User, t.Password.Reveal(), opts)
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -41,19 +42,29 @@ var (
 	}
 )
 
-const setupUsage = `Uso: sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref <uuid> -name "<nome>" [opções]
+const setupUsage = `Uso: advisor-agent db setup -engine <postgresql, sqlserver ou oracle> -instance-ref <uuid> -name "<nome>" [opções]
+(no Linux, com sudo; no Windows, num PowerShell como administrador)
 
-Conecta um PostgreSQL que roda NESTE servidor com um só comando:
+SQL Server e Oracle, neste servidor ou em outro:
+  1. entra uma vez com um acesso de administrador, que não é gravado: no Windows, a sua conta no SQL
+     Server; senão, sa ou SYS (-admin-user muda), com a senha pedida sem eco;
+  2. mostra o que vai fazer e pede confirmação (-yes pula);
+  3. cria o login de monitoramento com o script de GRANT da versão e uma senha aleatória;
+  4. testa login, permissões e uma coleta real, grava a credencial e reinicia o agente.
+Se algo falhar, o login criado é apagado.
+
+PostgreSQL que roda NESTE servidor, no Linux:
   1. acha o servidor pelo socket local (em /var/run/postgresql, /run/postgresql ou /tmp);
   2. mostra o que vai fazer e pede confirmação (-yes pula);
-  3. como o usuário de sistema dono do servidor (autenticação peer, sem senha administrativa),
+  3. como o usuário de sistema dono do servidor (autenticação peer; se o PostgreSQL pedir senha até
+     no acesso local, o comando pergunta a do administrador e não a grava),
      roda o script de GRANT da versão e cria o papel de monitoramento (padrão advisor_agent);
   4. gera uma senha aleatória que não aparece em tela, log nem argumentos (o servidor recebe só o
      verificador SCRAM);
   5. testa login, permissões e uma coleta real, grava a credencial cifrada e reinicia o agente.
 Se algo falhar, o papel criado é apagado. Se o PostgreSQL recusar o login por senha, oferece
 acrescentar uma linha no pg_hba.conf, com cópia do arquivo e outra confirmação. Não reinicia o PostgreSQL.
-Banco em outro servidor, em contêiner ou na nuvem: use db grants e db add.
+PostgreSQL em outro servidor, em contêiner ou na nuvem: use db grants e db add.
 `
 
 type pgProbe struct {
@@ -69,12 +80,19 @@ type pgProbe struct {
 func dbSetup(args []string, stdout, stderr io.Writer) int {
 	fs, cfgPath := newFlags("setup", stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, setupUsage); fs.PrintDefaults() }
-	engine := fs.String("engine", "", "engine do banco local (por enquanto só postgresql)")
+	engine := fs.String("engine", "", "engine do banco: postgresql, sqlserver ou oracle")
 	ref := fs.String("instance-ref", "", "UUID do banco cadastrado na plataforma (obrigatório)")
-	name := fs.String("name", "", "nome para exibição (padrão: PostgreSQL <porta>)")
-	port := fs.Int("port", 0, "porta do servidor, quando há mais de um nesta máquina")
-	role := fs.String("user", SetupDefaultRole, "papel de monitoramento a criar")
-	reuse := fs.Bool("reuse-role", false, "o papel já existe: reaplica o script e TROCA a senha dele (quem usa a senha atual perde o acesso)")
+	name := fs.String("name", "", "nome para exibição (padrão: a engine e o endereço)")
+	port := fs.Int("port", 0, "porta do servidor (PostgreSQL: só quando há mais de um nesta máquina)")
+	host := fs.String("host", "", "SQL Server e Oracle: endereço do servidor (sem ele, o comando pergunta)")
+	instance := fs.String("instance", "", "SQL Server: instância nomeada")
+	service := fs.String("service", "", "Oracle: service name (sem ele, o comando pergunta)")
+	tlsMode := fs.String("tls", "", "Oracle: disable (padrão), require (sem conferir o certificado; só teste) ou verify-full")
+	trust := fs.Bool("trust-server-certificate", false, "SQL Server: aceitar certificado não verificável")
+	adminUser := fs.String("admin-user", "", "administrador usado só neste comando (padrão: SQL Server, a sua conta no Windows ou sa; Oracle, SYS; PostgreSQL, o dono do servidor)")
+	adminStdin := fs.Bool("admin-password-stdin", false, "ler a senha do administrador da primeira linha da entrada padrão")
+	role := fs.String("user", "", "login de monitoramento a criar (padrão "+SetupDefaultRole+"; no Oracle, C##ADVISOR_AGENT)")
+	reuse := fs.Bool("reuse-role", false, "o login já existe: reaplica o script e TROCA a senha dele (quem usa a senha atual perde o acesso)")
 	yes := fs.Bool("yes", false, "não pedir confirmação")
 	allowHBA := fs.Bool("allow-pg-hba", false, "se o login por senha for recusado, acrescenta a linha do agente no pg_hba.conf sem perguntar (-yes sozinho não faz isso)")
 	noRestart := fs.Bool("no-restart", false, "não reiniciar o serviço do agente no fim")
@@ -86,18 +104,39 @@ func dbSetup(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "argumento inesperado: %s\n", fs.Arg(0))
 		return exitUsage
 	}
+	if *engine != "postgresql" && *engine != "sqlserver" && *engine != "oracle" {
+		fmt.Fprint(stderr, "informe -engine postgresql, sqlserver ou oracle\n\n"+setupUsage)
+		return exitUsage
+	}
+	if wrong := misplacedSetupFlag(fs, *engine); wrong != "" {
+		fmt.Fprintf(stderr, "-%s não vale para %s\n", wrong, *engine)
+		return exitUsage
+	}
+	if *engine != "postgresql" {
+		if *engine == "sqlserver" && *role != "" && !dbsetup.ValidRole(*role) {
+			fmt.Fprintln(stderr, "-user inválido: use minúsculas, números e _ (até 63 caracteres), começando por letra ou _")
+			return exitUsage
+		}
+		e := credentials.Entry{InstanceRef: strings.TrimSpace(*ref), Name: *name, Engine: *engine, Host: "-", User: "-",
+			IntervalSeconds: int(interval.Seconds()), Password: logging.NewSecret("-")}
+		if err := e.Validate(); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
+		e.Password = logging.Secret{}
+		return dbSetupNetwork(setupOptions{engine: *engine, host: *host, port: *port, instance: *instance, service: *service, tls: *tlsMode,
+			user: *role, adminUser: *adminUser, adminStdin: *adminStdin, trust: *trust, reuse: *reuse, yes: *yes, noRestart: *noRestart},
+			e, *cfgPath, stdout, stderr)
+	}
+	if *role == "" {
+		*role = SetupDefaultRole
+	}
 	switch {
-	case *engine == "":
-		fmt.Fprint(stderr, "informe -engine postgresql\n\n"+setupUsage)
-		return exitUsage
-	case *engine != "postgresql":
-		fmt.Fprintf(stderr, "db setup ainda não faz %s; use o caminho manual: db grants -engine %s e db add\n", *engine, *engine)
-		return exitUsage
 	case setupGOOS() != "linux":
 		fmt.Fprintln(stderr, "db setup do PostgreSQL é só para Linux por enquanto; use db grants e db add")
 		return exitUsage
-	case !dbsetup.ValidRole(*role):
-		fmt.Fprintln(stderr, "-user inválido: use minúsculas, números e _ (até 63 caracteres), começando por letra ou _")
+	case !dbsetup.ValidRole(*role) || (*adminUser != "" && !dbsetup.ValidRole(*adminUser)):
+		fmt.Fprintln(stderr, "-user inválido (ou -admin-user): use minúsculas, números e _ (até 63 caracteres), começando por letra ou _")
 		return exitUsage
 	}
 	e := credentials.Entry{InstanceRef: strings.TrimSpace(*ref), Name: *name, Engine: "postgresql", Host: "127.0.0.1",
@@ -126,12 +165,28 @@ func dbSetup(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	owner := ownerName(srv.OwnerUID)
-	probeCtx, probeCancel := context.WithTimeout(context.Background(), time.Minute)
-	p, err := probe(probeCtx, srv, *role)
-	probeCancel()
+	srv.AdminUser = *adminUser
+	how := "autenticação peer; nenhuma senha administrativa é pedida nem guardada"
+	probeOnce := func() (pgProbe, error) {
+		probeCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		return probe(probeCtx, srv, *role)
+	}
+	p, err := probeOnce()
+	if err != nil && strings.Contains(err.Error(), "no password supplied") {
+		// pg_hba.conf com senha também no socket: só um superusuário com senha resolve.
+		srv.AdminUser = cmpOr(*adminUser, "postgres")
+		fmt.Fprintf(stderr, "Este PostgreSQL pede senha até no acesso local. Digite a do administrador %s: ela só é usada agora e não é gravada.\n", srv.AdminUser)
+		if srv.AdminPassword, err = adminPassword(setupOptions{adminStdin: *adminStdin}, srv.AdminUser, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
+		how = "com a senha de " + srv.AdminUser + ", que não é gravada"
+		p, err = probeOnce()
+	}
 	if err != nil {
-		fmt.Fprintf(stderr, "não consegui entrar no PostgreSQL da porta %d como %s pelo socket (autenticação peer): %v\n"+
-			"Use o caminho manual (db grants e db add) com um superusuário.\n", srv.Port, owner, err)
+		fmt.Fprintf(stderr, "não consegui entrar no PostgreSQL da porta %d como %s pelo socket: %v\n"+
+			"Confira a senha, escolha outro superusuário com -admin-user ou use o caminho manual (db grants e db add).\n", srv.Port, cmpOr(srv.AdminUser, owner), err)
 		return exitFailure
 	}
 	major := p.versionNum / 10000
@@ -170,15 +225,15 @@ func dbSetup(args []string, stdout, stderr io.Writer) int {
 		action = "reaplicar o script no papel existente " + *role + " e TROCAR a senha dele (quem usa a senha atual perde o acesso)"
 	}
 	fmt.Fprintf(stdout, `O que este comando vai fazer:
-  1. No PostgreSQL %d da porta %d (socket em %s), como o usuário de sistema %s (autenticação
-     peer; nenhuma senha administrativa é pedida nem guardada): %s,
+  1. No PostgreSQL %d da porta %d (socket em %s), como o usuário de sistema %s
+     (%s): %s,
      só com pg_monitor e CONNECT no banco postgres (script %s, o mesmo de db grants).
   2. Gerar uma senha aleatória de 256 bits, que não aparece na tela, no log nem em argumentos de
      processo; o PostgreSQL recebe só o verificador SCRAM.
   3. Testar o login por senha em 127.0.0.1:%d, as permissões e uma coleta real. Se falhar, %s.
   4. Gravar a credencial cifrada neste servidor (nada vai para a plataforma)%s.
 Só mexe no pg_hba.conf se o login por senha for recusado, e com outra confirmação. Não reinicia o PostgreSQL.
-`, major, srv.Port, srv.SocketDir, owner, action, script.File, srv.Port,
+`, major, srv.Port, srv.SocketDir, owner, how, action, script.File, srv.Port,
 		map[bool]string{true: "a senha nova continua valendo (a antiga não volta)", false: "o papel criado é apagado"}[p.roleExists],
 		map[bool]string{true: "", false: " e reiniciar o serviço advisor-agent"}[*noRestart])
 	if !*yes && !confirm(stdout, "Continuar? [s/N] ") {
@@ -256,23 +311,25 @@ Só mexe no pg_hba.conf se o login por senha for recusado, e com outra confirma�
 		undo("\nNada foi gravado.")
 		return code
 	}
-	e.AddedAt = time.Now().UTC().Truncate(time.Second)
-	if err := store.Put(e); err != nil {
-		fmt.Fprintln(stderr, "falha ao gravar a credencial:", err)
-		undo("Desfazendo.")
-		return exitFailure
+	return finishSetup(e, store, *noRestart, stdout, stderr, undo)
+}
+
+// misplacedSetupFlag devolve a primeira opção usada que é de outra engine.
+func misplacedSetupFlag(fs *flag.FlagSet, engine string) (wrong string) {
+	only := map[string]string{
+		"allow-pg-hba":             "postgresql",
+		"instance":                 "sqlserver",
+		"trust-server-certificate": "sqlserver",
+		"service":                  "oracle",
+		"tls":                      "oracle",
+		"host":                     "sqlserver oracle",
 	}
-	fmt.Fprintf(stdout, "\nBanco %q cadastrado (%s).\n", e.Name, store.Path())
-	if *noRestart {
-		fmt.Fprintln(stdout, "Reinicie o serviço do agente para começar a coletar.")
-		return exitOK
-	}
-	if err := restartAgent(); err != nil {
-		fmt.Fprintf(stdout, "Não consegui reiniciar o serviço (%v). Rode: sudo systemctl restart advisor-agent\n", err)
-		return exitOK
-	}
-	fmt.Fprintln(stdout, "Serviço do agente reiniciado: a primeira coleta chega à plataforma em instantes.")
-	return exitOK
+	fs.Visit(func(f *flag.Flag) {
+		if engines, ok := only[f.Name]; ok && wrong == "" && !strings.Contains(engines, engine) {
+			wrong = f.Name
+		}
+	})
+	return wrong
 }
 
 func pickServer(found []dbsetup.Server, port int, dirs []string, stderr io.Writer) (dbsetup.Server, int) {

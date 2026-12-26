@@ -12,6 +12,7 @@ import {
   ORACLE_SERVICE_NAME_PATTERN,
   ORACLE_SERVICE_PLACEHOLDER,
   DB_SETUP_MIN_AGENT_VERSION,
+  DB_SETUP_NETWORK_MIN_AGENT_VERSION,
   dbSetupCommand,
 } from '../index';
 
@@ -245,7 +246,7 @@ describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {
       expect(goTest, v).toContain(v);
   });
 
-  it('db setup: só PostgreSQL no Linux e com agente que tem o comando (T-122)', () => {
+  it('db setup: PostgreSQL só no Linux e com agente que tem o comando (T-122)', () => {
     const inst = { id: '0193f6a0-1111-7222-8333-444455556666', name: 'ERP' };
     const cmd = dbSetupCommand('postgresql', inst, 'linux', DB_SETUP_MIN_AGENT_VERSION);
     expect(cmd).toBe(
@@ -259,8 +260,21 @@ describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {
     for (const v of ['0.1.0', '0.0.0-dev', '0.1.1-rc.1', '', 'x', null, undefined])
       expect(dbSetupCommand('postgresql', inst, 'linux', v), String(v)).toBeNull();
     expect(dbSetupCommand('postgresql', inst, 'windows', '1.0.0')).toBeNull();
-    expect(dbSetupCommand('sqlserver', inst, 'linux', '1.0.0')).toBeNull();
-    expect(dbSetupCommand('oracle', inst, 'linux', '1.0.0')).toBeNull();
+  });
+
+  it('db setup do SQL Server e do Oracle: nos dois sistemas, a partir da 0.4.0 (T-156)', () => {
+    const inst = { id: '0193f6a0-1111-7222-8333-444455556666', name: 'ERP' };
+    for (const engine of ['sqlserver', 'oracle'] as const) {
+      const tail = `db setup -engine ${engine} -instance-ref ${inst.id} -name "ERP"`;
+      expect(dbSetupCommand(engine, inst, 'linux', DB_SETUP_NETWORK_MIN_AGENT_VERSION)).toBe(
+        `sudo /opt/advisor-agent/bin/advisor-agent ${tail}`,
+      );
+      expect(dbSetupCommand(engine, inst, 'windows', '1.0.0')).toBe(
+        `& "$env:ProgramFiles\\AdvisorAgent\\advisor-agent.exe" ${tail}`,
+      );
+      for (const v of ['0.3.1', '0.4.0-rc.1', null])
+        expect(dbSetupCommand(engine, inst, 'linux', v), String(v)).toBeNull();
+    }
   });
 
   it('cada comando da tela usa só flags e versões que o agente aceita', () => {

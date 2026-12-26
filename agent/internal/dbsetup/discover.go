@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"advisor/agent/internal/logging"
 )
 
 // SocketDirs são os diretórios onde os pacotes do PostgreSQL criam o socket (Debian/Ubuntu e
@@ -20,6 +22,10 @@ type Server struct {
 	SocketDir string
 	OwnerUID  int // dono do socket = usuário de sistema que roda o servidor
 	OwnerGID  int
+	// AdminUser e AdminPassword só são usados quando o servidor pede senha até no socket. Vazios, vale a
+	// autenticação peer. A senha existe só durante o db setup.
+	AdminUser     string
+	AdminPassword logging.Secret
 }
 
 func (s Server) String() string {

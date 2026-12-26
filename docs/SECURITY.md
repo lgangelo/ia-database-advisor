@@ -332,9 +332,16 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
   ele. O arquivo é lido e gravado como o dono do servidor, nunca como root, para um link nesse diretório não levar
   o root a outro arquivo. Antes de gravar, confere pelo resumo SHA-256 que é o arquivo que o PostgreSQL usa;
   depois, o próprio PostgreSQL valida a linha antes da recarga.
+- **`db setup` do SQL Server e do Oracle** (T-156): a senha do administrador é digitada sem eco (ou vem pela
+  entrada padrão), fica só na memória do comando e nunca vai para arquivo, argumento, log ou plataforma.
+  O SQL Server exige TLS; certificado que não dá para conferir em outra máquina só com aceite explícito.
+  O Oracle em outra máquina exige TLS ou a criptografia nativa, que não confere a identidade do servidor.
+  Essa exigência vale para o acesso de administrador. Login que já é administrador é recusado, e a senha de
+  login existente só muda com `-reuse-role`.
 - **`db setup` do PostgreSQL** (T-122): o privilégio vem de quem roda o comando com sudo; o serviço do
   agente continua sem privilégio, sem sudoers. Só o `psql` roda como o dono do servidor, com ambiente
-  mínimo, e nenhuma credencial administrativa é pedida ou guardada; socket do root é recusado. A senha
+  mínimo; socket do root é recusado. Nenhuma credencial administrativa é guardada, e só é pedida se o
+  servidor exige senha até no socket (T-157): vai ao `psql` pelo ambiente, que só o root e esse usuário leem. A senha
   gerada (256 bits) não vai para tela, log, argumento ou histórico: o servidor recebe pela entrada
   padrão do `psql` só o verificador SCRAM, que é o que aparece no log com `log_statement = ddl` ou `all`.
   O verificador não serve para entrar, e adivinhar a senha a partir dele é inviável. Papel existente nunca tem a

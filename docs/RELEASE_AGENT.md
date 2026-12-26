@@ -104,7 +104,8 @@ Uma versão com sufixo (`0.2.0-rc.1`) vira pré-release e não passa a ser a "la
 
 Na VM de testes, `bash scripts/vm/enable-installer.sh` (como root) faz os passos 1 e 2 sem copiar
 arquivos: remonta o `install.sh` a partir do repositório, só o aceita se o SHA-256 for o do
-`SHA256SUMS` assinado da versão publicada, liga a opção e recria a API. Não gera o
+`SHA256SUMS` assinado da versão publicada, liga a opção e recria a API. Rode depois de **cada**
+versão publicada; o `vm-test.sh` também faz isso onde o instalador já está ligado. Não gera o
 `install.sh.asc`: `/agent/install.sh.asc` responde 404 até ele ser copiado do artefato.
 
 Depois de publicar:
