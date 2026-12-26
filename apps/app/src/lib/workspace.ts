@@ -23,6 +23,7 @@ export type NavKey =
   | 'painel'
   | 'paineis'
   | 'coletas'
+  | 'resumo'
   | 'servidores'
   | 'diagnosticos'
   | 'avisos'
@@ -70,6 +71,7 @@ export function orgNav(orgId: string, role: Role, onboardingDone: boolean | null
       : []),
     { key: 'painel', label: 'Painel geral', group: 'acompanhar', href: `${base}/painel` },
     { key: 'paineis', label: 'Meus painéis', group: 'acompanhar', href: `${base}/paineis` },
+    { key: 'resumo', label: 'Resumo do mês', group: 'acompanhar', href: `${base}/resumo` },
     { key: 'coletas', label: 'Últimas coletas', group: 'acompanhar', href: `${base}/coletas` },
     {
       key: 'diagnosticos',
@@ -129,6 +131,7 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
     'diagnosticos',
     'avisos',
     'coletas',
+    'resumo',
     'membros',
     'atividade',
     'configuracoes',
@@ -165,6 +168,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'maintenance_window.updated': 'Janela de manutenção alterada',
   'maintenance_window.removed': 'Janela de manutenção removida',
   'report.generated': 'Laudo técnico gerado',
+  'monthly_summary.email_enabled': 'Resumo mensal por e-mail ligado',
+  'monthly_summary.email_disabled': 'Resumo mensal por e-mail desligado',
   'panel.created': 'Painel criado',
   'panel.shared': 'Painel compartilhado com a organização',
   'panel.unshared': 'Painel deixou de ser compartilhado',

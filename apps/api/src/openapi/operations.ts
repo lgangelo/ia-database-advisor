@@ -22,6 +22,8 @@ import {
   findingSummarySchema,
   globalDashboardSchema,
   managementOverviewSchema,
+  monthlySummaryListSchema,
+  monthlySummarySchema,
   hostDashboardSchema,
   instanceDashboardSchema,
   invitationPreviewSchema,
@@ -494,6 +496,21 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Painel de gestão (7 ou 30 dias)',
     tag: INSTANCES,
     response: managementOverviewSchema,
+  },
+  'GET /api/v1/orgs/:orgId/monthly-summary': {
+    summary: 'Meses com resumo e a preferência de e-mail de quem pergunta',
+    tag: INSTANCES,
+    response: monthlySummaryListSchema,
+  },
+  'GET /api/v1/orgs/:orgId/monthly-summary/:month': {
+    summary: 'Resumo de um mês (AAAA-MM); o mês atual vem parcial',
+    tag: INSTANCES,
+    response: monthlySummarySchema,
+  },
+  'PATCH /api/v1/orgs/:orgId/monthly-summary/email': {
+    summary: 'Ligar ou desligar o próprio e-mail do resumo mensal',
+    tag: INSTANCES,
+    response: monthlySummaryListSchema.shape.email,
   },
   'GET /api/v1/orgs/:orgId/onboarding': {
     summary: 'Onboarding derivado do estado real',

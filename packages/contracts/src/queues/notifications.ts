@@ -9,6 +9,8 @@ export const emailTemplateSchema = z.enum([
   'password_reset',
   /** Avisos da assinatura (fim do teste, atraso, suspensão...). O texto sai de `data.kind`. */
   'billing_notice',
+  /** Resumo do mês pronto (T-170): só o link, sem número nem nome de banco. */
+  'monthly_summary',
 ]);
 export type EmailTemplate = z.infer<typeof emailTemplateSchema>;
 

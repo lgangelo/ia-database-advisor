@@ -1,0 +1,171 @@
+/* Resumo mensal (E10-33): acréscimos à folha do laudo técnico (report.css). */
+
+.report-page .report-toolbar {
+  align-items: flex-end;
+}
+
+.summary-month {
+  margin: 0;
+}
+
+.summary-month select {
+  min-width: 15rem;
+}
+
+.summary-email {
+  flex-basis: 100%;
+  font-size: var(--font-size-small);
+}
+
+.summary-email label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.summary-email input {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  flex-shrink: 0;
+}
+
+.summary-numbers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3mm;
+  margin: 0 0 3mm;
+}
+
+.summary-numbers > div {
+  padding: 3mm;
+  background: var(--report-soft);
+  border-radius: 2px;
+}
+
+.summary-numbers dt,
+.summary-numbers .report-meta {
+  font-size: 9pt;
+}
+
+.summary-numbers dd {
+  margin: 0;
+}
+
+.summary-value {
+  display: block;
+  font-size: 16pt;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.summary-numbers .report-meta {
+  display: block;
+}
+
+.summary-attention {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summary-attention h3 {
+  margin: 0;
+}
+
+.summary-attention p {
+  margin: 1mm 0 0;
+}
+
+.report-sheet .summary-banks thead th {
+  color: var(--report-muted);
+}
+
+.report-sheet .summary-banks thead th:last-child {
+  width: 24%;
+}
+
+/* O nome do banco sai como foi cadastrado, sem caixa alta, e quebra linha se for longo. */
+.report-sheet .summary-banks tbody th {
+  width: 28%;
+  color: var(--report-ink);
+  font-family: inherit;
+  font-size: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.report-sheet .summary-banks td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.summary-banks tbody th > span,
+.summary-banks td > span {
+  display: block;
+}
+
+.summary-banks tbody th > span {
+  font-weight: 400;
+}
+
+.summary-banks .is-bad {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.report-sheet .summary-all {
+  color: var(--report-ink);
+  background: none;
+  border: 1px solid var(--report-line);
+}
+
+/* No celular a tabela vira cartões pelas regras comuns (T-165, globals.css e report.css). */
+@media screen and (max-width: 639.98px) {
+  .report-sheet {
+    padding: 1.25rem 1rem;
+  }
+
+  .summary-month,
+  .summary-month select {
+    width: 100%;
+  }
+
+  .summary-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  /* O nome do banco é o título do cartão. */
+  .report-sheet .summary-banks tbody th {
+    display: block;
+    width: auto;
+    padding: 0 0 0.25rem;
+    border: 0;
+    background: none;
+  }
+}
+
+@media print {
+  .summary-all,
+  .billing-banner {
+    display: none !important;
+  }
+
+  .summary-numbers > div {
+    border: 1px solid var(--report-line);
+    break-inside: avoid;
+  }
+
+  .summary-attention > li {
+    break-inside: avoid;
+  }
+
+  .report-sheet a {
+    text-decoration: none;
+  }
+}

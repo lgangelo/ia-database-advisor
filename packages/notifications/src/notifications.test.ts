@@ -247,3 +247,30 @@ describe('aviso da assinatura', () => {
     expect(() => renderEmail(job({ kind: 'outro' }))).toThrow(/desconhecido/);
   });
 });
+
+describe('resumo mensal por e-mail (T-170)', () => {
+  const data = {
+    month: '2026-12',
+    organizationName: 'Acme <b>',
+    summaryUrl: 'https://x.test/orgs/1/resumo?mes=2026-12',
+  };
+  const job = (over: Record<string, string> = {}) => ({
+    template: 'monthly_summary' as const,
+    to: 'ana@exemplo.test',
+    locale: 'pt-BR' as const,
+    data: { ...data, ...over },
+  });
+
+  it('diz o mês, leva o link e explica como parar; nenhum outro dado entra', () => {
+    const m = renderEmail(job({ bancos: 'ERP-PRODUCAO' }));
+    expect(m.subject).toBe('Resumo de dezembro de 2026: Acme <b>');
+    expect(m.text).toContain(data.summaryUrl);
+    expect(m.text).toContain('desligue o envio');
+    expect(m.html).toContain('Acme &lt;b&gt;');
+    expect(m.text + m.html).not.toContain('ERP-PRODUCAO');
+  });
+
+  it('link que não é http é recusado', () => {
+    expect(() => renderEmail(job({ summaryUrl: 'javascript:alert(1)' }))).toThrow();
+  });
+});

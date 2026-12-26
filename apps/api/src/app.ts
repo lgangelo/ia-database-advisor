@@ -36,7 +36,11 @@ import {
 import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
 import { FakePaymentProvider, type PaymentProvider } from '@advisor/payments';
-import { FindingsService, TechnicalReportService } from '@advisor/diagnostics';
+import {
+  FindingsService,
+  MonthlySummaryService,
+  TechnicalReportService,
+} from '@advisor/diagnostics';
 import { OnboardingService } from '@advisor/onboarding';
 import {
   AlertDestinationsService,
@@ -66,6 +70,7 @@ import { OrgOverviewController } from './instances/overview.controller';
 import { AlertsController } from './alerts/alerts.controller';
 import { MaintenanceController } from './alerts/maintenance.controller';
 import { PanelsController } from './panels/panels.controller';
+import { MonthlySummaryController } from './reports/monthly-summary.controller';
 import { ReportController } from './reports/report.controller';
 import { LatestDataController } from './latest-data/latest-data.controller';
 import { signedRawBody } from './agents/raw-body';
@@ -98,6 +103,7 @@ import {
   MANAGEMENT_SERVICE,
   ONBOARDING_SERVICE,
   REPORT_SERVICE,
+  MONTHLY_SUMMARY_SERVICE,
   HOST_DASHBOARD_SERVICE,
   PANELS_SERVICE,
   ALERTS_SERVICE,
@@ -278,6 +284,13 @@ function agentGatewayServices(deps: AppDeps) {
     findings,
     clock: deps.clock,
   });
+  // Resumo mensal (E10-33): só PostgreSQL; quem guarda as leituras e fecha o mês é o worker.
+  const monthlySummary = new MonthlySummaryService({
+    pool: deps.pool,
+    findings,
+    clock: deps.clock,
+    emailAvailable: Boolean(config.SMTP_HOST),
+  });
   // Painéis personalizáveis (E10-08); limites pelo EntitlementService (E10-10).
   const panels = new PanelsService({ pool: deps.pool, entitlements });
   // Avisos de problema (E14): só cadastra destinos; o envio é do worker.
@@ -306,6 +319,7 @@ function agentGatewayServices(deps: AppDeps) {
     management,
     onboarding,
     reports,
+    monthlySummary,
     latestData,
     hostDashboard,
   };
@@ -329,6 +343,7 @@ export const API_CONTROLLERS: readonly Type[] = [
   BlockingController,
   OrgOverviewController,
   ReportController,
+  MonthlySummaryController,
   PanelsController,
   AlertsController,
   MaintenanceController,
@@ -405,6 +420,7 @@ export class AppModule {
         { provide: MANAGEMENT_SERVICE, useValue: gateway.management },
         { provide: ONBOARDING_SERVICE, useValue: gateway.onboarding },
         { provide: REPORT_SERVICE, useValue: gateway.reports },
+        { provide: MONTHLY_SUMMARY_SERVICE, useValue: gateway.monthlySummary },
         { provide: HOST_DASHBOARD_SERVICE, useValue: gateway.hostDashboard },
         { provide: ALERTS_SERVICE, useValue: gateway.alerts },
         { provide: MAINTENANCE_SERVICE, useValue: gateway.maintenance },

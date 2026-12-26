@@ -7,6 +7,7 @@ import { AlertsScheduler } from './processors/alerts.scheduler';
 import { BillingScheduler } from './processors/billing.scheduler';
 import { DiagnosticsWorker } from './processors/diagnostics.worker';
 import { EmailWorker } from './processors/email.worker';
+import { MonthlySummaryScheduler } from './processors/monthly-summary.scheduler';
 import { OrganizationPurgeScheduler } from './processors/purge.scheduler';
 import { MetricsLifecycle, type MetricsPusherLike } from './metrics.lifecycle';
 import { EMAIL_SENDER, LOGGER, METRICS_PUSHER, QUEUE_METRICS, WORKER_CONFIG } from './tokens';
@@ -57,6 +58,7 @@ export class WorkerModule {
         DiagnosticsWorker,
         AlertsScheduler,
         BillingScheduler,
+        MonthlySummaryScheduler,
       ],
     };
   }

@@ -269,6 +269,16 @@ Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances
 |---|---|---|
 | blocking_snapshots | `instance_id` (PK), `collected_at`, `sessions` (jsonb, lista de até 32 KB), `received_at` | Uma linha por banco: a foto mais nova substitui a anterior, a mais antiga é ignorada; sem histórico. RLS (`FORCE`) e FK composta `(organization_id, instance_id)`. Apagada na remoção do banco (mesma transação) e no expurgo da organização |
 
+**Resumo mensal** (migration `0018_monthly_summary.sql`; E10-33, E10-34, T-167 a T-170):
+
+| Tabela | Colunas principais | Regras |
+|---|---|---|
+| monthly_summary_days | (`organization_id`, `instance_id`, `day`) PK, `data` (jsonb), `captured_at` | Leitura de um dia encerrado, só números e nomes de bancos. Descartada pelo worker depois que o mês seguinte fecha |
+| monthly_summaries | (`organization_id`, `month`) PK, `version`, `data` (jsonb), `closed_at`, `notified_at` | Retrato do mês. A aplicação insere e só pode alterar `notified_at` |
+| monthly_summary_subscribers | (`organization_id`, `user_id`) PK | Quem pediu o e-mail; sem linha = desligado |
+
+As três têm RLS (`FORCE`), política DELETE para o expurgo e saem com a organização por `ON DELETE CASCADE`. `organizations_for_monthly_summary()` (SECURITY DEFINER) devolve ao worker só ids de organizações ativas com banco.
+
 Desenho lógico completo da camada:
 
 | Tabela | Módulo dono | Pontos-chave |

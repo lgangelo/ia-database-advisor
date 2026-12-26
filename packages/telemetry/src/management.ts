@@ -28,7 +28,8 @@ const FS_METRICS: readonly MetricName[] = [
   'host_filesystem_size_bytes',
   'host_filesystem_available_bytes',
 ];
-const BACKUP_METRICS: readonly MetricName[] = [
+/** O que `backupStatus` lê. */
+export const BACKUP_METRICS: readonly MetricName[] = [
   'db_backup_age_ms',
   'db_backup_recorded',
   'db_backup_log_age_ms',
