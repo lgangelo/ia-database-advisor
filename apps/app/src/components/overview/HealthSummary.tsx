@@ -62,7 +62,7 @@ export function HealthSummary({ summary: s, base }: { summary: OrgSummary; base:
             {s.healthy} de {s.banks.length}
           </span>
           <a className="stat-note" href={`${base}/painel`}>
-            Abrir o painel →
+            Ver todos os bancos →
           </a>
         </li>
         <li className="stat">

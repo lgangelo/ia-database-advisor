@@ -19,7 +19,6 @@ export function pickCurrentOrg(me: MeResponse, preferredId?: string | null): Mem
 export type NavKey =
   | 'visao-geral'
   | 'primeiros-passos'
-  | 'painel'
   | 'paineis'
   | 'coletas'
   | 'servidores'
@@ -53,8 +52,7 @@ export function orgNav(orgId: string, role: Role, onboardingDone: boolean | null
           },
         ]
       : []),
-    { key: 'painel', label: 'Painel geral', href: `${base}/painel` },
-    { key: 'paineis', label: 'Meus painéis', href: `${base}/paineis` },
+    { key: 'paineis', label: 'Painéis', href: `${base}/paineis` },
     { key: 'coletas', label: 'Últimas coletas', href: `${base}/coletas` },
     { key: 'servidores', label: 'Servidores e agentes', href: `${base}/servidores` },
     { key: 'diagnosticos', label: 'Diagnósticos', href: `${base}/diagnosticos` },
@@ -73,9 +71,10 @@ export function activeNav(pathname: string, orgId: string): NavKey | null {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   if (pathname === base || pathname === `${base}/`) return 'visao-geral';
   const rest = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1).split('/')[0] : '';
+  // "Todos os bancos" é um dos painéis prontos: acende o mesmo item do menu.
+  if (rest === 'painel') return 'paineis';
   const keys: NavKey[] = [
     'primeiros-passos',
-    'painel',
     'paineis',
     'servidores',
     'diagnosticos',

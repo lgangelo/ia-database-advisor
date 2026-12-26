@@ -104,11 +104,13 @@ describe('primeiros passos (E08)', () => {
     expect(keys(true)).toEqual(keys(false).filter((k) => k !== 'primeiros-passos'));
   });
 
-  it('menu tem Primeiros passos e Painel, e o item ativo é reconhecido', () => {
+  it('menu tem um só item de painéis, e o item ativo é reconhecido', () => {
     const keys = orgNav(ORG, 'viewer', false).map((i) => i.key);
-    expect(keys.slice(0, 3)).toEqual(['visao-geral', 'primeiros-passos', 'painel']);
+    expect(keys.slice(0, 3)).toEqual(['visao-geral', 'primeiros-passos', 'paineis']);
     expect(activeNav(`/orgs/${ORG}/primeiros-passos`, ORG)).toBe('primeiros-passos');
-    expect(activeNav(`/orgs/${ORG}/painel`, ORG)).toBe('painel');
+    expect(keys).not.toContain('painel');
+    expect(activeNav(`/orgs/${ORG}/painel`, ORG)).toBe('paineis');
+    expect(activeNav(`/orgs/${ORG}/paineis/dba`, ORG)).toBe('paineis');
   });
 });
 

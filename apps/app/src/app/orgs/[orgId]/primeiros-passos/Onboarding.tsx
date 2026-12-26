@@ -79,7 +79,7 @@ export function Onboarding() {
             <Notice>
               <strong>Onboarding concluído.</strong> Primeira coleta válida{' '}
               <time dateTime={data.completedAt ?? undefined}>{timeAgo(data.completedAt)}</time>.{' '}
-              <a href={`${base}/painel`}>Abrir o painel →</a>
+              <a href={`${base}/painel`}>Ver os bancos →</a>
             </Notice>
           ) : (
             progress && (

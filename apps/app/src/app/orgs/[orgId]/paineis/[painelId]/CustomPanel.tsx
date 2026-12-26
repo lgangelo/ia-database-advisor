@@ -176,7 +176,7 @@ export function CustomPanel({ id }: { id: string }) {
       <div className="page-head">
         <div className="page-head-text">
           <p className="eyebrow">
-            <a href={`${base}/paineis`}>Meus painéis</a> ·{' '}
+            <a href={`${base}/paineis`}>Painéis</a> ·{' '}
             {current.visibility === 'organization' ? 'compartilhado na organização' : 'só seu'}
           </p>
           <h1>{current.name}</h1>

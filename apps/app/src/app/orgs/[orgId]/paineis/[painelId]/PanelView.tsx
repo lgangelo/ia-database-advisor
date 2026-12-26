@@ -39,7 +39,7 @@ function ReadyPanel({ id }: { id: string }) {
       <div className="page-head">
         <div>
           <p className="eyebrow">
-            <a href={`${base}/paineis`}>Meus painéis</a> · pronto
+            <a href={`${base}/paineis`}>Painéis</a> · pronto
           </p>
           <h1>{panel.title}</h1>
           <p className="muted">{panel.description}</p>

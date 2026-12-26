@@ -1595,6 +1595,10 @@ button.text-link:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+.severity + .severity {
+  margin-left: var(--space-3);
+}
+
 .severity::before {
   content: '';
   width: 0.5rem;

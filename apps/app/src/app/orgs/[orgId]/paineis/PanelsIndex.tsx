@@ -58,14 +58,19 @@ export function PanelsIndex() {
       <div className="page-head">
         <div>
           <p className="eyebrow">{org.name}</p>
-          <h1>Meus painéis</h1>
+          <h1>Painéis</h1>
           <p className="muted">
-            Visões prontas para cada papel e os painéis que você monta. Os filtros ficam no link.
+            Visões prontas para acompanhar os bancos e os painéis que você monta.
           </p>
         </div>
       </div>
       <h2 id="prontos">Prontos</h2>
       <ul className="cards" aria-labelledby="prontos">
+        <PanelCard
+          href={`${root}/painel`}
+          title="Todos os bancos"
+          description="Estado, problemas abertos e uso de conexões de cada banco, numa tela."
+        />
         {ROLE_PANELS.map((p) => (
           <PanelCard
             key={p.key}
