@@ -166,6 +166,7 @@ describe('backup por banco (DB-013)', () => {
         recorded: true,
         ageMs: HOUR + MIN,
         logAgeMs: null,
+        logIntervalMs: null,
         intervalMs: DAY,
         lastRunOk: false,
       },
@@ -186,7 +187,7 @@ describe('backup por banco (DB-013)', () => {
       ],
       NOW,
     );
-    const sql = { intervalMs: null, lastRunOk: null };
+    const sql = { logIntervalMs: null, intervalMs: null, lastRunOk: null };
     expect(r).toEqual([
       { database: 'erp', recorded: true, ageMs: 2 * HOUR + 4 * MIN, logAgeMs: 14 * MIN, ...sql },
       { database: 'site', recorded: false, ageMs: 35 * DAY, logAgeMs: null, ...sql },

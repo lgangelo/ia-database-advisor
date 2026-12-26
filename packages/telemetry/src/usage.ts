@@ -211,6 +211,16 @@ export function backupStatus(raw: readonly RawSeries[], nowMs: number): BackupSt
         ageMs: age.v + elapsed,
         // Mudou para SIMPLE: a série do log parou e não vale mais.
         logAgeMs: log && log.t >= age.t ? log.v + elapsed : null,
+        logIntervalMs:
+          raw
+            .filter(
+              (s) =>
+                s.metric === 'db_backup_kind_interval_ms' &&
+                s.labels.kind === 'log' &&
+                s.labels.database === database,
+            )
+            .flatMap((s) => s.samples)
+            .find((p) => p.t === age.t)?.v ?? null,
         intervalMs: last('db_backup_interval_ms', database)?.v ?? null,
         lastRunOk: ok ? ok.v === 1 : null,
       },

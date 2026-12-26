@@ -70,6 +70,14 @@ export const PLAIN_FINDINGS: Record<string, { title: string; meaning: string }> 
     meaning:
       'O SQL Server responde, mas este banco não. Os sistemas que usam ele podem ter parado.',
   },
+  'DB-017': {
+    title: 'O banco de reserva está atrasado',
+    meaning: 'Se o principal falhar agora, o que mudou desde a última cópia pode se perder.',
+  },
+  'DB-018': {
+    title: 'Uma rotina agendada falhou ou atrasou',
+    meaning: 'O que ela faz (cargas, limpezas, relatórios) pode não estar pronto.',
+  },
 };
 
 /** A DB-008 também avisa do contrário: índice que existe e ninguém usa (assunto próprio da regra). */

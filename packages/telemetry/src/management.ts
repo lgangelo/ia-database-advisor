@@ -34,6 +34,7 @@ const BACKUP_METRICS: readonly MetricName[] = [
   'db_backup_log_age_ms',
   'db_backup_interval_ms',
   'db_backup_last_run_ok',
+  'db_backup_kind_interval_ms',
 ];
 
 export interface ManagementServiceDeps {

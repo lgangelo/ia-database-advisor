@@ -20,6 +20,8 @@ export const BACKUP_LIMITS = {
   maxLogAgeMs: 24 * HOUR,
   /** Rotina por script: atraso tolerado além do intervalo esperado dela. */
   slackMs: 2 * HOUR,
+  /** Log com ritmo observado: quantas vezes o ritmo dele até avisar (nunca além de maxLogAgeMs). */
+  logCycles: 3,
 } as const;
 
 export interface BackupReading {
@@ -27,15 +29,26 @@ export interface BackupReading {
   recorded: boolean;
   /** Tempo desde o último; sem nenhum, desde a criação do banco ou o início do histórico. */
   ageMs: number;
-  /** null = modelo SIMPLE, que não tem backup de log. */
+  /** null = sem backup de log (modelo SIMPLE; Oracle fora do modo ARCHIVELOG). */
   logAgeMs: number | null;
-  /** Rotina por script (PostgreSQL, Oracle): maior espera normal entre execuções. */
+  /** Ritmo observado do backup de log (Oracle, RMAN); null sem histórico. */
+  logIntervalMs?: number | null;
+  /** Rotina por script: maior espera normal entre execuções. Oracle com RMAN: ritmo observado. */
   intervalMs?: number | null;
-  /** Rotina por script: a última execução terminou bem. */
+  /** Rotina por script ou RMAN: a última execução terminou bem. */
   lastRunOk?: boolean | null;
 }
 
 export type BackupState = 'ok' | 'new' | 'missing' | 'old' | 'failed' | 'late' | 'log';
+
+/** Quanto o log pode ficar sem backup: 3 vezes o ritmo observado, entre a folga e o limite fixo. */
+export function backupLogLimitMs(
+  logIntervalMs: number | null | undefined,
+  limits: { readonly [K in keyof typeof BACKUP_LIMITS]: number } = BACKUP_LIMITS,
+): number {
+  if (!logIntervalMs) return limits.maxLogAgeMs;
+  return Math.min(limits.maxLogAgeMs, Math.max(limits.slackMs, logIntervalMs * limits.logCycles));
+}
 
 export function backupState(
   b: BackupReading,
@@ -50,6 +63,6 @@ export function backupState(
   if (b.ageMs >= Math.max(limits.highAgeMs, b.intervalMs ? maxLossMs : 0)) return 'old';
   if (failed) return 'failed';
   if (Math.min(b.ageMs, b.logAgeMs ?? Infinity) >= maxLossMs) return 'late';
-  if (b.logAgeMs !== null && b.logAgeMs >= limits.maxLogAgeMs) return 'log';
+  if (b.logAgeMs !== null && b.logAgeMs >= backupLogLimitMs(b.logIntervalMs, limits)) return 'log';
   return 'ok';
 }

@@ -99,6 +99,8 @@ export const backupStatusSchema = z.object({
   ageMs: z.number(),
   /** null = sem backup de log (modelo SIMPLE; Oracle fora do modo ARCHIVELOG). */
   logAgeMs: z.number().nullable(),
+  /** Ritmo observado do backup de log (Oracle com RMAN); null nos demais. */
+  logIntervalMs: z.number().nullable(),
   /** Espera normal entre execuções (rotina por script) ou ritmo observado (RMAN); null no SQL Server. */
   intervalMs: z.number().nullable(),
   /** false = a última execução falhou; null no SQL Server. */

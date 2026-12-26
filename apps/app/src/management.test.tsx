@@ -74,7 +74,7 @@ const item = (key: string, level: 'problem' | 'attention') => ({
   href: '',
 });
 
-const sql = { intervalMs: null, lastRunOk: null };
+const sql = { logIntervalMs: null, intervalMs: null, lastRunOk: null };
 
 describe('painel de gestão', () => {
   it('backup: pior primeiro, e sistema sem verificação não entra como em dia', () => {
