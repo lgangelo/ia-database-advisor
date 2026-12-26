@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "agentVersion": "0.1.0",
+  "hostname": "db-erp-01",
+  "uptimeSeconds": 3600,
+  "configVersion": null,
+  "buffer": {
+    "bytes": 2048,
+    "oldestAt": "2026-12-20T13:59:00Z",
+    "droppedBatches": 1
+  },
+  "collectors": [],
+  "queryTextConsents": []
+}

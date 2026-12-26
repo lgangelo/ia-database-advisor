@@ -13,7 +13,7 @@ import {
   recalculateEntitlements,
   SubscriptionPolicySource,
 } from '@advisor/entitlements';
-import { InstancesService } from '@advisor/instances';
+import { InstancesService, QueryTextsService } from '@advisor/instances';
 import {
   BlockingService,
   type CounterStore,
@@ -57,6 +57,7 @@ import {
 import { AgentsController } from './agents/agents.controller';
 import { FindingsController } from './findings/findings.controller';
 import { BlockingController } from './instances/blocking.controller';
+import { QueryTextsController } from './instances/query-texts.controller';
 import { InstancesController } from './instances/instances.controller';
 import { OrgOverviewController } from './instances/overview.controller';
 import { AlertsController } from './alerts/alerts.controller';
@@ -88,6 +89,7 @@ import { requestContext } from './http/request-context';
 import {
   AGENTS_SERVICE,
   BLOCKING_SERVICE,
+  QUERY_TEXTS_SERVICE,
   DASHBOARD_SERVICE,
   GLOBAL_DASHBOARD_SERVICE,
   MANAGEMENT_SERVICE,
@@ -318,6 +320,7 @@ export const API_CONTROLLERS: readonly Type[] = [
   FindingsController,
   InstancesController,
   BlockingController,
+  QueryTextsController,
   OrgOverviewController,
   ReportController,
   PanelsController,
@@ -389,6 +392,10 @@ export class AppModule {
         { provide: INSTANCES_SERVICE, useValue: gateway.instances },
         { provide: INGESTION_SERVICE, useValue: gateway.ingestion },
         { provide: BLOCKING_SERVICE, useValue: new BlockingService({ pool: deps.pool }) },
+        {
+          provide: QUERY_TEXTS_SERVICE,
+          useValue: new QueryTextsService({ pool: deps.pool, clock: deps.clock }),
+        },
         { provide: DASHBOARD_SERVICE, useValue: gateway.dashboard },
         { provide: FINDINGS_SERVICE, useValue: gateway.findings },
         { provide: GLOBAL_DASHBOARD_SERVICE, useValue: gateway.globalDashboard },

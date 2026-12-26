@@ -10,6 +10,7 @@ export * from './http/findings';
 export * from './http/organizations';
 export * from './http/panels';
 export * from './http/problem';
+export * from './http/query-texts';
 export * from './backup';
 export * from './sqlserver-codes';
 export * from './entitlements';

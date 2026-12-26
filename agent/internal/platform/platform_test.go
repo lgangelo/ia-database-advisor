@@ -218,3 +218,26 @@ func TestEnroll(t *testing.T) {
 		t.Fatalf("token usado: %v", err)
 	}
 }
+
+func TestHeartbeatCarriesQueryTextConsents(t *testing.T) {
+	g := &fakeGateway{}
+	srv := httptest.NewServer(g)
+	defer srv.Close()
+	s := newSession(t, srv.URL, io.Discard)
+	list := []payload.QueryTextConsent{}
+	s.QueryTextConsents = func() []payload.QueryTextConsent { return list }
+	send := func() map[string]any {
+		t.Helper()
+		if err := s.Heartbeat(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return g.heartbeats[len(g.heartbeats)-1]
+	}
+	if got, ok := send()["queryTextConsents"].([]any); !ok || len(got) != 0 {
+		t.Errorf("nenhum banco ligado: lista vazia, não ausente (%v)", got)
+	}
+	list = nil // arquivo ilegível agora
+	if _, ok := send()["queryTextConsents"]; ok {
+		t.Error("sem conseguir ler, o heartbeat não afirma nada")
+	}
+}

@@ -171,6 +171,9 @@ describe('isolamento entre organizações', () => {
       `/api/v1/orgs/${orgId}/latest-data/history?targetId=0193f6c2-0000-7000-8000-000000000001&metric=db_up`,
     ],
     ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/blocking`],
+    // D-25 — texto das consultas: situação e desligar.
+    ['get', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/query-texts`],
+    ['delete', `/api/v1/orgs/${orgId}/instances/0193f6c2-0000-7000-8000-000000000001/query-texts`],
     // E09-25 (T-121) — métricas do servidor do agente.
     ['get', `/api/v1/orgs/${orgId}/agents/0193f6c2-0000-7000-8000-000000000001/host-dashboard`],
     // Gestão de bancos: editar e remover.
@@ -1089,6 +1092,18 @@ describe('gestão de bancos: editar e remover', () => {
       return Number(rows[0]!.n);
     });
 
+  it('texto das consultas: só dono e administrador desligam; financeiro nem lê (D-25)', async () => {
+    const inst = await seed(orgA, ownerA.userId);
+    const path = `/api/v1/orgs/${orgA}/instances/${inst}/query-texts`;
+    for (const s of [memberA, viewerA, billingA]) {
+      await http().delete(path).set(headers(s)).expect(403);
+    }
+    await http().get(path).set(headers(billingA)).expect(403);
+    await http().get(path).set(headers(viewerA)).expect(200);
+    await http().delete(path).set({ Cookie: ownerA.cookie }).expect(403); // sem CSRF
+    for (const s of [adminA, ownerA]) await http().delete(path).set(headers(s)).expect(204);
+  });
+
   it('papéis: viewer e billing não editam nem removem; member, admin e owner editam', async () => {
     const inst = await seed(orgA, ownerA.userId);
     const path = `/api/v1/orgs/${orgA}/instances/${inst}`;
@@ -1342,6 +1357,19 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
         [instanceG.body.id, orgG],
       ),
     );
+    // Texto das consultas (0020): sai em cascata com o banco, sem mudar a função de expurgo.
+    await withTenant(appPool, { orgId: orgG }, async ({ client }) => {
+      await client.query(
+        `INSERT INTO query_text_consents (instance_id, organization_id, consent_id, enabled_at)
+         VALUES ($1, $2, $1, now())`,
+        [instanceG.body.id, orgG],
+      );
+      await client.query(
+        `INSERT INTO query_texts (instance_id, organization_id, database_name, query_id, sql_text)
+         VALUES ($1, $2, 'gama', '42', 'SELECT nome FROM clientes WHERE id = ?')`,
+        [instanceG.body.id, orgG],
+      );
+    });
 
     // Só owner, e digitando o nome certo.
     await http()
@@ -1418,6 +1446,8 @@ describe('encerramento e expurgo de organização (E01-23)', () => {
       'alert_destinations WHERE organization_id',
       'alert_events WHERE organization_id',
       'alert_deliveries WHERE organization_id',
+      'query_text_consents WHERE organization_id',
+      'query_texts WHERE organization_id',
     ]) {
       expect(await countAsOwner(`SELECT count(*) AS n FROM advisor.${t} = $1`, [orgG])).toBe(0);
     }

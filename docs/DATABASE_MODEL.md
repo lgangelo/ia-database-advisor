@@ -181,6 +181,7 @@ Matriz de permissões em código, versionada e testada (não em banco nesta fase
 | Criar painéis próprios e ver os compartilhados (E10-08) | ✔ | ✔ | ✔ | ✔ | — |
 | Compartilhar painel próprio com a organização (`panels.share`) | ✔ | ✔ | ✔ | — | — |
 | Gerir destinos de aviso (`alerts.manage`) | ✔ | ✔ | — | — | — |
+| Desligar o texto das consultas e apagar os guardados (`query_text.manage`, D-25) | ✔ | ✔ | — | — | — |
 | Convidar / remover membros, mudar papéis | ✔ | ✔¹ | — | — | — |
 | Ver / gerir assinatura e faturamento | ✔ | — | — | — | ✔ |
 | Transferir propriedade, encerrar organização | ✔ | — | — | — | — |
@@ -266,6 +267,13 @@ Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances
 | Tabela | Colunas principais | Regras |
 |---|---|---|
 | blocking_snapshots | `instance_id` (PK), `collected_at`, `sessions` (jsonb, lista de até 32 KB), `received_at` | Uma linha por banco: a foto mais nova substitui a anterior, a mais antiga é ignorada; sem histórico. RLS (`FORCE`) e FK composta `(organization_id, instance_id)`. Apagada na remoção do banco (mesma transação) e no expurgo da organização |
+
+**Texto das consultas** (migration `0020_query_texts.sql`; D-25, T-176, T-179):
+
+| Tabela | Colunas principais | Regras |
+|---|---|---|
+| query_text_consents | `instance_id` (PK), `consent_id`, `enabled_at`, `disabled_at` | Uma linha por banco que já ligou. O id nasce no servidor do cliente e chega pelo heartbeat; a plataforma só reconhece ou desliga. RLS (`FORCE`) |
+| query_texts | `(instance_id, database_name, query_id)` (PK), `sql_text` (até 4.000, já sem valores; `null` = o agente não garantiu a limpeza), `received_at`, `last_seen_at` | RLS (`FORCE`). Apagada ao desligar, ao remover o banco (mesma transação), no expurgo da organização (cascata) e por prazo, com `purge_expired_query_texts(dias, limite)` |
 
 Desenho lógico completo da camada:
 

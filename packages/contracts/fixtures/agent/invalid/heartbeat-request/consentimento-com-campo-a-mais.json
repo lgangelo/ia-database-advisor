@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "agentVersion": "0.1.0",
+  "hostname": "db-erp-01",
+  "uptimeSeconds": 3600,
+  "configVersion": null,
+  "buffer": {
+    "bytes": 2048,
+    "oldestAt": "2026-12-20T13:59:00Z",
+    "droppedBatches": 1
+  },
+  "collectors": [],
+  "queryTextConsents": [
+    {
+      "instanceRef": "0193f6a0-1111-7222-8333-444455556666",
+      "consentId": "0193f6c2-7a1b-7c3d-8e4f-0000000000c1",
+      "enabledAt": "2026-12-26T12:00:00Z",
+      "login": "advisor_monitor"
+    }
+  ]
+}

@@ -224,6 +224,22 @@ export const DB_SETUP_MIN_AGENT_VERSION = '0.1.1';
 /** Primeira versão com o `db setup` do SQL Server e do Oracle, no Linux e no Windows (T-156). */
 export const DB_SETUP_NETWORK_MIN_AGENT_VERSION = '0.4.0';
 
+/** Primeira versão com o `db query-text` (D-25, T-176). */
+export const QUERY_TEXT_MIN_AGENT_VERSION = '0.5.0';
+
+/**
+ * Comando que liga o texto das consultas de um banco, rodado no servidor do agente (D-25). null
+ * quando o agente instalado ainda não o tem. Não existe outro jeito de ligar.
+ */
+export function queryTextCommand(
+  instanceId: string,
+  os: AgentOs,
+  agentVersion: string | null | undefined,
+): string | null {
+  if (!agentVersionAtLeast(agentVersion, QUERY_TEXT_MIN_AGENT_VERSION)) return null;
+  return `${AGENT_BINARY[os]} db query-text on -instance-ref ${instanceId}`;
+}
+
 /** versão >= mínimo. Sem versão, formato desconhecido ou pré-lançamento do mínimo: false. */
 export function agentVersionAtLeast(version: string | null | undefined, min: string): boolean {
   const parse = (v: string) => /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(v);

@@ -14,6 +14,7 @@ import {
   billingOverviewSchema,
   checkoutSchema,
   blockingResponseSchema,
+  queryTextsResponseSchema,
   closedOrganizationSchema,
   createAlertDestinationResponseSchema,
   databaseInstanceSchema,
@@ -447,6 +448,16 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Quem causa o bloqueio: a última foto do banco (sem histórico)',
     tag: INSTANCES,
     response: blockingResponseSchema,
+  },
+  'GET /api/v1/orgs/:orgId/instances/:instanceId/query-texts': {
+    summary: 'Texto das consultas, sem valores: situação e comandos pedidos em ids',
+    tag: INSTANCES,
+    response: queryTextsResponseSchema,
+  },
+  'DELETE /api/v1/orgs/:orgId/instances/:instanceId/query-texts': {
+    summary: 'Desligar o texto das consultas e apagar os guardados (dono e administrador)',
+    tag: INSTANCES,
+    response: null,
   },
   'GET /api/v1/orgs/:orgId/instances/:instanceId/report': {
     summary: 'Laudo técnico do banco (auditado)',

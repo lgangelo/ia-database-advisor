@@ -10,6 +10,7 @@ import (
 	"advisor/agent/internal/collectors/postgresql"
 	"advisor/agent/internal/collectors/sqlserver"
 	"advisor/agent/internal/config"
+	"advisor/agent/internal/consent"
 	"advisor/agent/internal/credentials"
 	"advisor/agent/internal/payload"
 	"advisor/agent/internal/scheduler"
@@ -26,8 +27,14 @@ func registerCollectors(a *app.App, cfg config.Config, log *slog.Logger, version
 		log.Error("não foi possível ler os bancos cadastrados; nenhuma coleta", "err", err)
 		return nil
 	}
+	// Texto das consultas (D-25): decide a cada ciclo, então ligar ou desligar não pede reinício.
+	gate := &consent.Gate{Store: consent.Open(cfg.DataDir), Config: a.Session().Config, Log: log}
+	a.Session().QueryTextConsents = gate.Report
 	var closers []func() error
 	for _, e := range entries {
+		// Antes de abrir a conexão: um banco com problema continua com a autorização declarada no
+		// heartbeat. Fora da lista, a plataforma entenderia que foi desligado e apagaria os textos.
+		gate.Register(e.InstanceRef, consent.Target(e))
 		var (
 			closeDB func() error
 			tasks   []scheduler.Task
