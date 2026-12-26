@@ -1,4 +1,5 @@
 import type {
+  BackupStatus,
   DashboardSeries,
   DatabaseEngine,
   FindingSummary,
@@ -6,6 +7,7 @@ import type {
   TableUsage,
 } from '@advisor/contracts';
 
+import { backupState, beyondBackupHistory } from '@advisor/contracts/dist/backup';
 import { formatBytes, formatStamp, formatUptime } from './dashboard';
 import { plainFinding } from './summary';
 
@@ -141,4 +143,51 @@ export function queryTextHint(engine: DatabaseEngine): string {
         ? 'na coluna query_hash da sys.dm_exec_query_stats'
         : 'na coluna SQL_ID da V$SQL';
   return `O texto das consultas não sai do seu servidor. Para ver qual é, procure o número ${where}.`;
+}
+
+const MAX_BACKUP_ROWS = 10;
+const BACKUP_TEXT = {
+  missing: 'Sem backup',
+  old: 'Muito atrasado',
+  late: 'Atrasado',
+  log: 'Falta backup do log',
+  new: 'Banco novo: aguardando o primeiro',
+  ok: 'Em dia',
+} as const;
+const BACKUP_ORDER = Object.keys(BACKUP_TEXT);
+
+export interface BackupRow {
+  database: string;
+  state: keyof typeof BACKUP_TEXT;
+  status: string;
+  last: string;
+  /** Tudo o que mudou desde o último backup (de dados ou do log). */
+  loss: string;
+}
+
+/** Bancos com backup atrasado primeiro; `hidden` são os que não couberam, do mais em dia. */
+export function backupRows(list: readonly BackupStatus[]): {
+  rows: BackupRow[];
+  hidden: number;
+  late: number;
+} {
+  const all = list
+    .map((b) => ({ b, state: backupState(b) }))
+    .sort(
+      (x, y) =>
+        BACKUP_ORDER.indexOf(x.state) - BACKUP_ORDER.indexOf(y.state) || y.b.ageMs - x.b.ageMs,
+    );
+  const late = all.filter((x) => x.state !== 'ok' && x.state !== 'new').length;
+  const rows = all.slice(0, Math.max(MAX_BACKUP_ROWS, late)).map(({ b, state }) => ({
+    database: b.database,
+    state,
+    status: BACKUP_TEXT[state],
+    last: b.recorded
+      ? `há ${formatUptime(b.ageMs)}`
+      : beyondBackupHistory(b.ageMs)
+        ? 'nenhum em 35 dias'
+        : 'nenhum desde a criação',
+    loss: b.recorded ? formatUptime(Math.min(b.ageMs, b.logAgeMs ?? Infinity)) : 'tudo',
+  }));
+  return { rows, hidden: all.length - rows.length, late };
 }

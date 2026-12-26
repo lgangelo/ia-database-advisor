@@ -11,7 +11,7 @@ import (
 )
 
 var wantCollectors = []string{
-	"sqlserver.blocking", "sqlserver.database_size", "sqlserver.databases", "sqlserver.deadlocks", "sqlserver.instance",
+	"sqlserver.backups", "sqlserver.blocking", "sqlserver.database_size", "sqlserver.databases", "sqlserver.deadlocks", "sqlserver.instance",
 	"sqlserver.locks", "sqlserver.missing_indexes", "sqlserver.permissions", "sqlserver.query_stats", "sqlserver.query_store", "sqlserver.sessions", "sqlserver.waits",
 }
 
@@ -122,6 +122,10 @@ func TestGrantScriptsMatchRequired(t *testing.T) {
 		var want []string
 		for _, p := range RequiredPermissions(g.Major) {
 			want = append(want, p.Name)
+		}
+		want = append(want, "SELECT ON dbo.backupset") // no msdb, opcional (sqlserver.backups)
+		if i := strings.Index(g.Text, "\nUSE msdb;"); i < 0 || i > strings.Index(g.Text, "GRANT SELECT ON dbo.backupset") {
+			t.Errorf("%s: a leitura de backupset deve ser concedida dentro do msdb", g.File)
 		}
 		sort.Strings(granted)
 		sort.Strings(want)

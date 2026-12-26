@@ -16,7 +16,7 @@ import (
 // Store, que mudam devagar e custam mais) no mesmo intervalo, mas nunca abaixo de 5 min.
 var (
 	FastCollectors = []string{"sqlserver.sessions", "sqlserver.waits", "sqlserver.locks", "sqlserver.deadlocks"}
-	SlowCollectors = []string{"sqlserver.database_size", "sqlserver.query_store", "sqlserver.query_stats", "sqlserver.missing_indexes"}
+	SlowCollectors = []string{"sqlserver.database_size", "sqlserver.query_store", "sqlserver.query_stats", "sqlserver.missing_indexes", "sqlserver.backups"}
 )
 
 // CollectorInstance é o coletor que testa a conexão e lê as capacidades (db_up).
@@ -161,6 +161,9 @@ func (c *Collector) CollectSlow(ctx context.Context) []payload.TelemetryItem {
 		out = append(out, *it)
 	}
 	if it := c.runInstanceScript(ctx, "sqlserver.missing_indexes", *caps, normMissingIndexes); it != nil {
+		out = append(out, *it)
+	}
+	if it := c.backups(ctx, *caps); it != nil {
 		out = append(out, *it)
 	}
 	return out

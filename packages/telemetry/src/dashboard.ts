@@ -20,7 +20,14 @@ import {
 } from '@advisor/contracts';
 import { AppError, type Clock, isAppError } from '@advisor/core';
 import type { MetricsQueryService, RawSeries } from './query.service';
-import { deadlockSeries, growthOf, sizeSeries, statementUsage, tableUsage } from './usage';
+import {
+  backupStatus,
+  deadlockSeries,
+  growthOf,
+  sizeSeries,
+  statementUsage,
+  tableUsage,
+} from './usage';
 import { isLongWindow, readWindow, SAMPLES_PER_BUCKET } from './window';
 
 /**
@@ -426,6 +433,7 @@ export function buildInstanceDashboard(
       items: statementUsage(raw, isLongWindow(b) ? 0 : b.startMs),
     },
     tables: tableUsage(raw, b),
+    backups: backupStatus(raw, now.getTime()),
     growth: growthOf(of('db_database_size_bytes')),
     waits: {
       classes: shown.map((w) => w.cls),

@@ -547,7 +547,7 @@ describe('métricas do servidor (E09-25, T-121)', () => {
       metricsReader.selectors.some((x) => x.includes(`agent_id="${agB}"`) && x.includes(orgA)),
     ).toBe(false);
     await http()
-      .get(`/api/v1/orgs/${orgA}/agents/${agA}/host-dashboard?range=30d`)
+      .get(`/api/v1/orgs/${orgA}/agents/${agA}/host-dashboard?range=99d`)
       .set(headers(ownerA))
       .expect(400);
   });
@@ -618,7 +618,7 @@ describe('dashboard por banco (E10-03)', () => {
     ).toBe(false);
     // Intervalo fora da lista → 400.
     await http()
-      .get(`/api/v1/orgs/${orgA}/instances/${instA}/dashboard?range=30d`)
+      .get(`/api/v1/orgs/${orgA}/instances/${instA}/dashboard?range=99d`)
       .set(headers(ownerA))
       .expect(400);
   });
@@ -645,7 +645,7 @@ describe('dashboard por banco (E10-03)', () => {
     for (const x of metricsReader.selectors.slice(before)) {
       expect(x).toContain(`organization_id="${orgA}"`);
     }
-    await http().get(`/api/v1/orgs/${orgA}/dashboard?range=30d`).set(headers(ownerA)).expect(400);
+    await http().get(`/api/v1/orgs/${orgA}/dashboard?range=99d`).set(headers(ownerA)).expect(400);
   });
 
   it('onboarding (E08): derivado do estado real e isolado por organização', async () => {

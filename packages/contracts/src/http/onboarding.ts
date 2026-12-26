@@ -45,15 +45,23 @@ export interface SupportedEngine {
   readonly defaultVersion: string;
 }
 
+/** Histórico de backup (DB-013): usuário no msdb com leitura de uma tabela só. */
+const SQLSERVER_GRANTS_BACKUP = [
+  'USE msdb;',
+  'CREATE USER [$(ADVISOR_LOGIN)] FOR LOGIN [$(ADVISOR_LOGIN)];',
+  'GRANT SELECT ON dbo.backupset TO [$(ADVISOR_LOGIN)];',
+] as const;
 const SQLSERVER_GRANTS_STATE = [
   'GRANT VIEW SERVER STATE TO [$(ADVISOR_LOGIN)];',
   'GRANT CONNECT ANY DATABASE TO [$(ADVISOR_LOGIN)];',
   'GRANT VIEW ANY DATABASE TO [$(ADVISOR_LOGIN)];',
+  ...SQLSERVER_GRANTS_BACKUP,
 ] as const;
 const SQLSERVER_GRANTS_PERFORMANCE = [
   'GRANT VIEW SERVER PERFORMANCE STATE TO [$(ADVISOR_LOGIN)];',
   'GRANT CONNECT ANY DATABASE TO [$(ADVISOR_LOGIN)];',
   'GRANT VIEW ANY DATABASE TO [$(ADVISOR_LOGIN)];',
+  ...SQLSERVER_GRANTS_BACKUP,
 ] as const;
 const POSTGRESQL_GRANTS = [
   'GRANT pg_monitor TO :"ADVISOR_LOGIN";',

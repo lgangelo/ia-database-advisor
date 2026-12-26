@@ -1,4 +1,5 @@
 import type {
+  BackupStatus,
   DashboardSeries,
   InstanceDashboard,
   MetricName,
@@ -157,4 +158,34 @@ export function growthOf(series: readonly RawSeries[]): InstanceDashboard['growt
     spanMs = Math.max(spanMs, end.t - first.t);
   }
   return spanMs > 0 ? { changeBytes, spanMs } : null;
+}
+
+/** Coleta lenta roda a cada 5 min ou mais (até 1 h): mais velho que isto não diz como está agora. */
+const BACKUP_FRESH_MS = 2 * 60 * 60_000;
+
+/** Última leitura de backup de cada banco, com a idade trazida para agora. */
+export function backupStatus(raw: readonly RawSeries[], nowMs: number): BackupStatus[] {
+  const last = (metric: MetricName, database: string) =>
+    raw
+      .filter((s) => s.metric === metric && s.labels.database === database)
+      .flatMap((s) => s.samples)
+      .reduce<{ t: number; v: number } | null>((x, y) => (!x || y.t >= x.t ? y : x), null);
+  const names = new Set(
+    raw.filter((s) => s.metric === 'db_backup_age_ms').map((s) => s.labels.database ?? ''),
+  );
+  return [...names].sort().flatMap((database) => {
+    const age = last('db_backup_age_ms', database);
+    if (!age || nowMs - age.t > BACKUP_FRESH_MS) return [];
+    const log = last('db_backup_log_age_ms', database);
+    const elapsed = Math.max(0, nowMs - age.t);
+    return [
+      {
+        database,
+        recorded: last('db_backup_recorded', database)?.v === 1,
+        ageMs: age.v + elapsed,
+        // Mudou para SIMPLE: a série do log parou e não vale mais.
+        logAgeMs: log && log.t >= age.t ? log.v + elapsed : null,
+      },
+    ];
+  });
 }

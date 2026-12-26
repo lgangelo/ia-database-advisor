@@ -60,8 +60,8 @@ const service = new AlertDestinationsService({
 async function seedOrg(orgId: string, slug: string, owner: string) {
   await withTenant(app, { orgId, userId: owner }, async ({ client }) => {
     await client.query(
-      'INSERT INTO organizations (id, name, slug, created_by) VALUES ($1, $2, $2, $3)',
-      [orgId, slug, owner],
+      'INSERT INTO organizations (id, name, slug, created_by) VALUES ($1, $2, $3, $4)',
+      [orgId, slug, slug, owner],
     );
     await client.query(
       `INSERT INTO memberships (id, organization_id, user_id, role) VALUES ($1, $2, $3, 'owner')`,

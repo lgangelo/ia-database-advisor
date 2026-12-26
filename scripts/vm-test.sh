@@ -225,6 +225,9 @@ sqlserver_collector_one() {
       CREATE DATABASE advisor_qs;
       ALTER DATABASE advisor_qs SET QUERY_STORE = ON;
       ALTER DATABASE advisor_qs SET QUERY_STORE (OPERATION_MODE = READ_WRITE, QUERY_CAPTURE_MODE = ALL);
+      CREATE DATABASE advisor_sembackup;
+      ALTER DATABASE advisor_sembackup SET RECOVERY FULL;
+      BACKUP DATABASE advisor_qs TO DISK = N'/var/opt/mssql/data/advisor_qs.bak';
       CREATE LOGIN advisor_semgrant WITH PASSWORD = N'$mon_pw', CHECK_POLICY = OFF;" &&
     git show "HEAD:agent/scripts/grants/sqlserver/sqlserver-$year.sql" |
       docker exec -i "$name" bash -c "cat > /tmp/grant.sql" &&
@@ -249,6 +252,7 @@ sqlserver_collector_one() {
         -name vm-test -host 127.0.0.1 -port "$ADVISOR_MSSQL_PORT" -user advisor_monitor -password-stdin \
         -trust-server-certificate -interval 15s | tee /tmp/add.out
       grep -q "\[ok      \] sqlserver.query_store" /tmp/add.out
+      grep -q "\[ok      \] sqlserver.backups" /tmp/add.out
       "$bin" db list -config /nao-existe.json
       if grep -rqF "$ADVISOR_MSSQL_PASSWORD" /tmp/add.out "$ADVISOR_AGENT_DATA_DIR/databases.json"; then echo "ERRO: senha em texto"; exit 1; fi
       test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/credentials.key")" = 600
@@ -991,7 +995,7 @@ dashboard_flow() {
     "$base/orgs/$org/instances/$inst/dashboard")"
   [[ "$code" == 401 ]] || { echo "sem sessão → $code (esperado 401)"; return 1; }
   code="$(curl -sS -o "$out" -w '%{http_code}' --resolve "app.localhost:${port}:${host}" -b "$jar" \
-    "$base/orgs/$org/instances/$inst/dashboard?range=30d")"
+    "$base/orgs/$org/instances/$inst/dashboard?range=99d")"
   [[ "$code" == 400 ]] || { echo "intervalo inválido → $code (esperado 400)"; return 1; }
   echo "banco de outra organização → 404; sem sessão → 401; intervalo inválido → 400"
 }

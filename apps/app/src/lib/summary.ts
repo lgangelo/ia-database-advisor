@@ -82,6 +82,22 @@ export interface OrgSummary {
 
 const DAY_MS = 24 * 60 * 60_000;
 
+/** O que dizer do backup quando está tudo certo: só conta como verificado o que o agente leu. */
+function backupNote(banks: OrgSummary['banks'], agents: AgentSummary[] | null): string {
+  const checked = new Set(
+    (agents ?? []).flatMap((a) =>
+      (a.heartbeat?.collectors ?? [])
+        .filter((c) => c.id === 'sqlserver.backups' && c.state === 'ok')
+        .map((c) => c.instanceRef),
+    ),
+  );
+  const without = banks.filter((b) => !checked.has(b.row.instance.id)).length;
+  if (without === 0) return 'O backup também está em dia nos bancos verificados.';
+  return without === banks.length
+    ? 'O backup ainda não é verificado aqui.'
+    : `O backup ainda não é verificado em ${plural(without, 'banco', 'bancos')}.`;
+}
+
 export function summarize(
   data: GlobalDashboard,
   open: FindingsList | null,
@@ -153,8 +169,7 @@ export function summarize(
     banks.length === 1
       ? 'Tudo certo com o seu banco'
       : `Tudo certo com os seus ${banks.length} bancos`;
-  let detail =
-    'Nenhum problema aberto no que estamos acompanhando. O backup ainda não é verificado aqui.';
+  let detail = `Nenhum problema aberto no que estamos acompanhando. ${backupNote(banks, agents)}`;
   if (problem > 0) {
     level = 'problem';
     headline = plural(problem, 'banco precisa de você agora', 'bancos precisam de você agora');

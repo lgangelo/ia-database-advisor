@@ -10,7 +10,7 @@ import {
   MetricsQueryService,
   type RawSeries,
 } from './index';
-import { growthOf, sizeSeries, statementUsage, tableUsage } from './usage';
+import { backupStatus, growthOf, sizeSeries, statementUsage, tableUsage } from './usage';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -134,6 +134,37 @@ describe('uso por consulta e por tabela (T-129)', () => {
   });
 });
 
+describe('backup por banco (DB-013)', () => {
+  const raw = (metric: MetricName, database: string, agoMs: number, v: number) => ({
+    metric,
+    labels: { database },
+    samples: [
+      { t: NOW - agoMs - 5 * MIN, v: v - 5 * MIN },
+      { t: NOW - agoMs, v },
+    ],
+  });
+
+  it('última leitura, com a idade trazida para agora; leitura velha não conta', () => {
+    const r = backupStatus(
+      [
+        raw('db_backup_age_ms', 'erp', 4 * MIN, 2 * HOUR),
+        raw('db_backup_recorded', 'erp', 4 * MIN, 1),
+        raw('db_backup_log_age_ms', 'erp', 4 * MIN, 10 * MIN),
+        // Virou SIMPLE: a série do log parou antes.
+        raw('db_backup_age_ms', 'site', 0, 35 * DAY),
+        raw('db_backup_recorded', 'site', 0, 0),
+        raw('db_backup_log_age_ms', 'site', 30 * MIN, HOUR),
+        raw('db_backup_age_ms', 'removido', 3 * HOUR, HOUR),
+      ],
+      NOW,
+    );
+    expect(r).toEqual([
+      { database: 'erp', recorded: true, ageMs: 2 * HOUR + 4 * MIN, logAgeMs: 14 * MIN },
+      { database: 'site', recorded: false, ageMs: 35 * DAY, logAgeMs: null },
+    ]);
+  });
+});
+
 describe('janelas de 7 e 30 dias', () => {
   const ORG = '0193f6c2-0000-7000-8000-00000000000a';
   const INST = '0193f6a0-1111-7222-8333-00000000000a';
@@ -185,5 +216,27 @@ describe('janelas de 7 e 30 dias', () => {
     expect(NOW - Date.parse(d.availability.lastSampleAt!)).toBeLessThan(6 * MIN);
     // Falhas de coleta contam toda coleta das últimas 24 h.
     expect(d.collectors[0]!.samples).toBeGreaterThanOrEqual(288);
+  });
+
+  it.each(['15m', '24h', '30d'] as const)('backup por banco em %s', async (range) => {
+    const backup = (name: string, f: (t: number) => number) => {
+      const l = line(name, 5 * MIN, 31, f);
+      return { ...l, metric: { ...l.metric, database: 'erp' } };
+    };
+    const service = new InstanceDashboardService({
+      instances: { get: async () => ({ id: INST, engine: 'sqlserver' }) as DatabaseInstance },
+      metrics: new MetricsQueryService({
+        pool,
+        reader: new MemoryMetricsReader([
+          backup('db_backup_age_ms', (t) => t - (NOW - 40 * DAY)),
+          backup('db_backup_recorded', () => 1),
+        ]),
+        maxRangeMs: 27 * HOUR,
+      }),
+      clock: new FixedClock(new Date(NOW)),
+    });
+    const [b] = (await service.get(ORG, INST, range)).backups;
+    expect(b).toMatchObject({ database: 'erp', recorded: true, logAgeMs: null });
+    expect(Math.abs(b!.ageMs - 40 * DAY)).toBeLessThanOrEqual(5 * MIN);
   });
 });

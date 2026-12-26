@@ -20,6 +20,7 @@ export const COLLECTOR_CYCLES: Readonly<Record<string, CollectorCycle>> = {
   'sqlserver.query_store': 'slow',
   'sqlserver.query_stats': 'slow',
   'sqlserver.missing_indexes': 'slow',
+  'sqlserver.backups': 'slow',
   'postgresql.instance': 'fast',
   'postgresql.sessions': 'fast',
   'postgresql.locks': 'fast',

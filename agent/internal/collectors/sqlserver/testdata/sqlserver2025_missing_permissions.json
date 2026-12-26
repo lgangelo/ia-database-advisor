@@ -57,6 +57,10 @@
       "error": 300,
       "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
     },
+    "sqlserver.backups": {
+      "error": 229,
+      "message": "The SELECT permission was denied on the object 'backupset', database 'msdb', schema 'dbo'."
+    },
     "sqlserver.missing_indexes": {
       "error": 300,
       "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."

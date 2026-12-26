@@ -108,6 +108,7 @@ const COLLECTOR_AREAS: Record<string, string> = {
   table_stats: 'Estatísticas das tabelas',
   table_scans: 'Varreduras e uso de índices',
   missing_indexes: 'Índices ausentes sugeridos',
+  backups: 'Backup dos bancos',
   index_usage: 'Uso dos índices',
   sysstat: 'Estatísticas da instância',
   con_sysstat: 'Estatísticas por contêiner',
@@ -189,6 +190,9 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_statement_duration_ms: 'Duração por consulta',
   db_statement_cpu_ms: 'CPU por consulta',
   db_statement_logical_reads: 'Leituras lógicas por consulta',
+  db_backup_recorded: 'Backup registrado',
+  db_backup_age_ms: 'Tempo desde o último backup',
+  db_backup_log_age_ms: 'Tempo desde o último backup do log',
   db_tablespace_used_ratio: 'Uso das tablespaces',
   db_tablespace_used_bytes: 'Espaço usado nas tablespaces',
   // Servidor do agente (escopo host, T-121).

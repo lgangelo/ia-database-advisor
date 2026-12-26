@@ -316,6 +316,26 @@
         "total_duration_us": 5000000
       }
     ],
+    "sqlserver.backups": [
+      {
+        "database_name": "app",
+        "has_data": 1,
+        "data_age_s": 7200,
+        "log_age_s": 900
+      },
+      {
+        "database_name": "legado",
+        "has_data": 0,
+        "data_age_s": 3024000,
+        "log_age_s": null
+      },
+      {
+        "database_name": "relogio",
+        "has_data": 1,
+        "data_age_s": -30,
+        "log_age_s": null
+      }
+    ],
     "sqlserver.missing_indexes": [
       {
         "database_name": "app",

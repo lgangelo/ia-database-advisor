@@ -74,11 +74,12 @@ const SERVICE_BAD = [
 const scriptFile = (engine: string, v: { version: string; scriptVersion?: string }) =>
   join(GRANTS_DIR, engine, `${engine}-${v.scriptVersion ?? v.version}.sql`);
 
-/** Comandos de permissão do script, como estão no arquivo (GRANT e ALTER ROLE ... SET). */
+/** Comandos de permissão do script, como estão no arquivo (GRANT, ALTER ROLE ... SET e o usuário no msdb). */
 function grantLines(file: string): string[] {
   return readFileSync(file, 'utf8')
     .split(/\r?\n/)
-    .filter((l) => /^GRANT /.test(l) || /^ALTER ROLE \S+ SET /.test(l));
+    .map((l) => l.replace(/^ {4}(?=CREATE USER )/, ''))
+    .filter((l) => /^(GRANT|CREATE USER|USE msdb;)/.test(l) || /^ALTER ROLE \S+ SET /.test(l));
 }
 
 describe('versões suportadas e GRANT por versão (E08-02, D-17)', () => {

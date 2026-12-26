@@ -50,6 +50,10 @@ export const PLAIN_FINDINGS: Record<string, { title: string; meaning: string }> 
     title: 'Espaço quase cheio',
     meaning: 'Sem espaço, o banco pode parar de gravar.',
   },
+  'DB-013': {
+    title: 'Backup atrasado ou ausente',
+    meaning: 'Se o banco falhar agora, parte dos dados pode não ter volta.',
+  },
 };
 
 /** A DB-008 também avisa do contrário: índice que existe e ninguém usa (assunto próprio da regra). */

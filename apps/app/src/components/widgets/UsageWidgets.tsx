@@ -8,6 +8,7 @@ import {
   timeSeriesOption,
 } from '@/lib/dashboard';
 import {
+  backupRows,
   formatCount,
   fullScanRows,
   missingIndexRows,
@@ -190,5 +191,53 @@ export function UnusedIndexesWidget({ d, empty }: { d: InstanceDashboard; empty:
         },
       ]}
     />
+  );
+}
+
+export function BackupsWidget({ d, empty }: { d: InstanceDashboard; empty: string | null }) {
+  const { rows, hidden, late } = backupRows(d.backups);
+  return (
+    <Widget
+      title="Se o banco falhar agora, dá para voltar?"
+      wide
+      note={
+        rows.length > 0 &&
+        `${late === 0 ? 'Nenhum backup atrasado. ' : ''}${hidden > 0 ? `Mais ${hidden} ${hidden === 1 ? 'banco' : 'bancos'} sem atraso. ` : ''}Vem do histórico do próprio SQL Server: cópia feita por fora dele (da máquina virtual, por exemplo) pode não aparecer, e só um teste de restauração prova que o backup serve.`
+      }
+    >
+      {rows.length === 0 ? (
+        <p className="muted empty">
+          {empty ??
+            'Nenhum banco verificado neste intervalo. Bancos de sistema, somente leitura e em Always On não entram na conta.'}
+        </p>
+      ) : (
+        <div className="table-wrap">
+          <table className="usage-table">
+            <thead>
+              <tr>
+                <th scope="col">Banco</th>
+                <th scope="col">Situação</th>
+                <th scope="col">Último backup</th>
+                <th scope="col">Perda possível</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.database}>
+                  <td>
+                    <code>{r.database}</code>
+                  </td>
+                  <td>
+                    {r.state === 'ok' || r.state === 'new' ? r.status : <strong>{r.status}</strong>}
+                  </td>
+                  <td>{r.last}</td>
+                  <td>{r.loss}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Widget>
   );
 }

@@ -91,6 +91,27 @@ describe('Visão geral: situação', () => {
     expect(s.items).toEqual([]);
   });
 
+  it('backup: só é dado como verificado onde o agente leu o histórico', () => {
+    const reads = (...ids: number[]) =>
+      [
+        {
+          ...agent('online'),
+          heartbeat: {
+            collectors: ids.map((n) => ({
+              id: 'sqlserver.backups',
+              instanceRef: uuid(n),
+              state: 'ok',
+            })),
+          },
+        },
+      ] as unknown as AgentSummary[];
+    const detail = (agents: AgentSummary[]) =>
+      summarize(dashboard([bank(1), bank(2)]), list(), list(), agents, NOW).detail;
+    expect(detail(online)).toContain('O backup ainda não é verificado aqui.');
+    expect(detail(reads(1))).toContain('ainda não é verificado em 1 banco.');
+    expect(detail(reads(1, 2))).toContain('também está em dia');
+  });
+
   it('achado médio pede atenção; alto é problema e o banco vem primeiro', () => {
     const medium = summarize(dashboard([bank(1)]), list(finding(1)), list(), online, NOW);
     expect(medium).toMatchObject({ level: 'attention', headline: '1 banco merece atenção' });

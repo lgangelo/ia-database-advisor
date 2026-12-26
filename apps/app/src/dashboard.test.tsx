@@ -65,6 +65,7 @@ function dashboard(stats: Partial<InstanceDashboard['stats']> = {}): InstanceDas
     previous: { transactions: [], connections: [] },
     statements: { windowMs: 3_600_000, items: [] },
     tables: [],
+    backups: [],
     growth: null,
     waits: { classes: [], buckets: [], cells: [], top: [] },
     topDatabasesBySize: [],

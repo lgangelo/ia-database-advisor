@@ -92,6 +92,15 @@ export const tableUsageSchema = z.object({
 });
 export type TableUsage = z.infer<typeof tableUsageSchema>;
 
+export const backupStatusSchema = z.object({
+  database: z.string(),
+  recorded: z.boolean(),
+  ageMs: z.number(),
+  /** null = modelo SIMPLE, sem backup de log. */
+  logAgeMs: z.number().nullable(),
+});
+export type BackupStatus = z.infer<typeof backupStatusSchema>;
+
 export const instanceDashboardSchema = z.object({
   instance: databaseInstanceSchema,
   range: z.object({
@@ -141,6 +150,8 @@ export const instanceDashboardSchema = z.object({
   statements: z.object({ windowMs: z.number(), items: z.array(statementUsageSchema) }),
   /** Tabelas medidas pelo agente (as de maior uso; não é a lista completa do banco). */
   tables: z.array(tableUsageSchema),
+  /** Backup de cada banco na última coleta (SQL Server); vazio sem coleta recente. */
+  backups: z.array(backupStatusSchema),
   /** Quanto os bancos cresceram entre a primeira e a última medida; null com uma medida só. */
   growth: z.object({ changeBytes: z.number(), spanMs: z.number() }).nullable(),
   waits: z.object({

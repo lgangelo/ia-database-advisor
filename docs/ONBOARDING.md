@@ -102,16 +102,16 @@ Métricas: contagens, tempos e tamanhos, com nomes de bancos e, em alguns casos,
 
 Versões suportadas: **2017, 2019, 2022 e 2025** (DECISIONS D-17). Edições: Express, Standard, Enterprise e Developer. SQL Server 2016 e anteriores são recusados com mensagem clara.
 
-Permissões por versão (todas no nível do servidor; nenhuma dá acesso a dados de tabela, nenhuma é sysadmin):
+Permissões por versão (no nível do servidor, mais a leitura de uma tabela do `msdb`; nenhuma dá acesso aos dados dos seus bancos, nenhuma é sysadmin):
 
 | Versão | Permissões | Script |
 |---|---|---|
-| 2017 (14.x) | `VIEW SERVER STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE` | `agent/scripts/grants/sqlserver/sqlserver-2017.sql` |
-| 2019 (15.x) | `VIEW SERVER STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE` | `agent/scripts/grants/sqlserver/sqlserver-2019.sql` |
-| 2022 (16.x) | `VIEW SERVER PERFORMANCE STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE` | `agent/scripts/grants/sqlserver/sqlserver-2022.sql` |
-| 2025 (17.x) | `VIEW SERVER PERFORMANCE STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE` | `agent/scripts/grants/sqlserver/sqlserver-2025.sql` |
+| 2017 (14.x) | `VIEW SERVER STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE`, `SELECT` em `msdb.dbo.backupset` | `agent/scripts/grants/sqlserver/sqlserver-2017.sql` |
+| 2019 (15.x) | `VIEW SERVER STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE`, `SELECT` em `msdb.dbo.backupset` | `agent/scripts/grants/sqlserver/sqlserver-2019.sql` |
+| 2022 (16.x) | `VIEW SERVER PERFORMANCE STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE`, `SELECT` em `msdb.dbo.backupset` | `agent/scripts/grants/sqlserver/sqlserver-2022.sql` |
+| 2025 (17.x) | `VIEW SERVER PERFORMANCE STATE`, `CONNECT ANY DATABASE`, `VIEW ANY DATABASE`, `SELECT` em `msdb.dbo.backupset` | `agent/scripts/grants/sqlserver/sqlserver-2025.sql` |
 
-Por quê: `VIEW SERVER STATE` / `VIEW SERVER PERFORMANCE STATE` leem as DMVs de sessões, waits, locks, arquivos, contadores e a sessão `system_health` (no 2022+ a permissão mais estreita, sem o estado de segurança); `CONNECT ANY DATABASE` deixa o agente entrar em cada banco para ler o Query Store sem criar usuário banco a banco; `VIEW ANY DATABASE` lista os bancos (já é do `public` por padrão). O Query Store só é lido onde o cliente já o ligou: o agente nunca o habilita.
+Por quê: `VIEW SERVER STATE` / `VIEW SERVER PERFORMANCE STATE` leem as DMVs de sessões, waits, locks, arquivos, contadores e a sessão `system_health` (no 2022+ a permissão mais estreita, sem o estado de segurança); `CONNECT ANY DATABASE` deixa o agente entrar em cada banco para ler o Query Store sem criar usuário banco a banco; `VIEW ANY DATABASE` lista os bancos (já é do `public` por padrão); `SELECT` em `msdb.dbo.backupset` lê as datas dos backups (T-131). Esta última é opcional: sem ela só a verificação de backup fica desligada. **Quem instalou antes** roda de novo o script da versão (`advisor-agent db grants`): ele não recria o login nem troca a senha. O Query Store só é lido onde o cliente já o ligou: o agente nunca o habilita.
 
 Passo a passo no servidor do agente:
 

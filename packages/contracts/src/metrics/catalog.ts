@@ -304,6 +304,30 @@ export const METRIC_CATALOG = [
     description:
       'Maior ganho estimado pelo otimizador entre os índices ausentes sugeridos para a tabela (avg_user_impact ÷ 100).',
   }),
+  metric('db_backup_recorded', {
+    type: 'gauge',
+    unit: 'bool',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      '1 se há backup completo ou diferencial do banco nos últimos 35 dias do histórico do SQL Server (msdb.dbo.backupset); 0 se não há (DB-013).',
+  }),
+  metric('db_backup_age_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Tempo desde o último backup completo ou diferencial do banco. Sem nenhum (db_backup_recorded = 0), conta desde a criação do banco ou o início dos 35 dias. Bancos de sistema, somente leitura e em Always On não entram.',
+  }),
+  metric('db_backup_log_age_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Tempo desde o último backup do log de transações, só nos modelos de recuperação FULL e BULK_LOGGED. Sem nenhum, conta como db_backup_age_ms.',
+  }),
   metric('db_statement_executions', {
     type: 'gauge',
     unit: 'count',

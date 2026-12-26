@@ -132,6 +132,21 @@ func TestIntegrationRealCollection(t *testing.T) {
 	if v := find(t, slow1, "sqlserver.database_size", "db_database_size_bytes", db(qsDB)); v <= 0 {
 		t.Errorf("tamanho do banco %s: %v", qsDB, v)
 	}
+	// O setup do teste faz backup do banco do Query Store e cria advisor_sembackup sem nenhum.
+	if v := find(t, slow1, sqlserver.CollectorBackups, "db_backup_recorded", db(qsDB)); v != 1 {
+		t.Errorf("backup do banco %s não encontrado no msdb: %+v", qsDB, c.Statuses())
+	}
+	if v := find(t, slow1, sqlserver.CollectorBackups, "db_backup_age_ms", db(qsDB)); v > 3_600_000 {
+		t.Errorf("idade do backup recém-feito: %v ms", v)
+	}
+	if v := find(t, slow1, sqlserver.CollectorBackups, "db_backup_recorded", db("advisor_sembackup")); v != 0 {
+		t.Errorf("banco sem backup: %v", v)
+	}
+	find(t, slow1, sqlserver.CollectorBackups, "db_backup_log_age_ms", db("advisor_sembackup")) // modelo FULL
+	// A permissão no msdb é só a da tabela de histórico.
+	if _, err := mon.Query(ctx, "msdb", "SELECT TOP 1 name FROM dbo.sysjobs"); err == nil {
+		t.Error("o login de monitoramento leu outra tabela do msdb")
+	}
 	// Carga entre as duas leituras do Query Store (como sa, simulando a aplicação do cliente).
 	for i := 0; i < 30; i++ {
 		if _, err := sa.Query(ctx, qsDB, "SELECT COUNT(*) AS n FROM sys.objects AS a CROSS JOIN sys.objects AS b WHERE a.object_id > "+strconv.Itoa(i)); err != nil {

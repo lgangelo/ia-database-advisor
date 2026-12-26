@@ -19,6 +19,7 @@ import {
   WaitsHeatmapWidget,
 } from '@/components/widgets/InstanceWidgets';
 import {
+  BackupsWidget,
   FullScansWidget,
   MissingIndexesWidget,
   StatementsWidget,
@@ -309,6 +310,22 @@ export function InstanceDashboardView() {
             <StatementsWidget d={data} empty={none('db_statement_duration_ms')} />
             <WaitsHeatmapWidget title="Onde o banco perde tempo?" waits={data.waits} wide />
           </div>
+
+          {has('db_backup_age_ms') && (
+            <>
+              <h2 className="section-title">Backup</h2>
+              <div className="widget-grid">
+                <BackupsWidget
+                  d={data}
+                  empty={
+                    states?.some((c) => c.id === 'sqlserver.backups' && c.state === 'ok')
+                      ? null
+                      : why('db_backup_age_ms')
+                  }
+                />
+              </div>
+            </>
+          )}
 
           <h2 className="section-title">Tabelas e espaço</h2>
           <div className="widget-grid widget-grid-pairs">

@@ -171,12 +171,13 @@ Versões: 2017–2025 (D-17). Detalhes de permissões e do `db add` em
 | `sqlserver.query_store`                          | `query_store.sql` (por banco)                                               | `db_query_duration_ms`                                                                                                                                         | lento  |
 | `sqlserver.query_stats`                          | `query_stats.sql` (dm_exec_query_stats por query_hash, sem texto nem plano) | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_cpu_ms`, `db_statement_logical_reads` (T-101)                                             | lento  |
 | `sqlserver.missing_indexes`                      | `missing_indexes.sql` (top 20 por banco)                                    | `db_table_missing_index_uses_total`, `db_table_missing_index_impact_ratio` (T-100)                                                                             | lento  |
+| `sqlserver.backups`                              | `backups.sql` (só datas do `msdb.dbo.backupset`)                            | `db_backup_recorded`, `db_backup_age_ms`, `db_backup_log_age_ms` (T-131)                                                                                       | lento  |
 | `sqlserver.table_stats`, `sqlserver.index_usage` | —                                                                           | nenhuma: sempre `disabled` com `PERMISSION_NOT_GRANTED` (cobertura parcial de DB-009 e DB-008; exige visibilidade de metadados que o GRANT não dá, P-33/T-102) | —      |
 
 Intervalo de heartbeat vindo da plataforma (enroll, heartbeat ou config remota): só vale entre 15 s e 1 h (`AGENT_LIMITS`); fora disso é ignorado com aviso no log, e o agente segue no intervalo atual (padrão 30 s).
 
 Coletor desligado sempre vai no heartbeat com um código de motivo. Além de `UNSUPPORTED` e
-`PERMISSION_NOT_GRANTED`: `EXTENSION_MISSING` (sem `pg_stat_statements` no banco da conexão) e
+`PERMISSION_NOT_GRANTED`: `BACKUP_HISTORY_DENIED` (sem leitura de `msdb.dbo.backupset`), `EXTENSION_MISSING` (sem `pg_stat_statements` no banco da conexão) e
 `QUERY_STORE_OFF` (nenhum banco acessível com o Query Store ligado).
 
 Todo item leva `db_collector_up`. Ciclo rápido = intervalo do banco (o da config remota, limitado a 15 s–1 h; sem ela, o `-interval` do `db add`, T-95); lento = `max(intervalo, 5 min)`.

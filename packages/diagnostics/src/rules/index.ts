@@ -10,14 +10,15 @@ import { db008 } from './db-008';
 import { db009 } from './db-009';
 import { db010 } from './db-010';
 import { db012 } from './db-012';
+import { db013 } from './db-013';
 
-export { db001, db002, db003, db004, db005, db006, db007, db008, db009, db010, db012 };
+export { db001, db002, db003, db004, db005, db006, db007, db008, db009, db010, db012, db013 };
 
 /**
  * Conjunto padrão. A versão sobe quando uma regra entra, sai ou muda de versão,
  * para o worker saber com que regras um finding foi produzido.
  */
 export const DEFAULT_RULE_SET: RuleSet = {
-  version: 20,
-  rules: [db001, db002, db003, db004, db005, db006, db007, db008, db009, db010, db012],
+  version: 21,
+  rules: [db001, db002, db003, db004, db005, db006, db007, db008, db009, db010, db012, db013],
 };

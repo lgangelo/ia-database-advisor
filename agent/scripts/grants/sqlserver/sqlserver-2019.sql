@@ -19,10 +19,13 @@
 --                              dados: sem SELECT em tabela nenhuma.
 --   VIEW ANY DATABASE          listar os bancos (padrão do public; concedida explicitamente
 --                              para instâncias endurecidas).
+--   SELECT em msdb.dbo.backupset   ler as datas dos backups, para avisar quando um banco está
+--                              sem cópia recente. É a única tabela liberada. Opcional: sem o
+--                              trecho do msdb no fim, só a verificação de backup fica desligada.
 --
 -- Login do Windows em vez de login SQL: troque o CREATE LOGIN por
 --   CREATE LOGIN [DOMINIO\conta] FROM WINDOWS;  (e use esse nome nos GRANTs)
--- Para remover: DROP LOGIN [advisor_monitor];
+-- Para remover: USE msdb; DROP USER [advisor_monitor]; e depois DROP LOGIN [advisor_monitor];
 SET NOCOUNT ON;
 
 IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'$(ADVISOR_LOGIN)')
@@ -32,5 +35,15 @@ IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'$(ADVISOR_LOGI
 GRANT VIEW SERVER STATE TO [$(ADVISOR_LOGIN)];
 GRANT CONNECT ANY DATABASE TO [$(ADVISOR_LOGIN)];
 GRANT VIEW ANY DATABASE TO [$(ADVISOR_LOGIN)];
+
+GO
+USE msdb;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE sid = SUSER_SID(N'$(ADVISOR_LOGIN)'))
+    CREATE USER [$(ADVISOR_LOGIN)] FOR LOGIN [$(ADVISOR_LOGIN)];
+GRANT SELECT ON dbo.backupset TO [$(ADVISOR_LOGIN)];
+GO
+USE master;
+GO
 
 PRINT N'Login $(ADVISOR_LOGIN) pronto para o AI Database Advisor.';
