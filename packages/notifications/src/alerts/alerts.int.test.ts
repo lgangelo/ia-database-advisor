@@ -22,7 +22,7 @@ const hasPostgres = Boolean(process.env.ADVISOR_APP_PASSWORD);
 const { migrator, app } = hasPostgres
   ? testPools()
   : ({} as Pick<ReturnType<typeof testPools>, 'migrator' | 'app'>);
-const plans = watchPlans(app);
+const plans = hasPostgres ? watchPlans(app) : ({ pool: app } as ReturnType<typeof watchPlans>);
 const user = newId();
 const outsider = newId();
 const orgA = newId();
