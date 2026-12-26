@@ -99,9 +99,11 @@ func gateWith(t *testing.T, cfg *payload.QueryTextConfig) (*Gate, Consent) {
 	}
 	var logs bytes.Buffer
 	g := &Gate{
-		Store:  s,
-		Config: func() *payload.AgentConfig { return &payload.AgentConfig{Instances: []payload.InstanceConfig{{InstanceRef: ref, QueryText: cfg}}} },
-		Log:    slog.New(slog.NewTextHandler(&logs, nil)),
+		Store: s,
+		Config: func() *payload.AgentConfig {
+			return &payload.AgentConfig{Instances: []payload.InstanceConfig{{InstanceRef: ref, QueryText: cfg}}}
+		},
+		Log: slog.New(slog.NewTextHandler(&logs, nil)),
 	}
 	g.Register(ref, target)
 	return g, c

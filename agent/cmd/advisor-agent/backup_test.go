@@ -40,20 +40,6 @@ func setupBackup(t *testing.T, crontab string) (cfg, root string) {
 	return cfg, root
 }
 
-func answer(t *testing.T, text string) {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "stdin")
-	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = f.Close() })
-	stdinFile = f
-}
-
 func TestBackupSetup(t *testing.T) {
 	const crontab = "0 2 * * * pg_dump erp | gzip > /b/erp.gz\n0 3 * * 0 /opt/backup_site.sh\n"
 	cfg, root := setupBackup(t, crontab)
