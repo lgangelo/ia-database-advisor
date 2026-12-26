@@ -3,7 +3,8 @@
 //
 // Sem packs pagos (D-02): nada dos Diagnostics/Tuning Packs (lista negada em
 // agent/scripts/licensing/denylist.txt, conferida pela guarda de licenciamento). O histórico de sessões é
-// amostragem própria de V$SESSION. O texto das consultas (SQL_TEXT, SQL_FULLTEXT) nunca é lido.
+// amostragem própria de V$SESSION. O texto das consultas (SQL_FULLTEXT) só é lido por query_text.sql,
+// com o envio ligado neste servidor (D-25).
 // Instância única: RAC é recusado até a política P-12.
 package oracle
 

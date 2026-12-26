@@ -20,17 +20,22 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"sync"
 
 	"github.com/sijms/go-ora/v2/network"
 
 	"advisor/agent/internal/collectors/oracle"
+	"advisor/agent/internal/collectors/querytext"
 )
 
 type result struct {
 	rows []oracle.Row
 	err  error
 }
+
+// Os identificadores de query_text.sql são trocados no texto; o replay desfaz a troca.
+var queryIDs = regexp.MustCompile(`IN \('[0-9a-z',]+'\)`)
 
 // Replay é um oracle.Querier com resultados gravados.
 type Replay struct {
@@ -88,6 +93,9 @@ func Load(path string) (*Replay, error) {
 // Query implementa oracle.Querier.
 func (r *Replay) Query(_ context.Context, query string) ([]oracle.Row, error) {
 	id, ok := r.byText[query]
+	if !ok {
+		id, ok = r.byText[queryIDs.ReplaceAllString(query, "IN ("+querytext.Placeholder+")")]
+	}
 	if !ok {
 		return nil, fmt.Errorf("replay: consulta que não é um script de coleta")
 	}

@@ -89,8 +89,8 @@ var (
 )
 
 // RedactSQL troca literais de texto e números por "?" em qualquer texto que possa conter SQL
-// (mensagens de erro do servidor, por exemplo). O agente nunca lê o texto das queries dos
-// clientes (pg_stat_activity.query e o texto do pg_stat_statements ficam de fora dos scripts);
+// (mensagens de erro do servidor, por exemplo). O agente só lê o texto das consultas
+// com o envio ligado neste servidor (D-25), e ele nunca vai para log;
 // isto é a segunda barreira, para o caso de algum texto de SQL chegar a um log.
 func RedactSQL(s string) string {
 	s = redactDollarQuoted(s)

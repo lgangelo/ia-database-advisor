@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { sha256Hex, signAgentRequest } from '@advisor/agents';
 import type { EmailJob } from '@advisor/contracts';
 import { FixedClock, newId } from '@advisor/core';
-import { runMigrations, withTenant } from '@advisor/database';
+import { purgeExpiredQueryTexts, runMigrations, withTenant } from '@advisor/database';
 import { resetSchema, testPools, watchPlans } from '@advisor/database/testing';
 import {
   EntitlementService,
@@ -645,6 +645,173 @@ describe('Agent Gateway — fluxo completo', () => {
         await signed(cred, 'post', '/agent/v1/telemetry', withBlocking(id, 5, 'app')).expect(202);
         expect(await rowsOf(orgA, id)).toBe(0);
         await http().get(url(orgA, id)).set(headers(ownerA)).expect(404);
+      });
+    });
+
+    describe('texto das consultas: consentimento (D-25, T-176)', () => {
+      const url = (org: string, id: string) => `/api/v1/orgs/${org}/instances/${id}/query-texts`;
+      const at = (secondsAgo: number) =>
+        new Date(h.clock.now().getTime() - secondsAgo * 1000).toISOString();
+      const beat = (list?: { instanceRef: string; consentId: string; enabledAt: string }[]) =>
+        signed(cred, 'post', '/agent/v1/heartbeat', {
+          ...heartbeatBody,
+          ...(list ? { queryTextConsents: list } : {}),
+        }).expect(200);
+      const status = async () =>
+        (await http().get(url(orgA, instanceId)).set(headers(ownerA)).expect(200)).body;
+      const configOf = async () =>
+        (await signed(cred, 'get', '/agent/v1/config').expect(200)).body.instances.find(
+          (i: { instanceRef: string }) => i.instanceRef === instanceId,
+        ).queryText;
+      const saveText = () =>
+        withTenant(appPool, { orgId: orgA }, ({ client }) =>
+          client.query(
+            `INSERT INTO query_texts (instance_id, organization_id, database_name, query_id, sql_text)
+             VALUES ($1, $2, 'erp', '0x00000000000000AA', 'SELECT nome FROM clientes WHERE id = ?')`,
+            [instanceId, orgA],
+          ),
+        );
+      const textsOf = async () =>
+        (
+          await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+            client.query('SELECT query_id FROM query_texts WHERE instance_id = $1', [instanceId]),
+          )
+        ).rows.length;
+      const first = newId();
+
+      it('desligado por padrão; não há rota que ligue', async () => {
+        expect(await status()).toEqual({
+          enabled: false,
+          enabledAt: null,
+          disabledAt: null,
+          items: [],
+        });
+        expect(await configOf()).toBeUndefined();
+        for (const method of ['post', 'put', 'patch'] as const) {
+          await http()[method](url(orgA, instanceId)).set(headers(ownerA)).send({}).expect(404);
+        }
+      });
+
+      it('o heartbeat do agente liga; a config reconhece o mesmo id; banco de B é ignorado', async () => {
+        await beat([
+          { instanceRef: instanceId, consentId: first, enabledAt: at(60) },
+          { instanceRef: instanceB, consentId: newId(), enabledAt: at(60) },
+        ]);
+        expect((await status()).enabled).toBe(true);
+        expect(await configOf()).toEqual({ acceptedConsentId: first, revokedConsentId: null });
+        const b = await http().get(url(orgB, instanceB)).set(headers(ownerB)).expect(200);
+        expect(b.body.enabled).toBe(false);
+        await beat(); // agente que não informa nada: nada muda
+        expect((await status()).enabled).toBe(true);
+      });
+
+      it('outra organização não vê nem desliga (API e RLS)', async () => {
+        await saveText();
+        const ids = '?ids=0x00000000000000AA';
+        const mine = await http()
+          .get(url(orgA, instanceId) + ids)
+          .set(headers(ownerA))
+          .expect(200);
+        expect(mine.body.items).toHaveLength(1);
+        for (const org of [orgA, orgB]) {
+          await http()
+            .get(url(org, instanceId) + ids)
+            .set(headers(ownerB))
+            .expect(404);
+          await http().delete(url(org, instanceId)).set(headers(ownerB)).expect(404);
+        }
+        for (const t of ['query_texts', 'query_text_consents']) {
+          const none = await appPool.query<{ n: string }>(`SELECT count(*) AS n FROM ${t}`);
+          expect(Number(none.rows[0]!.n), t).toBe(0);
+          const fromB = await withTenant(appPool, { orgId: orgB }, ({ client }) =>
+            client.query(`DELETE FROM ${t} WHERE instance_id = $1`, [instanceId]),
+          );
+          expect(fromB.rowCount, t).toBe(0);
+        }
+        await expect(
+          withTenant(appPool, { orgId: orgB }, ({ client }) =>
+            client.query(
+              `INSERT INTO query_text_consents (instance_id, organization_id, consent_id, enabled_at)
+               VALUES ($1, $2, $1, now())`,
+              [instanceB, orgA],
+            ),
+          ),
+        ).rejects.toMatchObject({ code: '42501' });
+        expect(await textsOf()).toBe(1);
+      });
+
+      it('o lote de textos é conferido: valor não entra, e só vale a autorização em vigor', async () => {
+        const send = (over = {}, texts: unknown[] = []) =>
+          signed(cred, 'post', '/agent/v1/telemetry', {
+            ...telemetry(instanceId),
+            batchId: newId(),
+            items: [],
+            queryTexts: [{ instanceRef: instanceId, consentId: first, texts, ...over }],
+          });
+        const t = (queryId: string, text: string | null) => ({ database: 'erp', queryId, text });
+        const before = await textsOf();
+        await send({ consentId: newId() }, [t('0xA1', 'SELECT nome FROM pedidos')]).expect(202);
+        expect(await textsOf()).toBe(before);
+        await send({ instanceRef: instanceB }, [t('0xA1', null)]).expect(422);
+        await send({}, [
+          t('0xA1', 'SELECT nome FROM pedidos WHERE id = ?'),
+          t('0xA2', "SELECT nome FROM pedidos WHERE nome = 'Zulmira'"),
+        ]).expect(202);
+        const got = await http()
+          .get(`${url(orgA, instanceId)}?ids=0xA1,0xA2`)
+          .set(headers(ownerA))
+          .expect(200);
+        expect(
+          got.body.items.map((i: { queryId: string; text: string | null }) => [i.queryId, i.text]),
+        ).toEqual([
+          ['0xA1', 'SELECT nome FROM pedidos WHERE id = ?'],
+          ['0xA2', null],
+        ]);
+
+        // Prazo: some o que não aparece há mais de 30 dias; o resto fica.
+        await withTenant(appPool, { orgId: orgA }, ({ client }) =>
+          client.query(
+            `UPDATE query_texts
+                SET last_seen_at = now() - make_interval(days => CASE query_id WHEN '0xA2' THEN 31 ELSE 0 END)
+              WHERE instance_id = $1`,
+            [instanceId],
+          ),
+        );
+        expect(await purgeExpiredQueryTexts(appPool, 30)).toBe(1);
+        expect(await textsOf()).toBe(before + 1);
+      });
+
+      it('desligar no app apaga os textos, revoga o id e não volta com o mesmo id', async () => {
+        await http().delete(url(orgA, instanceId)).set(headers(ownerA)).expect(204);
+        expect(await textsOf()).toBe(0);
+        expect((await status()).disabledAt).not.toBeNull();
+        expect(await configOf()).toEqual({ acceptedConsentId: null, revokedConsentId: first });
+        await beat([{ instanceRef: instanceId, consentId: first, enabledAt: at(60) }]);
+        expect((await status()).enabled).toBe(false);
+      });
+
+      it('só um comando novo no servidor religa; desligar lá também apaga, e tudo é auditado', async () => {
+        await beat([{ instanceRef: instanceId, consentId: newId(), enabledAt: at(0) }]);
+        expect((await status()).enabled).toBe(true);
+        await saveText();
+        await beat([]);
+        expect((await status()).enabled).toBe(false);
+        expect(await textsOf()).toBe(0);
+        const audit = await http()
+          .get(`/api/v1/orgs/${orgA}/audit-logs`)
+          .set(headers(ownerA))
+          .expect(200);
+        const seen = audit.body.items
+          .filter((i: { action: string }) => i.action.startsWith('instance.query_text_'))
+          .map((i: { action: string; actorType: string }) => `${i.action} ${i.actorType}`)
+          .sort();
+        expect(seen).toEqual([
+          'instance.query_text_disabled agent',
+          'instance.query_text_disabled user',
+          'instance.query_text_enabled agent',
+          'instance.query_text_enabled agent',
+        ]);
+        expect(JSON.stringify(audit.body)).not.toContain('FROM clientes');
       });
     });
   });

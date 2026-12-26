@@ -198,6 +198,8 @@ services:
       ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT: ${ALERTS_EMAIL_DAILY_LIMIT_RECIPIENT:-}
       DATABASE_URL: postgres://advisor_app:${ADVISOR_APP_PASSWORD:?}@host.docker.internal:${PGPORT:-5432}/${STAGING_DB:-advisor_staging}
       METRICS_PUSH_URL: http://victoriametrics:8428
+      # Mesmo prazo do VictoriaMetrics, para apagar o texto das consultas (T-179).
+      VM_RETENTION: ${VM_RETENTION:-30d}
       # Diagnósticos (Sprint 6): leitura das séries dos agentes para o rule engine.
       VICTORIAMETRICS_URL: http://victoriametrics:8428
     volumes:

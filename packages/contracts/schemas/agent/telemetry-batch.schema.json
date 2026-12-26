@@ -320,6 +320,69 @@
         ],
         "additionalProperties": false
       }
+    },
+    "queryTexts": {
+      "minItems": 1,
+      "maxItems": 10,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "instanceRef": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "consentId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "texts": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "database": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "queryId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9-]{1,32}$"
+                },
+                "text": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "database",
+                "queryId",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "instanceRef",
+          "consentId",
+          "texts"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -343,6 +406,16 @@
       ],
       "properties": {
         "host": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "queryTexts"
+      ],
+      "properties": {
+        "queryTexts": {
           "minItems": 1
         }
       }

@@ -19,6 +19,18 @@ const optionalLimit = z.preprocess(
   z.coerce.number().int().min(1).max(1_000_000).optional(),
 );
 
+/** Dias de cada unidade do `-retentionPeriod` do VictoriaMetrics; sem unidade, são meses de 31 dias. */
+const RETENTION_UNITS: Record<string, number> = { h: 1 / 24, d: 1, w: 7, M: 31, '': 31, y: 365 };
+
+/** Prazo das estatísticas, em dias inteiros (mínimo 1), no formato que o VictoriaMetrics recebe. */
+const retentionDays = z
+  .string()
+  .trim()
+  .regex(/^\d+(?:\.\d+)?[hdwMy]?$/, 'use o formato do VictoriaMetrics, por exemplo 30d')
+  .transform((v) => parseFloat(v) * RETENTION_UNITS[v.replace(/[\d.]/g, '')]!)
+  .refine((days) => days > 0 && days <= 36_500, 'prazo fora do intervalo aceito')
+  .transform((days) => Math.max(1, Math.floor(days)));
+
 /** Variáveis de ambiente do worker (validadas na partida; falha rápido se algo estiver errado). */
 export const workerEnvSchema = baseEnvSchema.extend({
   ...metricsEnvSchema.shape,
@@ -36,6 +48,8 @@ export const workerEnvSchema = baseEnvSchema.extend({
   DATABASE_URL: postgresUrlSchema.optional(),
   /** Intervalo do expurgo de organizações encerradas (padrão: 1 h). */
   PURGE_INTERVAL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(3_600_000),
+  /** Prazo das estatísticas: o texto das consultas é apagado no mesmo prazo (T-179). */
+  VM_RETENTION: retentionDays.default(30),
   /** VictoriaMetrics interno (leitura das séries dos agentes). Sem ele, diagnósticos desligados. */
   VICTORIAMETRICS_URL: z.string().url().optional(),
   /** Intervalo do agendador de diagnósticos (provisório: 1 min; P-29). */

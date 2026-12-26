@@ -38,6 +38,7 @@ Comandos:
   list     lista os bancos cadastrados (sem senha)
   remove   remove um banco cadastrado
   grants   mostra o script do usuário de monitoramento de uma versão
+  query-text  liga, desliga ou mostra o envio do texto das consultas (desligado por padrão)
 
 Exemplos:
   sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref <uuid do app> -name ERP
@@ -96,6 +97,8 @@ func runDB(args []string, stdout, stderr io.Writer) int {
 		return dbRemove(args[1:], stdout, stderr)
 	case "grants":
 		return dbGrants(args[1:], stdout, stderr)
+	case "query-text":
+		return dbQueryText(args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(stdout, dbUsage)
 		return exitOK
@@ -321,6 +324,10 @@ func dbRemove(args []string, stdout, stderr io.Writer) int {
 	if !removed {
 		fmt.Fprintf(stderr, "banco %q não cadastrado\n", *ref)
 		return exitUsage
+	}
+	// A autorização do texto das consultas (D-25) é do cadastro: sai junto.
+	if err := disableQueryText(store, *ref); err != nil {
+		fmt.Fprintln(stderr, "aviso: a autorização do texto das consultas não foi apagada:", err)
 	}
 	fmt.Fprintln(stdout, "Banco removido. Reinicie o serviço do agente para parar a coleta.")
 	return exitOK

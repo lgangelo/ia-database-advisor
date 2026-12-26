@@ -1,0 +1,1206 @@
+{
+  "cases": [
+    {
+      "engine": "sqlserver",
+      "note": "texto entre aspas",
+      "raw": "SELECT nome FROM clientes WHERE cpf = '123.456.789-09' AND uf = 'SC'",
+      "clean": "SELECT nome FROM clientes WHERE cpf = ? AND uf = ?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "texto entre aspas",
+      "raw": "SELECT nome FROM clientes WHERE cpf = '123.456.789-09' AND uf = 'SC'",
+      "clean": "SELECT nome FROM clientes WHERE cpf = ? AND uf = ?"
+    },
+    {
+      "engine": "oracle",
+      "note": "texto entre aspas",
+      "raw": "SELECT nome FROM clientes WHERE cpf = '123.456.789-09' AND uf = 'SC'",
+      "clean": "SELECT nome FROM clientes WHERE cpf = ? AND uf = ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "aspa dobrada e traços dentro do texto",
+      "raw": "SELECT * FROM t WHERE nome = 'O''Brien -- x' AND n = 42",
+      "clean": "SELECT * FROM t WHERE nome = ? AND n = ?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "aspa dobrada e traços dentro do texto",
+      "raw": "SELECT * FROM t WHERE nome = 'O''Brien -- x' AND n = 42",
+      "clean": "SELECT * FROM t WHERE nome = ? AND n = ?"
+    },
+    {
+      "engine": "oracle",
+      "note": "aspa dobrada e traços dentro do texto",
+      "raw": "SELECT * FROM t WHERE nome = 'O''Brien -- x' AND n = 42",
+      "clean": "SELECT * FROM t WHERE nome = ? AND n = ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "lista IN não revela o tamanho",
+      "raw": "SELECT * FROM t WHERE id IN (1, 2,3 ,4) AND x IN ('a','b')",
+      "clean": "SELECT * FROM t WHERE id IN (?) AND x IN (?)"
+    },
+    {
+      "engine": "postgresql",
+      "note": "lista IN não revela o tamanho",
+      "raw": "SELECT * FROM t WHERE id IN (1, 2,3 ,4) AND x IN ('a','b')",
+      "clean": "SELECT * FROM t WHERE id IN (?) AND x IN (?)"
+    },
+    {
+      "engine": "oracle",
+      "note": "lista IN não revela o tamanho",
+      "raw": "SELECT * FROM t WHERE id IN (1, 2,3 ,4) AND x IN ('a','b')",
+      "clean": "SELECT * FROM t WHERE id IN (?) AND x IN (?)"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "lista de pares",
+      "raw": "SELECT * FROM t WHERE (a, b) IN ((1, 'x'), (2, 'y'))",
+      "clean": "SELECT * FROM t WHERE (a, b) IN ((?, ?), (?, ?))"
+    },
+    {
+      "engine": "postgresql",
+      "note": "lista de pares",
+      "raw": "SELECT * FROM t WHERE (a, b) IN ((1, 'x'), (2, 'y'))",
+      "clean": "SELECT * FROM t WHERE (a, b) IN ((?, ?), (?, ?))"
+    },
+    {
+      "engine": "oracle",
+      "note": "lista de pares",
+      "raw": "SELECT * FROM t WHERE (a, b) IN ((1, 'x'), (2, 'y'))",
+      "clean": "SELECT * FROM t WHERE (a, b) IN ((?, ?), (?, ?))"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "formatos de número",
+      "raw": "SELECT -5, +1.5e-10, .5, 10., 3E+4 FROM t",
+      "clean": "SELECT -?, +?, ?, ?, ? FROM t"
+    },
+    {
+      "engine": "postgresql",
+      "note": "formatos de número",
+      "raw": "SELECT -5, +1.5e-10, .5, 10., 3E+4 FROM t",
+      "clean": "SELECT -?, +?, ?, ?, ? FROM t"
+    },
+    {
+      "engine": "oracle",
+      "note": "formatos de número",
+      "raw": "SELECT -5, +1.5e-10, .5, 10., 3E+4 FROM t",
+      "clean": "SELECT -?, +?, ?, ?, ? FROM t"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "comentários saem",
+      "raw": "SELECT a--5\n FROM t /* cliente 4711 */ WHERE b=1",
+      "clean": "SELECT a\nFROM t WHERE b=?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "comentários saem",
+      "raw": "SELECT a--5\n FROM t /* cliente 4711 */ WHERE b=1",
+      "clean": "SELECT a\nFROM t WHERE b=?"
+    },
+    {
+      "engine": "oracle",
+      "note": "comentários saem",
+      "raw": "SELECT a--5\n FROM t /* cliente 4711 */ WHERE b=1",
+      "clean": "SELECT a\nFROM t WHERE b=?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "texto Unicode",
+      "raw": "SELECT N'João' FROM t",
+      "clean": "SELECT ? FROM t"
+    },
+    {
+      "engine": "postgresql",
+      "note": "texto Unicode",
+      "raw": "SELECT N'João' FROM t",
+      "clean": "SELECT ? FROM t"
+    },
+    {
+      "engine": "oracle",
+      "note": "texto Unicode",
+      "raw": "SELECT N'João' FROM t",
+      "clean": "SELECT ? FROM t"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "data colada na palavra",
+      "raw": "SELECT * FROM t WHERE d >= DATE'2026-12-26'",
+      "clean": "SELECT * FROM t WHERE d >= DATE ?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "data colada na palavra",
+      "raw": "SELECT * FROM t WHERE d >= DATE'2026-12-26'",
+      "clean": "SELECT * FROM t WHERE d >= DATE ?"
+    },
+    {
+      "engine": "oracle",
+      "note": "data colada na palavra",
+      "raw": "SELECT * FROM t WHERE d >= DATE'2026-12-26'",
+      "clean": "SELECT * FROM t WHERE d >= DATE ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "data ODBC",
+      "raw": "SELECT * FROM t WHERE d = {ts '2026-12-26 10:00:00'}",
+      "clean": "SELECT * FROM t WHERE d = {ts ?}"
+    },
+    {
+      "engine": "postgresql",
+      "note": "data ODBC",
+      "raw": "SELECT * FROM t WHERE d = {ts '2026-12-26 10:00:00'}",
+      "clean": "SELECT * FROM t WHERE d = {ts ?}"
+    },
+    {
+      "engine": "oracle",
+      "note": "data ODBC",
+      "raw": "SELECT * FROM t WHERE d = {ts '2026-12-26 10:00:00'}",
+      "clean": "SELECT * FROM t WHERE d = {ts ?}"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "booleano é valor, NULL não",
+      "raw": "SELECT * FROM t WHERE ativo = TRUE AND x IS NOT NULL",
+      "clean": "SELECT * FROM t WHERE ativo = ? AND x IS NOT NULL"
+    },
+    {
+      "engine": "postgresql",
+      "note": "booleano é valor, NULL não",
+      "raw": "SELECT * FROM t WHERE ativo = TRUE AND x IS NOT NULL",
+      "clean": "SELECT * FROM t WHERE ativo = ? AND x IS NOT NULL"
+    },
+    {
+      "engine": "oracle",
+      "note": "booleano é valor, NULL não",
+      "raw": "SELECT * FROM t WHERE ativo = TRUE AND x IS NOT NULL",
+      "clean": "SELECT * FROM t WHERE ativo = ? AND x IS NOT NULL"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "ponto e vírgula nas pontas",
+      "raw": "  ;SELECT 1 ; ",
+      "clean": "SELECT ?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "ponto e vírgula nas pontas",
+      "raw": "  ;SELECT 1 ; ",
+      "clean": "SELECT ?"
+    },
+    {
+      "engine": "oracle",
+      "note": "ponto e vírgula nas pontas",
+      "raw": "  ;SELECT 1 ; ",
+      "clean": "SELECT ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "nome com acento e ano",
+      "raw": "SELECT ação FROM pedidos_2024 WHERE situação = 'x'",
+      "clean": "SELECT ação FROM pedidos_2024 WHERE situação = ?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "nome com acento e ano",
+      "raw": "SELECT ação FROM pedidos_2024 WHERE situação = 'x'",
+      "clean": "SELECT ação FROM pedidos_2024 WHERE situação = ?"
+    },
+    {
+      "engine": "oracle",
+      "note": "nome com acento e ano",
+      "raw": "SELECT ação FROM pedidos_2024 WHERE situação = 'x'",
+      "clean": "SELECT ação FROM pedidos_2024 WHERE situação = ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "nome que carrega um CPF",
+      "raw": "SELECT * FROM tmp_12345678909 t",
+      "clean": "SELECT * FROM ? t"
+    },
+    {
+      "engine": "postgresql",
+      "note": "nome que carrega um CPF",
+      "raw": "SELECT * FROM tmp_12345678909 t",
+      "clean": "SELECT * FROM ? t"
+    },
+    {
+      "engine": "oracle",
+      "note": "nome que carrega um CPF",
+      "raw": "SELECT * FROM tmp_12345678909 t",
+      "clean": "SELECT * FROM ? t"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "marcador já existente",
+      "raw": "SELECT * FROM t WHERE a = ? AND b = 'x'",
+      "clean": "SELECT * FROM t WHERE a = ? AND b = ?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "marcador já existente",
+      "raw": "SELECT * FROM t WHERE a = ? AND b = 'x'",
+      "clean": "SELECT * FROM t WHERE a = ? AND b = ?"
+    },
+    {
+      "engine": "oracle",
+      "note": "marcador já existente",
+      "raw": "SELECT * FROM t WHERE a = ? AND b = 'x'",
+      "clean": "SELECT * FROM t WHERE a = ? AND b = ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "alteração",
+      "raw": "UPDATE clientes SET limite = 1500.00 WHERE id = 7",
+      "clean": "UPDATE clientes SET limite = ? WHERE id = ?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "alteração",
+      "raw": "UPDATE clientes SET limite = 1500.00 WHERE id = 7",
+      "clean": "UPDATE clientes SET limite = ? WHERE id = ?"
+    },
+    {
+      "engine": "oracle",
+      "note": "alteração",
+      "raw": "UPDATE clientes SET limite = 1500.00 WHERE id = 7",
+      "clean": "UPDATE clientes SET limite = ? WHERE id = ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "inclusão",
+      "raw": "INSERT INTO t (a, b) VALUES ('x', 1), ('y', 2)",
+      "clean": "INSERT INTO t (a, b) VALUES (?, ?), (?, ?)"
+    },
+    {
+      "engine": "postgresql",
+      "note": "inclusão",
+      "raw": "INSERT INTO t (a, b) VALUES ('x', 1), ('y', 2)",
+      "clean": "INSERT INTO t (a, b) VALUES (?, ?), (?, ?)"
+    },
+    {
+      "engine": "oracle",
+      "note": "inclusão",
+      "raw": "INSERT INTO t (a, b) VALUES ('x', 1), ('y', 2)",
+      "clean": "INSERT INTO t (a, b) VALUES (?, ?), (?, ?)"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "colchetes e hexadecimal",
+      "raw": "SELECT [nome completo], [João Silva], [id] FROM [dbo].[clientes] WHERE x = 0xDEADBEEF",
+      "clean": "SELECT ?, ?, [id] FROM [dbo].[clientes] WHERE x = ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "aspas duplas podem ser texto; dinheiro",
+      "raw": "SELECT * FROM t WHERE nome = \"Maria\" AND v > $1234.56",
+      "clean": "SELECT * FROM t WHERE nome = ? AND v > ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "colchete dobrado, temporária e variáveis",
+      "raw": "SELECT [a]]'b] FROM #tmp WHERE id = @id AND n = @@ROWCOUNT",
+      "clean": "SELECT ? FROM #tmp WHERE id = @id AND n = @@ROWCOUNT"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "declaração de parâmetros sai",
+      "raw": "(@p1 int,@p2 nvarchar(4000))SELECT * FROM t WHERE a=@p1 AND b=@p2",
+      "clean": "SELECT * FROM t WHERE a=@p1 AND b=@p2"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "comentário aninhado",
+      "raw": "SELECT 1 /* a /* 'x' */ segredo */ FROM t",
+      "clean": "SELECT ? FROM t"
+    },
+    {
+      "engine": "postgresql",
+      "note": "comentário aninhado",
+      "raw": "SELECT 1 /* a /* 'x' */ segredo */ FROM t",
+      "clean": "SELECT ? FROM t"
+    },
+    {
+      "engine": "oracle",
+      "note": "no Oracle o primeiro fecha",
+      "raw": "SELECT a /* x /* y */ FROM t",
+      "clean": "SELECT a FROM t"
+    },
+    {
+      "engine": "postgresql",
+      "note": "parâmetros e conversão",
+      "raw": "SELECT * FROM t WHERE a = $1 AND b = $2::text AND c = '7'::int",
+      "clean": "SELECT * FROM t WHERE a = $1 AND b = $2::text AND c = ?::int"
+    },
+    {
+      "engine": "postgresql",
+      "note": "aspas de cifrão",
+      "raw": "SELECT $$segredo 'x'$$, $a$ $$ $b$ 1 $a$ FROM t",
+      "clean": "SELECT ?, ? FROM t"
+    },
+    {
+      "engine": "postgresql",
+      "note": "textos com prefixo",
+      "raw": "SELECT E'it\\'s 42', B'101', X'1F', U&'\\0061' FROM t",
+      "clean": "SELECT ?, ?, ?, ? FROM t"
+    },
+    {
+      "engine": "postgresql",
+      "note": "nome entre aspas, fatia e JSON",
+      "raw": "SELECT \"Nome\", \"João Silva\", v[1:2] FROM t WHERE j ? 'chave' AND k #> '{a}'",
+      "clean": "SELECT \"Nome\", ?, v[?:?] FROM t WHERE j ? ? AND k #> ?"
+    },
+    {
+      "engine": "postgresql",
+      "note": "números com sublinhado e outras bases",
+      "raw": "SELECT 1_000_000, 0x1F, 0b101 FROM t",
+      "clean": "SELECT ?, ?, ? FROM t"
+    },
+    {
+      "engine": "oracle",
+      "note": "aspas alternativas",
+      "raw": "SELECT q'[it's 42]', q'{a}', nq'!b'!', Q'<c>' FROM dual",
+      "clean": "SELECT ?, ?, ?, ? FROM dual"
+    },
+    {
+      "engine": "oracle",
+      "note": "variáveis de ligação",
+      "raw": "SELECT sid FROM v$session WHERE x = :1 AND y = :nome AND z = 1.5d",
+      "clean": "SELECT sid FROM v$session WHERE x = :1 AND y = :nome AND z = ?"
+    },
+    {
+      "engine": "oracle",
+      "note": "ligação entre bancos",
+      "raw": "SELECT * FROM t@filial WHERE \"Id\" = 9",
+      "clean": "SELECT * FROM t@filial WHERE \"Id\" = ?"
+    },
+    {
+      "engine": "sqlserver",
+      "note": "aspas sem fechar",
+      "raw": "SELECT * FROM t WHERE nome = 'Mar",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "aspas sem fechar",
+      "raw": "SELECT * FROM t WHERE nome = 'Mar",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "aspas sem fechar",
+      "raw": "SELECT * FROM t WHERE nome = 'Mar",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "texto cortado depois de aspa dobrada",
+      "raw": "SELECT 'a'' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "texto cortado depois de aspa dobrada",
+      "raw": "SELECT 'a'' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "texto cortado depois de aspa dobrada",
+      "raw": "SELECT 'a'' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "comentário sem fechar",
+      "raw": "SELECT 1 /* x",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "comentário sem fechar",
+      "raw": "SELECT 1 /* x",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "comentário sem fechar",
+      "raw": "SELECT 1 /* x",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "número colado em palavra",
+      "raw": "SELECT 12abc FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "número colado em palavra",
+      "raw": "SELECT 12abc FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "número colado em palavra",
+      "raw": "SELECT 12abc FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "dois comandos",
+      "raw": "SELECT 1; SELECT 2",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "dois comandos",
+      "raw": "SELECT 1; SELECT 2",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "dois comandos",
+      "raw": "SELECT 1; SELECT 2",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "define senha de usuário",
+      "raw": "ALTER USER joao IDENTIFIED BY abc123",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "define senha de usuário",
+      "raw": "ALTER USER joao IDENTIFIED BY abc123",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "define senha de usuário",
+      "raw": "ALTER USER joao IDENTIFIED BY abc123",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "cria login",
+      "raw": "CREATE LOGIN joao WITH PASSWORD = 'x'",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "cria login",
+      "raw": "CREATE LOGIN joao WITH PASSWORD = 'x'",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "cria login",
+      "raw": "CREATE LOGIN joao WITH PASSWORD = 'x'",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "bloco",
+      "raw": "BEGIN SELECT 1; END;",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "bloco",
+      "raw": "BEGIN SELECT 1; END;",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "bloco",
+      "raw": "BEGIN SELECT 1; END;",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "bloco com variável",
+      "raw": "DECLARE x INT",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "bloco com variável",
+      "raw": "DECLARE x INT",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "bloco com variável",
+      "raw": "DECLARE x INT",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "execução com valor sem aspas",
+      "raw": "EXEC proc joao",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "execução com valor sem aspas",
+      "raw": "EXEC proc joao",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "execução com valor sem aspas",
+      "raw": "EXEC proc joao",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "grava senha",
+      "raw": "UPDATE usuarios SET senha = 'x' WHERE id = 1",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "grava senha",
+      "raw": "UPDATE usuarios SET senha = 'x' WHERE id = 1",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "grava senha",
+      "raw": "UPDATE usuarios SET senha = 'x' WHERE id = 1",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "grava token",
+      "raw": "INSERT INTO api_tokens (valor) VALUES ('x')",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "grava token",
+      "raw": "INSERT INTO api_tokens (valor) VALUES ('x')",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "grava token",
+      "raw": "INSERT INTO api_tokens (valor) VALUES ('x')",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "ajuste de sessão",
+      "raw": "SET x TO joao",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "ajuste de sessão",
+      "raw": "SET x TO joao",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "ajuste de sessão",
+      "raw": "SET x TO joao",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "aspas tipográficas",
+      "raw": "SELECT ‘joao’ FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "aspas tipográficas",
+      "raw": "SELECT ‘joao’ FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "aspas tipográficas",
+      "raw": "SELECT ‘joao’ FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "caractere de controle",
+      "raw": "SELECT 1\u0000 FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "caractere de controle",
+      "raw": "SELECT 1\u0000 FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "caractere de controle",
+      "raw": "SELECT 1\u0000 FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "espaço especial",
+      "raw": "SELECT 1 FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "espaço especial",
+      "raw": "SELECT 1 FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "espaço especial",
+      "raw": "SELECT 1 FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "crase",
+      "raw": "SELECT `joao` FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "crase",
+      "raw": "SELECT `joao` FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "crase",
+      "raw": "SELECT `joao` FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "vazio",
+      "raw": "   ",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "vazio",
+      "raw": "   ",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "vazio",
+      "raw": "   ",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "só comentário",
+      "raw": "-- oi",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "só comentário",
+      "raw": "-- oi",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "só comentário",
+      "raw": "-- oi",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "algarismo de outra escrita",
+      "raw": "SELECT ٣٤ FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "algarismo de outra escrita",
+      "raw": "SELECT ٣٤ FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "algarismo de outra escrita",
+      "raw": "SELECT ٣٤ FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "quebra de linha escondida no comentário",
+      "raw": "SELECT 1 -- a  'x' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "quebra de linha escondida no comentário",
+      "raw": "SELECT 1 -- a  'x' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "quebra de linha escondida no comentário",
+      "raw": "SELECT 1 -- a  'x' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "quebra só com retorno",
+      "raw": "SELECT 1 -- a\r'x' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "quebra só com retorno",
+      "raw": "SELECT 1 -- a\r'x' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "quebra só com retorno",
+      "raw": "SELECT 1 -- a\r'x' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "colunas a partir de valores",
+      "raw": "SELECT * FROM t PIVOT (sum(v) FOR nome IN (joao, maria)) p",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "colunas a partir de valores",
+      "raw": "SELECT * FROM t PIVOT (sum(v) FOR nome IN (joao, maria)) p",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "colunas a partir de valores",
+      "raw": "SELECT * FROM t PIVOT (sum(v) FOR nome IN (joao, maria)) p",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "contrabarra antes de aspa é ambígua",
+      "raw": "SELECT 'a\\' OR nome = 'joao' FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "aspas de cifrão sem fechar",
+      "raw": "SELECT $a$ joao $b$ FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "cifrão colado em nome",
+      "raw": "SELECT a$$joao$$ FROM t",
+      "clean": null
+    },
+    {
+      "engine": "postgresql",
+      "note": "nome com escape",
+      "raw": "SELECT U&\"\\0061\" FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "aspas alternativas sem fechar",
+      "raw": "SELECT q'[joao]  FROM t",
+      "clean": null
+    },
+    {
+      "engine": "oracle",
+      "note": "colchete não existe no Oracle",
+      "raw": "SELECT [joao] FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "colchete sem fechar",
+      "raw": "SELECT [joao FROM t",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "conexão embutida",
+      "raw": "SELECT * FROM OPENROWSET('SQLNCLI', 'Server=x;Pwd=y', 'SELECT 1') a",
+      "clean": null
+    },
+    {
+      "engine": "sqlserver",
+      "note": "dinheiro em outra moeda",
+      "raw": "SELECT £12 FROM t",
+      "clean": null
+    }
+  ],
+  "checks": [
+    {
+      "engine": "sqlserver",
+      "note": "limpo",
+      "text": "SELECT nome FROM clientes WHERE id = ?",
+      "ok": true
+    },
+    {
+      "engine": "postgresql",
+      "note": "limpo",
+      "text": "SELECT nome FROM clientes WHERE id = ?",
+      "ok": true
+    },
+    {
+      "engine": "oracle",
+      "note": "limpo",
+      "text": "SELECT nome FROM clientes WHERE id = ?",
+      "ok": true
+    },
+    {
+      "engine": "sqlserver",
+      "note": "cortado por tamanho",
+      "text": "SELECT nome FROM clientes …",
+      "ok": true
+    },
+    {
+      "engine": "postgresql",
+      "note": "cortado por tamanho",
+      "text": "SELECT nome FROM clientes …",
+      "ok": true
+    },
+    {
+      "engine": "oracle",
+      "note": "cortado por tamanho",
+      "text": "SELECT nome FROM clientes …",
+      "ok": true
+    },
+    {
+      "engine": "sqlserver",
+      "note": "reticências no meio",
+      "text": "SELECT … FROM t",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "reticências no meio",
+      "text": "SELECT … FROM t",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "reticências no meio",
+      "text": "SELECT … FROM t",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "texto",
+      "text": "SELECT 'x' FROM t",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "texto",
+      "text": "SELECT 'x' FROM t",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "texto",
+      "text": "SELECT 'x' FROM t",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "número",
+      "text": "SELECT 1 FROM t",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "número",
+      "text": "SELECT 1 FROM t",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "número",
+      "text": "SELECT 1 FROM t",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "fração",
+      "text": "SELECT .5 FROM t",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "fração",
+      "text": "SELECT .5 FROM t",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "fração",
+      "text": "SELECT .5 FROM t",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "comentário de linha",
+      "text": "SELECT a -- x",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "comentário de linha",
+      "text": "SELECT a -- x",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "comentário de linha",
+      "text": "SELECT a -- x",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "comentário",
+      "text": "SELECT a /* x */ FROM t",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "comentário",
+      "text": "SELECT a /* x */ FROM t",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "comentário",
+      "text": "SELECT a /* x */ FROM t",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "booleano",
+      "text": "SELECT true FROM t",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "booleano",
+      "text": "SELECT true FROM t",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "booleano",
+      "text": "SELECT true FROM t",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "nome com CPF",
+      "text": "SELECT x FROM tmp_12345678909",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "nome com CPF",
+      "text": "SELECT x FROM tmp_12345678909",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "nome com CPF",
+      "text": "SELECT x FROM tmp_12345678909",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "dois comandos",
+      "text": "SELECT ?; SELECT ?",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "dois comandos",
+      "text": "SELECT ?; SELECT ?",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "dois comandos",
+      "text": "SELECT ?; SELECT ?",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "comando recusado",
+      "text": "ALTER USER x",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "comando recusado",
+      "text": "ALTER USER x",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "comando recusado",
+      "text": "ALTER USER x",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "segredo",
+      "text": "UPDATE t SET senha = ?",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "segredo",
+      "text": "UPDATE t SET senha = ?",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "segredo",
+      "text": "UPDATE t SET senha = ?",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "vazio",
+      "text": "",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "vazio",
+      "text": "",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "vazio",
+      "text": "",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "cifrão",
+      "text": "SELECT $$x$$",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "cifrão",
+      "text": "SELECT $$x$$",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "cifrão",
+      "text": "SELECT $$x$$",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "contrabarra",
+      "text": "SELECT a\\b",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "contrabarra",
+      "text": "SELECT a\\b",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "contrabarra",
+      "text": "SELECT a\\b",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "parâmetro",
+      "text": "SELECT $1",
+      "ok": true
+    },
+    {
+      "engine": "sqlserver",
+      "note": "dinheiro, não parâmetro",
+      "text": "SELECT $1",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "dinheiro, não parâmetro",
+      "text": "SELECT $1",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "parâmetro",
+      "text": "SELECT :1 FROM dual",
+      "ok": true
+    },
+    {
+      "engine": "sqlserver",
+      "note": "número depois de dois-pontos",
+      "text": "SELECT :1",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "número depois de dois-pontos",
+      "text": "SELECT :1",
+      "ok": false
+    },
+    {
+      "engine": "sqlserver",
+      "note": "aspas duplas podem ser texto",
+      "text": "SELECT \"x\"",
+      "ok": false
+    },
+    {
+      "engine": "postgresql",
+      "note": "nome",
+      "text": "SELECT \"x\"",
+      "ok": true
+    },
+    {
+      "engine": "oracle",
+      "note": "nome",
+      "text": "SELECT \"x\"",
+      "ok": true
+    },
+    {
+      "engine": "sqlserver",
+      "note": "nome irregular",
+      "text": "SELECT [x y]",
+      "ok": false
+    },
+    {
+      "engine": "oracle",
+      "note": "colchete no Oracle",
+      "text": "SELECT [x]",
+      "ok": false
+    }
+  ]
+}

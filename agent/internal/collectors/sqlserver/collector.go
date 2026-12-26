@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"advisor/agent/internal/collectors/collect"
+	"advisor/agent/internal/collectors/querytext"
 	"advisor/agent/internal/payload"
 )
 
@@ -41,6 +42,8 @@ type Options struct {
 	Now         func() time.Time // nil = time.Now
 	// Blocking diz, a cada ciclo, se a plataforma pediu quem causa o bloqueio (T-123). nil = não.
 	Blocking func() bool
+	// QueryTexts devolve a autorização em vigor para o texto das consultas (D-25). nil ou "" = não.
+	QueryTexts func() string
 }
 
 // Collector coleta uma instância SQL Server. Seguro para uso concorrente (o ciclo rápido e o
@@ -53,6 +56,7 @@ type Collector struct {
 	now     func() time.Time
 
 	blocking func() bool // Options.Blocking
+	texts    *querytext.Sender
 
 	mu           sync.Mutex
 	caps         *Capabilities
@@ -78,6 +82,7 @@ func New(o Options) (*Collector, error) {
 		now = time.Now
 	}
 	c := &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now, blocking: o.Blocking}
+	c.texts = c.queryTextSender(o.QueryTexts)
 	c.qsPrev = map[string]map[int64]qsTotals{}
 	c.status = collect.NewTracker(o.InstanceRef, append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...))
 	c.markPermissionGaps()

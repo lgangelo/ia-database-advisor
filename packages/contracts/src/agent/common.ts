@@ -25,6 +25,8 @@ export const AGENT_LIMITS = {
   maxLabelsPerMetric: 16,
   maxLabelValueLength: MAX_LABEL_VALUE_LENGTH,
   maxCollectorsPerHeartbeat: 200,
+  maxQueryTextConsents: 200,
+  maxQueryTextsPerInstance: 50,
   minHeartbeatIntervalSeconds: 15,
   maxHeartbeatIntervalSeconds: 3600,
   minCollectionIntervalSeconds: 15,

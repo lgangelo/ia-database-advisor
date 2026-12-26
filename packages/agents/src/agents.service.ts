@@ -19,7 +19,11 @@ import {
 import { AppError, type Clock, isUuid, type Logger, newId } from '@advisor/core';
 import { switchTenantOrg, withTenant } from '@advisor/database';
 import type { EntitlementService } from '@advisor/entitlements';
-import { listInstancesOfAgent } from '@advisor/instances';
+import {
+  listInstancesOfAgent,
+  queryTextConfigOfAgent,
+  syncQueryTextConsents,
+} from '@advisor/instances';
 import type pg from 'pg';
 import {
   type CredentialCipher,
@@ -628,6 +632,9 @@ export class AgentsService {
           meta.ip && isIp(meta.ip) ? meta.ip : null,
         ],
       );
+      // D-25: o consentimento do texto das consultas vem do servidor do cliente; a config logo
+      // abaixo já responde com o que foi reconhecido.
+      await syncQueryTextConsents(client, agent, req.queryTextConsents, now);
       const config = await this.buildConfig(client, agent);
       return {
         schemaVersion: 1,
@@ -660,6 +667,7 @@ export class AgentsService {
     const max = AGENT_LIMITS.maxCollectionIntervalSeconds;
     const clamp = (v: number) => Math.min(max, Math.max(min, v));
     const instances = await listInstancesOfAgent(client, agent.agentId);
+    const consents = await queryTextConfigOfAgent(client, agent.agentId);
     const body: Omit<AgentConfigResponse, 'configVersion'> = {
       schemaVersion: 1,
       agentId: agent.agentId,
@@ -686,6 +694,7 @@ export class AgentsService {
         collectionIntervalSeconds: clamp(
           i.collectionIntervalSeconds ?? DEFAULT_COLLECTION_INTERVAL_SEC,
         ),
+        ...(consents.has(i.id) ? { queryText: consents.get(i.id)! } : {}),
       })),
     };
     const configVersion = createHash('sha256')

@@ -21,6 +21,17 @@ export const collectorStatusSchema = z.object({
 });
 export type CollectorStatus = z.infer<typeof collectorStatusSchema>;
 
+/**
+ * Consentimento para enviar o texto das consultas de um banco (D-25, T-176). Nasce no servidor do
+ * cliente, pelo comando `db query-text on`, com um id aleatório que a plataforma não escolhe.
+ */
+export const queryTextConsentSchema = z.strictObject({
+  instanceRef: uuidSchema,
+  consentId: uuidSchema,
+  enabledAt: utcDateTimeSchema,
+});
+export type QueryTextConsent = z.infer<typeof queryTextConsentSchema>;
+
 /** `POST /agent/v1/heartbeat` (assinado). */
 export const agentHeartbeatRequestSchema = z.object({
   schemaVersion: z.literal(1),
@@ -37,6 +48,14 @@ export const agentHeartbeatRequestSchema = z.object({
     droppedBatches: z.number().int().min(0),
   }),
   collectors: z.array(collectorStatusSchema).max(AGENT_LIMITS.maxCollectorsPerHeartbeat),
+  /**
+   * Bancos com o texto das consultas ligado neste servidor. Lista vazia = nenhum (a plataforma
+   * desliga e apaga o que tinha). Ausente = agente antigo ou arquivo ilegível agora: nada muda.
+   */
+  queryTextConsents: z
+    .array(queryTextConsentSchema)
+    .max(AGENT_LIMITS.maxQueryTextConsents)
+    .optional(),
 });
 export type AgentHeartbeatRequest = z.infer<typeof agentHeartbeatRequestSchema>;
 

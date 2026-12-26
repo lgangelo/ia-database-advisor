@@ -109,6 +109,7 @@ describe('vm-test: etapas já aprovadas', () => {
     for (const cmd of [
       'pnpm verify',
       'go vet -tags e2e ./e2e/',
+      'go test -run=NONE -fuzz=FuzzClean -fuzztime=30s ./internal/sqltext',
       'check-release-build.sh build',
       'check-release-build.sh pipeline',
       'pnpm test:integration',

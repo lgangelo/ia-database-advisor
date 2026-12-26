@@ -249,6 +249,11 @@ export class InstancesService {
         'DELETE FROM blocking_snapshots WHERE instance_id = $1 AND organization_id = $2',
         [instanceId, actor.orgId],
       );
+      // O consentimento (D-25) sai junto e leva os textos das consultas (ON DELETE CASCADE).
+      await client.query(
+        'DELETE FROM query_text_consents WHERE instance_id = $1 AND organization_id = $2',
+        [instanceId, actor.orgId],
+      );
       await recordAudit(client, {
         organizationId: actor.orgId,
         actorType: 'user',

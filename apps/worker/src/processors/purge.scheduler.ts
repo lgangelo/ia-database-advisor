@@ -4,6 +4,7 @@ import {
   purgeClosedOrganizations,
   purgeExpiredAuth,
   purgeExpiredIngestionBatches,
+  purgeExpiredQueryTexts,
 } from '@advisor/database';
 import { VictoriaMetricsAdmin } from '@advisor/telemetry';
 import {
@@ -126,6 +127,9 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
         if (auth.sessions + auth.emailCodes + auth.passwordCodes > 0) {
           this.logger.info(auth, 'sessões e códigos vencidos apagados');
         }
+        // Texto das consultas, com o mesmo prazo das estatísticas (migration 0020, T-179).
+        const queryTexts = await purgeExpiredQueryTexts(pool, this.config.VM_RETENTION);
+        if (queryTexts) this.logger.info({ queryTexts }, 'textos de consultas vencidos apagados');
       })
       .catch((err: unknown) => {
         if (PENDING_MIGRATION_CODES.has(pgCode(err) ?? '')) {

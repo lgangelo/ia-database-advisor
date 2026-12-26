@@ -12,7 +12,7 @@ import {
 import { AppError, type Clock, type Logger } from '@advisor/core';
 import { withTenant } from '@advisor/database';
 import type { EntitlementService } from '@advisor/entitlements';
-import { listInstancesOfAgent } from '@advisor/instances';
+import { listInstancesOfAgent, storeQueryTexts, touchQueryTexts } from '@advisor/instances';
 import type pg from 'pg';
 import { storeBlockingSnapshots } from './blocking.service';
 import {
@@ -86,6 +86,20 @@ export function validateBatchAgainstCatalog(
     }
   });
   return errors;
+}
+
+/** Consultas que apareceram nas estatísticas deste lote, por banco monitorado. */
+function queriesSeen(items: TelemetryBatch['items']) {
+  const out = new Map<string, { database: string; queryId: string }[]>();
+  for (const item of items) {
+    for (const { name, labels } of item.metrics) {
+      if (name !== 'db_statement_executions' || !labels.query_id || !labels.database) continue;
+      const seen = out.get(item.instanceRef) ?? [];
+      seen.push({ database: labels.database, queryId: labels.query_id });
+      out.set(item.instanceRef, seen);
+    }
+  }
+  return out;
 }
 
 /** Chave da série sem os rótulos injetados (o escopo por banco já está na chave do limitador). */
@@ -162,6 +176,7 @@ export class IngestionService {
     };
     batch.items.forEach(checkTime('items'));
     const blocking = batch.blocking ?? [];
+    const queryTexts = batch.queryTexts ?? []; // D-25: conferidos e gravados no fim
     blocking.forEach(checkTime('blocking'));
     hostItems.forEach(checkTime('host'));
     if (timeErrors.length) {
@@ -181,7 +196,7 @@ export class IngestionService {
           (await listInstancesOfAgent(client, agent.agentId)).map((i) => [i.id, i]),
         );
         const missing = [
-          ...new Set([...batch.items, ...blocking].map((i) => i.instanceRef)),
+          ...new Set([...batch.items, ...blocking, ...queryTexts].map((i) => i.instanceRef)),
         ].filter((ref) => !instances.has(ref));
         // Banco removido no app (deleted_at) deste mesmo agente: a telemetria dele é descartada
         // sem derrubar o resto do lote (o agente só para de enviar depois de buscar a config).
@@ -401,6 +416,24 @@ export class IngestionService {
         );
       }
       await storeBlockingSnapshots(client, agent, blocking); // T-123
+      // Texto das consultas (T-179). O log leva só contagens e motivos, nunca o texto.
+      for (const set of queryTexts) {
+        const engine = prepared.instances.get(set.instanceRef)?.engine;
+        if (!engine) continue; // banco removido no app
+        const result = await storeQueryTexts(client, agent, engine, set, new Date(now));
+        const context = { orgId: agent.orgId, agentId: agent.agentId, instanceId: set.instanceRef };
+        if (!result) {
+          this.deps.logger.info(context, 'texto das consultas ignorado: sem autorização em vigor');
+        } else if (Object.keys(result.refused).length) {
+          this.deps.logger.warn(
+            { ...context, refused: result.refused },
+            'texto das consultas recusado na conferência; ficou só o identificador',
+          );
+        }
+      }
+      for (const [instanceId, seen] of queriesSeen(liveItems)) {
+        await touchQueryTexts(client, agent.orgId, instanceId, seen, new Date(now));
+      }
     });
     return {
       schemaVersion: 1,

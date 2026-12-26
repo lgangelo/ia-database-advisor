@@ -1,12 +1,15 @@
 'use client';
 
-import type {
-  AgentSummary,
-  DashboardSeries,
-  FindingSummary,
-  InstanceDashboard,
-  MetricName,
-  OnboardingResponse,
+import {
+  type AgentSummary,
+  type DashboardSeries,
+  type FindingSummary,
+  type InstanceDashboard,
+  type MetricName,
+  type OnboardingResponse,
+  MAX_QUERY_TEXT_IDS,
+  QUERY_ID_PATTERN,
+  type QueryTextsResponse,
 } from '@advisor/contracts';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -21,6 +24,7 @@ import {
   TopWaitsWidget,
   WaitsStackWidget,
 } from '@/components/widgets/InstanceWidgets';
+import { QueryTextStatus } from '@/components/widgets/QueryTexts';
 import { ServerCharts } from '@/components/widgets/ServerWidgets';
 import {
   BackupsWidget,
@@ -46,6 +50,7 @@ import {
 } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { bankLink, ENVIRONMENT_LABELS } from '@/lib/onboarding';
+import { canManageMembers } from '@/lib/roles';
 import { useNewestOnly } from '@/lib/latest';
 import { bankSituation } from '@/lib/situation';
 import { comparisonText, growthText, markText, problemMarks } from '@/lib/usage';
@@ -138,6 +143,33 @@ export function InstanceDashboardView() {
     const t = window.setInterval(() => void load(), POLL_MS);
     return () => window.clearInterval(t);
   }, [load]);
+
+  // Texto das consultas (D-25): pedido à parte, só das que estão na tela, a cada atualização.
+  const [texts, setTexts] = useState<QueryTextsResponse | null>(null);
+  const [textsError, setTextsError] = useState<string | null>(null);
+  const queryIds = data?.statements.items
+    .map((q) => q.queryId)
+    .filter((id) => QUERY_ID_PATTERN.test(id))
+    .slice(0, MAX_QUERY_TEXT_IDS)
+    .join(',');
+  const updatedAt = data?.generatedAt;
+  const loadTexts = useCallback(async () => {
+    if (!orgId || queryIds === undefined) return;
+    const query = queryIds ? `?ids=${encodeURIComponent(queryIds)}` : '';
+    setTexts(await api.get<QueryTextsResponse>(`${instanceUrl}/query-texts${query}`));
+  }, [instanceUrl, orgId, queryIds]);
+  useEffect(() => {
+    if (updatedAt) loadTexts().catch(() => undefined); // Sem resposta, a tabela segue como antes.
+  }, [loadTexts, updatedAt]);
+  const disableTexts = async () => {
+    setTextsError(null);
+    try {
+      await api.delete(`${instanceUrl}/query-texts`);
+      await loadTexts();
+    } catch (err) {
+      setTextsError(errorMessage(err));
+    }
+  };
 
   // Estável entre renderizações: o gráfico só é refeito quando os dados mudam.
   const charts = useMemo(() => {
@@ -387,7 +419,19 @@ export function InstanceDashboardView() {
 
           <h2 className="section-title">Consultas e esperas</h2>
           <div className="widget-grid widget-grid-pairs">
-            <StatementsWidget d={data} empty={none('db_statement_duration_ms')} />
+            <StatementsWidget d={data} empty={none('db_statement_duration_ms')} texts={texts}>
+              {textsError && <Notice kind="error">{textsError}</Notice>}
+              {texts && (
+                <QueryTextStatus
+                  texts={texts}
+                  instanceId={instance.id}
+                  instanceName={instance.name}
+                  agent={agents.find((a) => a.id === instance.agentId)}
+                  manage={ws.org ? canManageMembers(ws.org.role) : false}
+                  onDisable={disableTexts}
+                />
+              )}
+            </StatementsWidget>
             <WaitsStackWidget waits={data.waits} marks={charts.marked.marks} />
           </div>
 

@@ -1,5 +1,10 @@
-import type { DashboardSeries, InstanceDashboard, TableUsage } from '@advisor/contracts';
-import { createContext, type ReactNode, useCallback, useContext } from 'react';
+import type {
+  DashboardSeries,
+  InstanceDashboard,
+  QueryTextsResponse,
+  TableUsage,
+} from '@advisor/contracts';
+import { createContext, Fragment, type ReactNode, useCallback, useContext } from 'react';
 import {
   chartFormatter,
   type ChartOptions,
@@ -18,10 +23,12 @@ import {
   missingIndexRows,
   queryTextHint,
   scanAdvice,
+  textOfQuery,
   unusedIndexRows,
 } from '@/lib/usage';
 import { ChartStats } from './ChartStats';
 import { EChart } from './EChart';
+import { QueryText } from './QueryTexts';
 import { Widget } from './Widgets';
 
 /** Início do eixo do tempo de todos os gráficos da página, para o cursor continuar alinhado. */
@@ -71,7 +78,15 @@ export function TimeChartWidget(props: {
   );
 }
 
-export function StatementsWidget({ d, empty }: { d: InstanceDashboard; empty: string }) {
+export function StatementsWidget(props: {
+  d: InstanceDashboard;
+  empty: string;
+  /** Texto das consultas (D-25); null = ainda não se sabe a situação. */
+  texts?: QueryTextsResponse | null;
+  /** Situação do texto das consultas, abaixo da tabela. */
+  children?: ReactNode;
+}) {
+  const { d, empty, texts } = props;
   const { items, windowMs } = d.statements;
   const long = d.range.stepMs * d.series.sessions[0]!.points.length > windowMs;
   return (
@@ -82,7 +97,7 @@ export function StatementsWidget({ d, empty }: { d: InstanceDashboard; empty: st
         items.length > 0 && (
           <>
             {long && 'Soma das últimas 24 horas. '}
-            {queryTextHint(d.instance.engine)}
+            {!texts?.enabled && queryTextHint(d.instance.engine)}
           </>
         )
       }
@@ -102,26 +117,36 @@ export function StatementsWidget({ d, empty }: { d: InstanceDashboard; empty: st
             </thead>
             <tbody>
               {items.map((q) => (
-                <tr key={`${q.database} ${q.queryId}`}>
-                  <td>
-                    <code>{q.queryId}</code>
-                    <br />
-                    <span className="muted">{q.database || '(instância)'}</span>
-                  </td>
-                  <td data-label="Parte do tempo">
-                    {formatValue(q.share, 'ratio')}
-                    <span className="topn-bar" aria-hidden="true">
-                      <span style={{ width: `${Math.max(2, Math.round(q.share * 100))}%` }} />
-                    </span>
-                  </td>
-                  <td data-label="Vezes">{formatCount(q.executions)}</td>
-                  <td data-label="Média">{formatDurationMs(q.avgMs)}</td>
-                </tr>
+                <Fragment key={`${q.database} ${q.queryId}`}>
+                  <tr className={texts?.enabled ? 'has-detail' : undefined}>
+                    <td>
+                      <code>{q.queryId}</code>
+                      <br />
+                      <span className="muted">{q.database || '(instância)'}</span>
+                    </td>
+                    <td data-label="Parte do tempo">
+                      {formatValue(q.share, 'ratio')}
+                      <span className="topn-bar" aria-hidden="true">
+                        <span style={{ width: `${Math.max(2, Math.round(q.share * 100))}%` }} />
+                      </span>
+                    </td>
+                    <td data-label="Vezes">{formatCount(q.executions)}</td>
+                    <td data-label="Média">{formatDurationMs(q.avgMs)}</td>
+                  </tr>
+                  {texts?.enabled && (
+                    <tr>
+                      <td colSpan={4}>
+                        <QueryText item={textOfQuery(texts.items, q)} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {props.children}
     </Widget>
   );
 }

@@ -49,6 +49,16 @@ type HeartbeatRequest struct {
 	ConfigVersion *string           `json:"configVersion"`
 	Buffer        HeartbeatBuffer   `json:"buffer"`
 	Collectors    []CollectorStatus `json:"collectors"`
+	// QueryTextConsents: bancos com o texto das consultas ligado aqui (T-176). Ponteiro: lista vazia
+	// diz "nenhum"; nil (campo ausente) não afirma nada.
+	QueryTextConsents *[]QueryTextConsent `json:"queryTextConsents,omitempty"`
+}
+
+// QueryTextConsent é a autorização de um banco, criada neste servidor (D-25).
+type QueryTextConsent struct {
+	InstanceRef string    `json:"instanceRef"`
+	ConsentID   string    `json:"consentId"`
+	EnabledAt   time.Time `json:"enabledAt"`
 }
 
 // HeartbeatBuffer resume o buffer local.
@@ -121,6 +131,14 @@ type InstanceConfig struct {
 	Name                      string `json:"name"`
 	Engine                    string `json:"engine"`
 	CollectionIntervalSeconds int    `json:"collectionIntervalSeconds"`
+	// QueryText: o que a plataforma respondeu à autorização local (T-176). Nunca liga sozinho.
+	QueryText *QueryTextConfig `json:"queryText,omitempty"`
+}
+
+// QueryTextConfig: id reconhecido (pode enviar) ou revogado (apagar a autorização local).
+type QueryTextConfig struct {
+	AcceptedConsentID *string `json:"acceptedConsentId"`
+	RevokedConsentID  *string `json:"revokedConsentId"`
 }
 
 // TelemetryAccepted é a resposta 202 de POST /agent/v1/telemetry.

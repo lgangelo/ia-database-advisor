@@ -22,6 +22,7 @@ describe('/api/v1/orgs/:orgId/instances — sem sessão (E10-03)', () => {
       `/${INST}/dashboard`,
       `/${INST}/dashboard?range=24h`,
       `/${INST}/blocking`,
+      `/${INST}/query-texts`,
       `/${INST}/report`,
       `/${INST}/report?range=30d`,
     ]) {

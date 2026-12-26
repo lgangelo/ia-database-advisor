@@ -47,6 +47,10 @@ jobs:
           go mod verify
           GOOS=windows GOARCH=amd64 go vet ./...
           go vet -tags e2e ./e2e/
+      # O mesmo teste do vm-test.sh (D-25): entradas aleatórias procurando valor que escape da limpeza.
+      - name: Limpeza do texto das consultas
+        working-directory: agent
+        run: go test -run=NONE -fuzz=FuzzClean -fuzztime=30s ./internal/sqltext
       - name: Build reprodutível e pipeline de assinatura em modo dev
         run: |
           bash scripts/signing/check-release-build.sh build "$RUNNER_TEMP/out"

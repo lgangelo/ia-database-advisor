@@ -13,6 +13,14 @@ export const agentInstanceConfigSchema = z.object({
   engine: databaseEngineSchema,
   /** Intervalo de coleta já limitado pela política da organização (E09-05). */
   collectionIntervalSeconds: intervalSchema,
+  /**
+   * Resposta da plataforma ao consentimento do texto das consultas (D-25, T-176). Não liga nada: o
+   * agente só envia textos com o consentimento gravado no servidor dele **e** com o mesmo id em
+   * `acceptedConsentId`. `revokedConsentId` faz o agente apagar o consentimento local.
+   */
+  queryText: z
+    .object({ acceptedConsentId: uuidSchema.nullable(), revokedConsentId: uuidSchema.nullable() })
+    .optional(),
 });
 export type AgentInstanceConfig = z.infer<typeof agentInstanceConfigSchema>;
 

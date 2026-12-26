@@ -22,6 +22,10 @@ const PRINCIPLES = [
     text: 'Por padrão, a senha do usuário de monitoramento é cadastrada localmente, no próprio servidor do agente. O instalador não pede credencial de banco.',
   },
   {
+    title: 'O texto das consultas só sai se você ligar',
+    text: 'Vem desligado. Só liga, banco por banco, com um comando no seu servidor; a plataforma não consegue ligar sozinha. Mesmo ligado, os valores digitados são trocados por ? antes do envio e, na dúvida, o agente não manda o texto. Desligar pelo app apaga o que foi guardado.',
+  },
+  {
     title: 'Instalação com token de uso único',
     text: 'O comando de instalação traz um token que expira e só pode ser usado uma vez. Cada agente recebe a sua própria credencial, que pode ser revogada a qualquer momento.',
   },

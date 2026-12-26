@@ -272,6 +272,12 @@
         "total_cpu_ms": 380,
         "logical_reads": 3000
       }
+    ],
+    "oracle.query_text": [
+      {
+        "query_id": "7h35uxf5uhmm1",
+        "sql_text": "SELECT nome FROM clientes WHERE nome = q'[Zulmira]' AND id = :1"
+      }
     ]
   }
 }

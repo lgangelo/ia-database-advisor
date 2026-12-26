@@ -11,6 +11,8 @@ export const PERMISSIONS = {
   'members.read': ['owner', 'admin', 'member', 'viewer'],
   'members.manage': ['owner', 'admin'],
   'instances.manage': ['owner', 'admin', 'member'],
+  /** Desligar o texto das consultas e apagar o que foi guardado (D-25). Ligar, só no servidor. */
+  'query_text.manage': ['owner', 'admin'],
   'findings.update': ['owner', 'admin', 'member'],
   /** Compartilhar um painel próprio com a organização (E10-08); criar painel só para si é org.read. */
   'panels.share': ['owner', 'admin', 'member'],

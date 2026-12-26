@@ -38,6 +38,29 @@ export async function purgeExpiredIngestionBatches(
   return total;
 }
 
+/**
+ * Apaga o texto das consultas que não aparecem nas estatísticas há mais de `days` dias (T-179).
+ * Regra na função SQL `advisor.purge_expired_query_texts` (migration 0020). Em fatias, como os recibos.
+ */
+export async function purgeExpiredQueryTexts(
+  pool: Pick<pg.Pool, 'query'>,
+  days: number,
+  limit = 10_000,
+  maxSlices = 200,
+): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < maxSlices; i += 1) {
+    const { rows } = await pool.query<{ n: number }>(
+      'SELECT advisor.purge_expired_query_texts($1::int, $2::int) AS n',
+      [days, limit],
+    );
+    const n = Number(rows[0]?.n ?? 0);
+    total += n;
+    if (n < limit) break;
+  }
+  return total;
+}
+
 export interface ExpiredAuthPurge {
   sessions: number;
   emailCodes: number;

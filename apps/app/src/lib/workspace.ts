@@ -158,6 +158,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'instance.created': 'Banco cadastrado',
   'instance.updated': 'Banco alterado',
   'instance.removed': 'Banco removido',
+  'instance.query_text_enabled': 'Texto das consultas ligado no servidor',
+  'instance.query_text_disabled': 'Texto das consultas desligado e apagado',
   'finding.status_changed': 'Situação de problema alterada',
   'alert_destination.created': 'Destino de alerta criado',
   'alert_destination.linked': 'Telegram conectado aos alertas',

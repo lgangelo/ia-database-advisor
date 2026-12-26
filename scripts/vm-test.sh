@@ -136,6 +136,8 @@ agent_go_tests() {
     GOOS=windows GOARCH=amd64 go vet ./...
     go vet -tags e2e ./e2e/
     go test -count=1 ./...
+    # Limpeza do texto das consultas (D-25): 30 s de entradas aleatórias procurando valor que escape.
+    go test -run=NONE -fuzz=FuzzClean -fuzztime=30s ./internal/sqltext
     go build -trimpath -o /tmp/advisor-agent ./cmd/advisor-agent && /tmp/advisor-agent -version
     GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/advisor-agent.exe ./cmd/advisor-agent
     echo "binários: $(du -h /tmp/advisor-agent | cut -f1) (linux), $(du -h /tmp/advisor-agent.exe | cut -f1) (windows)"'
@@ -1115,7 +1117,7 @@ test_rate_keys() { # filtra da entrada só os contadores que este script gasta, 
   grep -E '^adv:rl:(orgs-create|agents-create|agents-enrollment):(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$' || true
 }
 reset_test_rate_limits() {
-  # Cada rodada cria 7 organizações e o limite da api é 10 por hora por endereço: a segunda rodada
+  # Cada rodada cria 8 organizações e o limite da api é 10 por hora por endereço: a segunda rodada
   # na mesma hora recebia 429. Zera só os contadores do endereço de onde o teste chama (rede do
   # Docker); quem entra pelo túnel conta pelo IP público e não é afetado. O limite não muda.
   local keys
@@ -1146,7 +1148,7 @@ go_agent_setup() { # go_agent_setup <rótulo>: usuário verificado, organizaçã
   [[ -n "$token" ]] || { echo "e-mail de verificação não chegou"; return 1; }
   "${GA_C[@]}" -X POST "$GA_BASE/auth/verify-email" -d "{\"token\":\"$token\"}" >/dev/null || return 1
   "${GA_C[@]}" -X POST "$GA_BASE/auth/login" -d "{\"email\":\"$email\",\"password\":\"senha-de-teste-vm\"}" >/dev/null || return 1
-  csrf="$(awk '$6 == "adv_csrf" {print $7}' "$jar")"
+  csrf="$(awk '$6 == "adv_csrf" {print $7}' "$jar")"; GA_CSRF="$csrf"
   local w=("${GA_C[@]}" -H "X-CSRF-Token: $csrf")
   GA_ORG="$("${w[@]}" -X POST "$GA_BASE/orgs" -d "{\"name\":\"Empresa Agente Go VM ($label)\"}" | json id)"
   [[ -n "$GA_ORG" ]] || { echo "falha ao criar organização"; return 1; }
@@ -1239,6 +1241,103 @@ agent_go_e2e() {
   # último heartbeat aceito, então ele ainda aparece online.
   go_agent_online || return 1
   echo "agente Go online no app"
+}
+query_text_check() { # query_text_check <contêiner> <pasta> <valor>: do comando no servidor à tela, e desligar
+  local name="$1" tmp="$2" secret="$3" url="$GA_BASE/orgs/$GA_ORG/instances/$GA_INST/query-texts" out="" ids _ rows
+  local in=(docker exec -i "$name") agent=(/usr/local/bin/advisor-agent) cfg=/var/lib/advisor-agent/agent.json
+  "${in[@]}" psql -U postgres -p 15433 -X -q -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_stat_statements" \
+    -c "CREATE TABLE vm_pedidos AS SELECT i AS id, 'cliente ' || i AS nome FROM generate_series(1, 20000) i" || return 1
+  { printf '\\set ADVISOR_PASSWORD %s\n' "$ADVISOR_PG_PASSWORD"; git show HEAD:agent/scripts/grants/postgresql/postgresql-17.sql; } |
+    "${in[@]}" psql -U postgres -p 15433 -X -q -v ON_ERROR_STOP=1 -v ADVISOR_LOGIN=advisor_monitor -v ADVISOR_DATABASE=postgres -f - || return 1
+  docker cp "$tmp/advisor-agent" "$name:/usr/local/bin/advisor-agent" >/dev/null || return 1
+  "${in[@]}" mkdir -m 700 /var/lib/advisor-agent || return 1
+  printf '{"platformUrl":"%s","dataDir":"/var/lib/advisor-agent","logLevel":"debug"}' "$GA_URL" |
+    "${in[@]}" sh -c "umask 077; cat >$cfg" || return 1
+  ADVISOR_AGENT_ENROLLMENT_TOKEN="$GA_TOKEN" docker exec -e ADVISOR_AGENT_ENROLLMENT_TOKEN "$name" "${agent[@]}" enroll -config $cfg >/dev/null || return 1
+  printf '%s\n' "$ADVISOR_PG_PASSWORD" | "${in[@]}" "${agent[@]}" db add -config $cfg -engine postgresql -instance-ref "$GA_INST" \
+    -name vm-test -host 127.0.0.1 -port 15433 -database postgres -user advisor_monitor -password-stdin >/dev/null || return 1
+  # Por padrão, desligado nos dois lados.
+  out="$("${in[@]}" "${agent[@]}" db query-text status -config $cfg -instance-ref "$GA_INST")" || return 1
+  [[ "$out" == *DESLIGADO* && "$("${GA_C[@]}" "$url")" == *'"enabled":false'* ]] || { echo "deveria nascer desligado: $out"; return 1; }
+  "${in[@]}" "${agent[@]}" db query-text on -config $cfg -instance-ref "$GA_INST" -yes || return 1
+  docker exec -d "$name" sh -c "exec /usr/local/bin/advisor-agent -config $cfg >/tmp/agente.log 2>&1" || return 1
+  # Carga do "cliente": o valor vai como constante, em comentário (o pg_stat_statements o guarda) e num
+  # bloco DO, cujo texto o PostgreSQL guarda inteiro e o agente tem de reter.
+  docker exec -d "$name" sh -c "while :; do
+    psql -U postgres -p 15433 -X -q -o /dev/null \
+      -c \"SELECT count(*) /* $secret */ FROM vm_pedidos WHERE nome <> '$secret'\" \
+      -c \"DO \\\$\\\$ BEGIN PERFORM count(*) FROM vm_pedidos WHERE nome <> '$secret'; END \\\$\\\$\"
+    sleep 2; done" || return 1
+  # O primeiro intervalo das estatísticas fecha no 2º ciclo lento, uns 5 min depois da partida.
+  for _ in $(seq 1 80); do
+    ids="$("${in[@]}" psql -U postgres -p 15433 -X -Atc "SELECT string_agg(queryid::text, ',') FROM pg_stat_statements WHERE query LIKE '%$secret%' AND calls > 5")"
+    out="$("${GA_C[@]}" "$url?ids=$ids")" || return 1
+    [[ "$out" == *vm_pedidos* && "$out" == *'"text":null'* ]] && break
+    sleep 10
+  done
+  [[ "$out" == *'"enabled":true'* ]] || { echo "a plataforma não registrou a autorização: $out"; return 1; }
+  [[ "$ids" == *,* ]] || { echo "o banco não guardou o valor nos dois comandos (o teste não provaria nada): $ids"; return 1; }
+  [[ "$out" == *vm_pedidos* ]] || { echo "o texto limpo não chegou: $out"; "${in[@]}" tail -n 40 /tmp/agente.log; return 1; }
+  [[ "$out" == *'"text":null'* ]] || { echo "o bloco DO deveria ter ficado só com o identificador: $out"; return 1; }
+  echo "plataforma: $out"
+  # O valor não está na resposta, nas tabelas nem nos logs dos dois lados.
+  rows="$(query_text_rows)" || return 1
+  [[ "$rows" == *vm_pedidos* ]] || { echo "leitura direta da tabela não achou o texto"; return 1; }
+  "${in[@]}" cat /tmp/agente.log >"$tmp/tudo" || return 1
+  "${COMPOSE[@]}" logs --no-log-prefix --since 20m api worker >>"$tmp/tudo" 2>&1 || return 1
+  if grep -qF vm_pedidos "$tmp/tudo"; then echo "ERRO: texto de consulta em log"; return 1; fi
+  printf '%s\n%s\n' "$out" "$rows" >>"$tmp/tudo"
+  if grep -qF "$secret" "$tmp/tudo"; then echo "ERRO: o valor conhecido chegou à plataforma ou a um log"; return 1; fi
+  echo "o valor conhecido não aparece na API, no PostgreSQL da plataforma nem nos logs"
+  # Desligar no app apaga na hora; o servidor fica sabendo no próximo contato.
+  "${GA_C[@]}" -H "X-CSRF-Token: $GA_CSRF" -X DELETE "$url" || return 1
+  [[ -z "$(query_text_rows)" ]] || { echo "textos não foram apagados"; return 1; }
+  for _ in $(seq 1 30); do
+    out="$("${in[@]}" "${agent[@]}" db query-text status -config $cfg -instance-ref "$GA_INST")" || return 1
+    [[ "$out" == *DESLIGADO* ]] && break
+    sleep 5
+  done
+  [[ "$out" == *DESLIGADO* ]] || { echo "o servidor não soube que foi desligado: $out"; return 1; }
+  [[ "$("${GA_C[@]}" "$url")" == *'"enabled":false'* && -z "$(query_text_rows)" ]] || { echo "voltou a ligar sozinho"; return 1; }
+  echo "desligado no app: textos apagados e servidor avisado"
+}
+query_text_rows() { # o que a plataforma guardou da organização GA_ORG, lido no PostgreSQL com o papel da aplicação
+  (
+    set -a; . infrastructure/docker/.env; set +a
+    PGPASSWORD="$ADVISOR_APP_PASSWORD" psql -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" -U advisor_app -d advisor_dev -X -Atq \
+      -v ON_ERROR_STOP=1 -c "SET app.org_id = '$GA_ORG'" -c "SELECT database_name, query_id, sql_text FROM advisor.query_texts"
+  )
+}
+query_text_flow() {
+  # Texto das consultas (D-25), com banco, agente e plataforma de verdade: ligado só pelo comando no
+  # servidor, um valor conhecido não chega à plataforma, e desligar no app apaga tudo. postgres:17
+  # descartável, só em 127.0.0.1:15433; o agente roda dentro do contêiner dele.
+  local name="advisor-pg-text-test" tmp rc=0 ok=0 secret ADVISOR_PG_PASSWORD POSTGRES_PASSWORD
+  go_agent_setup texto || return 1
+  ADVISOR_PG_PASSWORD="$(openssl rand -hex 16)"; POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+  secret="ValorSecreto$(openssl rand -hex 6)"
+  tmp="$(mktemp -d)"
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" \
+    -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local "$GO_IMAGE" bash -euo pipefail -c '
+    mkdir /repo && cd /repo && tar -x && cd agent
+    go build -trimpath -ldflags "-X main.version=0.0.0-e2e" -o /tmp/advisor-agent ./cmd/advisor-agent && cat /tmp/advisor-agent' >"$tmp/advisor-agent" &&
+    chmod 755 "$tmp/advisor-agent" &&
+    POSTGRES_PASSWORD="$POSTGRES_PASSWORD" docker run -d --name "$name" --network host --add-host "app.localhost:${GA_IP}" \
+      -e POSTGRES_PASSWORD postgres:17 -c port=15433 -c listen_addresses=127.0.0.1 \
+      -c shared_preload_libraries=pg_stat_statements >/dev/null ||
+    { rm -rf "$tmp"; docker rm -f "$name" >/dev/null 2>&1; return 1; }
+  for _ in $(seq 1 60); do
+    # Durante o initdb o servidor provisório só escuta no socket: a rede confirma o definitivo.
+    if docker exec "$name" pg_isready -q -h 127.0.0.1 -p 15433; then ok=1; break; fi
+    sleep 1
+  done
+  if [[ $ok == 1 ]]; then query_text_check "$name" "$tmp" "$secret" || rc=1
+  else echo "postgres:17 não subiu"; docker logs --tail 30 "$name"; rc=1
+  fi
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  rm -rf "$tmp"
+  return $rc
 }
 agent_install_app_command() {
   # O comando de instalação que o app gera, no Linux, com uma release ASSINADA só Linux
@@ -1821,6 +1920,7 @@ step "onboarding (E08) e painel global (E10-04): estado derivado, status ao vivo
 step "agent gateway: revogação (credencial recusada na hora, ausente dos logs)" agent_revoke
 step "expurgo D-12: séries de uma organização apagadas do VictoriaMetrics (delete_series)" vm_delete_series
 step "agente Go real: enroll → heartbeat → config → telemetria do buffer → VictoriaMetrics → SIGTERM (contêiner ${GO_IMAGE})" agent_go_e2e
+step "texto das consultas (D-25): ligado só no servidor, um valor conhecido não chega à plataforma, desligar apaga (contêiner postgres:17, ~7 min)" query_text_flow
 step "install.sh (E09-19) em Rocky Linux 10: falha fechado sem verificação, checksum, usuário de sistema, enroll, agente online, desinstalação (contêiner ${AGENT_INSTALL_IMAGE})" agent_installer_linux
 step "comando do app no Linux: release só Linux assinada (chave descartável), install.sh servido pela api, Windows ainda não publicado (contêiner ${AGENT_INSTALL_IMAGE})" agent_install_app_command
 step "métricas da plataforma no VictoriaMetrics (api e worker, consulta pela rede interna)" platform_metrics

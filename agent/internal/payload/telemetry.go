@@ -31,6 +31,8 @@ type TelemetryBatch struct {
 	Blocking []BlockingSnapshot `json:"blocking,omitempty"`
 	// Host são as métricas do servidor (T-121); só com a opção ligada na config remota.
 	Host []TelemetryHostItem `json:"host,omitempty"`
+	// QueryTexts: texto das consultas sem valores (D-25); só com a autorização deste servidor.
+	QueryTexts []QueryTextSet `json:"queryTexts,omitempty"`
 }
 
 // TelemetryHostItem é o resultado de um coletor do servidor (prefixo "host."), sem instância.
@@ -108,6 +110,9 @@ func newBatch(now time.Time, agentVersion string) (*TelemetryBatch, error) {
 
 // Kind implementa Envelope.
 func (b *TelemetryBatch) Kind() Kind {
+	if len(b.QueryTexts) > 0 {
+		return KindQueryText
+	}
 	if len(b.Items) == 0 && len(b.Host) > 0 {
 		return KindHostTelemetry
 	}

@@ -28,6 +28,7 @@ import (
 var PlatformRoutes = transport.Routes{
 	string(payload.KindTelemetry):     platform.PathTelemetry,
 	string(payload.KindHostTelemetry): platform.PathTelemetry,
+	string(payload.KindQueryText):     platform.PathTelemetry,
 }
 
 // Nomes das tarefas periódicas.
@@ -95,7 +96,9 @@ func New(cfg config.Config, log *slog.Logger, version, hostname string, id ident
 			Log:         log,
 			BatchSize:   20,
 			OnDelivered: platform.TelemetryDelivered(log),
-			Optional:    map[string]bool{string(payload.KindHostTelemetry): true},
+			Optional:    map[string]bool{string(payload.KindHostTelemetry): true, string(payload.KindQueryText): true},
+			// Até AllowQueryTexts dizer quem autoriza, nenhum texto de consulta sai (D-25).
+			Allow: func(it buffer.Item) bool { return it.Kind != string(payload.KindQueryText) },
 		},
 		session: &platform.Session{
 			Client:   client,
@@ -145,6 +148,14 @@ func (a *App) Store() *buffer.Store { return a.store }
 
 // Session expõe a sessão com a plataforma (config remota recebida; testes).
 func (a *App) Session() *platform.Session { return a.session }
+
+// AllowQueryTexts define quem autoriza, na hora do envio, um lote com texto das consultas. Os outros
+// lotes passam direto. Só antes de Run.
+func (a *App) AllowQueryTexts(allowed func(it buffer.Item) bool) {
+	a.fwd.Allow = func(it buffer.Item) bool {
+		return it.Kind != string(payload.KindQueryText) || allowed(it)
+	}
+}
 
 // SetHeartbeatInterval aplica o intervalo informado no enrollment.
 func (a *App) SetHeartbeatInterval(d time.Duration) { a.session.SetHeartbeatInterval(d) }

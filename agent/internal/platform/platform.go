@@ -101,6 +101,9 @@ type Session struct {
 	Started  time.Time
 	Buffer   func(ctx context.Context) (buffer.Stats, error)
 	Now      func() time.Time
+	// QueryTextConsents lista as autorizações do texto das consultas (consent.Gate.Report). nil, ou
+	// devolvendo nil: o heartbeat não afirma nada. Definida antes de a sessão começar a rodar.
+	QueryTextConsents func() []payload.QueryTextConsent
 
 	mu              sync.Mutex
 	interval        time.Duration
@@ -279,7 +282,7 @@ func (s *Session) heartbeatRequest(ctx context.Context) (payload.HeartbeatReques
 	if uptime < 0 {
 		uptime = 0
 	}
-	return payload.HeartbeatRequest{
+	req := payload.HeartbeatRequest{
 		SchemaVersion: payload.SchemaVersion,
 		AgentVersion:  s.Version,
 		Hostname:      s.Hostname,
@@ -287,7 +290,13 @@ func (s *Session) heartbeatRequest(ctx context.Context) (payload.HeartbeatReques
 		ConfigVersion: cv,
 		Buffer:        payload.HeartbeatBuffer{Bytes: st.Bytes, OldestAt: oldest, DroppedBatches: dropped},
 		Collectors:    s.collectorStatuses(),
-	}, nil
+	}
+	if s.QueryTextConsents != nil {
+		if list := s.QueryTextConsents(); list != nil {
+			req.QueryTextConsents = &list
+		}
+	}
+	return req, nil
 }
 
 // checkClock avisa quando o relógio local diverge do da plataforma: acima de 5 min as

@@ -11,6 +11,7 @@ import (
 	"advisor/agent/internal/backupjobs"
 	"advisor/agent/internal/buffer"
 	"advisor/agent/internal/collectors/collect"
+	"advisor/agent/internal/collectors/querytext"
 	"advisor/agent/internal/payload"
 	"advisor/agent/internal/scheduler"
 )
@@ -49,6 +50,8 @@ type Options struct {
 	Backups func() ([]backupjobs.Reading, error)
 	// Blocking diz, a cada ciclo, se a plataforma pediu quem causa o bloqueio (T-123). nil = não.
 	Blocking func() bool
+	// QueryTexts devolve a autorização em vigor para o texto das consultas (D-25). nil ou "" = não.
+	QueryTexts func() string
 }
 
 // Collector coleta uma instância PostgreSQL. Seguro para uso concorrente (ciclos rápido e lento).
@@ -62,6 +65,7 @@ type Collector struct {
 	backups func() ([]backupjobs.Reading, error) // Options.Backups
 
 	blocking func() bool // Options.Blocking
+	texts    *querytext.Sender
 
 	mu        sync.Mutex
 	caps      *Capabilities
@@ -85,8 +89,10 @@ func New(o Options) (*Collector, error) {
 		now = time.Now
 	}
 	ids := append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...)
-	return &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now, backups: o.Backups, blocking: o.Blocking,
-		status: collect.NewTracker(o.InstanceRef, ids)}, nil
+	c := &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now, backups: o.Backups, blocking: o.Blocking,
+		status: collect.NewTracker(o.InstanceRef, ids)}
+	c.texts = c.queryTextSender(o.QueryTexts)
+	return c, nil
 }
 
 // InstanceRef devolve a instância coletada.
@@ -378,7 +384,14 @@ func (c *Collector) Tasks(sink Sink, agentVersion string, interval time.Duration
 		return c.emit(ctx, sink, agentVersion, items, c.blockingSnapshot(ctx, items))
 	}
 	slowTask := scheduler.Task{Name: "postgresql.slow/" + c.ref, Interval: slow, IntervalFn: collect.SlowInterval(current, MinSlowInterval)}
-	slowTask.Run = func(ctx context.Context) error { return c.emit(ctx, sink, agentVersion, c.CollectSlow(ctx), nil) }
+	slowTask.Run = func(ctx context.Context) error {
+		items := c.CollectSlow(ctx)
+		if err := c.emit(ctx, sink, agentVersion, items, nil); err != nil {
+			return err
+		}
+		c.texts.Send(ctx, sink, agentVersion, items)
+		return nil
+	}
 	return []scheduler.Task{fast, slowTask}
 }
 

@@ -318,9 +318,23 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
 - **Coletor PostgreSQL só lê** (E09-13, T-69): mesma regra dos scripts (teste também recusa funções
   que escrevem, leem arquivo do servidor ou zeram estatísticas); sessão com
   `default_transaction_read_only`, `statement_timeout` e `lock_timeout`; papel só com `pg_monitor`
-  e `CONNECT`, nunca superusuário; extensão nunca instalada. O texto das queries dos clientes não é
-  lido (`pg_stat_statements(false)`, sem a coluna `query` do `pg_stat_activity`), e mensagens de
+  e `CONNECT`, nunca superusuário; extensão nunca instalada. As métricas não leem o
+  texto das consultas (`pg_stat_statements(false)`, sem a coluna `query` do `pg_stat_activity`), e mensagens de
   erro do servidor passam por `RedactSQL` (literais e números viram `?`) antes de log ou heartbeat.
+- **Texto das consultas** (D-25, T-176 a T-179): opcional, por banco, desligado por padrão. É o único
+  caso em que o agente lê o texto de um comando.
+  - **Quem liga:** só o comando `db query-text on`, no servidor do cliente. Ele grava ali um
+    identificador aleatório; a plataforma reconhece ou revoga, e não há rota, configuração remota nem
+    tela que ligue. Trocar o endereço do banco no cadastro invalida a autorização.
+  - **Limpeza, no servidor:** `internal/sqltext` troca por `?` todo valor e tira comentários. Só passa o que
+    se encaixa inteiro na gramática aceita; aspas sem fechar, comando cortado, bloco, DDL ou comando com
+    senha não vão: segue só o identificador. Os nomes de tabelas, colunas e apelidos vão como estão.
+  - **Conferência, na entrada:** regra escrita à parte (`queryTextProblem`); se ainda houver valor, o texto é
+    descartado. O log leva contagem e motivo, nunca o texto.
+  - **Guarda:** PostgreSQL com RLS forçado, no prazo de `VM_RETENTION` (30 dias), apagado ao desligar, com o
+    banco e com a organização (D-12). Fora de métricas, rótulos, avisos, e-mails, laudo e prompts de IA.
+  - **Risco que resta:** um dado usado como nome (tabela `cliente_maria`) é um nome para o agente e aparece.
+    Nomes com 5 algarismos seguidos ou 8 no total são tratados como valor.
 - **Quem causa o bloqueio** (T-123): só com bloqueio em curso, o agente envia número da sessão,
   usuário do banco, programa, tempo da transação aberta, se está ociosa e quantas sessões segura.
   Nunca o texto da consulta, a máquina ou o IP (campo a mais recusa o lote). O programa é texto

@@ -209,6 +209,7 @@ Sprint 1 acima. Sprint 2:
   ações perigosas (T-166). Código pronto, Aguardando VM.
 - E10-33 Resumo do mês para gestores: tempo no ar, problemas, tempo até resolver, backup, espaço, três pontos de atenção com o que fazer, comparação e o que faltou de dado; seletor de mês e impressão em A4 (T-167 a T-169). Código pronto, Aguardando VM.
 - E10-34 E-mail do resumo do mês, opcional e desligado por padrão, só com o link (T-170). Código pronto, Aguardando VM com SMTP.
+- E10-38 Texto das consultas mais pesadas, opcional, desligado por padrão e sem os valores digitados, nos três bancos (D-25, T-176 a T-179). Código pronto, aguarda CI do Go, VM e a versão 0.5.0 do agente.
 - E10-39 Gráficos mais informativos nas páginas do banco e do servidor (T-180): valor de agora em destaque, tabela de agora, mínimo e máximo, áreas, limite tracejado e esperas empilhadas por motivo. Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**

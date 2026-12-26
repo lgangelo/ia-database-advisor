@@ -2,6 +2,7 @@ export * from './blocking';
 export * from './common';
 export * from './collectors';
 export * from './metric-sources';
+export * from './query-text';
 export * from './config';
 export * from './enroll';
 export * from './heartbeat';

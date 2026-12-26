@@ -16,7 +16,7 @@ export function installHandoff(p: {
     `Olá! Preciso instalar o agente do AI Database Advisor no servidor "${p.server}" (${p.os === 'windows' ? 'Windows' : 'Linux'}).`,
     '',
     'O que ele faz: lê medidas de desempenho do banco e do servidor e envia por HTTPS. Só abre conexões de saída.',
-    'O que não sai do servidor: conteúdo das tabelas, texto das consultas e a senha do banco.',
+    'O que não sai do servidor: conteúdo das tabelas e a senha do banco. O texto das consultas também não sai, a menos que alguém ligue essa opção no próprio servidor; mesmo assim, vai sem os valores digitados.',
     '',
     `Rode ${how}:`,
     p.command,

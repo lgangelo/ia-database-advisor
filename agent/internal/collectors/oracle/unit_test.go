@@ -78,7 +78,7 @@ func TestScriptsAreReadOnlyAndHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	slow := slices.DeleteFunc(slices.Clone(SlowCollectors), func(id string) bool { return id == CollectorBackups }) // não usa SQL
-	want := append(append([]string{CollectorInstance, "oracle.permissions", "oracle.containers"}, FastCollectors...), slow...)
+	want := append(append([]string{CollectorInstance, "oracle.permissions", "oracle.containers", CollectorQueryText}, FastCollectors...), slow...)
 	if len(all) != len(want) {
 		t.Errorf("scripts: %d, esperados %d", len(all), len(want))
 	}
@@ -95,6 +95,10 @@ func TestScriptsAreReadOnlyAndHeaders(t *testing.T) {
 		views := regexp.MustCompile(`(?i)\b(v|gv)\$\w+`).ReplaceAllString(body, "view")
 		if m := writeRe.FindString(views); m != "" {
 			t.Errorf("%s: comando proibido %q", sc.File, m)
+		}
+		if id == CollectorQueryText { // só ele lê o texto, e só com autorização (D-25)
+			body = strings.ReplaceAll(body, "sql_fulltext", "texto")
+			body = strings.ReplaceAll(body, "sql_text", "texto")
 		}
 		if m := textRe.FindString(body); m != "" {
 			t.Errorf("%s: não pode ler texto de consulta nem dado de identificação (%q)", sc.File, m)

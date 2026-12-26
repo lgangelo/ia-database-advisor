@@ -3090,6 +3090,16 @@ td.actions > * + * {
     border-bottom: 0;
   }
 
+  /* A linha de baixo (o comando da consulta) faz parte do mesmo cartão. */
+  tbody tr.has-detail {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  tr.has-detail + tr {
+    padding-top: 0;
+  }
+
   td,
   .usage-table td {
     padding: 0.25rem 0;
