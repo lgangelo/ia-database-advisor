@@ -1856,6 +1856,174 @@ button.text-link:hover:not(:disabled) {
   display: none !important;
 }
 
+.widget-value {
+  margin: 0 0 var(--space-2);
+  font-size: 1.6rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-stats {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-stats th,
+.chart-stats td {
+  padding: 0.25rem 0.5rem 0.25rem 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: normal;
+  text-align: right;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.chart-stats thead th {
+  color: var(--color-text-subtle);
+  font-weight: 500;
+}
+
+.chart-stats tbody th {
+  width: 100%;
+  color: inherit;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.line-key {
+  display: inline-block;
+  width: 0.9rem;
+  margin-right: 0.45rem;
+  border-top: 3px solid var(--color-text-subtle);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.line-key-1 {
+  border-color: var(--chart-1);
+}
+.line-key-2 {
+  border-color: var(--chart-2);
+}
+.line-key-3 {
+  border-color: var(--chart-3);
+}
+.line-key-4 {
+  border-color: var(--chart-4);
+}
+.line-key-rest {
+  border-color: var(--color-text-muted);
+}
+.line-key-limit {
+  border-top: 2px dashed var(--color-text-subtle);
+  border-radius: 0;
+}
+
+/* No celular as outras tabelas viram cartões; esta tem poucas colunas curtas e continua tabela. */
+@media screen and (max-width: 639.98px) {
+  .chart-stats {
+    display: table;
+  }
+  .chart-stats thead {
+    display: table-header-group;
+  }
+  .chart-stats tbody {
+    display: table-row-group;
+  }
+  .chart-stats tr {
+    display: table-row;
+    padding: 0;
+  }
+  .chart-stats td[data-label] {
+    display: table-cell;
+    padding: 0.25rem 0.5rem 0.25rem 0;
+  }
+  .chart-stats tbody tr {
+    padding: 0;
+  }
+  .chart-stats td[data-label]::before {
+    content: none;
+  }
+}
+
+.stat-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ring {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  fill: none;
+  stroke: var(--color-border-strong);
+  stroke-width: 4;
+  transform: rotate(-90deg);
+}
+.ring-part {
+  stroke: var(--chart-1);
+  stroke-linecap: butt;
+}
+
+.sparkline-area {
+  fill: var(--chart-1);
+  fill-opacity: 0.16;
+  stroke: none;
+}
+
+/* Três blocos numa grade de quatro: o último ocupa a sobra. */
+@media (min-width: 72rem) {
+  .widget-grid > .widget:not(.widget-wide):nth-child(3):last-child {
+    grid-column: span 2;
+  }
+}
+
+/* Seis números numa linha em tela larga, ou em duas linhas iguais. */
+@media (min-width: 72rem) {
+  .widget-grid-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 100rem) {
+  .widget-grid-stats {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* Páginas de gráficos usam a tela: em monitor largo, três por linha. */
+main.shell-main:has(.widget-grid) {
+  max-width: 108rem;
+}
+
+@media (min-width: 100rem) {
+  .widget-grid-pairs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .widget-grid-pairs > .widget-wide,
+  .widget-grid-pairs > .widget-wide:last-child,
+  .widget-grid-pairs > .widget-wide:last-child:nth-child(even) {
+    grid-column: auto;
+  }
+  /* A última linha não fica com buraco: um bloco sozinho ocupa tudo; o segundo de dois, o resto. */
+  .widget-grid-pairs > .widget-wide:last-child:nth-child(3n + 1) {
+    grid-column: 1 / -1;
+  }
+  .widget-grid-pairs > .widget-wide:last-child:nth-child(3n + 2) {
+    grid-column: span 2;
+  }
+}
+
 .chart {
   width: 100%;
   min-height: 160px;

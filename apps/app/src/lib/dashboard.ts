@@ -393,9 +393,60 @@ export interface ChartOptions {
   /** Valores já são por segundo. */
   perSecond?: boolean;
   bars?: boolean;
+  /** Áreas empilhadas: só para partes que somam um total. */
+  stack?: boolean;
+  /** Sem a legenda do gráfico, quando os números já vêm numa tabela embaixo. */
+  noLegend?: boolean;
   /** Eixo ajustado aos valores (razão sempre perto de 100%, tamanho que muda pouco). */
   zoom?: boolean;
 }
+
+/** Limite ou total: referência para as outras linhas, e não mais uma medida. */
+const LIMIT_KEYS: readonly string[] = ['usable_max', 'total', 'cpu_count', 'cpus'];
+export const isLimitSeries = (s: DashboardSeries) => LIMIT_KEYS.includes(s.key);
+
+/** Texto de um valor do gráfico, com a unidade e as trocas pedidas nas opções. */
+export const chartFormatter =
+  (unit: MetricUnit, opts: ChartOptions = {}) =>
+  (v: number | null): string => {
+    if (opts.format && v !== null) return opts.format(v);
+    if (!opts.perSecond) return formatValue(v, unit);
+    if (unit !== 'bytes') return formatPerSecond(v);
+    return v === null ? NO_DATA : `${formatBytes(v)}/s`;
+  };
+
+/** Último, menor e maior valor do gráfico. `now` só quando o ponto é curto o bastante para isso. */
+export function seriesStats(s: DashboardSeries): { now?: number; min: number; max: number } | null {
+  const values = s.points.flatMap(([, v]) => (v === null ? [] : [v]));
+  if (!values.length) return null;
+  const stepMs = s.points.length > 1 ? s.points[1]![0] - s.points[0]![0] : 0;
+  return {
+    ...(stepMs <= 3_600_000 ? { now: values[values.length - 1]! } : {}),
+    min: Math.min(...values),
+    max: Math.max(...values),
+  };
+}
+
+/** Problemas sobrepostos viram trechos lado a lado, com a cor do mais grave: somar as faixas sujava o gráfico. */
+export function mergeMarks(marks: NonNullable<ChartOptions['marks']>) {
+  const cuts = [...new Set(marks.flatMap((m) => [m.startMs, m.endMs]))].sort((a, b) => a - b);
+  const out: { startMs: number; endMs: number; serious: boolean }[] = [];
+  cuts.slice(0, -1).forEach((startMs, i) => {
+    const endMs = cuts[i + 1]!;
+    const over = marks.filter((m) => m.startMs < endMs && m.endMs > startMs);
+    if (!over.length) return;
+    const serious = over.some((m) => m.serious);
+    const last = out[out.length - 1];
+    if (last && last.endMs === startMs && last.serious === serious) last.endMs = endMs;
+    else out.push({ startMs, endMs, serious });
+  });
+  // Problema de um instante só não tem trecho: fica como veio.
+  for (const m of marks) if (m.startMs === m.endMs) out.push({ ...m });
+  return out;
+}
+
+const fade = (color: string, alpha: string) =>
+  /^#[0-9a-f]{6}$/i.test(color) ? `${color}${alpha}` : color;
 
 interface TooltipRow {
   marker?: unknown;
@@ -429,22 +480,20 @@ export function timeSeriesOption(
   opts: ChartOptions = {},
 ) {
   const unit = series[0]?.unit ?? 'count';
-  const top = Math.max(0, ...series.flatMap((s) => s.points.map(([, v]) => v ?? 0)));
+  const top = opts.stack
+    ? Math.max(
+        0,
+        ...(series[0]?.points ?? []).map((_, i) =>
+          series.reduce((sum, s) => sum + (s.points[i]?.[1] ?? 0), 0),
+        ),
+      )
+    : Math.max(0, ...series.flatMap((s) => s.points.map(([, v]) => v ?? 0)));
   const previous = opts.previous ?? [];
   const highest = Math.max(top, ...previous.flatMap((s) => s.points.map(([, v]) => v ?? 0)));
   const scale = unit === 'bytes' && !opts.zoom ? bytesAxis(highest) : null;
   const xs = series[0]?.points ?? [];
   const spanMs = xs.length ? xs[xs.length - 1]![0] - xs[0]![0] : 0;
-  const show = (v: number | null) =>
-    opts.format && v !== null
-      ? opts.format(v)
-      : opts.perSecond
-        ? unit === 'bytes'
-          ? v === null
-            ? NO_DATA
-            : `${formatBytes(v)}/s`
-          : formatPerSecond(v)
-        : formatValue(v, unit);
+  const show = chartFormatter(unit, opts);
   const drawn = series.flatMap((s) => s.points.map(([, v]) => v)).filter((v) => v !== null);
   const axis =
     unit === 'bytes' && opts.zoom && drawn.length
@@ -471,23 +520,33 @@ export function timeSeriesOption(
     ? {
         markArea: {
           silent: true,
-          data: opts.marks.map((m) => [
+          data: mergeMarks(opts.marks).map((m) => [
             {
               xAxis: Math.max(m.startMs, xs[0]?.[0] ?? 0),
-              itemStyle: { color: m.serious ? theme.danger : theme.warning, opacity: 0.12 },
+              itemStyle: { color: m.serious ? theme.danger : theme.warning, opacity: 0.1 },
             },
             { xAxis: Math.max(m.endMs, m.startMs + minMark) },
           ]),
         },
       }
     : {};
+  // A cor segue a posição entre as medidas; limite e total não gastam cor.
+  let next = 0;
+  const colors = series.map((s) =>
+    isLimitSeries(s)
+      ? theme.muted
+      : opts.stack && s.key === 'other'
+        ? theme.muted
+        : theme.series[next++ % theme.series.length]!,
+  );
+  const legend = !opts.noLegend && series.length + previous.length > 1;
   return {
     animation: false,
     color: theme.series,
     textStyle: { color: theme.text, fontFamily: 'inherit' },
-    grid: { left: 64, right: 16, top: 32, bottom: 28 },
+    grid: { left: 64, right: 16, top: legend ? 32 : 12, bottom: 28 },
     legend: {
-      show: series.length + previous.length > 1,
+      show: legend,
       top: 0,
       itemWidth: 14,
       itemHeight: 4,
@@ -541,8 +600,31 @@ export function timeSeriesOption(
         name: s.label,
         ...(i === 0 ? { ...markArea, ...markLine } : {}),
         type: opts.bars ? 'bar' : 'line',
-        color: theme.series[i % theme.series.length],
-        lineStyle: { width: 2 },
+        color: colors[i],
+        lineStyle: isLimitSeries(s)
+          ? { type: 'dashed', width: 1.5 }
+          : { width: opts.stack ? 1.5 : 2 },
+        ...(opts.stack ? { stack: 'total' } : {}),
+        // Área só com o eixo no zero; com o eixo ajustado, o tamanho dela enganaria.
+        ...(opts.bars || opts.zoom || isLimitSeries(s)
+          ? {}
+          : {
+              areaStyle: {
+                color: opts.stack
+                  ? fade(colors[i]!, '99')
+                  : {
+                      type: 'linear',
+                      x: 0,
+                      y: 0,
+                      x2: 0,
+                      y2: 1,
+                      colorStops: [
+                        { offset: 0, color: fade(colors[i]!, series.length > 2 ? '22' : '4d') },
+                        { offset: 1, color: fade(colors[i]!, '05') },
+                      ],
+                    },
+              },
+            }),
         itemStyle: opts.bars ? { borderRadius: [4, 4, 0, 0] } : {},
         barMaxWidth: 10,
         // Buraco continua buraco (sem ligar pontos); ponto isolado aparece como marcador.
@@ -677,4 +759,11 @@ export function sparklinePaths(series: DashboardSeries): string[] {
   });
   flush();
   return paths;
+}
+
+/** O traço do minigráfico fechado até a base, para o preenchimento. */
+export function sparklineArea(path: string): string {
+  const points = path.slice(1).split('L');
+  const x = (p: string) => p.split(' ')[0];
+  return `${path}L${x(points[points.length - 1]!)} 24L${x(points[0]!)} 24Z`;
 }

@@ -22,7 +22,7 @@ import {
   CollectorsWidget,
   CoverageWidget,
   TopWaitsWidget,
-  WaitsHeatmapWidget,
+  WaitsStackWidget,
 } from '@/components/widgets/InstanceWidgets';
 import { QueryTextStatus } from '@/components/widgets/QueryTexts';
 import { ServerCharts } from '@/components/widgets/ServerWidgets';
@@ -39,13 +39,7 @@ import { FindingsListWidget, StatWidget, TopNWidget } from '@/components/widgets
 import { canManageAgents, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { collectorStates, isCollected, missingReason } from '@/lib/coverage';
-import {
-  connectionCapacityText,
-  formatBytes,
-  ENGINE_LABELS,
-  seriesSummary,
-  statTrails,
-} from '@/lib/dashboard';
+import { connectionCapacityText, formatBytes, ENGINE_LABELS, statTrails } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { bankLink, ENVIRONMENT_LABELS } from '@/lib/onboarding';
 import { canManageMembers } from '@/lib/roles';
@@ -183,6 +177,7 @@ export function InstanceDashboardView() {
       io: { marks: shaded, perSecond: true },
       zoom: { marks: shaded, zoom: true },
       bars: { marks: shaded, bars: true },
+      stack: { marks: shaded, stack: true },
     };
   }, [data, findings, resolved]);
 
@@ -351,7 +346,6 @@ export function InstanceDashboardView() {
               series={measured(data.series.sessions)}
               options={charts.marked}
               empty={none('db_active_sessions')}
-              note={data.series.sessions.map(seriesSummary).join(' ')}
             />
             <TimeChartWidget
               group="banco"
@@ -360,12 +354,7 @@ export function InstanceDashboardView() {
               series={measured(data.series.connections)}
               options={charts.connections}
               empty={none('db_connections_total')}
-              note={
-                <>
-                  {data.series.connections.map(seriesSummary).join(' ')}{' '}
-                  {comparisonText(data.series.connections.slice(0, 1), data.previous.connections)}
-                </>
-              }
+              note={comparisonText(data.series.connections.slice(0, 1), data.previous.connections)}
             />
             {has('db_cpu_usage_ratio') && (
               <TimeChartWidget
@@ -431,7 +420,7 @@ export function InstanceDashboardView() {
                 />
               )}
             </StatementsWidget>
-            <WaitsHeatmapWidget title="Onde o banco perde tempo?" waits={data.waits} wide />
+            <WaitsStackWidget waits={data.waits} marks={charts.marked.marks} />
           </div>
 
           {has('db_backup_age_ms') && (
@@ -457,7 +446,7 @@ export function InstanceDashboardView() {
               title="Os bancos estão crescendo?"
               label="Gráfico do tamanho dos bancos"
               series={data.series.size}
-              options={charts.marked}
+              options={charts.stack}
               empty={none('db_database_size_bytes')}
               note={growthText(data.growth)}
             />
