@@ -7,6 +7,8 @@ export const emailTemplateSchema = z.enum([
   'email_verification',
   'organization_invitation',
   'password_reset',
+  /** Avisos da assinatura (fim do teste, atraso, suspensão...). O texto sai de `data.kind`. */
+  'billing_notice',
 ]);
 export type EmailTemplate = z.infer<typeof emailTemplateSchema>;
 

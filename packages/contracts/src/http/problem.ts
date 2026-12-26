@@ -48,6 +48,22 @@ export const ErrorCodes = {
   ENTITLEMENT_FEATURE_LOCKED: 'ENTITLEMENT_FEATURE_LOCKED',
   /** Limite da política da organização atingido (entitlements). */
   ENTITLEMENT_LIMIT_EXCEEDED: 'ENTITLEMENT_LIMIT_EXCEEDED',
+  /** Assinatura suspensa ou encerrada: a organização só consulta o que já tem. */
+  ENTITLEMENT_READ_ONLY: 'ENTITLEMENT_READ_ONLY',
+  /** Contratação pelo app desligada (nenhum provedor de pagamento configurado). */
+  BILLING_CHECKOUT_UNAVAILABLE: 'BILLING_CHECKOUT_UNAVAILABLE',
+  /** A situação da assinatura não permite esta ação (ex.: cancelar o que já acabou). */
+  BILLING_STATE_INVALID: 'BILLING_STATE_INVALID',
+  /** Preço inexistente ou de uma versão de plano que não é mais vendida. */
+  BILLING_PRICE_UNAVAILABLE: 'BILLING_PRICE_UNAVAILABLE',
+  /** O provedor de pagamento não respondeu; repetir com a mesma chave é seguro. */
+  BILLING_PROVIDER_UNAVAILABLE: 'BILLING_PROVIDER_UNAVAILABLE',
+  /** Teste ligado, mas o catálogo não tem plano de teste publicado. */
+  BILLING_TRIAL_UNAVAILABLE: 'BILLING_TRIAL_UNAVAILABLE',
+  /** Chave de idempotência ausente, inválida ou já usada em outro pedido. */
+  IDEMPOTENCY_KEY_INVALID: 'IDEMPOTENCY_KEY_INVALID',
+  /** Assinatura do webhook ausente, inválida ou vencida. */
+  WEBHOOK_SIGNATURE_INVALID: 'WEBHOOK_SIGNATURE_INVALID',
   /** Já existe agente ativo com este nome na organização. */
   AGENT_NAME_TAKEN: 'AGENT_NAME_TAKEN',
   /** Agente revogado: não aceita novo comando nem chamadas. */

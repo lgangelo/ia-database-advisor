@@ -36,6 +36,58 @@ const ROLE_LABELS: Readonly<Record<string, string>> = {
   billing: 'responsável pelo faturamento',
 };
 
+const day = (iso: string | undefined) =>
+  iso
+    ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'long' }).format(
+        new Date(iso),
+      )
+    : 'a data combinada';
+
+const READ_ONLY =
+  'Seus dados continuam guardados e disponíveis para consulta, mas a coleta parou e nada novo pode ser cadastrado.';
+
+/** Avisos da assinatura, por `data.kind` (ver `NoticeKind` em packages/billing). */
+const BILLING_NOTICES: Readonly<Record<string, (date: string | undefined) => [string, string[]]>> =
+  {
+    trial_ending: (d) => [
+      'Seu período de teste está acabando',
+      [
+        `O teste termina em ${day(d)}. Para continuar monitorando seus bancos, escolha um plano até lá.`,
+      ],
+    ],
+    trial_ended: () => [
+      'Seu período de teste terminou',
+      [READ_ONLY, 'Para voltar a monitorar, escolha um plano.'],
+    ],
+    invoice_open: (d) => [
+      'Há uma nova fatura da sua assinatura',
+      [`A fatura da renovação vence em ${day(d)}.`],
+    ],
+    payment_confirmed: (d) => [
+      'Pagamento confirmado',
+      [`Sua assinatura está ativa até ${day(d)}, quando será renovada.`],
+    ],
+    past_due: (d) => [
+      'Sua fatura está em atraso',
+      [
+        `A fatura venceu em ${day(d)} e ainda não recebemos o pagamento.`,
+        'O acesso continua normal por enquanto. Pague a fatura para evitar a suspensão.',
+      ],
+    ],
+    suspended: () => [
+      'Sua assinatura foi suspensa',
+      [
+        'A fatura continua em aberto.',
+        READ_ONLY,
+        'Assim que o pagamento for confirmado, tudo volta.',
+      ],
+    ],
+    cancelled: () => [
+      'Sua assinatura foi encerrada',
+      [READ_ONLY, 'Você pode contratar de novo quando quiser.'],
+    ],
+  };
+
 /** Templates pt-BR (único locale do contrato por enquanto). */
 const TEMPLATES: Readonly<Record<EmailTemplate, TemplateDefinition>> = {
   email_verification: {
@@ -80,6 +132,30 @@ const TEMPLATES: Readonly<Record<EmailTemplate, TemplateDefinition>> = {
         ],
         action: { label: 'Aceitar convite', url: d.invitationUrl! },
         footer: 'Se você não esperava este convite, ignore esta mensagem.',
+      };
+    },
+  },
+  billing_notice: {
+    required: ['kind', 'organizationName', 'billingUrl'],
+    urls: ['billingUrl'],
+    render: (d) => {
+      const notice = BILLING_NOTICES[d.kind!];
+      if (!notice) {
+        throw new AppError('validation', 'email_template_data_missing', 'Aviso desconhecido', {
+          kind: d.kind,
+        });
+      }
+      const [title, paragraphs] = notice(d.date);
+      const simulated = d.simulated === 'true';
+      return {
+        subject: `${simulated ? '[Simulação] ' : ''}${title}: ${d.organizationName}`,
+        paragraphs: [
+          ...(simulated ? ['Esta é uma simulação: nenhuma cobrança real foi ou será feita.'] : []),
+          `Organização: ${d.organizationName}.`,
+          ...paragraphs,
+        ],
+        action: { label: 'Ver assinatura', url: d.billingUrl! },
+        footer: 'Você recebe este aviso por ser proprietário ou responsável financeiro.',
       };
     },
   },

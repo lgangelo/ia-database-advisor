@@ -15,8 +15,13 @@
     "test": "vitest run --exclude \"**/*.int.test.ts\""
   },
   "dependencies": {
+    "@advisor/billing": "workspace:*",
     "@advisor/contracts": "workspace:*",
     "@advisor/core": "workspace:*",
+    "@advisor/database": "workspace:*",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
   }
 }

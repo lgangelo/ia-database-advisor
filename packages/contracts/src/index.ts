@@ -1,6 +1,7 @@
 export * from './http/agents';
 export * from './http/alerts';
 export * from './http/auth';
+export * from './http/billing';
 export * from './http/blocking';
 export * from './http/dashboard';
 export * from './http/host-dashboard';
@@ -10,6 +11,7 @@ export * from './http/organizations';
 export * from './http/panels';
 export * from './http/problem';
 export * from './backup';
+export * from './entitlements';
 export * from './plain-findings';
 export * from './queues/diagnostics';
 export * from './queues/notifications';

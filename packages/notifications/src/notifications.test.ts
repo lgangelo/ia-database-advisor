@@ -213,3 +213,37 @@ describe('FileEmailSender', () => {
     expect(log).not.toContain('token=abc'); // corpo (com link assinado) não vai para o log
   });
 });
+
+describe('aviso da assinatura', () => {
+  const job = (data: Record<string, string>) => ({
+    template: 'billing_notice' as const,
+    to: 'ana@exemplo.test',
+    locale: 'pt-BR' as const,
+    data: { organizationName: 'Acme', billingUrl: 'https://x.test/orgs/1', ...data },
+  });
+
+  it('diz a data e, na simulação, que nada foi cobrado', () => {
+    const real = renderEmail(job({ kind: 'past_due', date: '2027-02-28T12:00:00.000Z' }));
+    expect(real.subject).toBe('Sua fatura está em atraso: Acme');
+    expect(real.text).toContain('28 de fevereiro de 2027');
+    expect(real.text).not.toContain('simulação');
+    const fake = renderEmail(job({ kind: 'payment_confirmed', simulated: 'true' }));
+    expect(fake.subject).toMatch(/^\[Simulação\]/);
+    expect(fake.text).toContain('nenhuma cobrança real');
+  });
+
+  it('todo tipo de aviso tem texto; tipo desconhecido é recusado', () => {
+    for (const kind of [
+      'trial_ending',
+      'trial_ended',
+      'invoice_open',
+      'payment_confirmed',
+      'past_due',
+      'suspended',
+      'cancelled',
+    ]) {
+      expect(renderEmail(job({ kind })).subject).toContain('Acme');
+    }
+    expect(() => renderEmail(job({ kind: 'outro' }))).toThrow(/desconhecido/);
+  });
+});

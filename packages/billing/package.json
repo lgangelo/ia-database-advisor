@@ -1,0 +1,28 @@
+{
+  "name": "@advisor/billing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Billing: catálogo de planos, assinatura (máquina de estados), teste, faturas e contratação.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\"",
+    "test:integration": "vitest run int.test --no-file-parallelism"
+  },
+  "dependencies": {
+    "@advisor/audit": "workspace:*",
+    "@advisor/contracts": "workspace:*",
+    "@advisor/core": "workspace:*",
+    "@advisor/database": "workspace:*",
+    "@advisor/payments": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}
