@@ -45,7 +45,7 @@ func TestIntegrationQueryTexts(t *testing.T) {
 	defer client.Close()
 
 	const secret, number = "ValorSecretoDaVM", "4815162"
-	const load = "SELECT COUNT(*) AS n /* "+secret+" */ FROM (SELECT LEVEL AS numero FROM dual CONNECT BY LEVEL <= 200000) advisor_sentinela WHERE TO_CHAR(numero) <> q'["+secret+"]' AND numero <> 4815162342"
+	const load = "SELECT COUNT(*) AS n /* " + secret + " */ FROM (SELECT LEVEL AS numero FROM dual CONNECT BY LEVEL <= 200000) advisor_sentinela WHERE TO_CHAR(numero) <> q'[" + secret + "]' AND numero <> 4815162342"
 	var logs bytes.Buffer
 	allowed := ""
 	c, err := oracle.New(oracle.Options{

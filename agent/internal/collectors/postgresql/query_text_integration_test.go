@@ -38,7 +38,7 @@ func TestIntegrationQueryTexts(t *testing.T) {
 	defer client.Close()
 
 	const secret, number = "ValorSecretoDaVM", "4815162"
-	const load = "SELECT count(*) AS n /* "+secret+" */ FROM pg_attribute AS advisor_sentinela CROSS JOIN pg_namespace AS b WHERE advisor_sentinela.attname <> '"+secret+"' AND b.oid <> 4815162"
+	const load = "SELECT count(*) AS n /* " + secret + " */ FROM pg_attribute AS advisor_sentinela CROSS JOIN pg_namespace AS b WHERE advisor_sentinela.attname <> '" + secret + "' AND b.oid <> 4815162"
 	var logs bytes.Buffer
 	allowed := ""
 	c, err := postgresql.New(postgresql.Options{

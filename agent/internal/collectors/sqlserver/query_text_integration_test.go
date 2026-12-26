@@ -33,7 +33,7 @@ func TestIntegrationQueryTexts(t *testing.T) {
 	defer client.Close()
 
 	const secret, number = "ValorSecretoDaVM", "4815162"
-	const load = "SELECT COUNT(*) AS n /* "+secret+" */ FROM sys.all_columns AS advisor_sentinela CROSS JOIN sys.objects AS b WHERE advisor_sentinela.name <> N'"+secret+"' AND b.object_id <> 4815162342"
+	const load = "SELECT COUNT(*) AS n /* " + secret + " */ FROM sys.all_columns AS advisor_sentinela CROSS JOIN sys.objects AS b WHERE advisor_sentinela.name <> N'" + secret + "' AND b.object_id <> 4815162342"
 	var logs bytes.Buffer
 	allowed := ""
 	c, err := sqlserver.New(sqlserver.Options{
