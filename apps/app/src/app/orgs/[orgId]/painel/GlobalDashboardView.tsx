@@ -49,11 +49,9 @@ export function GlobalDashboardView() {
     <>
       <div className="page-head">
         <div>
-          <p className="eyebrow">
-            <a href={`${base}/paineis`}>Painéis</a> · pronto
-          </p>
-          <h1>Todos os bancos</h1>
-          <p className="muted">Estado, problemas abertos e uso de conexões de cada banco.</p>
+          <p className="eyebrow">{org.name}</p>
+          <h1>Painel geral</h1>
+          <p className="muted">Todos os bancos da organização, numa tela.</p>
         </div>
       </div>
       <FilterBar filters={filters} onChange={setFilters} instances={data?.options} />
