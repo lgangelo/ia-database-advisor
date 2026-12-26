@@ -25,7 +25,7 @@
   --color-text-muted: #a1a1aa;
   --color-text-subtle: #8b8b95;
 
-  /* Destaque único: âmbar/laranja */
+  /* Destaque único: âmbar/laranja. Só marca e ação (botão, link, item atual), nunca dado (T-136). */
   --color-accent: #ff8a3d;
   --color-accent-strong: #ffa466;
   --color-accent-contrast: #1c0d02;
@@ -43,11 +43,12 @@
   --color-success: #4ade80;
   --color-warning: #facc15;
 
-  /* Séries de gráfico: ordem fixa, validada para daltonismo sobre #111114. */
-  --chart-1: #e8752a;
-  --chart-2: #3987e5;
-  --chart-3: #199e70;
-  --chart-4: #9085e9;
+  /* Dados: azul primeiro (T-136). Laranja fica perto demais do amarelo de atenção. Ordem fixa,
+     validada para daltonismo sobre #111114: não reordenar sem validar de novo. */
+  --chart-1: #3987e5;
+  --chart-2: #199e70;
+  --chart-3: #9085e9;
+  --chart-4: #a8478c;
   --color-danger: #ff6b6b;
   --color-notice-bg: rgb(250 204 21 / 0.06);
   --color-notice-border: rgb(250 204 21 / 0.3);

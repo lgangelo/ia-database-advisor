@@ -264,12 +264,12 @@ export const DEFAULT_THEME: ChartTheme = {
   muted: '#8b8b95',
   grid: '#222228',
   surface: '#111114',
-  // Validadas no fundo escuro para daltonismo (laranja e vermelho lado a lado se confundiam).
-  series: ['#e8752a', '#3987e5', '#199e70', '#9085e9'],
+  // As mesmas de tokens.css, validadas para daltonismo no fundo escuro nesta ordem.
+  series: ['#3987e5', '#199e70', '#9085e9', '#a8478c'],
   danger: '#ff6b6b',
-  warning: '#ffc46b',
+  warning: '#facc15',
   success: '#4ade80',
-  heat: ['#17171b', '#ff8a3d'],
+  heat: ['#17171b', '#3987e5'],
 };
 
 export function readTheme(el: Element | null): ChartTheme {
@@ -290,10 +290,7 @@ export function readTheme(el: Element | null): ChartTheme {
     danger: v('--color-danger', DEFAULT_THEME.danger),
     warning: v('--color-warning', DEFAULT_THEME.warning),
     success: v('--color-success', DEFAULT_THEME.success),
-    heat: [
-      v('--color-surface-2', DEFAULT_THEME.heat[0]),
-      v('--color-accent', DEFAULT_THEME.heat[1]),
-    ],
+    heat: [v('--color-surface-2', DEFAULT_THEME.heat[0]), v('--chart-1', DEFAULT_THEME.heat[1])],
   };
 }
 

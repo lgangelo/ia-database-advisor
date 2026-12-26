@@ -302,7 +302,7 @@ export function problemsOption(m: ManagementOverview, theme: ChartTheme) {
     },
     series: [
       bar('Abertos', m.problems.opened, theme.series[0]!),
-      bar('Resolvidos', m.problems.resolved, theme.series[2]!),
+      bar('Resolvidos', m.problems.resolved, theme.series[1]!),
     ],
   };
 }

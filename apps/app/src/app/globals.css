@@ -1786,7 +1786,7 @@ button.text-link:hover:not(:disabled) {
 
 .trend-up > span,
 .trend-down.is-inverted > span {
-  color: var(--color-accent);
+  color: var(--color-warning);
 }
 
 .trend-down > span,
@@ -1839,7 +1839,7 @@ button.text-link:hover:not(:disabled) {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--color-accent);
+  background: var(--chart-1);
 }
 
 .topn-value {
@@ -2313,7 +2313,7 @@ td.actions > * + * {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--color-accent);
+  background: var(--chart-1);
 }
 .bank-card > p {
   margin: var(--space-3) 0 0;
@@ -2547,13 +2547,13 @@ td.actions > * + * {
   background: var(--color-text-subtle);
 }
 .swatch-c1 {
-  background: var(--chart-1, #e8752a);
+  background: var(--chart-1);
 }
 .swatch-c2 {
-  background: var(--chart-2, #3987e5);
+  background: var(--chart-2);
 }
 .swatch-c3 {
-  background: var(--chart-3, #199e70);
+  background: var(--chart-3);
 }
 .worst {
   gap: var(--space-1);
