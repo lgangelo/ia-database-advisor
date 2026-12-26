@@ -2,6 +2,7 @@ import type { Logger } from '@advisor/core';
 import {
   createPool,
   purgeClosedOrganizations,
+  purgeExpiredAuth,
   purgeExpiredIngestionBatches,
 } from '@advisor/database';
 import { VictoriaMetricsAdmin } from '@advisor/telemetry';
@@ -27,7 +28,7 @@ import {
  * Para cada organização apagada, apaga também as séries no VictoriaMetrics (sem
  * VICTORIAMETRICS_URL, avisa) e as chaves `adv:{orgId}:*` no Redis, e audita o resultado.
  * Vários workers podem rodar juntos: a função SQL usa um advisory lock e os demais saem.
- * Se o worker subir antes da migration 0003 (função ainda inexistente), avisa e tenta de novo
+ * Se o worker subir antes das migrations (função ainda inexistente), avisa e tenta de novo
  * em PENDING_MIGRATION_RETRY_MS, sem esperar a próxima hora.
  */
 export const PENDING_MIGRATION_RETRY_MS = 15_000;
@@ -120,12 +121,17 @@ export class OrganizationPurgeScheduler implements OnApplicationBootstrap, OnApp
         // Recibos de lotes de telemetria com mais de 7 dias (migration 0004).
         const batches = await purgeExpiredIngestionBatches(pool);
         if (batches) this.logger.info({ batches }, 'recibos de telemetria vencidos apagados');
+        // Sessões e códigos vencidos há mais de 30 dias (migration 0015).
+        const auth = await purgeExpiredAuth(pool);
+        if (auth.sessions + auth.emailCodes + auth.passwordCodes > 0) {
+          this.logger.info(auth, 'sessões e códigos vencidos apagados');
+        }
       })
       .catch((err: unknown) => {
         if (PENDING_MIGRATION_CODES.has(pgCode(err) ?? '')) {
           this.logger.warn(
             { retryInMs: PENDING_MIGRATION_RETRY_MS },
-            'expurgo aguardando a migration 0003; nova tentativa em instantes',
+            'expurgo aguardando migration pendente; nova tentativa em instantes',
           );
           this.retry ??= setTimeout(() => {
             this.retry = undefined;

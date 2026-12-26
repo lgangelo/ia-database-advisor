@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from './index';
 import { runMigrations } from './migrate';
 import { withTenant } from './tenant';
+import { purgeExpiredAuth } from './purge';
 import { resetSchema, testPools } from './test/env';
 
 const { migrator, app } = testPools();
@@ -291,6 +292,61 @@ describe('Drizzle', () => {
       db.select().from(schema.organizations),
     );
     expect(rows.map((r) => r.slug)).toEqual(['org-b']);
+  });
+});
+
+describe('limpeza de sessões e códigos vencidos (P-37)', () => {
+  /** `days`: há quantos dias venceu (negativo = ainda vale). */
+  const session = async (name: string, family: string, days: number) => {
+    await app.query(
+      `INSERT INTO sessions (id, user_id, refresh_token_hash, family_id, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, now() - make_interval(days => $5),
+               now() - make_interval(days => $5 + 30))`,
+      [newId(), userA, name, family, days],
+    );
+  };
+  const code = (table: string, hash: string, days: number) =>
+    app.query(
+      `INSERT INTO ${table} (id, user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, now() - make_interval(days => $4))`,
+      [newId(), userA, hash, days],
+    );
+  const names = async (column: string, table: string) =>
+    (await app.query<{ n: string }>(`SELECT ${column} AS n FROM ${table} ORDER BY 1`)).rows.map(
+      (r) => r.n,
+    );
+
+  it('apaga só o que venceu há mais de 30 dias e preserva o início de um login ainda vivo', async () => {
+    const [alive, dead, recent] = [newId(), newId(), newId()];
+    await session('viva-1-inicio', alive, 90);
+    await session('viva-2-meio', alive, 60);
+    await session('viva-3-atual', alive, -30);
+    await session('morta-1', dead, 90);
+    await session('morta-2', dead, 31);
+    await session('recente', recent, 29);
+    for (const table of ['email_verification_tokens', 'password_reset_tokens']) {
+      await code(table, 'velho', 31);
+      await code(table, 'novo', 29);
+    }
+
+    // Fatias de 1: também prova que a repetição chega ao fim.
+    expect(await purgeExpiredAuth(app, 1)).toEqual({
+      sessions: 3,
+      emailCodes: 1,
+      passwordCodes: 1,
+    });
+    expect(await names('refresh_token_hash', 'sessions')).toEqual([
+      'recente',
+      'viva-1-inicio',
+      'viva-3-atual',
+    ]);
+    expect(await names('token_hash', 'email_verification_tokens')).toEqual(['novo']);
+    expect(await names('token_hash', 'password_reset_tokens')).toEqual(['novo']);
+    expect(await purgeExpiredAuth(app)).toEqual({ sessions: 0, emailCodes: 0, passwordCodes: 0 });
+  });
+
+  it('a aplicação continua sem poder apagar sessões diretamente', async () => {
+    await expect(app.query('DELETE FROM sessions')).rejects.toThrow(/permission denied/);
   });
 });
 

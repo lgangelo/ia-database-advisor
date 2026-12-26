@@ -37,3 +37,37 @@ export async function purgeExpiredIngestionBatches(
   }
   return total;
 }
+
+export interface ExpiredAuthPurge {
+  sessions: number;
+  emailCodes: number;
+  passwordCodes: number;
+}
+
+/**
+ * Apaga sessões e códigos (e-mail e senha) vencidos há mais de 30 dias (P-37). Regra e prazo na
+ * função SQL `advisor.purge_expired_auth` (migration 0015). Em fatias, como os recibos.
+ */
+export async function purgeExpiredAuth(
+  pool: Pick<pg.Pool, 'query'>,
+  limit = 10_000,
+  maxSlices = 200,
+): Promise<ExpiredAuthPurge> {
+  const total: ExpiredAuthPurge = { sessions: 0, emailCodes: 0, passwordCodes: 0 };
+  for (let i = 0; i < maxSlices; i += 1) {
+    const { rows } = await pool.query<{
+      sessions: number;
+      email_codes: number;
+      password_codes: number;
+    }>('SELECT sessions, email_codes, password_codes FROM advisor.purge_expired_auth($1::int)', [
+      limit,
+    ]);
+    const r = rows[0];
+    if (!r) break;
+    total.sessions += r.sessions;
+    total.emailCodes += r.email_codes;
+    total.passwordCodes += r.password_codes;
+    if (Math.max(r.sessions, r.email_codes, r.password_codes) < limit) break;
+  }
+  return total;
+}

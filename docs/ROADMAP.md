@@ -182,7 +182,7 @@ Sprint 1 acima. Sprint 2:
 - E10-15 Gráficos do que já é coletado (T-129): movimento, cache, disco, conflitos, consultas mais pesadas, tabelas e índices, crescimento com previsão, períodos de 7 e 30 dias, comparação com o período anterior e problemas marcados. Código pronto, Aguardando VM.
 - E10-16 Painel Gestão para quem decide (T-132): risco, prazo, tendência, backup, dia a dia e espaço em 7 ou 30 dias, com a mesma situação da Visão geral. Código pronto, Aguardando VM.
 - E10-17 Consultas personalizadas com modelo YAML (P-35). Desenho pronto, aguardando decisão.
-- E10-18 Banco do produto pronto para crescer (T-133): índices, consultas, agenda e expurgo sem limite silencioso, com teste que cobra índice em toda consulta. Código pronto, Aguardando VM. Falta: limpeza de sessões e códigos vencidos (P-37).
+- E10-18 Banco do produto pronto para crescer (T-133): índices, consultas, agenda e expurgo sem limite silencioso, com teste que cobra índice em toda consulta. Código pronto, Aguardando VM. Sessões e códigos vencidos há mais de 30 dias são apagados (T-134).
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.
