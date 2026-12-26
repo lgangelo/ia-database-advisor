@@ -91,7 +91,7 @@ export function HostFindings(props: { items: FindingSummary[] | null; base: stri
   return (
     <section className="panel" aria-labelledby="problemas-servidor">
       <h2 id="problemas-servidor">Problemas deste servidor</h2>
-      <ul>
+      <ul className="plain-list">
         {props.items.map((f) => (
           <li key={f.id}>
             <span className={`severity severity-${f.severity.toLowerCase()}`}>
