@@ -284,7 +284,7 @@ func (s *Store) write(f fileFormat) error {
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
-	if err := protect(name, s.dir); err != nil {
+	if err := protect(tmp, s.dir); err != nil {
 		tmp.Close()
 		return fmt.Errorf("proteger o arquivo de credenciais: %w", err)
 	}

@@ -27,9 +27,11 @@ func unseal(dir, ref string, s sealedSecret) (string, error) {
 }
 
 // protect: 0600 e, se rodando como root, o mesmo dono do diretório de dados (o serviço do
-// agente roda com usuário próprio).
-func protect(path, dir string) error {
-	if err := os.Chmod(path, 0o600); err != nil {
+// agente roda com usuário próprio). Usa o arquivo já aberto, nunca o caminho: o diretório é do
+// usuário do agente, que poderia trocar o temporário por um link e levar o chown do root (sudo
+// "db add") para outro arquivo do servidor.
+func protect(f *os.File, dir string) error {
+	if err := f.Chmod(0o600); err != nil {
 		return err
 	}
 	if os.Geteuid() != 0 {
@@ -43,5 +45,5 @@ func protect(path, dir string) error {
 	if !ok {
 		return nil
 	}
-	return os.Chown(path, int(st.Uid), int(st.Gid))
+	return f.Chown(int(st.Uid), int(st.Gid))
 }

@@ -64,7 +64,7 @@ func createKey(dir string) ([]byte, error) {
 	}
 	name := tmp.Name()
 	defer os.Remove(name)
-	if err := protect(name, dir); err != nil {
+	if err := protect(tmp, dir); err != nil {
 		tmp.Close()
 		return nil, fmt.Errorf("proteger a chave das credenciais: %w", err)
 	}

@@ -5,6 +5,7 @@ package credentials
 import (
 	"encoding/base64"
 	"errors"
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -58,7 +59,7 @@ func unseal(_, _ string, s sealedSecret) (string, error) {
 // protect deixa o arquivo só para SYSTEM, Administradores, a conta que rodou "db add" e, com
 // leitura, a conta virtual do serviço (NT SERVICE\AdvisorAgent, criada pelo instalador). DACL
 // protegida: sem herança do %ProgramData%, que dá leitura a Usuários.
-func protect(path, _ string) error {
+func protect(f *os.File, _ string) error {
 	tu, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return err
@@ -76,6 +77,6 @@ func protect(path, _ string) error {
 	if err != nil {
 		return err
 	}
-	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+	return windows.SetNamedSecurityInfo(f.Name(), windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
