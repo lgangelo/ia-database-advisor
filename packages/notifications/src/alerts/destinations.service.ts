@@ -68,7 +68,7 @@ const SELECT = `SELECT d.id, d.kind, d.name, d.telegram_chat_id, d.telegram_chat
   FROM alert_destinations d`;
 
 const notFound = () =>
-  new AppError('not_found', ErrorCodes.NOT_FOUND, 'Destino de aviso não encontrado.');
+  new AppError('not_found', ErrorCodes.NOT_FOUND, 'Destino de alerta não encontrado.');
 
 export function destinationState(
   r: Pick<
@@ -85,7 +85,7 @@ export function destinationState(
   return r.last_error ? 'failing' : 'active';
 }
 
-/** Destinos de aviso (E14). Isolamento por RLS; o papel (`alerts.manage`) é conferido na API. */
+/** Destinos de alerta (E14). Isolamento por RLS; o papel (`alerts.manage`) é conferido na API. */
 export class AlertDestinationsService {
   constructor(private readonly deps: AlertDestinationsDeps) {}
 
@@ -232,7 +232,7 @@ export class AlertDestinationsService {
           throw new AppError(
             'conflict',
             ErrorCodes.ALERT_DESTINATION_EXISTS,
-            'Esta pessoa já recebe avisos por e-mail.',
+            'Esta pessoa já recebe alertas por e-mail.',
           );
         }
       } else {
@@ -333,7 +333,7 @@ export class AlertDestinationsService {
     });
   }
 
-  /** Coloca uma mensagem de teste na mesma fila dos avisos reais. */
+  /** Coloca uma mensagem de teste na mesma fila dos alertas reais. */
   async test(actor: AlertActor, id: string): Promise<void> {
     if (!isUuid(id)) throw notFound();
     await withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
@@ -344,7 +344,7 @@ export class AlertDestinationsService {
         throw new AppError(
           'unprocessable',
           ErrorCodes.ALERT_DESTINATION_NOT_READY,
-          'Este destino ainda não pode receber avisos.',
+          'Este destino ainda não pode receber alertas.',
         );
       }
       const { rows } = await client.query<{ name: string }>(

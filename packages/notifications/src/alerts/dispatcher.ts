@@ -47,7 +47,7 @@ export const EMAIL_RECIPIENT_SQL = `SELECT u.email::text FROM users u
      AND u.status = 'active' AND u.email_verified_at IS NOT NULL`;
 
 /**
- * Envio dos avisos (E14, T-127). Duas etapas por organização: eventos → entregas (uma transação) e
+ * Envio dos alertas (E14, T-127). Duas etapas por organização: eventos → entregas (uma transação) e
  * entregas → envio, fora de transação. Entrega "pelo menos uma vez": se o processo cair entre
  * enviar e gravar, a mensagem pode repetir, mas não se perde.
  */
@@ -67,10 +67,10 @@ export class AlertDispatcher {
         total.sent += r.sent;
         total.failed += r.failed;
       } catch (err) {
-        // Uma organização com erro não segura os avisos das outras.
+        // Uma organização com erro não segura os alertas das outras.
         this.deps.logger.error(
           { orgId, err: { message: err instanceof Error ? err.message : String(err) } },
-          'falha ao processar avisos da organização',
+          'falha ao processar alertas da organização',
         );
       }
     }
@@ -283,7 +283,7 @@ export class AlertDispatcher {
     if (error) {
       this.deps.logger.warn(
         { orgId, deliveryId: d.id, channel: d.kind, attempts: d.attempts, code: error.code },
-        'aviso não entregue',
+        'alerta não entregue',
       );
     }
     return status;

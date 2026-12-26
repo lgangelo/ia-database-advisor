@@ -27,7 +27,7 @@ const ERRORS: Record<string, string> = {
   telegram_chat_migrated: 'O grupo mudou no Telegram. Tentaremos de novo.',
   email_recipient_refused: 'O servidor de e-mail recusou este endereço.',
   email_send_failed: 'O servidor de e-mail não aceitou o envio. Tentaremos de novo.',
-  alert_recipient_unavailable: 'Não havia quem recebesse este aviso.',
+  alert_recipient_unavailable: 'Não havia quem recebesse este alerta.',
 };
 
 /** Explica o estado que pede atenção; null quando não há nada a dizer. */

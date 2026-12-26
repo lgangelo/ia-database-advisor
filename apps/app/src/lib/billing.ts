@@ -96,7 +96,7 @@ const LIMIT_LABELS: [string, string, string][] = [
   ['agents.max', 'servidor', 'servidores'],
   ['instances.max', 'banco', 'bancos'],
   ['panels.max', 'painel personalizado', 'painéis personalizados'],
-  ['alerts.max_destinations', 'destino de aviso', 'destinos de aviso'],
+  ['alerts.max_destinations', 'destino de alerta', 'destinos de alerta'],
 ];
 
 export function planLines(plan: {

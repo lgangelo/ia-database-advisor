@@ -11,7 +11,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 /** O que cada papel pode, em uma frase (matriz em packages/organizations/src/permissions.ts). */
 export const ROLE_HINTS: Record<Role, string> = {
   owner: 'Pode tudo, inclusive cuidar da assinatura e encerrar a organização.',
-  admin: 'Cuida de pessoas, avisos, servidores e bancos.',
+  admin: 'Cuida de pessoas, alertas, servidores e bancos.',
   member: 'Cadastra servidores e bancos e cuida dos problemas.',
   viewer: 'Vê tudo sobre os bancos, sem alterar nada.',
   billing: 'Vê só a assinatura e os pagamentos.',

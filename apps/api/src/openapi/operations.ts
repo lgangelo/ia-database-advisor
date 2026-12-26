@@ -86,7 +86,7 @@ const ORGS = 'Organizações';
 const MEMBERS = 'Membros e convites';
 const AGENTS = 'Servidores e agentes';
 const INSTANCES = 'Bancos e painéis';
-const ALERTS = 'Avisos';
+const ALERTS = 'Alertas';
 const FINDINGS = 'Achados';
 const GATEWAY = 'Agent Gateway (/agent/v1)';
 const BILLING = 'Assinatura e faturas';
@@ -339,22 +339,22 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     response: null,
   },
   'GET /api/v1/orgs/:orgId/alerts': {
-    summary: 'Destinos de aviso (e-mail e Telegram) e canais disponíveis',
+    summary: 'Destinos de alerta (e-mail e Telegram) e canais disponíveis',
     tag: ALERTS,
     response: listAlertDestinationsResponseSchema,
   },
   'POST /api/v1/orgs/:orgId/alerts': {
-    summary: 'Criar destino de aviso (Telegram devolve o link de conexão, uma vez)',
+    summary: 'Criar destino de alerta (Telegram devolve o link de conexão, uma vez)',
     tag: ALERTS,
     response: createAlertDestinationResponseSchema,
   },
   'PATCH /api/v1/orgs/:orgId/alerts/:destinationId': {
-    summary: 'Alterar gravidade mínima, nome, avisos de resolução ou pausar',
+    summary: 'Alterar gravidade mínima, nome, alertas de resolução ou pausar',
     tag: ALERTS,
     response: alertDestinationSchema,
   },
   'DELETE /api/v1/orgs/:orgId/alerts/:destinationId': {
-    summary: 'Remover destino de aviso',
+    summary: 'Remover destino de alerta',
     tag: ALERTS,
     response: null,
   },
