@@ -259,7 +259,7 @@ export function BackupsWidget({ d, empty }: { d: InstanceDashboard; empty: strin
           {empty ??
             (sqlServer
               ? 'Nenhum banco verificado neste intervalo. Bancos de sistema, somente leitura e em Always On não entram na conta.'
-              : 'Nenhuma rotina de backup acompanhada. No servidor do agente, rode: sudo advisor-agent backup setup')}
+              : 'Nenhuma rotina de backup acompanhada. No servidor do agente, rode: sudo /opt/advisor-agent/bin/advisor-agent backup setup')}
         </p>
       ) : (
         <div className="table-wrap">

@@ -40,7 +40,7 @@ Comandos:
   grants   mostra o script do usuário de monitoramento de uma versão
 
 Exemplos:
-  sudo advisor-agent db setup -engine postgresql -instance-ref <uuid do app> -name ERP
+  sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref <uuid do app> -name ERP
   advisor-agent db add -instance-ref <uuid do app> -name ERP -host sql01 -user advisor_monitor
   advisor-agent db add -engine postgresql -instance-ref <uuid> -host pg01 -database app -user advisor_monitor
   advisor-agent db add -engine oracle -instance-ref <uuid> -host ora01 -service ORCLCDB -user C##ADVISOR_MONITOR

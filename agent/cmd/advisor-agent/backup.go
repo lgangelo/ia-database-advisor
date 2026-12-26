@@ -31,8 +31,8 @@ Comandos:
   remove   apaga o cadastro de uma rotina
 
 Exemplos:
-  sudo advisor-agent backup setup
-  sudo advisor-agent backup add -instance-ref <uuid do app> -name noturno -user postgres -every 24h
+  sudo /opt/advisor-agent/bin/advisor-agent backup setup
+  sudo /opt/advisor-agent/bin/advisor-agent backup add -instance-ref <uuid do app> -name noturno -user postgres -every 24h
   advisor-agent backup run noturno -- /opt/scripts/backup.sh
 
 Vão para a plataforma só o nome da rotina, a data do último sucesso, se a última execução falhou e
@@ -381,7 +381,7 @@ func backupList(stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 	if len(rs) == 0 {
-		fmt.Fprintln(stdout, "Nenhuma rotina de backup cadastrada (sudo advisor-agent backup setup).")
+		fmt.Fprintln(stdout, "Nenhuma rotina de backup cadastrada (sudo /opt/advisor-agent/bin/advisor-agent backup setup).")
 		return exitOK
 	}
 	const layout = "2006-01-02 15:04"
@@ -400,7 +400,7 @@ func backupList(stdout, stderr io.Writer) int {
 
 func backupRemove(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "uso: sudo advisor-agent backup remove <rotina>")
+		fmt.Fprintln(stderr, "uso: sudo /opt/advisor-agent/bin/advisor-agent backup remove <rotina>")
 		return exitUsage
 	}
 	if !needRoot(stderr) {

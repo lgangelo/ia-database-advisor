@@ -248,7 +248,7 @@ no banco informado: todas as visões usadas cobrem a instância inteira. O texto
 
 ### `db setup` (T-122)
 
-`sudo advisor-agent db setup -engine postgresql -instance-ref <uuid> -name ERP` conecta um PostgreSQL
+`sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref <uuid> -name ERP` conecta um PostgreSQL
 do mesmo servidor, só no Linux: acha o socket, roda o script de GRANT como o dono do servidor, gera a
 senha, testa e cadastra. Código em `cmd/advisor-agent/db_setup*.go` e `internal/dbsetup`; passo a passo
 em [docs/ONBOARDING.md §2.2](../docs/ONBOARDING.md).
@@ -281,7 +281,7 @@ usuário comum (`C##…`, com `CONTAINER_DATA=ALL`) coleta root e PDBs, uma sér
 Para PostgreSQL e Oracle, cujo backup costuma ser um script no cron. Código em `internal/backupjobs`.
 
 ```bash
-sudo advisor-agent backup setup    # acha os backups no cron, cadastra e mostra a linha nova
+sudo /opt/advisor-agent/bin/advisor-agent backup setup    # acha os backups no cron, cadastra e mostra a linha nova
 advisor-agent backup list          # rotinas e último resultado
 ```
 

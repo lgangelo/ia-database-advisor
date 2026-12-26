@@ -41,7 +41,7 @@ var (
 	}
 )
 
-const setupUsage = `Uso: sudo advisor-agent db setup -engine postgresql -instance-ref <uuid> -name "<nome>" [opções]
+const setupUsage = `Uso: sudo /opt/advisor-agent/bin/advisor-agent db setup -engine postgresql -instance-ref <uuid> -name "<nome>" [opções]
 
 Conecta um PostgreSQL que roda NESTE servidor com um só comando:
   1. acha o servidor pelo socket local (em /var/run/postgresql, /run/postgresql ou /tmp);

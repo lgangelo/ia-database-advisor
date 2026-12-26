@@ -20,7 +20,7 @@ const (
 const (
 	CodeBackupNotConfigured = "BACKUP_NOT_CONFIGURED"
 	CodeBackupUnreadable    = "BACKUP_STATE_UNREADABLE"
-	MsgBackupNotConfigured  = "nenhuma rotina de backup cadastrada para este banco; no servidor do agente, rode: sudo advisor-agent backup setup"
+	MsgBackupNotConfigured  = "nenhuma rotina de backup cadastrada para este banco; no servidor do agente, rode: sudo /opt/advisor-agent/bin/advisor-agent backup setup"
 )
 
 // MaxErrorMessage é o limite da mensagem de erro no contrato (agentErrorSchema).

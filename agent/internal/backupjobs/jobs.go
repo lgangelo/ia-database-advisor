@@ -285,7 +285,7 @@ func update(root, name string, change func(*State)) error {
 		return errors.New("nome de rotina inválido")
 	}
 	if _, err := os.Stat(jobPath(root, name)); err != nil {
-		return errors.New("rotina não cadastrada (sudo advisor-agent backup setup)")
+		return errors.New("rotina não cadastrada (sudo /opt/advisor-agent/bin/advisor-agent backup setup)")
 	}
 	var s State
 	// Resultado anterior estragado não impede gravar o novo.
