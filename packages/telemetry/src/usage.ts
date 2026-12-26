@@ -200,7 +200,7 @@ export function backupStatus(raw: readonly RawSeries[], nowMs: number): BackupSt
       .flatMap((s) => s.samples)
       .reduce<{ t: number; v: number } | null>((x, y) => (!x || y.t >= x.t ? y : x), null);
   const names = new Set(raw.filter((s) => s.metric === 'db_backup_age_ms').map(subject));
-  return [...names].sort().flatMap((database) => {
+  const all = [...names].sort().flatMap((database) => {
     const age = last('db_backup_age_ms', database);
     if (!age || nowMs - age.t > BACKUP_FRESH_MS) return [];
     const log = last('db_backup_log_age_ms', database);
@@ -228,4 +228,8 @@ export function backupStatus(raw: readonly RawSeries[], nowMs: number): BackupSt
       },
     ];
   });
+  // Como na DB-013: backup por script que já terminou bem explica o RMAN sem nenhum registro.
+  const scripts = new Set(raw.flatMap((s) => (s.labels.database ? [] : (s.labels.routine ?? []))));
+  const scriptWorks = all.some((b) => scripts.has(b.database) && b.recorded);
+  return scriptWorks ? all.filter((b) => b.recorded || scripts.has(b.database)) : all;
 }

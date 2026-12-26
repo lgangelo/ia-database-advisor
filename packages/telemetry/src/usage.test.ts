@@ -173,6 +173,23 @@ describe('backup por banco (DB-013)', () => {
     ]);
   });
 
+  it('RMAN sem registro: some só quando um backup por script já terminou bem', () => {
+    const script = (recorded: number) =>
+      (['db_backup_age_ms', 'db_backup_recorded'] as const).map((metric) => ({
+        metric,
+        labels: { routine: 'noturno' },
+        samples: [{ t: NOW - MIN, v: metric === 'db_backup_recorded' ? recorded : HOUR }],
+      }));
+    const rman = [
+      raw('db_backup_age_ms', 'PRD', MIN, 7 * DAY),
+      raw('db_backup_recorded', 'PRD', MIN, 0),
+    ];
+    const names = (list: RawSeries[]) => backupStatus(list, NOW).map((b) => b.database);
+    expect(names([...rman, ...script(1)])).toEqual(['noturno']);
+    expect(names([...rman, ...script(0)])).toEqual(['PRD', 'noturno']);
+    expect(names(rman)).toEqual(['PRD']);
+  });
+
   it('última leitura, com a idade trazida para agora; leitura velha não conta', () => {
     const r = backupStatus(
       [
