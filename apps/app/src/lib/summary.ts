@@ -61,6 +61,8 @@ export interface AttentionItem {
   where: string;
   /** Nome técnico, para quem conhece. */
   technical: string | null;
+  /** Efeito que deve passar junto com este problema. */
+  also: string | null;
   since: string | null;
   /** Caminho a partir da organização. */
   href: string;
@@ -79,6 +81,9 @@ export interface OrgSummary {
   /** null = não dá para contar com certeza. */
   last24h: { detected: number; resolved: number } | null;
 }
+
+/** A DB-006 lista as classes de espera da maior para a menor. */
+const WAITS_ON_LOCK = /principais classes de espera: lock \(/;
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -114,12 +119,24 @@ export function summarize(
     );
   const active = (open?.items ?? []).filter(isActive);
   // A API já devolve por gravidade e depois pelo mais recente.
-  const items: AttentionItem[] = active.filter(isIssue).map((f) => ({
+  // Uma causa, um problema (T-151): a espera por bloqueio entra no bloqueio que a provoca.
+  const effects = new Map<string, FindingSummary>();
+  for (const f of active) {
+    if (f.ruleId !== 'DB-006' || !WAITS_ON_LOCK.test(f.summary)) continue;
+    const cause = active.find(
+      (c) => c.ruleId === 'DB-002' && c.instanceId === f.instanceId && isIssue(c),
+    );
+    if (cause) effects.set(cause.id, f);
+  }
+  const merged = new Set([...effects.values()].map((f) => f.id));
+  const shown = active.filter((f) => isIssue(f) && !merged.has(f.id));
+  const items: AttentionItem[] = shown.map((f) => ({
     key: f.id,
     level: f.severity === 'MEDIUM' ? 'attention' : 'problem',
     ...plainFinding(f),
     where: f.instanceName,
     technical: `${f.ruleId} · ${f.title}`,
+    also: effects.has(f.id) ? plainFinding(effects.get(f.id)!).title : null,
     since: f.firstSeenAt,
     href: `/diagnosticos/${f.id}`,
   }));
@@ -141,6 +158,7 @@ export function summarize(
           }),
       where: name,
       technical: null,
+      also: null,
       since: null,
       href: `/servidores/bancos/${id}`,
     });
@@ -155,6 +173,7 @@ export function summarize(
       meaning: 'O agente parou de responder. Os bancos dele não estão sendo acompanhados.',
       where: a.name,
       technical: null,
+      also: null,
       since: a.lastHeartbeatAt,
       href: '/servidores',
     });

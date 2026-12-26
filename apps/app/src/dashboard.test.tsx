@@ -236,7 +236,7 @@ describe('widgets (render)', () => {
     expect(html).not.toContain('stat-trend');
   });
 
-  it('StatWidget com dado mostra valor, tendência e última amostra', () => {
+  it('StatWidget com dado mostra valor e tendência; a hora só quando o número ficou para trás', () => {
     const html = renderToStaticMarkup(
       <StatWidget
         title="Sessões ativas"
@@ -246,7 +246,13 @@ describe('widgets (render)', () => {
     expect(html).toContain('>7<');
     expect(html).toContain('trend-up');
     expect(html).toContain('+4 desde o início do intervalo');
-    expect(html).toContain('Última amostra');
+    expect(html).not.toContain('Última amostra');
+    const old = new Date(Date.now() - 12 * 60_000).toISOString();
+    expect(
+      renderToStaticMarkup(
+        <StatWidget title="Sessões ativas" stat={stat({ current: 7, lastSampleAt: old })} />,
+      ),
+    ).toMatch(/Última amostra.*há 12 min/);
   });
 
   it('TopNWidget lista itens com barras ou mostra o texto vazio', () => {

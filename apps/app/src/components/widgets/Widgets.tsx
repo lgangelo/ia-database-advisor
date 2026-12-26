@@ -1,5 +1,5 @@
 import type { DashboardSeries, DashboardStat, FindingSummary } from '@advisor/contracts';
-import type { ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 import { timeAgo } from '@/lib/agents';
 import { formatValue, NO_DATA, sparklinePaths, topNRows, trendOf } from '@/lib/dashboard';
 import { SEVERITY_LABELS } from '@/lib/findings';
@@ -12,7 +12,8 @@ export function Widget(props: {
   wide?: boolean;
   id?: string;
 }) {
-  const titleId = props.id ? `${props.id}-titulo` : undefined;
+  const auto = useId();
+  const titleId = props.id ? `${props.id}-titulo` : auto;
   return (
     <section
       className={`panel widget${props.wide ? ' widget-wide' : ''}`}
@@ -27,6 +28,8 @@ export function Widget(props: {
     </section>
   );
 }
+
+const isOld = (iso: string) => Date.now() - Date.parse(iso) > 5 * 60_000;
 
 /** Número com tendência. Sem amostra: "sem dado", nunca zero. */
 export function StatWidget(props: {
@@ -69,7 +72,8 @@ export function StatWidget(props: {
         </p>
       )}
       {props.detail && <p className="muted stat-detail">{props.detail}</p>}
-      {!empty && props.stat.lastSampleAt && (
+      {/* A página já diz a hora da última coleta; aqui só quando este número ficou para trás. */}
+      {!empty && props.stat.lastSampleAt && isOld(props.stat.lastSampleAt) && (
         <p className="muted stat-detail">
           Última amostra{' '}
           <time dateTime={props.stat.lastSampleAt}>{timeAgo(props.stat.lastSampleAt)}</time>

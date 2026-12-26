@@ -141,6 +141,11 @@ export function HostDashboardView() {
     };
   }, [data]);
 
+  const tab = data?.agent.name;
+  useEffect(() => {
+    if (tab) document.title = `${tab} · servidor`;
+  }, [tab]);
+
   if (error && !data) return <Notice kind="error">{error}</Notice>;
   if (!data || !charts) return <p className="loading">Carregando…</p>;
   const { agent, stats } = data;
@@ -170,7 +175,7 @@ export function HostDashboardView() {
       </div>
       <SituationPanel situation={serverSituation(agent, banks)} base={base} />
       {banks && banks.length > 0 && (
-        <section className="panel" aria-labelledby="bancos">
+        <section className="panel situation" aria-labelledby="bancos">
           <h2 id="bancos">Bancos neste servidor</h2>
           <ul className="plain-list">
             {banks.map((b) => (

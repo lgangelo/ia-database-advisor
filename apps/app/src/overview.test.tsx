@@ -126,6 +126,26 @@ describe('Visão geral: situação', () => {
     expect(high.banks.map((b) => b.state.label)).toEqual(['Com problema', 'Saudável']);
   });
 
+  it('uma causa, um problema: a espera por bloqueio entra no bloqueio (T-151)', () => {
+    const wait = (over = {}) =>
+      finding(2, {
+        ruleId: 'DB-006',
+        summary: 'Em média...; principais classes de espera: lock (90%), cpu (10%).',
+        ...over,
+      });
+    const items = (...f: FindingSummary[]) =>
+      summarize(dashboard([bank(1), bank(2)]), list(...f), list(), online, NOW).items;
+    const one = items(finding(1), wait());
+    expect(one).toHaveLength(1);
+    expect(one[0]!.also).toBe('O banco está esperando demais');
+    // Outro banco, outra causa ou bloqueio ausente: cada um continua na lista.
+    expect(items(finding(1), wait({ instanceId: uuid(2) }))).toHaveLength(2);
+    expect(
+      items(finding(1), wait({ summary: 'principais classes de espera: cpu (90%), lock (10%).' })),
+    ).toHaveLength(2);
+    expect(items(wait())).toHaveLength(1);
+  });
+
   it('silenciado não pede atenção; baixo vira sugestão; reconhecido continua aberto', () => {
     const s = summarize(
       dashboard([bank(1)]),

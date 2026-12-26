@@ -395,7 +395,7 @@ export function ItemRow(props: {
         {item.lastSampleAt ? (
           <button
             type="button"
-            className="button-link"
+            className="text-link"
             aria-expanded={props.open}
             onClick={props.onOpen}
           >

@@ -154,8 +154,7 @@ const STEPS: Record<string, Steps> = {
     if (!top || !step) return null;
     const total = ranked.reduce((a, [, v]) => a + v, 0);
     return [
-      step,
-      `Não disperse: ${Math.round((top[1] / total) * 100)}% da espera é de um tipo só, "${waitClassLabel(top[0])}".`,
+      `${step} "${waitClassLabel(top[0])}" responde por ${Math.round((top[1] / total) * 100)}% da espera.`,
       'Compare com um período normal no painel do banco antes de mudar qualquer configuração.',
     ];
   },

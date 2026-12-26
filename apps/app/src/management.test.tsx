@@ -69,6 +69,7 @@ const item = (key: string, level: 'problem' | 'attention') => ({
   meaning: '',
   where: 'erp',
   technical: null,
+  also: null,
   since: null,
   href: '',
 });

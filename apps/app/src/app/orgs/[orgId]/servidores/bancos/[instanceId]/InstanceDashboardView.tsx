@@ -130,6 +130,11 @@ export function InstanceDashboardView() {
     };
   }, [data, findings, resolved]);
 
+  const tab = data?.instance.name;
+  useEffect(() => {
+    if (tab) document.title = `${tab} · banco`;
+  }, [tab]);
+
   if (error && !data) return <Notice kind="error">{error}</Notice>;
   if (!data || !charts) return <p className="loading">Carregando…</p>;
   const { instance, stats } = data;
@@ -170,7 +175,7 @@ export function InstanceDashboardView() {
           </p>
         </div>
         <a
-          className="button-link"
+          className="button-link secondary"
           href={`${base}/servidores/bancos/${encodeURIComponent(instance.id)}/laudo`}
         >
           Laudo técnico

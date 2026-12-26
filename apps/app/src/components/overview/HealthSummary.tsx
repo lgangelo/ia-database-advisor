@@ -29,6 +29,7 @@ export function HealthSummary({ summary: s, base }: { summary: OrgSummary; base:
                 <div>
                   <strong>{i.title}</strong> <span className="attention-where">em {i.where}</span>
                   <p>{i.meaning}</p>
+                  {i.also && <p className="muted">Também provocou: {i.also.toLowerCase()}.</p>}
                   {(i.technical || i.since) && (
                     <p className="muted">
                       {i.technical}

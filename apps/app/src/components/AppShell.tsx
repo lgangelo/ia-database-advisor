@@ -1,12 +1,22 @@
 'use client';
 
 import type { MeResponse, OnboardingResponse, Role } from '@advisor/contracts';
-import { usePathname } from 'next/navigation';
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  createContext,
+  Fragment,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { rememberOnboardingDone, useOnboardingDone } from '@/lib/onboarding-nav';
 import { PRODUCT_NAME } from '@/lib/product';
 import { ROLE_LABELS } from '@/lib/roles';
+import { softPath } from '@/lib/soft-nav';
 import {
   activeNav,
   LAST_ORG_KEY,
@@ -48,6 +58,7 @@ function initials(name: string): string {
  */
 export function AppShell({ orgId, children }: { orgId?: string; children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [me, setMe] = useState<MeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -97,6 +108,23 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
     );
   }, [navOrgId]);
 
+  /** Vale para todo link das telas: o menu fica no lugar e só o conteúdo troca (T-151). */
+  function followLink(e: MouseEvent) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      return;
+    }
+    const a = e.target instanceof Element ? e.target.closest('a') : null;
+    if (!a?.href) return;
+    const path = softPath(
+      { href: a.href, target: a.target, download: a.hasAttribute('download') },
+      window.location.href,
+    );
+    if (path === null) return;
+    e.preventDefault();
+    setMenuOpen(false);
+    router.push(path);
+  }
+
   async function logout() {
     setLeaving(true);
     try {
@@ -137,7 +165,13 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
 
   return (
     <WorkspaceContext.Provider value={{ me, org, reload }}>
-      <div className={menuOpen ? 'shell menu-open' : 'shell'}>
+      <div
+        className={menuOpen ? 'shell menu-open' : 'shell'}
+        onClick={followLink}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setMenuOpen(false);
+        }}
+      >
         <aside className="sidebar" aria-label="Navegação">
           <div className="sidebar-top">
             <a className="brand" href="/">
@@ -273,7 +307,8 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
           ) : (
             <>
               {org && !onBillingScreen && <AccessBanner orgId={org.id} role={org.role} />}
-              {children}
+              {/* Endereço novo, tela nova: nada da tela anterior fica à mostra. */}
+              <Fragment key={pathname}>{children}</Fragment>
             </>
           )}
         </main>

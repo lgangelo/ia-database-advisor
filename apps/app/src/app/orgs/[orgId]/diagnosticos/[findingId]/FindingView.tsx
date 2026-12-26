@@ -24,6 +24,7 @@ import {
 import { blockingCause, readableText, readableValue, valueLabel } from '@/lib/finding-text';
 import { type EvidenceChart, evidenceChart } from '@/lib/evidence-chart';
 import { closingProof, liveText } from '@/lib/finding-time';
+import { rangeShowing, shareText } from '@/lib/finding-share';
 import { nextSteps } from '@/lib/next-steps';
 import { TimeChartWidget } from '@/components/widgets/UsageWidgets';
 import { plainFinding } from '@/lib/summary';
@@ -111,15 +112,34 @@ export function FindingView() {
     }
   }
 
+  async function copy(f: FindingDetail) {
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(
+        shareText(f, window.location.origin + window.location.pathname),
+      );
+      setNotice('Resumo copiado, com o link. Só membros da organização conseguem abrir.');
+    } catch {
+      setNotice(null);
+      setError('O navegador não deixou copiar. Copie o endereço da página.');
+    }
+  }
+
+  // Aba do navegador com o nome do problema, para achar entre várias abertas.
+  const tab = finding ? `${plainFinding(finding).title} · ${finding.instanceName}` : null;
+  useEffect(() => {
+    if (tab) document.title = tab;
+  }, [tab]);
+
   if (error && !finding) return <Notice kind="error">{error}</Notice>;
   if (!finding || !ws.org) return <p className="loading">Carregando…</p>;
   const actions = canUpdateFindings(ws.org.role) ? statusActions(finding.status) : [];
 
   return (
     <FindingContent finding={finding} cause={cause} blocking={blocking} base={base}>
-      {actions.length > 0 && (
-        <div className="row">
-          {actions.map((a) => (
+      <div className="row">
+        {actions.length > 0 &&
+          actions.map((a) => (
             <button
               key={a.to}
               type="button"
@@ -130,8 +150,10 @@ export function FindingView() {
               {a.label}
             </button>
           ))}
-        </div>
-      )}
+        <button type="button" className="secondary" onClick={() => void copy(finding)}>
+          Copiar resumo
+        </button>
+      </div>
       {notice && <Notice>{notice}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
     </FindingContent>
@@ -150,6 +172,7 @@ export function FindingContent(props: {
   const { finding, cause, base } = props;
   const plain = plainFinding(finding);
   const proof = closingProof(finding);
+  const range = rangeShowing(finding);
   const resolved = finding.status === 'RESOLVED';
   const steps = resolved ? null : nextSteps(finding, props.blocking ?? null);
   const chart = useMemo(() => evidenceChart(finding), [finding]);
@@ -226,8 +249,12 @@ export function FindingContent(props: {
           <p>{finding.recommendation}</p>
         )}
         <p>
-          <a href={`${base}/servidores/bancos/${finding.instanceId}`}>
-            Ver o painel de {finding.instanceName} →
+          <a
+            href={`${base}/servidores/bancos/${finding.instanceId}${range ? `?intervalo=${range}` : ''}`}
+          >
+            {range
+              ? `Ver ${finding.instanceName} desde o começo do problema →`
+              : `Ver o painel de ${finding.instanceName} →`}
           </a>
         </p>
         {!resolved && (
