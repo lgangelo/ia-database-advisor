@@ -11,7 +11,7 @@ Do §28 do documento mestre, com o impacto técnico de cada uma e como a arquite
 | # | Decisão | Bloqueia | Como o sistema fica preparado |
 |---|---|---|---|
 | P-01 | Domínio definitivo | deploy público, cookies, e-mail | domínios por variável de ambiente; dev usa `*.localhost` |
-| P-02 | Gateway de pagamento | E05-06+, E07 em produção | `PaymentProvider` + adapter fake; estudo E05-01 |
+| P-02 | Gateway de pagamento. **Recomendação pronta, aguardando escolha do responsável:** Asaas; alternativa Stripe ([comparação](pesquisas/gateway-de-pagamento.md)) | E05-06+, E07 em produção | `PaymentProvider` + adapter fake; estudo E05-01 |
 | P-03 | Preços dos planos | E02-09, E07 | `plan_prices` em dados |
 | P-04 | Limites por plano | E06 em produção | `plan_limits` em dados |
 | P-05 | Periodicidade e condições comerciais | E04-07, E07 | `interval` em `plan_prices` |

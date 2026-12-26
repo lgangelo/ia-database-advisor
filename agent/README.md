@@ -148,7 +148,7 @@ código 3 e indica o `enroll`. Os instaladores (E09-19, E09-20) fazem isso sozin
   limite de séries por banco) vão para o log.
 - **Envio**: do mais antigo para o mais novo. `2xx`/`409` → entregue; `400`/`413`/`422` →
   recusado e descartado; `401`/`403` → envios pausados, dados mantidos, com a causa
-  no log (`AGENT_REVOKED`, `AGENT_CLOCK_SKEW`, `AGENT_REPLAY`); rede, `3xx`, `404`, `429`,
+  no log (`AGENT_REVOKED`, `AGENT_CLOCK_SKEW`, `AGENT_REPLAY`, `ENTITLEMENT_READ_ONLY`); rede, `3xx`, `404`, `429`,
   `5xx` → nova tentativa com backoff exponencial e jitter (respeita `Retry-After`). Depois de
   `breakerFailures` falhas seguidas o circuito abre por `breakerCooldown` (dobra a cada nova falha,
   até 20×). Redirecionamentos não são seguidos. Proxy pelo `HTTPS_PROXY` do ambiente.
