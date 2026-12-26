@@ -27,6 +27,7 @@ import {
   readableMemberships,
 } from '@/lib/workspace';
 import { billingPath } from '@/lib/billing';
+import { splitVersion } from '@/lib/version';
 import { AccessBanner } from './AccessBanner';
 import { BrandMark } from './Brand';
 import { LoadFailed, Notice } from './ui';
@@ -66,8 +67,11 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
   const [menuOpen, setMenuOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   /** Versão no ar, escrita pelo servidor no <html> (layout.tsx). */
-  const [version, setVersion] = useState<string>();
-  useEffect(() => setVersion(document.documentElement.dataset.version), []);
+  const [version, setVersion] = useState<ReturnType<typeof splitVersion>>();
+  useEffect(() => {
+    const raw = document.documentElement.dataset.version;
+    if (raw) setVersion(splitVersion(raw));
+  }, []);
   const menuButton = useRef<HTMLButtonElement>(null);
 
   const reload = useCallback(async () => {
@@ -302,7 +306,14 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
                   Sair
                 </button>
               </div>
-              {version && <p className="app-version">versão {version}</p>}
+              {version && (
+                <p
+                  className="app-version"
+                  title={version.build ? `Código ${version.build}` : undefined}
+                >
+                  Versão {version.number}
+                </p>
+              )}
             </nav>
           </div>
         </aside>

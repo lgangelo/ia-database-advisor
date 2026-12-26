@@ -1064,7 +1064,6 @@ a.nav-item:hover {
 .app-version {
   margin: 0;
   color: var(--color-text-muted);
-  font-family: var(--font-mono);
   font-size: 0.75rem;
 }
 
