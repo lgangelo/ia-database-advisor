@@ -127,7 +127,7 @@ const COLLECTOR_AREAS: Record<string, string> = {
   con_sysstat: 'Estatísticas por contêiner',
   tablespaces: 'Tablespaces',
   performance: 'Movimento e cache',
-  system: 'Memória do servidor',
+  system: 'CPU e memória',
   transaction_log: 'Log de transações',
   volumes: 'Espaço nos discos',
 };

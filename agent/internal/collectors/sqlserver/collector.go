@@ -59,6 +59,7 @@ type Collector struct {
 	qsPrev       map[string]map[int64]qsTotals
 	queryPrev    map[collect.QueryKey]collect.QueryTotals
 	lastDeadlock time.Time
+	cpuPrev      cpuTotals
 	healthWarned bool
 	status       *collect.Tracker
 }
@@ -128,7 +129,7 @@ func (c *Collector) CollectFast(ctx context.Context) []payload.TelemetryItem {
 		case "sqlserver.performance":
 			it = c.runInstanceScript(ctx, id, caps, normPerformance)
 		case "sqlserver.system":
-			it = c.runInstanceScript(ctx, id, caps, normSystem)
+			it = c.runInstanceScript(ctx, id, caps, c.system)
 		case "sqlserver.transaction_log":
 			it = c.runInstanceScript(ctx, id, caps, normTransactionLog)
 		}

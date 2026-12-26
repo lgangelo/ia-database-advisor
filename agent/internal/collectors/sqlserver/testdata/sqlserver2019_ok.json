@@ -451,7 +451,11 @@
     "sqlserver.system": [
       {
         "memory_total_kb": "16777216",
-        "memory_available_kb": "4194304"
+        "memory_available_kb": "4194304",
+        "process_cpu_ms": "10000",
+        "uptime_ms": "1000000",
+        "started_ms": "900",
+        "cpu_count": 4
       }
     ],
     "sqlserver.transaction_log": [
@@ -478,6 +482,16 @@
         "mount_point": "\\\\arquivos\\banco\\",
         "total_bytes": "214748364800",
         "available_bytes": "161061273600"
+      }
+    ],
+    "sqlserver.system#2": [
+      {
+        "memory_total_kb": "16777216",
+        "memory_available_kb": "4194304",
+        "process_cpu_ms": "70000",
+        "uptime_ms": "1060000",
+        "started_ms": "900",
+        "cpu_count": 4
       }
     ]
   }

@@ -53,23 +53,63 @@ func normPerformance(rows []Row) ([]payload.TelemetrySample, error) {
 	return out, nil
 }
 
-// normSystem: system.sql → memória do servidor.
-func normSystem(rows []Row) ([]payload.TelemetrySample, error) {
+// cpuTotals é a leitura acumulada de CPU do processo do SQL Server.
+type cpuTotals struct {
+	processMs float64 // tempo de CPU usado, somando todos os processadores
+	clockMs   float64 // relógio do servidor (ms_ticks), na mesma leitura
+	startedMs float64 // quando o SQL Server subiu, no mesmo relógio
+	cpus      float64
+}
+
+// cpuUsage é a parte da capacidade de CPU usada pelo SQL Server entre duas leituras. Sem leitura
+// anterior, com reinício (início, contador ou relógio diferente) ou sem tempo decorrido, não há valor.
+func cpuUsage(prev, cur cpuTotals) (float64, bool) {
+	used, elapsed := cur.processMs-prev.processMs, cur.clockMs-prev.clockMs
+	if prev.processMs <= 0 || prev.startedMs != cur.startedMs || used < 0 || elapsed <= 0 || cur.cpus <= 0 {
+		return 0, false
+	}
+	return min(used/(elapsed*cur.cpus), 1), true
+}
+
+// system normaliza system.sql e calcula o uso de CPU desde a coleta anterior.
+func (c *Collector) system(rows []Row) ([]payload.TelemetrySample, error) {
+	out, cur, err := normSystem(rows)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	prev := c.cpuPrev
+	c.cpuPrev = cur
+	c.mu.Unlock()
+	if v, ok := cpuUsage(prev, cur); ok {
+		out = append(out, sample("db_cpu_usage_ratio", v, nil))
+	}
+	return out, nil
+}
+
+// normSystem: system.sql → memória do servidor e a leitura de CPU. CPU ausente ou zerada não derruba
+// a memória: só fica sem o uso.
+func normSystem(rows []Row) ([]payload.TelemetrySample, cpuTotals, error) {
+	var cpu cpuTotals
 	if len(rows) != 1 {
-		return nil, fmt.Errorf("sqlserver.system: esperada 1 linha, vieram %d", len(rows))
+		return nil, cpu, fmt.Errorf("sqlserver.system: esperada 1 linha, vieram %d", len(rows))
 	}
 	total, err := need(rows[0], "memory_total_kb")
 	if err != nil {
-		return nil, err
+		return nil, cpu, err
 	}
 	available, err := need(rows[0], "memory_available_kb")
 	if err != nil {
-		return nil, err
+		return nil, cpu, err
 	}
+	cpu.processMs, _ = num(rows[0]["process_cpu_ms"])
+	cpu.clockMs, _ = num(rows[0]["uptime_ms"])
+	cpu.startedMs, _ = num(rows[0]["started_ms"])
+	cpu.cpus, _ = num(rows[0]["cpu_count"])
 	return []payload.TelemetrySample{
 		sample("db_server_memory_total_bytes", total*1024, nil),
 		sample("db_server_memory_available_bytes", available*1024, nil),
-	}, nil
+	}, cpu, nil
 }
 
 // normTransactionLog: transaction_log.sql → uso do log e motivo de não reaproveitar o espaço. Banco

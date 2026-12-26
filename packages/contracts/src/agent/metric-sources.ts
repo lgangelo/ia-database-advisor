@@ -30,7 +30,11 @@ export const METRIC_SOURCES: Readonly<
       'db_cache_hit_ratio',
       'db_page_life_expectancy_ms',
     ],
-    'sqlserver.system': ['db_server_memory_total_bytes', 'db_server_memory_available_bytes'],
+    'sqlserver.system': [
+      'db_cpu_usage_ratio',
+      'db_server_memory_total_bytes',
+      'db_server_memory_available_bytes',
+    ],
     'sqlserver.transaction_log': ['db_log_used_ratio', 'db_log_reuse_wait'],
     'sqlserver.database_size': [
       'db_database_size_bytes',

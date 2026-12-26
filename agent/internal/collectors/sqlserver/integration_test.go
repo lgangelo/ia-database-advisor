@@ -201,6 +201,12 @@ func TestIntegrationRealCollection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// O uso de CPU precisa de duas coletas; a carga acima garante processador usado.
+	fast2 := c.CollectFast(ctx)
+	assertCatalog(t, fast2)
+	if v := find(t, fast2, "sqlserver.system", "db_cpu_usage_ratio", nil); v <= 0 || v > 1 {
+		t.Errorf("uso de CPU: %v", v)
+	}
 	slow2 := c.CollectSlow(ctx)
 	assertCatalog(t, slow2)
 	if v := find(t, slow2, "sqlserver.query_store", "db_collector_up", nil); v != 1 {

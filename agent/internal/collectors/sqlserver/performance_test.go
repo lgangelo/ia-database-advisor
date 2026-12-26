@@ -39,6 +39,31 @@ func TestNormPerformance(t *testing.T) {
 	}
 }
 
+func TestCPUUsage(t *testing.T) {
+	prev := cpuTotals{processMs: 10_000, clockMs: 1_000_000, startedMs: 900, cpus: 4}
+	cases := []struct {
+		name string
+		prev cpuTotals
+		cur  cpuTotals
+		want float64
+		ok   bool
+	}{
+		{"primeira coleta", cpuTotals{}, prev, 0, false},
+		{"metade de 4 processadores em 60 s", prev, cpuTotals{130_000, 1_060_000, 900, 4}, 0.5, true},
+		{"parado", prev, cpuTotals{10_000, 1_060_000, 900, 4}, 0, true},
+		{"nunca passa de 100%", prev, cpuTotals{300_000, 1_060_000, 900, 4}, 1, true},
+		{"SQL Server reiniciado", prev, cpuTotals{500, 1_060_000, 900, 4}, 0, false},
+		{"reiniciado, mas já com mais CPU que antes", prev, cpuTotals{20_000, 1_060_000, 1_005_000, 4}, 0, false},
+		{"servidor reiniciado", prev, cpuTotals{20_000, 5_000, 900, 4}, 0, false},
+		{"sem leitura de CPU", prev, cpuTotals{}, 0, false},
+	}
+	for _, c := range cases {
+		if got, ok := cpuUsage(c.prev, c.cur); ok != c.ok || got != c.want {
+			t.Errorf("%s: (%v, %v), esperado (%v, %v)", c.name, got, ok, c.want, c.ok)
+		}
+	}
+}
+
 func TestNormTransactionLog(t *testing.T) {
 	s, err := normTransactionLog([]Row{
 		{"database_name": "app", "log_reuse_wait": int64(2), "log_size_kb": int64(1000), "log_used_kb": int64(250)},

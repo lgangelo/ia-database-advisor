@@ -224,7 +224,8 @@ export const METRIC_CATALOG = [
     type: 'gauge',
     unit: 'ratio',
     labels: [],
-    description: 'Uso de CPU atribuído à instância (0 a 1).',
+    description:
+      'Uso de CPU atribuído à instância (0 a 1), sobre todos os processadores que ela enxerga. SQL Server: tempo de CPU do processo (sys.dm_os_sys_info) entre duas coletas.',
   }),
   metric('db_io_read_bytes_total', {
     type: 'counter',

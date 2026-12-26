@@ -154,6 +154,9 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 			t.Errorf("waits: %d amostras, esperadas 8", n)
 		}
 	}
+	if has(items, "sqlserver.system", "db_cpu_usage_ratio") {
+		t.Error("a primeira coleta não tem base para o uso de CPU")
+	}
 	caps := c.Capabilities()
 	// Banco fora do ar com Query Store ligado (quebrado) não é consultado nem conta como online.
 	if caps != nil && (len(caps.OnlineDatabases()) != 6 || !strings.Contains(strings.Join(caps.Warnings(), "\n"), "quebrado (SUSPECT), espelho (RESTORING)")) {
@@ -216,7 +219,11 @@ func TestCollectSlowQueryStoreDelta(t *testing.T) {
 	}
 
 	// Deadlock novo no system_health entre duas coletas: aviso no log, sem texto de SQL.
-	c.CollectFast(ctx)
+	fast := c.CollectFast(ctx)
+	// CPU: 60 s de processador em 60 s de relógio, com 4 processadores.
+	if got := find(t, fast, "sqlserver.system", "db_cpu_usage_ratio", nil); got != 0.25 {
+		t.Errorf("CPU: %v, esperado 0.25", got)
+	}
 	if !strings.Contains(logs.String(), "deadlock registrado pela sessão system_health") {
 		t.Errorf("deveria registrar o deadlock novo no log: %s", logs.String())
 	}
