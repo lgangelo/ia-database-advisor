@@ -6,7 +6,7 @@ import { useWorkspace } from '@/components/AppShell';
 import { Field, Notice } from '@/components/ui';
 import { allPages } from '@/lib/all-pages';
 import { api, ApiError, errorMessage } from '@/lib/api';
-import { assignableRoles, canManageMembers, ROLE_LABELS } from '@/lib/roles';
+import { assignableRoles, canManageMembers, ROLE_HINTS, ROLE_LABELS } from '@/lib/roles';
 
 const INVITABLE: Role[] = ['admin', 'member', 'viewer', 'billing'];
 
@@ -22,6 +22,7 @@ export function Members() {
   const [inviteError, setInviteError] = useState<Error | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [inviteRole, setInviteRole] = useState<Role>('member');
   /** Papel escolhido e ainda não salvo: a seta do teclado troca a opção, mas não o acesso. */
   const [draft, setDraft] = useState<{ id: string; role: Role } | null>(null);
 
@@ -141,13 +142,22 @@ export function Members() {
             />
             <div className="field">
               <label htmlFor="role">Papel</label>
-              <select id="role" name="role" defaultValue="member">
+              <select
+                id="role"
+                name="role"
+                value={inviteRole}
+                aria-describedby="role-dica"
+                onChange={(e) => setInviteRole(e.target.value as Role)}
+              >
                 {INVITABLE.map((r) => (
                   <option key={r} value={r}>
                     {ROLE_LABELS[r]}
                   </option>
                 ))}
               </select>
+              <span id="role-dica" className="muted">
+                {ROLE_HINTS[inviteRole]}
+              </span>
             </div>
             <div className="field">
               <button type="submit" disabled={busy}>
@@ -221,11 +231,9 @@ export function Members() {
                               >
                                 Cancelar
                               </button>
-                              {draft.role === 'owner' && (
-                                <span className="muted" role="status">
-                                  Proprietário pode tudo, inclusive encerrar a organização.
-                                </span>
-                              )}
+                              <span className="muted" role="status">
+                                {ROLE_HINTS[draft.role]}
+                              </span>
                             </>
                           )}
                         </div>

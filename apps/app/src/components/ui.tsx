@@ -1,6 +1,6 @@
 'use client';
 
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import { type InputHTMLAttributes, type ReactNode, useState } from 'react';
 
 export function Field({
   label,
@@ -38,6 +38,29 @@ export function Field({
           {error}
         </span>
       )}
+    </div>
+  );
+}
+
+/** Senha com "Mostrar": quem digita uma frase longa precisa poder conferir. */
+export function PasswordField(props: Omit<Parameters<typeof Field>[0], 'type'>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="password-field">
+      <Field
+        {...props}
+        type={shown ? 'text' : 'password'}
+        spellCheck={false}
+        autoCapitalize="none"
+      />
+      <button
+        type="button"
+        className="text-link"
+        aria-pressed={shown}
+        onClick={() => setShown((v) => !v)}
+      >
+        {shown ? 'Ocultar senha' : 'Mostrar senha'}
+      </button>
     </div>
   );
 }

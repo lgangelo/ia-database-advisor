@@ -1,10 +1,18 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
-import { Field, Notice } from '@/components/ui';
+import { ResendVerification } from '@/components/ResendVerification';
+import { Field, Notice, PasswordField } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { INVITE_PATH, inviteText, usePendingInvite } from '@/lib/invite';
 
 export function RegisterForm() {
+  const invited = useSearchParams().get('convite') === '1';
+  const invite = usePendingInvite(invited);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const email = typed ?? invite?.email ?? '';
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -31,20 +39,33 @@ export function RegisterForm() {
   if (sentTo) {
     // Mesma mensagem exista ou não a conta (a API não revela e-mails cadastrados).
     return (
-      <Notice>
-        Se o e-mail <strong>{sentTo}</strong> puder ser usado, você vai receber um link de
-        confirmação. Abra o link para ativar a conta.
-      </Notice>
+      <>
+        <Notice>
+          Se o e-mail <strong>{sentTo}</strong> puder ser usado, você vai receber um link de
+          confirmação, válido por 24 horas. Abra o link para ativar a conta
+          {invite ? ` e depois entre: o convite de ${invite.organizationName} vai aparecer.` : '.'}
+        </Notice>
+        <p className="muted">Não chegou em alguns minutos? Confira a caixa de spam.</p>
+        <div className="row">
+          <ResendVerification email={sentTo} />
+          <button type="button" className="secondary" onClick={() => setSentTo(null)}>
+            Corrigir o e-mail
+          </button>
+        </div>
+      </>
     );
   }
   const apiErr = error instanceof ApiError ? error : undefined;
   return (
     <form onSubmit={submit} noValidate>
+      {invite && <Notice>{inviteText(invite)} Use o e-mail que recebeu o convite.</Notice>}
       {error && <Notice kind="error">{errorMessage(error)}</Notice>}
       <Field
         label="Nome"
         name="name"
         autoComplete="name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
         required
         error={apiErr?.fieldError('name')}
       />
@@ -53,13 +74,14 @@ export function RegisterForm() {
         name="email"
         type="email"
         autoComplete="email"
+        value={email}
+        onChange={(e) => setTyped(e.target.value)}
         required
         error={apiErr?.fieldError('email')}
       />
-      <Field
+      <PasswordField
         label="Senha"
         name="password"
-        type="password"
         autoComplete="new-password"
         minLength={12}
         required
@@ -70,7 +92,14 @@ export function RegisterForm() {
         {busy ? 'Criando…' : 'Criar conta'}
       </button>
       <p className="muted">
-        Já tem conta? <a href="/entrar">Entrar</a>
+        Já tem conta?{' '}
+        <a
+          href={
+            invited ? `/entrar?convite=1&proximo=${encodeURIComponent(INVITE_PATH)}` : '/entrar'
+          }
+        >
+          Entrar
+        </a>
       </p>
     </form>
   );

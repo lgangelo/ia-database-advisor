@@ -12,6 +12,7 @@ import {
 import { type FormEvent, useEffect, useState } from 'react';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { databaseHandoff } from '@/lib/handoff';
 import { ENGINE_OPTIONS, ENVIRONMENT_LABELS, pickVersion, versionKey } from '@/lib/onboarding';
 
 export interface AgentChoice {
@@ -165,7 +166,10 @@ export function GrantSteps(props: {
         {instance.name} <span className="muted">· {supportedEngine(instance.engine).label}</span>
       </h3>
       <p>Se o banco roda no mesmo servidor do agente, rode este comando no terminal dele:</p>
-      <CommandBlock text={setup} />
+      <CommandBlock
+        text={setup}
+        message={databaseHandoff({ database: instance.name, command: setup })}
+      />
       <p className="muted">
         Ele mostra o que vai fazer e pede confirmação. Depois cria um usuário só de leitura com
         senha aleatória, testa a coleta e reinicia o agente. A senha fica só nesse servidor. O banco
@@ -303,25 +307,35 @@ function ManualSteps({ instance, os }: { instance: DatabaseInstance; os: AgentOs
   );
 }
 
-function CommandBlock({ text, copyable = true }: { text: string; copyable?: boolean }) {
-  const [copied, setCopied] = useState(false);
+function CommandBlock({
+  text,
+  copyable = true,
+  message,
+}: {
+  text: string;
+  copyable?: boolean;
+  /** Texto pronto para repassar a quem tem acesso ao servidor. */
+  message?: string;
+}) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (value: string) =>
+    navigator.clipboard.writeText(value).then(
+      () => setCopied(value),
+      () => setCopied(null),
+    );
   return (
-    <div className="command-block">
+    <div className={message ? 'command-block with-message' : 'command-block'}>
       <pre className="command">
         <code>{text}</code>
       </pre>
       {copyable && (
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            navigator.clipboard.writeText(text).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            );
-          }}
-        >
-          {copied ? 'Copiado' : 'Copiar'}
+        <button type="button" className="secondary" onClick={() => void copy(text)}>
+          {copied === text ? 'Copiado' : 'Copiar'}
+        </button>
+      )}
+      {message && (
+        <button type="button" className="secondary" onClick={() => void copy(message)}>
+          {copied === message ? 'Mensagem copiada' : 'Copiar mensagem para o DBA'}
         </button>
       )}
     </div>

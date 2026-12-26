@@ -8,6 +8,7 @@ import {
   type CreateOrganizationRequest,
   ErrorCodes,
   type Invitation,
+  type InvitationPreview,
   type Member,
   type Organization,
   type OrganizationWithRole,
@@ -673,6 +674,52 @@ export class OrganizationsService {
    * Aceite: o convidado ainda não é membro, então o acesso à linha do convite vem do hash
    * do token (política RLS). Só depois de validar o convite o contexto passa a ser a organização.
    */
+  /** Convite para quem tem o link (T-154). Só leitura: abrir não aceita nem marca nada. */
+  async previewInvitation(token: string): Promise<InvitationPreview> {
+    const tokenHash = hashToken(token);
+    return withTenant(this.deps.pool, { invitationTokenHash: tokenHash }, async ({ client }) => {
+      const { rows } = await client.query<{
+        organization_id: string;
+        email: string;
+        role: InvitationPreview['role'];
+        invited_by: string | null;
+        expires_at: Date;
+      }>(
+        `SELECT organization_id, email, role, invited_by, expires_at FROM invitations
+          WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2`,
+        [tokenHash, this.now()],
+      );
+      const inv = rows[0];
+      if (inv) {
+        // Só depois de o token provar o convite: o contexto passa a ser a organização dele.
+        await client.query(`SELECT set_config('app.org_id', $1, true)`, [inv.organization_id]);
+        const { rows: org } = await client.query<{ name: string; inviter: string | null }>(
+          `SELECT o.name, u.name AS inviter
+             FROM organizations o
+             LEFT JOIN memberships m ON m.organization_id = o.id AND m.user_id = $2
+                  AND m.status = 'active'
+             LEFT JOIN users u ON u.id = m.user_id
+            WHERE o.id = $1 AND o.status <> 'closed'`,
+          [inv.organization_id, inv.invited_by],
+        );
+        if (org[0]) {
+          return {
+            organizationName: org[0].name,
+            inviterName: org[0].inviter,
+            email: inv.email,
+            role: inv.role,
+            expiresAt: inv.expires_at.toISOString(),
+          };
+        }
+      }
+      throw new AppError(
+        'validation',
+        ErrorCodes.INVITATION_INVALID,
+        'Convite inválido, expirado ou já utilizado.',
+      );
+    });
+  }
+
   async acceptInvitation(
     userId: string,
     token: string,

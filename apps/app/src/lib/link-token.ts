@@ -27,8 +27,8 @@ export interface LinkTokenEnv {
 }
 
 /**
- * Lê o token da URL e limpa a URL. Com `storageKey`, guarda o token na sessionStorage da aba:
- * o convite pede login no meio do caminho, e a volta do login não traz mais o token na URL.
+ * Lê o token da URL e limpa a URL. Com `storageKey`, guarda o token no navegador: o convite
+ * pede cadastro ou login no meio do caminho, e a volta não traz mais o token na URL.
  */
 export function takeLinkToken(env: LinkTokenEnv, storageKey?: string): string | null {
   const { token, cleanUrl } = extractLinkToken(env.href);
@@ -45,7 +45,7 @@ function browserEnv(): LinkTokenEnv {
   return {
     href: window.location.href,
     replaceUrl: (url) => window.history.replaceState(window.history.state, '', url),
-    storage: window.sessionStorage,
+    storage: inviteStorage(),
   };
 }
 
@@ -61,5 +61,54 @@ export function useLinkToken(storageKey?: string): string | null | undefined {
   return token;
 }
 
-/** Chave da sessionStorage com o token do convite (apagada depois do aceite). */
+/** Chave com o token do convite (apagada depois do aceite ou da recusa). */
 export const INVITATION_TOKEN_KEY = 'adv_invitation_token';
+
+/** O mesmo prazo do link de confirmação de e-mail. */
+const INVITE_KEPT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Vale para todas as abas, porque a confirmação do e-mail abre em outra (T-154). O token sozinho
+ * não dá acesso: o aceite exige a sessão do e-mail convidado, já confirmado.
+ */
+export function expiringStorage(
+  store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
+  now: () => number = Date.now,
+): Pick<Storage, 'getItem' | 'setItem'> {
+  return {
+    setItem: (k, token) =>
+      store.setItem(k, JSON.stringify({ token, until: now() + INVITE_KEPT_MS })),
+    getItem: (k) => {
+      try {
+        const v = JSON.parse(store.getItem(k) ?? 'null') as {
+          token?: string;
+          until?: number;
+        } | null;
+        if (v?.token && (v.until ?? 0) > now()) return v.token;
+      } catch {
+        // Valor estranho: trata como ausente.
+      }
+      store.removeItem(k);
+      return null;
+    },
+  };
+}
+
+function inviteStorage(): Pick<Storage, 'getItem' | 'setItem'> | undefined {
+  try {
+    return expiringStorage(window.localStorage);
+  } catch {
+    return undefined; // Armazenamento bloqueado: o link do e-mail continua funcionando.
+  }
+}
+
+export const pendingInvite = (): string | null =>
+  inviteStorage()?.getItem(INVITATION_TOKEN_KEY) ?? null;
+
+export function forgetInvite(): void {
+  try {
+    window.localStorage.removeItem(INVITATION_TOKEN_KEY);
+  } catch {
+    // Nada guardado.
+  }
+}

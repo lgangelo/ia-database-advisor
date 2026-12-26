@@ -1957,6 +1957,13 @@ button.text-link:hover:not(:disabled) {
   flex: 1;
   min-width: 0;
 }
+/* Com a mensagem para repassar há dois botões: o comando fica com a linha inteira. */
+.command-block.with-message {
+  flex-wrap: wrap;
+}
+.command-block.with-message pre {
+  flex-basis: 100%;
+}
 td.actions {
   white-space: nowrap;
 }
@@ -2776,4 +2783,13 @@ td.actions > * + * {
   .fleet-count {
     margin-left: 0;
   }
+}
+
+/* Senha com "Mostrar senha" logo abaixo do campo */
+.password-field {
+  margin-bottom: var(--space-3);
+}
+
+.password-field .field {
+  margin-bottom: 0;
 }

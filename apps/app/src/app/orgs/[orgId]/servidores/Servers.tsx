@@ -1,17 +1,21 @@
 'use client';
 
 import type {
-  AgentEnrollmentResponse,
-  AgentOs,
   AgentSummary,
   InstanceLiveStatus,
   OnboardingResponse,
   OrganizationWithRole,
 } from '@advisor/contracts';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import {
+  InstallCommand,
+  type IssuedCommand,
+  issueCommand,
+  ServerForm,
+} from '@/components/agents/InstallCommand';
 import { FleetEmpty, FleetTools, Pager } from '@/components/FleetTools';
-import { Field, Notice } from '@/components/ui';
+import { Notice } from '@/components/ui';
 import { Databases } from './Databases';
 import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
@@ -21,18 +25,11 @@ import { SERVER_LIST } from '@/lib/fleet-specs';
 /** Atualiza a lista sozinha: o status muda quando o agente se conecta. */
 const POLL_MS = 15_000;
 
-interface IssuedCommand {
-  agentName: string;
-  os: AgentOs;
-  enrollment: AgentEnrollmentResponse;
-}
-
 /**
  * Servidores e agentes (E09-18): pré-cadastro, comando de instalação com token de uso único,
- * status e revogação. O instalador ainda não existe — a tela diz isso com todas as letras.
+ * status e revogação. Formulário e comando são os mesmos dos Primeiros passos.
  */
 export function Servers() {
-  const [newOs, setNewOs] = useState<AgentOs>('linux');
   const ws = useWorkspace();
   const orgId = ws.org?.id ?? '';
   const [org, setOrg] = useState<OrganizationWithRole | null>(null);
@@ -43,7 +40,6 @@ export function Servers() {
   const [error, setError] = useState<string | null>(null);
   /** Falha da atualização automática: some sozinha quando volta. A de uma ação fica. */
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [formError, setFormError] = useState<Error | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -76,34 +72,11 @@ export function Servers() {
     return () => window.clearInterval(t);
   }, [load]);
 
-  async function issueCommand(agent: Pick<AgentSummary, 'id' | 'name' | 'os'>) {
-    const enrollment = await api.post<AgentEnrollmentResponse>(
-      `${base}/agents/${agent.id}/enrollments`,
-    );
-    setIssued({ agentName: agent.name, os: agent.os, enrollment });
-  }
-
-  async function create(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formEl = e.currentTarget;
-    const form = new FormData(formEl);
-    setFormError(null);
+  function created(command: IssuedCommand) {
     setNotice(null);
-    setBusy(true);
-    try {
-      const agent = await api.post<AgentSummary>(`${base}/agents`, {
-        name: form.get('name'),
-        os: form.get('os'),
-      });
-      await issueCommand(agent);
-      formEl.reset();
-      setFormOpen(false);
-      await load();
-    } catch (err) {
-      setFormError(err as Error);
-    } finally {
-      setBusy(false);
-    }
+    setIssued(command);
+    setFormOpen(false);
+    void load();
   }
 
   async function act(fn: () => Promise<unknown>, done: string | null) {
@@ -124,7 +97,6 @@ export function Servers() {
   if (loadError && !org) return <Notice kind="error">{loadError}</Notice>;
   if (!org) return <p className="loading">Carregando…</p>;
   const manage = canManageAgents(org.role);
-  const formApiErr = formError instanceof ApiError ? formError : undefined;
   const active = agents.filter((a) => a.status !== 'revoked');
 
   return (
@@ -164,42 +136,7 @@ export function Servers() {
           <p className="muted">
             Dê um nome para reconhecer o servidor. Em seguida geramos o comando de instalação.
           </p>
-          <form onSubmit={create} className="row" noValidate>
-            <Field
-              label="Nome do servidor"
-              name="name"
-              required
-              placeholder="ex.: SQL Server ERP produção"
-              error={formApiErr?.fieldError('name')}
-            />
-            <div className="field">
-              <label htmlFor="os">Sistema operacional</label>
-              <select
-                id="os"
-                name="os"
-                value={newOs}
-                onChange={(e) => setNewOs(e.target.value as AgentOs)}
-              >
-                <option value="linux">Linux</option>
-                <option value="windows">Windows</option>
-              </select>
-            </div>
-            <div className="field">
-              <button type="submit" disabled={busy}>
-                Gerar comando
-              </button>
-            </div>
-          </form>
-          {newOs === 'windows' && (
-            <Notice kind="warning">
-              O agente para Windows ainda não tem versão final. Se houver uma versão de teste, a
-              próxima tela avisa. Para um servidor em uso pela empresa, instale o agente em uma
-              máquina Linux que alcance o banco pela rede.
-            </Notice>
-          )}
-          {formError && !formApiErr?.fieldError('name') && (
-            <Notice kind="error">{errorMessage(formError)}</Notice>
-          )}
+          <ServerForm base={base} onIssued={created} />
         </section>
       )}
 
@@ -287,7 +224,9 @@ export function Servers() {
                               type="button"
                               className="secondary"
                               disabled={busy}
-                              onClick={() => void act(() => issueCommand(a), null)}
+                              onClick={() =>
+                                void act(async () => setIssued(await issueCommand(base, a)), null)
+                              }
                             >
                               {a.status === 'pending_install' ? 'Gerar novo comando' : 'Reinstalar'}
                             </button>
@@ -334,77 +273,5 @@ export function Servers() {
         onChanged={() => void load()}
       />
     </>
-  );
-}
-
-/** Comando gerado: aparece uma vez; o token não volta a ser mostrado. */
-function InstallCommand({ issued, onClose }: { issued: IssuedCommand; onClose: () => void }) {
-  const [os, setOs] = useState<AgentOs>(issued.os);
-  const [copied, setCopied] = useState(false);
-  const { enrollment } = issued;
-  const command = enrollment.installCommands[os];
-  // Por sistema: uma release pode sair só para Linux ou com o Windows em versão de teste, sem certificado (D-24).
-  const installer = enrollment.installer.platforms[os];
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  }
-
-  return (
-    <section className="panel panel-accent" aria-labelledby="comando-titulo">
-      <h2 id="comando-titulo">Comando de instalação — {issued.agentName}</h2>
-      {!installer.available && (
-        <Notice kind="warning">
-          <strong>
-            {os === 'windows' && enrollment.installer.platforms.linux.available
-              ? 'Instalador para Windows ainda não publicado.'
-              : 'Instalador ainda não disponível.'}
-          </strong>{' '}
-          {installer.message}
-        </Notice>
-      )}
-      {installer.available && installer.test && (
-        <Notice kind="warning">
-          <strong>Versão de teste para Windows.</strong> {installer.message}
-        </Notice>
-      )}
-      <p className="muted">
-        Rode como administrador no servidor. O comando vale uma única vez, até{' '}
-        {new Date(enrollment.expiresAt).toLocaleString('pt-BR')}. Ele não aparece de novo: se
-        perder, gere outro (o anterior deixa de valer).
-      </p>
-      <div className="row" role="group" aria-label="Sistema operacional do comando">
-        {(['linux', 'windows'] as const).map((o) => (
-          <button
-            key={o}
-            type="button"
-            className={o === os ? undefined : 'secondary'}
-            aria-pressed={o === os}
-            onClick={() => {
-              setOs(o);
-              setCopied(false);
-            }}
-          >
-            {o === 'linux' ? 'Linux (bash)' : 'Windows (PowerShell)'}
-          </button>
-        ))}
-      </div>
-      <pre className="command">
-        <code>{command}</code>
-      </pre>
-      <div className="row">
-        <button type="button" onClick={() => void copy()}>
-          {copied ? 'Copiado' : 'Copiar comando'}
-        </button>
-        <button type="button" className="secondary" onClick={onClose}>
-          Fechar
-        </button>
-      </div>
-    </section>
   );
 }

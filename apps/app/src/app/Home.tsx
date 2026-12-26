@@ -2,14 +2,18 @@
 
 import type { MeResponse, OrganizationWithRole } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { ResendVerification } from '@/components/ResendVerification';
 import { AuthBrand } from '@/components/Brand';
 import { Field, LoadFailed, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { INVITE_PATH } from '@/lib/invite';
+import { pendingInvite } from '@/lib/link-token';
 import { LAST_ORG_KEY, pickCurrentOrg } from '@/lib/workspace';
 
 /**
  * Entrada do app. Quem já tem organização vai direto para a última aberta; quem ainda não tem
- * passa pelo passo a passo inicial (confirmar e-mail → criar organização → agente, em breve).
+ * passa pelo passo a passo inicial (confirmar e-mail → criar organização → agente). Convite aberto neste navegador vem
+ * antes de criar uma organização nova (T-154).
  */
 export function Home() {
   const [me, setMe] = useState<MeResponse | null>(null);
@@ -23,11 +27,21 @@ export function Home() {
         const target = pickCurrentOrg(res, window.localStorage.getItem(LAST_ORG_KEY));
         if (target) window.location.replace(`/orgs/${target.organization.id}`);
         else if (res.memberships.length > 0) window.location.replace('/organizacoes');
+        else if (res.user.emailVerified && pendingInvite()) window.location.replace(INVITE_PATH);
         else setMe(res);
       })
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
   useEffect(load, [load]);
+
+  // A confirmação abre em outra aba: ao voltar para esta, confere sozinho.
+  const waiting = me !== null && !me.user.emailVerified;
+  useEffect(() => {
+    if (!waiting) return;
+    const check = () => document.visibilityState === 'visible' && load();
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
+  }, [waiting, load]);
 
   if (error) {
     return (
@@ -105,7 +119,7 @@ function Onboarding({ me }: { me: MeResponse }) {
       <div className="onboarding-grid">
         <div>
           <p className="eyebrow">Primeiros passos</p>
-          <h1>Bem-vindo, {firstName}.</h1>
+          <h1>Olá, {firstName}.</h1>
           <p className="muted onboarding-lead">
             Em poucos passos sua empresa passa a enxergar o que acontece nos bancos de dados.
           </p>
@@ -172,12 +186,10 @@ function Onboarding({ me }: { me: MeResponse }) {
                 aqui para criar a organização.
               </p>
               <p className="actions-row">
-                <a className="button-link" href="/verificar-email">
-                  Enviar novo link
-                </a>
-                <button type="button" className="secondary" onClick={() => location.reload()}>
+                <button type="button" onClick={() => location.reload()}>
                   Já confirmei
                 </button>
+                <ResendVerification email={me.user.email} />
               </p>
             </>
           )}

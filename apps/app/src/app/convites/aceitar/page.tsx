@@ -10,9 +10,6 @@ export default function AcceptInvitationPage() {
     <main id="conteudo" className="narrow">
       <AuthBrand />
       <h1>Convite para organização</h1>
-      <p className="muted">
-        Você precisa estar conectado com a conta do e-mail que recebeu o convite.
-      </p>
       <Suspense>
         <AcceptInvitation />
       </Suspense>

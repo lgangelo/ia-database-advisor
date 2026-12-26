@@ -8,6 +8,12 @@ import {
 } from '@advisor/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
+import {
+  InstallCommand,
+  type IssuedCommand,
+  issueCommand,
+  ServerForm,
+} from '@/components/agents/InstallCommand';
 import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
 import { Notice } from '@/components/ui';
 import { AGENT_STATUS_LABELS, canManageAgents, timeAgo } from '@/lib/agents';
@@ -29,6 +35,8 @@ export function Onboarding() {
   // Versão de cada agente: decide se a tela oferece o db setup (T-122). Sem ela, passos manuais.
   const [agents, setAgents] = useState<readonly AgentSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** Comando na tela até o agente se conectar ou a pessoa fechar; não volta depois de recarregar. */
+  const [issued, setIssued] = useState<IssuedCommand | null>(null);
   const base = org ? `/orgs/${encodeURIComponent(org.id)}` : '';
 
   const load = useCallback(async () => {
@@ -56,6 +64,7 @@ export function Onboarding() {
 
   if (!org) return null;
   const manage = canManageAgents(org.role);
+  const waiting = data?.current === 'server_registered' || data?.current === 'agent_installed';
   const progress = data ? progressOf(data) : null;
 
   return (
@@ -65,8 +74,8 @@ export function Onboarding() {
           <p className="eyebrow">{org.name}</p>
           <h1>Primeiros passos</h1>
           <p className="muted">
-            Do cadastro do servidor até a primeira coleta. Cada passo é conferido no que já existe:
-            nada é marcado à mão, e o fluxo continua de onde parou.
+            Do servidor até os primeiros dados do seu banco. Pode sair e voltar: a tela continua de
+            onde você parou.
           </p>
         </div>
       </div>
@@ -77,7 +86,7 @@ export function Onboarding() {
         <>
           {data.completed ? (
             <Notice>
-              <strong>Onboarding concluído.</strong> Primeira coleta válida{' '}
+              <strong>Tudo pronto.</strong> Os primeiros dados chegaram{' '}
               <time dateTime={data.completedAt ?? undefined}>{timeAgo(data.completedAt)}</time>.{' '}
               <a href={`${base}/painel`}>Abrir o painel →</a>
             </Notice>
@@ -89,8 +98,24 @@ export function Onboarding() {
             )
           )}
 
+          {issued && waiting && <InstallCommand issued={issued} onClose={() => setIssued(null)} />}
+          {data.current && (
+            <CurrentStep
+              data={data}
+              agents={agents}
+              base={base}
+              manage={manage}
+              issued={issued !== null && waiting}
+              onIssued={(c) => {
+                setIssued(c);
+                void load();
+              }}
+              onChange={() => void load()}
+            />
+          )}
+
           <section className="panel" aria-labelledby="passos-titulo">
-            <h2 id="passos-titulo">Checklist</h2>
+            <h2 id="passos-titulo">O caminho todo</h2>
             <ol className="checklist">
               {data.steps.map((s, i) => {
                 const st = stepState(data, s.key);
@@ -123,16 +148,6 @@ export function Onboarding() {
             </ol>
           </section>
 
-          {data.current && (
-            <CurrentStep
-              data={data}
-              agents={agents}
-              base={base}
-              manage={manage}
-              onChange={() => void load()}
-            />
-          )}
-
           {data.instances.length > 0 && <LiveStatus data={data} base={base} />}
           <p className="muted">O estado se atualiza sozinho a cada {POLL_MS / 1000} segundos.</p>
         </>
@@ -147,22 +162,38 @@ function CurrentStep(props: {
   agents: readonly AgentSummary[];
   base: string;
   manage: boolean;
+  /** Há um comando na tela. */
+  issued: boolean;
+  onIssued: (c: IssuedCommand) => void;
   onChange: () => void;
 }) {
   const { data, base, manage } = props;
   const servers = `${base}/servidores`;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  async function newCommand(a: { id: string; name: string; os: 'linux' | 'windows' }) {
+    setBusy(a.id);
+    setFailed(null);
+    try {
+      props.onIssued(await issueCommand(base, a));
+    } catch (err) {
+      setFailed(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
   switch (data.current) {
     case 'server_registered':
       return (
         <section className="panel panel-accent" aria-labelledby="agora-titulo">
           <h2 id="agora-titulo">Agora: cadastrar o servidor</h2>
           <p className="muted">
-            O cadastro gera um comando de instalação de uso único para Linux ou Windows.
+            Dê um nome ao servidor onde o banco roda, ou a uma máquina que alcance o banco pela
+            rede. O comando de instalação aparece aqui em seguida, com uma mensagem pronta para você
+            repassar, se outra pessoa cuida do servidor.
           </p>
           {manage ? (
-            <a className="button-link" href={`${servers}#novo-servidor`}>
-              Cadastrar servidor
-            </a>
+            <ServerForm base={base} onIssued={props.onIssued} />
           ) : (
             <p className="muted">Peça a um administrador ou membro da organização.</p>
           )}
@@ -191,18 +222,31 @@ function CurrentStep(props: {
                   ) : (
                     'nunca'
                   )}
-                </span>
+                </span>{' '}
+                {manage && a.status === 'pending_install' && !props.issued && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy !== null}
+                    onClick={() => void newCommand(a)}
+                  >
+                    {busy === a.id ? 'Gerando…' : 'Gerar comando de instalação'}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
           <p className="muted">
             {data.current === 'agent_installed'
-              ? 'Rode o comando de instalação no servidor, como administrador. Perdeu o comando? Gere outro em Servidores (o anterior deixa de valer).'
+              ? props.issued
+                ? 'Rode o comando acima no servidor. Esta tela avança sozinha quando o agente se conectar.'
+                : 'Cada comando vale uma vez. Ao gerar outro, o anterior deste servidor deixa de valer.'
               : 'O agente foi instalado, mas não manda sinal agora. Confira se o serviço está rodando e se o servidor alcança a plataforma por HTTPS.'}
           </p>
-          <a className="button-link" href={servers}>
-            Abrir Servidores
-          </a>
+          {failed && <Notice kind="error">{failed}</Notice>}
+          <p>
+            <a href={servers}>Ver todos os servidores →</a>
+          </p>
         </section>
       );
     case 'instance_added':
@@ -222,10 +266,10 @@ function CurrentStep(props: {
     case 'first_collection':
       return (
         <section className="panel panel-accent" aria-labelledby="agora-titulo">
-          <h2 id="agora-titulo">Agora: permissões e primeira coleta</h2>
+          <h2 id="agora-titulo">Agora: ligar o agente ao banco</h2>
           <p className="muted">
-            Para cada banco: crie o usuário de monitoramento com o script da versão e cadastre o
-            banco no agente. O passo termina sozinho quando a primeira coleta válida chegar.
+            Falta o agente ganhar acesso de leitura ao banco. Siga os passos de cada banco abaixo,
+            no servidor do agente. Esta tela avança sozinha quando os primeiros dados chegarem.
           </p>
           {data.instances
             .filter((s) => s.agentStatus !== 'revoked' && !s.firstCollectionAt)

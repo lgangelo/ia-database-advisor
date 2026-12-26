@@ -70,6 +70,7 @@ Todos implementados e cobertos por testes HTTP (`apps/api/src/**/*.test.ts`); sc
 | `POST /orgs/:orgId/invitations` | owner/admin | `{ email, role }` → `201`; e-mail via porta de notificação (adapter de log em dev) |
 | `GET /orgs/:orgId/invitations` | owner/admin | convites pendentes |
 | `DELETE /orgs/:orgId/invitations/:invitationId` | owner/admin | revoga (`204`) |
+| `POST /invitations/preview` | pública | `{ token }` → `200 { organizationName, inviterName, email, role, expiresAt }`. Só leitura; não diz se o e-mail tem conta. Vencido, usado, cancelado ou desconhecido → `400 INVITATION_INVALID`. Limite de 20/min por IP |
 | `POST /invitations/accept` | sessão | `{ token }` → `200 { organization, role }`. Só o e-mail convidado, já verificado (`INVITATION_EMAIL_MISMATCH`, `AUTH_EMAIL_NOT_VERIFIED`); convite vale 7 dias |
 | `GET /orgs/:orgId/audit-logs` | owner/admin | paginado |
 | `GET /health/live`, `GET /health/ready` | público (rede interna) | liveness / readiness (PG, Redis) |

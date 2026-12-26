@@ -107,6 +107,20 @@ export type Invitation = z.infer<typeof invitationSchema>;
 export const acceptInvitationRequestSchema = z.object({ token: z.string().min(20).max(200) });
 export type AcceptInvitationRequest = z.infer<typeof acceptInvitationRequestSchema>;
 
+/**
+ * O que o convite diz a quem tem o link, mesmo sem conta: são os dados do próprio e-mail. Não
+ * informa se o e-mail já tem conta.
+ */
+export const invitationPreviewSchema = z.object({
+  organizationName: z.string(),
+  /** Quem convidou; null se a pessoa saiu da organização. */
+  inviterName: z.string().nullable(),
+  email: z.string(),
+  role: invitableRoleSchema,
+  expiresAt: z.string(),
+});
+export type InvitationPreview = z.infer<typeof invitationPreviewSchema>;
+
 export const auditLogEntrySchema = z.object({
   id: z.string().uuid(),
   actorType: z.string(),

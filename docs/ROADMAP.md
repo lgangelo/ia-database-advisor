@@ -195,6 +195,7 @@ Sprint 1 acima. Sprint 2:
 - E10-20 Navegação sem recarregar, causa e efeito num problema só na Visão geral, copiar resumo e abrir o banco no período do problema (T-151). Código pronto, Aguardando VM.
 - E10-21 Gráficos do SQL Server com a coleta nova (T-150): comandos, vida útil da página, latência de disco, log, memória, volumes e bancos fora do ar. Cada cartão só aparece no motor que coleta a métrica. Código pronto, Aguardando VM.
 - E10-22 Busca, situação, ordem e páginas em Servidores, Bancos, Painel geral e Diagnósticos (T-153). Código pronto, Aguardando VM.
+- E10-23 Primeiros passos numa tela só, mensagem para quem cuida do servidor, convite com prévia, senha visível e reenvio da confirmação (T-154). Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

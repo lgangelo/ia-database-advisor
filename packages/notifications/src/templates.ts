@@ -97,7 +97,7 @@ const TEMPLATES: Readonly<Record<EmailTemplate, TemplateDefinition>> = {
       subject: 'Confirme seu e-mail no AI Database Advisor',
       paragraphs: [
         `Olá, ${d.name}!`,
-        'Para ativar sua conta no AI Database Advisor, confirme seu endereço de e-mail.',
+        'Para ativar sua conta no AI Database Advisor, confirme seu endereço de e-mail. O link vale por 24 horas.',
       ],
       action: { label: 'Confirmar e-mail', url: d.verificationUrl! },
       footer: 'Se você não criou esta conta, ignore esta mensagem.',
@@ -129,6 +129,7 @@ const TEMPLATES: Readonly<Record<EmailTemplate, TemplateDefinition>> = {
           'Olá!',
           `${d.inviterName} convidou você para participar da organização ${d.organizationName}` +
             (role ? ` como ${role}.` : '.'),
+          'O convite vale por 7 dias. Se você ainda não tem conta, o link mostra como criar uma.',
         ],
         action: { label: 'Aceitar convite', url: d.invitationUrl! },
         footer: 'Se você não esperava este convite, ignore esta mensagem.',

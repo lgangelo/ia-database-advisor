@@ -24,6 +24,7 @@ import {
   managementOverviewSchema,
   hostDashboardSchema,
   instanceDashboardSchema,
+  invitationPreviewSchema,
   invitationSchema,
   listAlertDestinationsResponseSchema,
   listPanelsResponseSchema,
@@ -235,6 +236,11 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Revogar convite',
     tag: MEMBERS,
     response: null,
+  },
+  'POST /api/v1/invitations/preview': {
+    summary: 'Ver o convite do link, antes de entrar (público)',
+    tag: MEMBERS,
+    response: invitationPreviewSchema,
   },
   'POST /api/v1/invitations/accept': {
     summary: 'Aceitar convite (só o e-mail convidado)',

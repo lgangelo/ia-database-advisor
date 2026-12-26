@@ -21,23 +21,23 @@ export const STEP_TEXT: Record<OnboardingStepKey, { title: string; hint: string 
   organization: { title: 'Organização criada', hint: 'O espaço da sua empresa está pronto.' },
   server_registered: {
     title: 'Cadastrar o servidor',
-    hint: 'Pré-cadastro do servidor onde o agente vai rodar; gera o comando de instalação.',
+    hint: 'Dê um nome ao servidor e receba o comando de instalação.',
   },
   agent_installed: {
     title: 'Instalar o agente',
-    hint: 'Rode o comando de instalação no servidor. Registrar não basta: falta a coleta.',
+    hint: 'Rode o comando no servidor, ou envie para quem cuida dele.',
   },
   agent_online: {
-    title: 'Agente online',
-    hint: 'O agente envia sinal de vida a cada minuto, só por conexão de saída (HTTPS).',
+    title: 'Agente conectado',
+    hint: 'O agente se apresenta sozinho, só por conexão de saída (HTTPS).',
   },
   instance_added: {
     title: 'Cadastrar o banco',
-    hint: 'Diga qual banco o agente vai monitorar e escolha a versão para ver as permissões.',
+    hint: 'Diga qual banco o agente vai acompanhar.',
   },
   first_collection: {
-    title: 'Primeira coleta válida',
-    hint: 'Rode no servidor o comando que a tela do banco mostra e aguarde a primeira coleta.',
+    title: 'Receber os primeiros dados',
+    hint: 'Dê ao agente acesso de leitura ao banco e aguarde a primeira coleta.',
   },
 };
 

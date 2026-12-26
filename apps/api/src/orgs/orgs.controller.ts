@@ -31,7 +31,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { requestMeta } from '../auth/auth.controller';
-import { type AuthContext, CurrentAuth } from '../auth/guards';
+import { type AuthContext, CurrentAuth, Public, SkipCsrf } from '../auth/guards';
 import { RateLimit } from '../http/rate-limit';
 import { ZodPipe } from '../http/zod.pipe';
 import { ORGS_SERVICE } from '../tokens';
@@ -207,6 +207,16 @@ export class OrgController {
 @Controller('api/v1/invitations')
 export class InvitationsController {
   constructor(@Inject(ORGS_SERVICE) private readonly orgs: OrganizationsService) {}
+
+  /** Público: quem foi convidado pode ainda não ter conta. O token vai no corpo, não na URL. */
+  @Post('preview')
+  @Public()
+  @SkipCsrf()
+  @HttpCode(200)
+  @RateLimit({ name: 'invitations-preview', limit: 20, windowSec: 60 })
+  preview(@Body(new ZodPipe(acceptInvitationRequestSchema)) body: AcceptInvitationRequest) {
+    return this.orgs.previewInvitation(body.token);
+  }
 
   @Post('accept')
   @HttpCode(200)

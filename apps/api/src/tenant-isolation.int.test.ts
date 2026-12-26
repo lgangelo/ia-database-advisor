@@ -333,6 +333,31 @@ describe('papéis dentro da organização (RBAC)', () => {
     expect(res.body.code).toBe('ORG_LAST_OWNER');
   });
 
+  it('quem tem o link vê o convite sem sessão; aceito ou inventado não mostra nada', async () => {
+    const preview = (token: string) => http().post('/api/v1/invitations/preview').send({ token });
+    await http()
+      .post(`/api/v1/orgs/${orgA}/invitations`)
+      .set(headers(ownerA))
+      .send({ email: 'previa-a@exemplo.test', role: 'viewer' })
+      .expect(201);
+    const token = lastLink('invitationUrl');
+    const ok = await preview(token).expect(200);
+    expect(Object.keys(ok.body).sort()).toEqual([
+      'email',
+      'expiresAt',
+      'inviterName',
+      'organizationName',
+      'role',
+    ]);
+    expect(ok.body).toMatchObject({ email: 'previa-a@exemplo.test', role: 'viewer' });
+    expect(ok.body.inviterName).toBeTruthy();
+    const bad = await preview('x'.repeat(43)).expect(400);
+    expect(bad.body.code).toBe('INVITATION_INVALID');
+    const guest = await signUp('previa-a@exemplo.test', 'Prévia A');
+    await http().post('/api/v1/invitations/accept').set(headers(guest)).send({ token }).expect(200);
+    await preview(token).expect(400);
+  });
+
   it('convite de quem foi removido deixa de valer', async () => {
     const inviter = await signUp('convidador-a@exemplo.test', 'Convidador A');
     await invite(ownerA, orgA, 'convidador-a@exemplo.test', 'admin', inviter);
