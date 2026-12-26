@@ -357,9 +357,9 @@ export function HostDashboardView() {
                           <td>
                             <code>{f.mount}</code>
                           </td>
-                          <td>{t.used}</td>
-                          <td>{t.free}</td>
-                          <td>{t.size}</td>
+                          <td data-label="Em uso">{t.used}</td>
+                          <td data-label="Livre">{t.free}</td>
+                          <td data-label="Tamanho">{t.size}</td>
                         </tr>
                       );
                     })}

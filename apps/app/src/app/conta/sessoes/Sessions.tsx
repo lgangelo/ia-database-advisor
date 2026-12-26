@@ -117,10 +117,12 @@ export function Sessions() {
                     {deviceLabel(s.userAgent)}
                     {s.current && <span className="role-chip current-chip">este navegador</span>}
                   </td>
-                  <td className="mono">{s.ip ?? '—'}</td>
-                  <td>{formatDateTime(s.createdAt)}</td>
-                  <td>{formatDateTime(s.lastSeenAt)}</td>
-                  <td>
+                  <td data-label="IP" className="mono">
+                    {s.ip ?? '—'}
+                  </td>
+                  <td data-label="Entrou em">{formatDateTime(s.createdAt)}</td>
+                  <td data-label="Última atividade">{formatDateTime(s.lastSeenAt)}</td>
+                  <td data-label="Ações">
                     <button className="danger" onClick={() => revoke(s)} disabled={busy}>
                       Encerrar
                     </button>

@@ -327,21 +327,21 @@ function LiveRow({ s, base }: { s: InstanceLiveStatus; base: string }) {
         <br />
         <span className="muted">{supportedEngine(s.instance.engine).label}</span>
       </td>
-      <td>
+      <td data-label="Agente">
         {s.agentName}
         <br />
         <span className={`agent-status agent-status-${s.agentStatus}`}>
           {AGENT_STATUS_LABELS[s.agentStatus]}
         </span>
       </td>
-      <td>
+      <td data-label="Conexão">
         <span
           className={`dot ${s.connection.state === 'failed' ? 'dot-fail' : s.connection.state === 'ok' ? 'dot-ok' : ''}`}
           aria-hidden="true"
         />{' '}
         {connectionText(s)}
       </td>
-      <td>
+      <td data-label="Permissões">
         {s.permissionErrors.length === 0 && s.partialCoverage.length === 0 ? (
           <span className="muted">
             {s.connection.state === 'ok' ? 'Sem erro de permissão' : '—'}
@@ -362,7 +362,7 @@ function LiveRow({ s, base }: { s: InstanceLiveStatus; base: string }) {
           </ul>
         )}
       </td>
-      <td>
+      <td data-label="Última coleta">
         {s.lastCollectionAt ? (
           <time dateTime={s.lastCollectionAt}>{timeAgo(s.lastCollectionAt)}</time>
         ) : (

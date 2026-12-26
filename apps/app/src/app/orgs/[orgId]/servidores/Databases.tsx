@@ -189,16 +189,16 @@ function DatabaseRow(props: {
             <strong>{i.name}</strong>
           </a>
         </td>
-        <td>{supportedEngine(i.engine).label}</td>
-        <td>{ENVIRONMENT_LABELS[i.environment]}</td>
-        <td>
+        <td data-label="Tipo de banco">{supportedEngine(i.engine).label}</td>
+        <td data-label="Ambiente">{ENVIRONMENT_LABELS[i.environment]}</td>
+        <td data-label="Servidor">
           {s.agentName}
           <br />
           <span className={`agent-status agent-status-${s.agentStatus}`}>
             {AGENT_STATUS_LABELS[s.agentStatus]}
           </span>
         </td>
-        <td>
+        <td data-label="Coleta">
           {s.lastCollectionAt ? (
             <>
               última <time dateTime={s.lastCollectionAt}>{timeAgo(s.lastCollectionAt)}</time>
@@ -229,7 +229,7 @@ function DatabaseRow(props: {
           )}
         </td>
         {props.manage && (
-          <td className="actions">
+          <td data-label="Ações" className="actions">
             {s.agentStatus === 'revoked' ? (
               <span className="muted">Agente revogado: este banco não é mais coletado.</span>
             ) : (

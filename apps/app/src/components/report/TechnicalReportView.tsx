@@ -238,14 +238,22 @@ export function TechnicalReportView({
               {r.coverage.collectors.map((c) => (
                 <tr key={c.collector}>
                   <td>{collectorLabel(c.collector)}</td>
-                  <td>
+                  <td data-label="Ciclo">
                     {c.cycle === 'fast' ? 'rápido' : 'lento'} ({formatDurationMs(c.intervalMs)})
                   </td>
-                  <td className="num">{c.samples.toLocaleString('pt-BR')}</td>
-                  <td className="num">{pct(c.coveredRatio)}</td>
-                  <td className="num">{c.gapCount}</td>
-                  <td>{c.longestGapMs ? formatDurationMs(c.longestGapMs) : '—'}</td>
-                  <td>{c.state ? STATE_LABELS[c.state] : 'não informado'}</td>
+                  <td data-label="Coletas" className="num">
+                    {c.samples.toLocaleString('pt-BR')}
+                  </td>
+                  <td data-label="Cobertura" className="num">
+                    {pct(c.coveredRatio)}
+                  </td>
+                  <td data-label="Lacunas" className="num">
+                    {c.gapCount}
+                  </td>
+                  <td data-label="Maior lacuna">
+                    {c.longestGapMs ? formatDurationMs(c.longestGapMs) : '—'}
+                  </td>
+                  <td data-label="Situação">{c.state ? STATE_LABELS[c.state] : 'não informado'}</td>
                 </tr>
               ))}
             </tbody>
@@ -341,12 +349,14 @@ export function TechnicalReportView({
               {r.capacity.databases.map((d) => (
                 <tr key={d.database}>
                   <td>{d.database}</td>
-                  <td className="num">{formatBytes(d.lastBytes)}</td>
-                  <td className="num">
+                  <td data-label="Tamanho no fim" className="num">
+                    {formatBytes(d.lastBytes)}
+                  </td>
+                  <td data-label="Variação no período" className="num">
                     {d.growthBytes < 0 ? '−' : '+'}
                     {formatBytes(Math.abs(d.growthBytes))}
                   </td>
-                  <td className="num">
+                  <td data-label="Por dia" className="num">
                     {d.growthPerDayBytes === null
                       ? 'dados insuficientes'
                       : `${d.growthPerDayBytes < 0 ? '−' : '+'}${formatBytes(Math.abs(d.growthPerDayBytes))}`}
@@ -383,8 +393,10 @@ export function TechnicalReportView({
               {r.capacity.tablespaces.map((t) => (
                 <tr key={t.subject}>
                   <td>{t.subject}</td>
-                  <td className="num">{pct(t.usedRatio)}</td>
-                  <td>{date(t.at)}</td>
+                  <td data-label="Uso do máximo" className="num">
+                    {pct(t.usedRatio)}
+                  </td>
+                  <td data-label="Medido em">{date(t.at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -408,8 +420,10 @@ export function TechnicalReportView({
                 <td>
                   {x.id} v{x.version} · {x.title}
                 </td>
-                <td>{x.evaluable ? 'sim' : 'não'}</td>
-                <td className="report-break">{x.missingMetrics.join(', ') || '—'}</td>
+                <td data-label="Avaliável">{x.evaluable ? 'sim' : 'não'}</td>
+                <td data-label="Métricas sem dados recentes" className="report-break">
+                  {x.missingMetrics.join(', ') || '—'}
+                </td>
               </tr>
             ))}
           </tbody>

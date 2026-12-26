@@ -350,7 +350,7 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                         <strong>{r.instance.name}</strong>
                       </a>
                     </td>
-                    <td>
+                    <td data-label="Situação">
                       {HEALTH_LABELS[r.health]}
                       {r.collectorsFailing > 0 && (
                         <>
@@ -361,9 +361,13 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                         </>
                       )}
                     </td>
-                    <td>{formatValue(r.stats.activeSessions.current, 'sessions')}</td>
-                    <td>{formatValue(r.stats.connections.current, 'connections')}</td>
-                    <td>
+                    <td data-label="Sessões ativas">
+                      {formatValue(r.stats.activeSessions.current, 'sessions')}
+                    </td>
+                    <td data-label="Conexões">
+                      {formatValue(r.stats.connections.current, 'connections')}
+                    </td>
+                    <td data-label="Problemas abertos">
                       {r.findings.open === 0 ? (
                         <span className="muted">nenhum</span>
                       ) : (
@@ -374,7 +378,7 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                         ))
                       )}
                     </td>
-                    <td>
+                    <td data-label="Último dado">
                       {r.lastSampleAt ? (
                         <time dateTime={r.lastSampleAt}>{timeAgo(r.lastSampleAt)}</time>
                       ) : (
@@ -426,12 +430,13 @@ function OrgWidget({ widget, data }: { widget: PanelWidget; data: PanelData }) {
                           <strong>{r.instance.name}</strong>
                         </td>
                         <td
+                          data-label="Situação"
                           className={`tone-${st.level === 'ok' ? 'ok' : st.level === 'problem' ? 'bad' : 'warn'}`}
                         >
                           {st.label}
                         </td>
-                        <td>{plainAttention(r)}</td>
-                        <td>
+                        <td data-label="Pede atenção">{plainAttention(r)}</td>
+                        <td data-label="Última notícia">
                           {r.lastSampleAt ? (
                             <time dateTime={r.lastSampleAt}>{timeAgo(r.lastSampleAt)}</time>
                           ) : (

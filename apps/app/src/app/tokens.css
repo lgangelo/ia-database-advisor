@@ -19,6 +19,8 @@
   --color-surface-2: #17171b;
   --color-border: #222228;
   --color-border-strong: #34343c;
+  /* Borda de campo de formulário: 3:1 ou mais sobre os fundos acima (T-165). Só o app usa. */
+  --color-field-border: #70707b;
 
   /* Texto (contraste AA sobre --color-bg e --color-surface) */
   --color-text: #ededef;

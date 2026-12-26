@@ -198,12 +198,12 @@ export function Organizations() {
                 {closed.map((c) => (
                   <tr key={c.organization.id}>
                     <td>{c.organization.name}</td>
-                    <td>
+                    <td data-label="Situação">
                       <OrgStatus status="closed" />
                     </td>
-                    <td>{formatDateTime(c.closedAt)}</td>
-                    <td>{formatDateTime(c.purgeAfter)}</td>
-                    <td>
+                    <td data-label="Encerrada em">{formatDateTime(c.closedAt)}</td>
+                    <td data-label="Apagada em">{formatDateTime(c.purgeAfter)}</td>
+                    <td data-label="Ações">
                       <button className="secondary" disabled={busy} onClick={() => reopen(c)}>
                         Reabrir
                       </button>

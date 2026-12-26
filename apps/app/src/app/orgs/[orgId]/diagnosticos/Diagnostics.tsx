@@ -220,7 +220,7 @@ export function Diagnostics() {
                         {SEVERITY_LABELS[f.severity]}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Problema">
                       <a href={`${base}/diagnosticos/${f.id}`}>
                         <strong>{plainFinding(f).title}</strong>
                       </a>
@@ -229,7 +229,7 @@ export function Diagnostics() {
                         {whereOf(f)} · {DIMENSION_LABELS[f.dimension]} · {f.ruleId} {f.title}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Situação">
                       {STATUS_LABELS[f.status]}
                       {f.occurrences > 1 && (
                         <>
@@ -238,7 +238,7 @@ export function Diagnostics() {
                         </>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Última detecção">
                       <time dateTime={f.resolvedAt ?? f.lastSeenAt}>
                         {timeAgo(f.resolvedAt ?? f.lastSeenAt)}
                       </time>

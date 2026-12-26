@@ -189,8 +189,8 @@ export function Members() {
                 return (
                   <tr key={m.membershipId}>
                     <td>{m.user.name}</td>
-                    <td>{m.user.email}</td>
-                    <td>
+                    <td data-label="E-mail">{m.user.email}</td>
+                    <td data-label="Papel">
                       {editable ? (
                         <div className="row">
                           <select
@@ -242,7 +242,7 @@ export function Members() {
                       )}
                     </td>
                     {manage && (
-                      <td>
+                      <td data-label="Ações">
                         {editable && (
                           <button
                             className="danger"
@@ -290,9 +290,11 @@ export function Members() {
                     {invitations.map((i) => (
                       <tr key={i.id}>
                         <td>{i.email}</td>
-                        <td>{ROLE_LABELS[i.role]}</td>
-                        <td>{new Date(i.expiresAt).toLocaleString('pt-BR')}</td>
-                        <td>
+                        <td data-label="Papel">{ROLE_LABELS[i.role]}</td>
+                        <td data-label="Expira em">
+                          {new Date(i.expiresAt).toLocaleString('pt-BR')}
+                        </td>
+                        <td data-label="Ações">
                           <button
                             className="danger"
                             disabled={busy}

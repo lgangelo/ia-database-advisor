@@ -182,7 +182,7 @@ export function Servers() {
                       <br />
                       <span className="muted">{AGENT_OS_LABELS[a.os]}</span>
                     </td>
-                    <td>
+                    <td data-label="Situação">
                       <span className={`agent-status agent-status-${a.status}`}>
                         {AGENT_STATUS_LABELS[a.status]}
                       </span>
@@ -196,7 +196,7 @@ export function Servers() {
                         </>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Máquina">
                       {a.hostname ? (
                         <>
                           {a.hostname}
@@ -209,7 +209,7 @@ export function Servers() {
                         <span className="muted">—</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Último sinal">
                       {a.lastHeartbeatAt ? (
                         <time dateTime={a.lastHeartbeatAt}>{timeAgo(a.lastHeartbeatAt)}</time>
                       ) : (
@@ -217,7 +217,7 @@ export function Servers() {
                       )}
                     </td>
                     {manage && (
-                      <td className="actions">
+                      <td data-label="Ações" className="actions">
                         {a.status !== 'revoked' && (
                           <>
                             <button

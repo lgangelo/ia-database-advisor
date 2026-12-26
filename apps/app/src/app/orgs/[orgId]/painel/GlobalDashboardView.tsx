@@ -176,7 +176,7 @@ export function GlobalDashboardView() {
                             {ENVIRONMENT_LABELS[r.instance.environment]}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Situação">
                           <span className={`tone-${state.level}`}>{state.label}</span>
                           {state.level === 'problem' &&
                             r.health !== 'up' &&
@@ -195,15 +195,17 @@ export function GlobalDashboardView() {
                             </>
                           )}
                         </td>
-                        <td>{formatValue(r.stats.activeSessions.current, 'sessions')}</td>
-                        <td>
+                        <td data-label="Sessões ativas">
+                          {formatValue(r.stats.activeSessions.current, 'sessions')}
+                        </td>
+                        <td data-label="Conexões">
                           {r.stats.connections.current === null
                             ? NO_DATA
                             : r.stats.connectionsUsableMax.current
                               ? `${formatValue(r.stats.connections.current, 'connections')} de ${formatValue(r.stats.connectionsUsableMax.current, 'connections')}`
                               : formatValue(r.stats.connections.current, 'connections')}
                         </td>
-                        <td>
+                        <td data-label="Problemas abertos">
                           {r.findings.open === 0 ? (
                             <span className="muted">nenhum</span>
                           ) : (
@@ -214,7 +216,7 @@ export function GlobalDashboardView() {
                             ))
                           )}
                         </td>
-                        <td>
+                        <td data-label="Último dado">
                           {r.lastSampleAt ? (
                             <time dateTime={r.lastSampleAt}>{timeAgo(r.lastSampleAt)}</time>
                           ) : (

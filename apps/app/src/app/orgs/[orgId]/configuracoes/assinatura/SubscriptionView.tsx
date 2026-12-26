@@ -157,9 +157,9 @@ export function SubscriptionView(p: SubscriptionViewProps) {
                       {i.description}
                       {i.simulated && <span className="muted"> (simulação)</span>}
                     </td>
-                    <td>{formatMoney(i.amountCents, i.currency)}</td>
-                    <td>{formatDate(i.dueAt)}</td>
-                    <td>
+                    <td data-label="Valor">{formatMoney(i.amountCents, i.currency)}</td>
+                    <td data-label="Vencimento">{formatDate(i.dueAt)}</td>
+                    <td data-label="Situação">
                       {INVOICE_LABELS[i.status]}
                       {i.paidAt && <span className="muted"> em {formatDate(i.paidAt)}</span>}
                     </td>

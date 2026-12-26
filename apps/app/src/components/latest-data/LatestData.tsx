@@ -343,7 +343,7 @@ export function CollectorsTable({ data }: { data: LatestDataResponse }) {
             {data.collectors.map((c) => (
               <tr key={c.id}>
                 <td>{collectorLabel(c.id)}</td>
-                <td>
+                <td data-label="Situação">
                   <span
                     className={
                       c.state === 'ok' ? 'tone-ok' : c.state === 'error' ? 'tone-bad' : 'tone-warn'
@@ -352,21 +352,25 @@ export function CollectorsTable({ data }: { data: LatestDataResponse }) {
                     {COLLECTOR_STATE_LABELS[c.state]}
                   </span>
                 </td>
-                <td title={c.lastRunAt ?? undefined}>{timeAgo(c.lastRunAt, now)}</td>
-                <td title={c.lastSuccessAt ?? undefined}>{timeAgo(c.lastSuccessAt, now)}</td>
-                <td>
+                <td data-label="Última execução" title={c.lastRunAt ?? undefined}>
+                  {timeAgo(c.lastRunAt, now)}
+                </td>
+                <td data-label="Último sucesso" title={c.lastSuccessAt ?? undefined}>
+                  {timeAgo(c.lastSuccessAt, now)}
+                </td>
+                <td data-label="Execuções (falhas)">
                   {c.runsInWindow}
                   {c.failuresInWindow > 0 && (
                     <span className="tone-bad"> ({c.failuresInWindow})</span>
                   )}
                 </td>
-                <td>
+                <td data-label="Intervalo">
                   {formatInterval(c.intervalMs)}{' '}
                   <span className="muted">
                     {c.cycle === 'slow' ? 'ciclo lento' : 'ciclo rápido'}
                   </span>
                 </td>
-                <td>
+                <td data-label="Último erro">
                   {c.lastError ? (
                     <>
                       <span className="mono">{c.lastError.code}</span> {c.lastError.message}
@@ -411,7 +415,7 @@ export function ItemRow(props: {
         <br />
         <span className="mono muted">{item.metric}</span>
       </td>
-      <td>
+      <td data-label="Detalhe (rótulos)">
         {labels.length === 0 ? (
           <span className="muted">—</span>
         ) : (
@@ -422,7 +426,7 @@ export function ItemRow(props: {
           ))
         )}
       </td>
-      <td>
+      <td data-label="Último valor">
         {primaryValue(item)}
         {raw && (
           <>
@@ -431,11 +435,13 @@ export function ItemRow(props: {
           </>
         )}
       </td>
-      <td title={item.lastSampleAt ?? undefined}>
+      <td data-label="Horário" title={item.lastSampleAt ?? undefined}>
         {item.lastSampleAt ? timeAgo(item.lastSampleAt, new Date(props.now)) : '—'}
       </td>
-      <td>{item.collector ? <span className="mono">{item.collector}</span> : '—'}</td>
-      <td>
+      <td data-label="Coletor">
+        {item.collector ? <span className="mono">{item.collector}</span> : '—'}
+      </td>
+      <td data-label="Situação">
         <span className={STATUS_TONE[item.status]}>{STATUS_LABELS[item.status]}</span>
         {item.reason && (
           <>
