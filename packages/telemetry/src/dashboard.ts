@@ -20,6 +20,7 @@ import {
 } from '@advisor/contracts';
 import { AppError, type Clock, isAppError } from '@advisor/core';
 import type { MetricsQueryService, RawSeries } from './query.service';
+import { ioLatency, logUsage, volumeUsage } from './server-usage';
 import {
   backupStatus,
   databaseStates,
@@ -323,6 +324,9 @@ export function buildInstanceDashboard(
   ): DashboardSeries[] =>
     values.some((v) => v !== null) ? [{ key, label, unit, points: points(b, values) }] : [];
 
+  const latency = ioLatency(raw, b);
+  const logs = logUsage(raw, b, level);
+
   const up = latestValue(of('db_up'));
   const expected = METRIC_CATALOG.filter((m) => m.engines.includes(instance.engine)).map(
     (m) => m.name,
@@ -410,6 +414,19 @@ export function buildInstanceDashboard(
       cpu: line('cpu', 'CPU do banco', 'ratio', heldBuckets(of('db_cpu_usage_ratio'), b, 'mean')),
       deadlocks: deadlockSeries(of('db_deadlocks_total'), b),
       size: sizeSeries(of('db_database_size_bytes'), b),
+      batches: line('batches', 'Comandos por segundo', 'count', rate('db_batch_requests_total')),
+      pageLife: line(
+        'page_life',
+        'Tempo na memória',
+        'ms',
+        heldBuckets(of('db_page_life_expectancy_ms'), b, 'mean'),
+      ),
+      ioLatency: latency.series,
+      logUsed: logs.series,
+      serverMemory: [
+        ...line('total', 'Total', 'bytes', heldBuckets(of('db_server_memory_total_bytes'), b)),
+        ...line('free', 'Livre', 'bytes', heldBuckets(of('db_server_memory_available_bytes'), b)),
+      ],
     },
     previous: {
       transactions: line(
@@ -436,6 +453,9 @@ export function buildInstanceDashboard(
     tables: tableUsage(raw, b),
     backups: backupStatus(raw, now.getTime()),
     databaseStates: databaseStates(of('db_database_state')),
+    ioByDatabase: latency.databases,
+    logs: logs.databases,
+    volumes: volumeUsage(raw),
     growth: growthOf(of('db_database_size_bytes')),
     waits: {
       classes: shown.map((w) => w.cls),
