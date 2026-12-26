@@ -73,6 +73,8 @@ var catalogEntries = []struct {
 	{"db_log_reuse_wait", "gauge", "count", []string{"database"}, 0},
 	{"db_server_memory_total_bytes", "gauge", "bytes", nil, 0},
 	{"db_server_memory_available_bytes", "gauge", "bytes", nil, 0},
+	{"db_volume_size_bytes", "gauge", "bytes", []string{"mount"}, ObjectSeriesPerDatabase},
+	{"db_volume_available_bytes", "gauge", "bytes", []string{"mount"}, ObjectSeriesPerDatabase},
 	{"db_tablespace_used_ratio", "gauge", "ratio", []string{"database", "tablespace", "contents"}, ObjectSeriesPerDatabase},
 	{"db_tablespace_used_bytes", "gauge", "bytes", []string{"database", "tablespace", "contents"}, ObjectSeriesPerDatabase},
 	{"db_statement_executions", "gauge", "count", []string{"database", "query_id"}, ObjectSeriesPerDatabase},

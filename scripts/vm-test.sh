@@ -262,7 +262,7 @@ sqlserver_collector_one() {
         -trust-server-certificate -interval 15s | tee /tmp/add.out
       grep -q "\[ok      \] sqlserver.query_store" /tmp/add.out
       grep -q "\[ok      \] sqlserver.backups" /tmp/add.out
-      for c in performance system transaction_log; do grep -q "\[ok      \] sqlserver.$c" /tmp/add.out; done
+      for c in performance system transaction_log volumes; do grep -q "\[ok      \] sqlserver.$c" /tmp/add.out; done
       "$bin" db list -config /nao-existe.json
       if grep -rqF "$ADVISOR_MSSQL_PASSWORD" /tmp/add.out "$ADVISOR_AGENT_DATA_DIR/databases.json"; then echo "ERRO: senha em texto"; exit 1; fi
       test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/credentials.key")" = 600

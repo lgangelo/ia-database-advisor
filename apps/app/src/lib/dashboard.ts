@@ -129,6 +129,7 @@ const COLLECTOR_AREAS: Record<string, string> = {
   performance: 'Movimento e cache',
   system: 'Memória do servidor',
   transaction_log: 'Log de transações',
+  volumes: 'Espaço nos discos',
 };
 
 /** Só o nome legível; o técnico vai no `title`. Desconhecido aparece como veio. */
@@ -204,6 +205,8 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_log_reuse_wait: 'Motivo de o log não ser reaproveitado',
   db_server_memory_total_bytes: 'Memória do servidor',
   db_server_memory_available_bytes: 'Memória livre no servidor',
+  db_volume_size_bytes: 'Tamanho dos discos dos bancos',
+  db_volume_available_bytes: 'Espaço livre nos discos dos bancos',
   db_table_stats_modified_rows: 'Linhas modificadas desde as estatísticas',
   db_table_live_rows: 'Linhas por tabela',
   db_table_stats_age_ms: 'Idade das estatísticas',

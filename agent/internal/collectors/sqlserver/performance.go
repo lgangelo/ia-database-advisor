@@ -14,6 +14,7 @@ var queryTimeout = map[string]time.Duration{
 	"sqlserver.performance":     10 * time.Second,
 	"sqlserver.system":          10 * time.Second,
 	"sqlserver.transaction_log": 10 * time.Second,
+	"sqlserver.volumes":         10 * time.Second,
 }
 
 // normPerformance: performance.sql → movimento, acerto de cache e vida útil da página. Sem nenhuma

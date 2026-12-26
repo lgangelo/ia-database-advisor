@@ -82,6 +82,10 @@
     "sqlserver.transaction_log": {
       "error": 300,
       "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.volumes": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
     }
   }
 }

@@ -311,6 +311,24 @@ export const METRIC_CATALOG = [
     description:
       'Memória física disponível no servidor vista pelo SQL Server (sys.dm_os_sys_memory).',
   }),
+  metric('db_volume_size_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: ['mount'],
+    engines: ['sqlserver'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Tamanho de cada volume com arquivo de banco (sys.dm_os_volume_stats); no máximo os 20 com menor parte livre. No Linux o SQL Server não informa o ponto de montagem: o rótulo traz só o tamanho.',
+  }),
+  metric('db_volume_available_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: ['mount'],
+    engines: ['sqlserver'],
+    maxSeriesPerDatabase: OBJECT_SERIES_PER_DATABASE,
+    description:
+      'Espaço livre do volume para o SQL Server. Mesmos volumes de db_volume_size_bytes.',
+  }),
   metric('db_table_stats_modified_rows', {
     type: 'gauge',
     unit: 'count',

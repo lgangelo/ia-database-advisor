@@ -168,6 +168,18 @@ func TestIntegrationRealCollection(t *testing.T) {
 		t.Errorf("leituras do banco %s: %v", qsDB, v)
 	}
 	find(t, slow1, "sqlserver.database_size", "db_io_read_stall_ms_total", db(qsDB))
+	volumes := 0
+	for _, it := range slow1 {
+		for _, m := range it.Metrics {
+			if m.Name == "db_volume_available_bytes" {
+				volumes++
+				t.Logf("volume %q: %.0f bytes livres", m.Labels["mount"], m.Value)
+			}
+		}
+	}
+	if volumes == 0 {
+		t.Errorf("nenhum volume: %+v", c.Statuses())
+	}
 	// O setup do teste faz backup do banco do Query Store e cria advisor_sembackup sem nenhum.
 	if v := find(t, slow1, sqlserver.CollectorBackups, "db_backup_recorded", db(qsDB)); v != 1 {
 		t.Errorf("backup do banco %s não encontrado no msdb: %+v", qsDB, c.Statuses())

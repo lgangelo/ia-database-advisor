@@ -52,6 +52,7 @@ export const METRIC_SOURCES: Readonly<
       'db_table_missing_index_uses_total',
       'db_table_missing_index_impact_ratio',
     ],
+    'sqlserver.volumes': ['db_volume_size_bytes', 'db_volume_available_bytes'],
     'sqlserver.backups': ['db_backup_recorded', 'db_backup_age_ms', 'db_backup_log_age_ms'],
   },
   postgresql: {

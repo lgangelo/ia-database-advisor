@@ -467,6 +467,18 @@
         "log_size_kb": "8192",
         "log_used_kb": "2048"
       }
+    ],
+    "sqlserver.volumes": [
+      {
+        "mount_point": "D:\\",
+        "total_bytes": "107374182400",
+        "available_bytes": "10737418240"
+      },
+      {
+        "mount_point": "\\\\arquivos\\banco\\",
+        "total_bytes": "214748364800",
+        "available_bytes": "161061273600"
+      }
     ]
   }
 }

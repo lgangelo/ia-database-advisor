@@ -187,6 +187,13 @@ func TestCollectSlowQueryStoreDelta(t *testing.T) {
 	if find(t, first, "sqlserver.database_size", "db_io_write_bytes_total", db("legado")) != 0 {
 		t.Error("bytes escritos do banco legado")
 	}
+	if find(t, first, "sqlserver.volumes", "db_volume_available_bytes", map[string]string{"mount": `D:\`}) != 10737418240 {
+		t.Error("espaço livre do volume D")
+	}
+	// Compartilhamento de rede: o nome da outra máquina não sai.
+	if find(t, first, "sqlserver.volumes", "db_volume_size_bytes", map[string]string{"mount": "rede de 200 GiB"}) != 214748364800 {
+		t.Error("volume de rede")
+	}
 	// Primeira leitura do Query Store: sem base de comparação, nenhuma média (nada inventado).
 	if has(first, "sqlserver.query_store", "db_query_duration_ms") {
 		t.Error("a primeira coleta do Query Store não deveria ter média")
