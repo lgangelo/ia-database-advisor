@@ -58,6 +58,12 @@ const UNUSED_INDEX = {
   meaning: 'Ele ocupa espaço e deixa as gravações um pouco mais lentas, sem ajudar nas consultas.',
 };
 
+/** Nada chega do agente para o banco (assunto próprio da DB-010). */
+const AGENT_SILENT = {
+  title: 'O agente parou de enviar dados',
+  meaning: 'Este banco não está sendo acompanhado. Confira se o servidor do agente está ligado.',
+};
+
 export function plainFinding(f: {
   ruleId: string;
   title: string;
@@ -68,5 +74,6 @@ export function plainFinding(f: {
   meaning: string;
 } {
   if (f.ruleId === 'DB-008' && f.subject.endsWith(':indices-sem-uso')) return UNUSED_INDEX;
+  if (f.ruleId === 'DB-010' && f.subject === 'agente') return AGENT_SILENT;
   return PLAIN_FINDINGS[f.ruleId] ?? { title: f.title, meaning: f.summary };
 }

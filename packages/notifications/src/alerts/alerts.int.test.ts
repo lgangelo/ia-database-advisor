@@ -214,6 +214,37 @@ describe.skipIf(!hasPostgres)('avisos com PostgreSQL real', () => {
     telegramError = null;
   });
 
+  it('resolvido espera a abertura que ainda não saiu', async () => {
+    telegramSent.length = 0;
+    const late = newId();
+    telegramError = new AppError('unavailable', 'telegram_unreachable', 'x');
+    await addEvent(orgA, late, 'opened');
+    await dispatcher.runOnce();
+    telegramError = null;
+    await addEvent(orgA, late, 'resolved');
+    await dispatcher.runOnce();
+    expect(telegramSent).toEqual([]);
+    await withTenant(app, { orgId: orgA }, ({ client }) =>
+      client.query(`UPDATE alert_deliveries SET next_attempt_at = now() WHERE status = 'pending'`),
+    );
+    await dispatcher.runOnce();
+    expect(telegramSent.map((m) => m.html.includes('Resolvido'))).toEqual([false, true]);
+  });
+
+  it('link usado numa conversa já conectada também se gasta', async () => {
+    const extra = await service.create(actorA, {
+      channel: 'telegram',
+      name: 'Repetido',
+      minSeverity: 'HIGH',
+      notifyResolved: true,
+    });
+    await start('100', extra.link!.privateUrl);
+    expect(telegramSent.at(-1)!.html).toContain('já recebe');
+    await start('200', extra.link!.privateUrl);
+    expect(telegramSent.at(-1)!.html).toContain('venceu');
+    await service.remove(actorA, extra.destination.id);
+  });
+
   it('uma organização não vê nem mexe nos destinos da outra', async () => {
     expect((await service.list(actorB)).items).toEqual([]);
     for (const op of [

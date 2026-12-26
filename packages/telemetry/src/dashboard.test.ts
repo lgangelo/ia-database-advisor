@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildInstanceDashboard,
   counterIncreaseBuckets,
+  counterRateBuckets,
   DASHBOARD_QUERY_MAX_RANGE_MS,
   gaugeBuckets,
   GlobalDashboardService,
@@ -67,6 +68,17 @@ describe('agrupamento em intervalos', () => {
       b,
     );
     expect(out).toEqual([7, null, 1, null, null, null]);
+  });
+
+  it('taxa: usa o tempo entre as amostras, não a largura do intervalo', () => {
+    // Coleta a cada 20 s em intervalos de 10 s: 2 por segundo em todos os pontos medidos.
+    const every20 = raw('db_deadlocks_total', {}, [
+      [-5000, 0],
+      [15_000, 40],
+      [35_000, 80],
+    ]);
+    const perSec = counterRateBuckets([every20], b).map((v) => (v === null ? null : v * 1000));
+    expect(perSec).toEqual([2, 2, 2, 2, null, null]);
   });
 
   it('contador: aumento por intervalo, reinício conta o valor novo inteiro', () => {

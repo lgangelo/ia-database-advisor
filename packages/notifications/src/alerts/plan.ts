@@ -23,6 +23,8 @@ export interface AlertItem {
   title: string;
   meaning: string;
   instanceName: string;
+  /** Só nos abertos: quando começou (ISO). */
+  since?: string;
   /** Só nos resolvidos. */
   durationMs?: number;
   escalated?: boolean;
@@ -100,7 +102,11 @@ export function planDeliveries(
             : {}),
         });
       } else if (problems[0]) {
-        opened.push({ ...toItem(problems[0]), ...(known ? { escalated: true } : {}) });
+        opened.push({
+          ...toItem(problems[0]),
+          since: problems[0].firstSeenAt.toISOString(),
+          ...(known ? { escalated: true } : {}),
+        });
         announced.push(findingId);
       }
     }

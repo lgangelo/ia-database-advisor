@@ -22,6 +22,8 @@ const ICON: Record<FindingSeverity, string> = {
 const MAX_ITEMS = 6;
 
 export interface RenderContext {
+  /** Padrão: agora. */
+  now?: Date;
   /** URL pública do app, sem barra no fim. */
   appUrl: string;
   orgId: string;
@@ -37,12 +39,18 @@ export function durationText(ms: number): string {
   return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
 }
 
+const SINCE_FROM_MS = 5 * 60_000;
 const listUrl = (c: RenderContext) => `${c.appUrl}/orgs/${c.orgId}/diagnosticos`;
 const itemUrl = (c: RenderContext, i: AlertItem) => `${listUrl(c)}/${i.findingId}`;
 const heading = (i: AlertItem) =>
   `${LABEL[i.severity]}${i.escalated ? ' (ficou mais grave)' : ''}: ${i.title}`;
 const closedLine = (i: AlertItem) =>
-  `Resolvido: ${i.title}${i.durationMs === undefined ? '' : ` (durou ${durationText(i.durationMs)})`}`;
+  `Resolvido: ${i.title}${i.durationMs === undefined ? '' : ` (ficou aberto por ${durationText(i.durationMs)})`}`;
+/** Um aviso que demorou a sair (canal fora do ar) diz desde quando o problema existe. */
+const sinceLine = (i: AlertItem, c: RenderContext): string[] => {
+  const ms = i.since ? (c.now ?? new Date()).getTime() - Date.parse(i.since) : 0;
+  return ms >= SINCE_FROM_MS ? [`Começou há ${durationText(ms)}`] : [];
+};
 const more = (n: number) => `E mais ${n}. Veja todos no Advisor.`;
 const TEST_TEXT = 'Teste do Advisor: os avisos estão chegando aqui.';
 
@@ -56,7 +64,12 @@ export function renderTelegram(m: AlertMessage, c: RenderContext): string {
       .map(
         (i) =>
           `${ICON[i.severity]} <b>${escapeHtml(heading(i))}</b>\n` +
-          `Banco: ${escapeHtml(i.instanceName)}\n${escapeHtml(i.meaning)}\n${link(i)}`,
+          [
+            `Banco: ${escapeHtml(i.instanceName)}`,
+            ...sinceLine(i, c),
+            escapeHtml(i.meaning),
+            link(i),
+          ].join('\n'),
       ),
     ...(m.opened.length > MAX_ITEMS ? [more(m.opened.length - MAX_ITEMS)] : []),
     ...m.resolved
@@ -95,7 +108,7 @@ export function renderAlertEmail(to: string, m: AlertMessage, c: RenderContext):
   };
   if (m.test) add(TEST_TEXT, []);
   for (const i of m.opened.slice(0, MAX_ITEMS)) {
-    add(heading(i), [`Banco: ${i.instanceName}`, i.meaning], itemUrl(c, i));
+    add(heading(i), [`Banco: ${i.instanceName}`, ...sinceLine(i, c), i.meaning], itemUrl(c, i));
   }
   if (m.opened.length > MAX_ITEMS) add(more(m.opened.length - MAX_ITEMS), [], listUrl(c));
   for (const i of m.resolved.slice(0, MAX_ITEMS)) {

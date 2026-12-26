@@ -65,6 +65,7 @@ export class DiagnosticsWorker
         reader: new VictoriaMetricsReader(this.config.VICTORIAMETRICS_URL),
       }),
       ruleSet: DEFAULT_RULE_SET,
+      graceFrom: Date.now(),
       logger: this.logger,
     });
 

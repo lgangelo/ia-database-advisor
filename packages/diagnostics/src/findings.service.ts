@@ -62,10 +62,14 @@ const SELECT = `SELECT f.id, f.instance_id, d.name AS instance_name, d.engine, f
   FROM findings f
   JOIN database_instances d ON d.id = f.instance_id AND d.organization_id = f.organization_id
  WHERE f.organization_id = $1 AND d.deleted_at IS NULL`;
-/** Banco removido (deleted_at) some de listas e contagens; os achados ficam guardados. */
+/**
+ * Banco removido (deleted_at) some de listas e contagens; os achados ficam guardados. Com o agente
+ * revogado ninguém mais avalia o banco: os achados abertos dele também somem, o histórico fica.
+ */
 const NOT_REMOVED = `NOT EXISTS (SELECT 1 FROM database_instances r
+  JOIN agents a ON a.id = r.agent_id
   WHERE r.id = findings.instance_id AND r.organization_id = findings.organization_id
-    AND r.deleted_at IS NOT NULL)`;
+    AND (r.deleted_at IS NOT NULL OR (a.revoked_at IS NOT NULL AND findings.status <> 'RESOLVED')))`;
 // Defesa em profundidade: toda consulta filtra organization_id ($1) explicitamente, além do RLS.
 
 /** Gravidade primeiro, depois o mais recente. */

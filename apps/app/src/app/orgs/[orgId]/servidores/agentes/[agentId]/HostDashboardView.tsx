@@ -10,13 +10,15 @@ import { EChart } from '@/components/widgets/EChart';
 import { StatWidget, Widget } from '@/components/widgets/Widgets';
 import { AGENT_OS_LABELS, AGENT_STATUS_LABELS, timeAgo } from '@/lib/agents';
 import { api, ApiError, errorMessage } from '@/lib/api';
-import { formatBytes, formatDurationMs, seriesSummary, timeSeriesOption } from '@/lib/dashboard';
+import { formatBytes, formatUptime, seriesSummary, timeSeriesOption } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import {
   filesystemText,
   formatLoad,
   hostCollectorRows,
   hostStatusText,
+  loadNote,
+  loadSeriesOption,
   rateSeriesOption,
   withData,
 } from '@/lib/host';
@@ -37,14 +39,14 @@ const DOT: Record<string, string> = {
 function HostCollectorsWidget(props: { agent: AgentSummary }) {
   const rows = hostCollectorRows(props.agent);
   return (
-    <Widget title="Coleta do servidor" note="Estado informado pelo agente no último sinal.">
+    <Widget title="Coleta do servidor" wide note="Estado informado pelo agente no último sinal.">
       {rows.length === 0 ? (
         <p className="muted empty">
           O agente ainda não informou a coleta do servidor: a versão instalada não tem essa coleta
           ou ela ainda não foi ligada.
         </p>
       ) : (
-        <ul className="collector-list">
+        <ul className="collector-list collector-list-wide">
           {rows.map((r) => (
             <li key={r.id}>
               <span className={DOT[r.tone]} aria-hidden="true" />
@@ -117,6 +119,7 @@ export function HostDashboardView() {
     const net = withData(s.network);
     return {
       cpu: (t: Theme) => timeSeriesOption(s.cpu, t),
+      load: (t: Theme) => loadSeriesOption(s.load, t),
       memory: (t: Theme) => timeSeriesOption(s.memory, t),
       disk: disk.length ? (t: Theme) => rateSeriesOption(disk, t) : null,
       busy: busy.length ? (t: Theme) => timeSeriesOption(busy, t) : null,
@@ -174,10 +177,17 @@ export function HostDashboardView() {
           <StatWidget
             title="Uso de CPU"
             stat={stats.cpuUsage}
-            detail={stats.cpuCount.current === null ? undefined : `${stats.cpuCount.current} CPUs`}
+            detail={
+              stats.cpuCount.current === null
+                ? undefined
+                : `${stats.cpuCount.current} ${stats.cpuCount.current === 1 ? 'CPU' : 'CPUs'}`
+            }
           />
           <StatWidget title="Espera de E/S (iowait)" stat={stats.cpuIowait} />
-          <Widget title="Carga (1 min)" note="Comparar com o número de CPUs.">
+          <Widget
+            title="Carga (1 min)"
+            note={loadNote(stats.load1.current, stats.cpuCount.current)}
+          >
             <p className={`stat-value${stats.load1.current === null ? ' is-empty' : ''}`}>
               {formatLoad(stats.load1.current)}
             </p>
@@ -204,7 +214,7 @@ export function HostDashboardView() {
           />
           <Widget title="Ligado há">
             <p className={`stat-value${stats.uptime.current === null ? ' is-empty' : ''}`}>
-              {stats.uptime.current === null ? 'sem dado' : formatDurationMs(stats.uptime.current)}
+              {stats.uptime.current === null ? 'sem dado' : formatUptime(stats.uptime.current)}
             </p>
           </Widget>
 
@@ -215,6 +225,13 @@ export function HostDashboardView() {
             <EChart option={charts.memory} label="Gráfico de memória e swap em uso no intervalo" />
           </Widget>
 
+          <Widget
+            title="Fila por processador (carga)"
+            wide
+            note="Carga acima da linha de CPUs quer dizer tarefas esperando a vez."
+          >
+            <EChart option={charts.load} label="Gráfico da carga do servidor e do número de CPUs" />
+          </Widget>
           <Widget
             title="Espaço por sistema de arquivos"
             wide

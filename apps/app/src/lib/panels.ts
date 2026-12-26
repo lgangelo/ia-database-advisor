@@ -213,14 +213,16 @@ export function plainSummaryLines(
       text: 'As medições estão fora do ar agora; os problemas já encontrados continuam valendo.',
       tone: 'warn',
     });
-  lines.push(
-    p.urgent
-      ? {
-          text: `${plural(p.urgent, 'problema urgente', 'problemas urgentes')} para resolver.`,
-          tone: 'bad',
-        }
-      : { text: 'Nenhum problema urgente em aberto.', tone: 'ok' },
-  );
+  // Com banco parado, "nenhum problema urgente" seria uma contradição na mesma lista.
+  if (p.urgent || !p.stopped)
+    lines.push(
+      p.urgent
+        ? {
+            text: `${plural(p.urgent, 'problema urgente', 'problemas urgentes')} para resolver.`,
+            tone: 'bad',
+          }
+        : { text: 'Nenhum problema urgente em aberto.', tone: 'ok' },
+    );
   if (p.watch)
     lines.push({ text: `${plural(p.watch, 'ponto', 'pontos')} para acompanhar.`, tone: 'muted' });
   lines.push(

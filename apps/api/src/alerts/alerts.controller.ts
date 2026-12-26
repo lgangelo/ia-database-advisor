@@ -89,8 +89,9 @@ export class AlertsController {
     @CurrentAuth() auth: AuthContext,
     @CurrentTenant() t: TenantContextHttp,
     @Param('destinationId') id: string,
+    @Req() req: Request,
   ) {
-    return this.alerts.renewLink(actorOf(auth, t), id);
+    return this.alerts.renewLink(actorOf(auth, t), id, requestMeta(req));
   }
 
   /** Limite baixo: o teste manda mensagem de verdade. */

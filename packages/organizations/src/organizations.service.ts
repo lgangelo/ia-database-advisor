@@ -425,6 +425,7 @@ export class OrganizationsService {
           role,
           this.now(),
         ]);
+        if (role !== 'owner') await this.revokeIssuedBy(client, actor.orgId, target.member.user.id);
         await recordAudit(client, {
           organizationId: actor.orgId,
           actorType: 'user',
@@ -457,6 +458,7 @@ export class OrganizationsService {
           `UPDATE memberships SET status = 'removed', updated_at = $2 WHERE id = $1`,
           [membershipId, this.now()],
         );
+        await this.revokeIssuedBy(client, actor.orgId, target.member.user.id);
         await recordAudit(client, {
           organizationId: actor.orgId,
           actorType: 'user',
@@ -784,6 +786,23 @@ export class OrganizationsService {
           occurredAt: r.occurred_at.toISOString(),
         }));
       },
+    );
+  }
+
+  /**
+   * Quem sai ou muda de papel não deixa porta aberta: convites e comandos de instalação que a pessoa
+   * gerou e ninguém usou deixam de valer.
+   */
+  private async revokeIssuedBy(client: pg.PoolClient, orgId: string, userId: string) {
+    await client.query(
+      `UPDATE invitations SET revoked_at = $3
+        WHERE organization_id = $1 AND invited_by = $2 AND accepted_at IS NULL AND revoked_at IS NULL`,
+      [orgId, userId, this.now()],
+    );
+    await client.query(
+      `UPDATE agent_enrollment_tokens SET revoked_at = $3
+        WHERE organization_id = $1 AND created_by = $2 AND used_at IS NULL AND revoked_at IS NULL`,
+      [orgId, userId, this.now()],
     );
   }
 

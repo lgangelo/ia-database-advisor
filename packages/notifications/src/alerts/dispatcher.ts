@@ -27,6 +27,7 @@ export interface AlertDispatcherDeps {
 interface ClaimedDelivery {
   id: string;
   destination_id: string;
+  created_at: Date;
   attempts: number;
   message: AlertMessage;
   kind: 'email' | 'telegram';
@@ -165,26 +166,50 @@ export class AlertDispatcher {
     const claimed = await withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       const { rows } = await client.query<ClaimedDelivery>(
         `WITH due AS (
-           SELECT id FROM alert_deliveries WHERE status = 'pending' AND next_attempt_at <= now()
-            ORDER BY created_at, id LIMIT 50 FOR UPDATE SKIP LOCKED)
+           SELECT q.id FROM alert_deliveries q
+            WHERE q.status = 'pending' AND q.next_attempt_at <= now()
+              AND NOT EXISTS (
+                SELECT 1 FROM alert_deliveries p
+                 WHERE p.destination_id = q.destination_id AND p.status = 'pending'
+                   AND p.next_attempt_at > now() AND (p.created_at, p.id) < (q.created_at, q.id))
+            ORDER BY q.created_at, q.id LIMIT 50 FOR UPDATE OF q SKIP LOCKED)
          UPDATE alert_deliveries x
             SET attempts = x.attempts + 1,
                 next_attempt_at = now() + interval '${LEASE_SECONDS} seconds'
            FROM due, alert_destinations d
           WHERE x.id = due.id AND d.id = x.destination_id
-         RETURNING x.id, x.destination_id, x.attempts, x.message, d.kind, d.telegram_chat_id,
+         RETURNING x.id, x.created_at, x.destination_id, x.attempts, x.message, d.kind, d.telegram_chat_id,
                    (${EMAIL_RECIPIENT_SQL}) AS email`,
       );
-      return rows;
+      return rows.sort(
+        (a, b) => a.created_at.getTime() - b.created_at.getTime() || (a.id < b.id ? -1 : 1),
+      );
     });
     const out = { sent: 0, failed: 0 };
+    // Ordem por destino: "resolvido" nunca passa na frente de uma abertura que ainda não saiu.
+    const waiting = new Set<string>();
+    const notTried: string[] = [];
     // Uma de cada vez: o Telegram limita o ritmo por conversa, e o prazo de posse cobre a fila.
     const startedAt = Date.now();
     for (const d of claimed) {
-      if (Date.now() - startedAt > (LEASE_SECONDS / 2) * 1000) break;
+      if (waiting.has(d.destination_id) || Date.now() - startedAt > (LEASE_SECONDS / 2) * 1000) {
+        notTried.push(d.id);
+        continue;
+      }
       const error = await this.send(orgId, d);
-      await this.finish(orgId, d, error);
+      const status = await this.finish(orgId, d, error);
+      if (status === 'pending') waiting.add(d.destination_id);
       out[error ? 'failed' : 'sent'] += 1;
+    }
+    if (notTried.length) {
+      // Pega e não enviada não conta como tentativa.
+      await withTenant(this.deps.pool, { orgId }, ({ client }) =>
+        client.query(
+          `UPDATE alert_deliveries SET attempts = attempts - 1, next_attempt_at = now()
+            WHERE id = ANY($1::uuid[]) AND status = 'pending'`,
+          [notTried],
+        ),
+      );
     }
     return out;
   }
@@ -209,7 +234,13 @@ export class AlertDispatcher {
     }
   }
 
-  private async finish(orgId: string, d: ClaimedDelivery, error: AppError | null): Promise<void> {
+  private async finish(
+    orgId: string,
+    d: ClaimedDelivery,
+    error: AppError | null,
+  ): Promise<'sent' | 'pending' | 'failed'> {
+    const permanent = error?.kind === 'forbidden' || error?.kind === 'validation';
+    const status = !error ? 'sent' : permanent || d.attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
     await withTenant(this.deps.pool, { orgId }, async ({ client }) => {
       if (!error) {
         await client.query(
@@ -230,18 +261,12 @@ export class AlertDispatcher {
           [d.destination_id, error.details.chatId],
         );
       }
-      const permanent = error.kind === 'forbidden' || error.kind === 'validation';
       const asked = Number(error.details?.retryAfterSec ?? 0);
       await client.query(
         `UPDATE alert_deliveries
             SET status = $2, error = $3, next_attempt_at = now() + make_interval(secs => $4)
           WHERE id = $1`,
-        [
-          d.id,
-          permanent || d.attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
-          error.code,
-          retryDelaySec(d.attempts, Number.isFinite(asked) ? asked : 0),
-        ],
+        [d.id, status, error.code, retryDelaySec(d.attempts, Number.isFinite(asked) ? asked : 0)],
       );
       await client.query(
         'UPDATE alert_destinations SET last_error = $2, last_error_at = now() WHERE id = $1',
@@ -254,6 +279,7 @@ export class AlertDispatcher {
         'aviso não entregue',
       );
     }
+    return status;
   }
 }
 

@@ -238,7 +238,7 @@ Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances
 
 `advisor.count_panels(org)` (SECURITY DEFINER) devolve só a quantidade de painéis ativos da organização do contexto, para o limite `panels.max`.
 
-**Avisos de problema** (migration `0012_alerts.sql`; E14, T-127):
+**Avisos de problema** (migrations `0012_alerts.sql` e `0013_alert_link_consumed.sql`; E14, T-127, T-128):
 
 | Tabela | Colunas principais | Regras |
 |---|---|---|

@@ -131,7 +131,7 @@ describe('mensagens', () => {
     expect(renderAlertEmail('a@b.test', test, ctx).subject).toBe('Teste de aviso do Advisor');
     const [d] = planDeliveries('A', [closed()], [target({ announced: new Set(['f1']) })]);
     expect(renderTelegram(d!.message, ctx)).toContain(
-      'Resolvido: Consultas travadas (durou 12 min)',
+      'Resolvido: Consultas travadas (ficou aberto por 12 min)',
     );
   });
 
@@ -204,21 +204,36 @@ const logger = createLogger({
 
 describe('TelegramLinker', () => {
   const token = 'A'.repeat(43);
-  function setup(result = 'linked') {
+  function setup(result = 'linked', auditDown = false) {
     const queries: unknown[][] = [];
     const sent: string[] = [];
+    const audited: unknown[] = [];
+    const errors: string[] = [];
     const linker = new TelegramLinker({
       pool: {
+        connect: async () => {
+          if (auditDown) throw new Error('sem conexão');
+          return {
+            query: async (sql: string, params: unknown[]) => {
+              if (/INSERT INTO audit_logs/.test(sql)) audited.push(params[4]);
+              return { rows: [] };
+            },
+            release: () => undefined,
+          };
+        },
         query: async (_sql: string, params: unknown[]) => {
           queries.push(params);
-          return { rows: [{ result, organization_name: 'ACME' }] };
+          const id = '0193f6c2-0000-7000-8000-00000000000a';
+          return {
+            rows: [{ result, organization_name: 'ACME', organization_id: id, destination_id: id }],
+          };
         },
       } as never,
       telegram: {
         sendMessage: async (_c, html) => void sent.push(html),
         getUpdates: async () => [],
       },
-      logger,
+      logger: { ...logger, error: (_o: unknown, m: string) => void errors.push(m) } as never,
     });
     const say = (text: string, chatType = 'private') =>
       linker.handle({
@@ -228,11 +243,11 @@ describe('TelegramLinker', () => {
         chatName: 'Ana',
         text,
       } as TelegramIncoming);
-    return { queries, sent, say };
+    return { queries, sent, say, audited, errors };
   }
 
   it('conecta pelo código, em conversa e em grupo, e só o hash vai ao banco', async () => {
-    const { queries, sent, say } = setup();
+    const { queries, sent, say, audited } = setup();
     await say(`/start ${token}`);
     await say(`/start@advisor_bot ${token}`, 'supergroup');
     expect(queries).toEqual([
@@ -240,6 +255,14 @@ describe('TelegramLinker', () => {
       [hashLinkToken(token), '7', 'Ana'],
     ]);
     expect(sent[0]).toContain('Pronto!');
+    expect(audited).toEqual(['alert_destination.linked', 'alert_destination.linked']);
+  });
+
+  it('auditoria fora do ar: a conexão já feita vale e o erro vai para o log', async () => {
+    const { sent, say, errors } = setup('linked', true);
+    await say(`/start ${token}`);
+    expect(sent[0]).toContain('Pronto!');
+    expect(errors).toHaveLength(1);
   });
 
   it('código vencido explica; mensagem comum em grupo é ignorada', async () => {

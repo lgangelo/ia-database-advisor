@@ -1,7 +1,7 @@
 import { ENGINES } from '@advisor/contracts';
 import { defineRule } from '../engine';
 import { collectionIntervalMs, formatDuration, isoUtc, runs } from '../series';
-import type { ClearedSubject, FindingDraft, Point, RuleContext } from '../types';
+import type { ClearedSubject, ExpectedCollector, FindingDraft, Point, RuleContext } from '../types';
 
 // Fontes dos valores: docs/DIAGNOSTICS.md §3 e docs/pesquisas/limiares-e-ciclo-de-vida.md A.4.
 // minSilenceMs (piso de 5 min) é convenção nossa (provisório).
@@ -67,6 +67,56 @@ function lastSeen(ctx: RuleContext<K>, collector: string): number | null {
   return points.length ? points[points.length - 1]!.t : null;
 }
 
+const collectorAction = (collector: string, hint: string) =>
+  `Verifique se o agente está em execução e alcança a plataforma, e consulte o log do agente para o coletor ${collector} (timeout, permissão ou erro de consulta). ${hint}`;
+
+/** Assunto do achado único de quando nada chega do agente para este banco. */
+export const AGENT_SUBJECT = 'agente';
+
+interface Silence {
+  readonly exp: ExpectedCollector;
+  readonly seen: number | null;
+  /** Início do silêncio que conta (já com a carência). */
+  readonly from: number;
+  readonly silenceMs: number;
+  readonly limitMs: number;
+  /**
+   * `heard`: mandou dado dentro do limite; `silent`: passou do limite; `transit`: há buffer do
+   * agente a caminho; `waiting`: sem dado, mas ainda na carência (não abre nem fecha nada).
+   */
+  readonly state: 'heard' | 'silent' | 'transit' | 'waiting';
+}
+
+function silenceOf(ctx: RuleContext<K>, exp: ExpectedCollector): Silence {
+  const seen = lastSeen(ctx, exp.collector);
+  const from = Math.max(seen ?? ctx.windowStart, exp.since ?? Number.NEGATIVE_INFINITY);
+  const silenceMs = ctx.windowEnd - from;
+  const limitMs = Math.max(exp.intervalMs * ctx.params.missedIntervals, ctx.params.minSilenceMs);
+  const backlog = ctx.agentBacklogFrom;
+  const state =
+    silenceMs > limitMs
+      ? backlog !== null && backlog <= from + limitMs
+        ? 'transit'
+        : 'silent'
+      : ctx.windowEnd - (seen ?? ctx.windowStart) > limitMs
+        ? 'waiting'
+        : 'heard';
+  return { exp, seen, from, silenceMs, limitMs, state };
+}
+
+/**
+ * Nada chega do agente para este banco: todos os coletores do ciclo rápido em silêncio e nenhum do
+ * lento mandou dado depois que eles pararam. Com um coletor só não dá para separar os dois casos.
+ */
+function agentSilence(all: readonly Silence[]): Silence | null {
+  const fast = all.filter((s) => s.exp.cycle !== 'slow');
+  const pool = fast.length ? fast : all;
+  if (pool.length < 2 || !pool.every((s) => s.state === 'silent')) return null;
+  const latest = pool.reduce((a, s) => (s.from > a.from ? s : a));
+  const alive = all.some((s) => s.seen !== null && s.seen > latest.from + latest.limitMs);
+  return alive ? null : latest;
+}
+
 /**
  * DB-010 — Falha de coleta (PRODUCT §10.2). Dois sinais, por coletor:
  * 1. silêncio: nenhuma amostra do coletor por mais de max(`missedIntervals` intervalos,
@@ -77,13 +127,15 @@ function lastSeen(ctx: RuleContext<K>, collector: string): number | null {
  * Carência: o silêncio só conta a partir de `since` (cadastro do banco ou início do agente).
  * Dado em trânsito: com heartbeat recente informando buffer pendente que começa dentro do
  * limite, o silêncio é atraso de entrega, não coletor parado.
+ * Uma causa, um achado: com todos os coletores em silêncio abre só um, com assunto `agente`; com a
+ * DB-001 ativa e o agente ainda mandando dados, o silêncio dos outros coletores é consequência.
  * Coletor esperado vem de `expectedCollectors`; coletor que só aparece nas séries
  * é avaliado pelo sinal 2. O sinal 2 não abre achado enquanto a DB-001 estiver ativa no
  * banco: com o banco fora, a falha de coleta é consequência.
  */
 export const db010 = defineRule({
   id: 'DB-010',
-  version: 4,
+  version: 5,
   // Um dado que volta e some de novo não fecha e reabre o achado (T-126).
   resolveAfter: { ms: 5 * 60_000, cycle: 'fast' },
   title: 'Falha de coleta',
@@ -95,9 +147,8 @@ export const db010 = defineRule({
   params,
   defaultSeverity: 'MEDIUM',
   severityProvisional: false,
-  findingTemplate: 'O coletor {collector} {problem}.',
-  recommendationTemplate:
-    'Verifique se o agente está em execução e alcança a plataforma, e consulte o log do agente para o coletor {collector} (timeout, permissão ou erro de consulta). {hint}',
+  findingTemplate: '{text}',
+  recommendationTemplate: '{action}',
   evaluate(ctx) {
     const expected = new Map(ctx.expectedCollectors.map((c) => [c.collector, c]));
     const seenInSeries = new Set(
@@ -118,35 +169,81 @@ export const db010 = defineRule({
     const cleared: ClearedSubject[] = [];
     const databaseDown = ctx.isActive('DB-001');
     let suppressed = 0;
-    let inTransit = 0;
+    const silences = new Map(ctx.expectedCollectors.map((c) => [c.collector, silenceOf(ctx, c)]));
+    const all = [...silences.values()];
+    const inTransit = all.filter((s) => s.state === 'transit').length;
+    const undecided = all.filter((s) => s.state === 'transit' || s.state === 'waiting');
+    const agentStopped = agentSilence(all);
+    const agentHeard = all.some((s) => s.state === 'heard');
+    if (agentStopped) {
+      const { seen, silenceMs, limitMs } = agentStopped;
+      findings.push({
+        subject: AGENT_SUBJECT,
+        severity: 'HIGH',
+        vars: {
+          text: `O agente não envia nenhum dado deste banco há ${formatDuration(silenceMs)}${
+            seen === null ? '' : ` (último dado em ${isoUtc(seen)})`
+          }.`,
+          action:
+            'Verifique se o servidor do agente está ligado, se o serviço advisor-agent está em execução e se ele alcança a plataforma pela internet. Até os dados voltarem, nenhum problema deste banco é detectado.',
+        },
+        evidence: [
+          {
+            kind: 'absence',
+            description: 'Nenhuma amostra de nenhum coletor depois do último dado recebido.',
+            values: {
+              lastSeenAt: seen === null ? null : isoUtc(seen),
+              silenceMs,
+              expectedCollectors: all.length,
+            },
+          },
+          {
+            kind: 'threshold',
+            description:
+              'Silêncio máximo tolerado = maior entre intervalo do coletor × intervalos perdidos e o piso.',
+            values: {
+              missedIntervals: ctx.params.missedIntervals,
+              minSilenceMs: ctx.params.minSilenceMs,
+              limitMs,
+            },
+          },
+        ],
+      });
+    } else if (agentHeard) {
+      cleared.push({
+        subject: AGENT_SUBJECT,
+        reason: 'o agente voltou a enviar dados deste banco',
+      });
+    }
     for (const collector of collectors) {
       const exp = expected.get(collector);
       const intervalMs = exp?.intervalMs;
-      let delayedNow = false;
-      if (exp !== undefined && intervalMs !== undefined) {
-        const seen = lastSeen(ctx, collector);
-        const from = Math.max(seen ?? ctx.windowStart, exp.since ?? Number.NEGATIVE_INFINITY);
-        const silenceMs = ctx.windowEnd - from;
-        const limitMs = Math.max(intervalMs * ctx.params.missedIntervals, ctx.params.minSilenceMs);
+      const silence = silences.get(collector);
+      const undecidedNow = silence?.state === 'transit' || silence?.state === 'waiting';
+      if (exp !== undefined && silence) {
+        const { seen, from, silenceMs, limitMs } = silence;
         const backlog = ctx.agentBacklogFrom;
-        const delayed = silenceMs > limitMs && backlog !== null && backlog <= from + limitMs;
-        if (delayed) {
-          inTransit++;
-          delayedNow = true;
-        }
-        if (silenceMs > limitMs && !delayed) {
+        if (silence.state === 'silent') {
+          if (agentStopped) continue;
+          if (databaseDown && agentHeard) {
+            suppressed++;
+            continue;
+          }
+          const problem =
+            seen !== null
+              ? `não envia dados há ${formatDuration(silenceMs)} (último dado em ${isoUtc(seen)})`
+              : from > ctx.windowStart
+                ? `não enviou nenhum dado desde que passou a ser esperado, em ${isoUtc(from)}`
+                : `não enviou dados em toda a janela de ${formatDuration(ctx.params.windowMs)}`;
           findings.push({
             subject: collector,
             severity: 'HIGH',
             vars: {
-              collector,
-              problem:
-                seen !== null
-                  ? `não envia dados há ${formatDuration(silenceMs)} (último dado em ${isoUtc(seen)})`
-                  : from > ctx.windowStart
-                    ? `não enviou nenhum dado desde que passou a ser esperado, em ${isoUtc(from)}`
-                    : `não enviou dados em toda a janela de ${formatDuration(ctx.params.windowMs)}`,
-              hint: 'Sem dados, as demais regras desta instância ficam sem base.',
+              text: `O coletor ${collector} ${problem}.`,
+              action: collectorAction(
+                collector,
+                'Sem dados, as demais regras desta instância ficam sem base.',
+              ),
             },
             evidence: [
               {
@@ -166,7 +263,7 @@ export const db010 = defineRule({
                 description:
                   'Silêncio máximo tolerado = maior entre intervalo do coletor × intervalos perdidos e o piso.',
                 values: {
-                  intervalMs,
+                  intervalMs: exp.intervalMs,
                   cycle: exp.cycle ?? 'fast',
                   missedIntervals: ctx.params.missedIntervals,
                   minSilenceMs: ctx.params.minSilenceMs,
@@ -179,13 +276,13 @@ export const db010 = defineRule({
         }
       }
 
-      const all = collectorPoints(ctx, collector);
-      const stepMs = intervalMs ?? collectionIntervalMs([], all);
+      const history = collectorPoints(ctx, collector);
+      const stepMs = intervalMs ?? collectionIntervalMs([], history);
       const recentMs = Math.max(
         ctx.params.failureWindowMs,
         (ctx.params.minConsecutiveFailures + 1) * stepMs,
       );
-      const points = all.filter((p) => p.t >= ctx.windowEnd - recentMs);
+      const points = history.filter((p) => p.t >= ctx.windowEnd - recentMs);
       const failing = runs(points, (p) => p.v === 0, Number.POSITIVE_INFINITY).filter(
         (r) =>
           r.points.length >= ctx.params.minConsecutiveFailures &&
@@ -195,7 +292,7 @@ export const db010 = defineRule({
         (a, r) => (!a || r.points.length >= a.points.length ? r : a),
         undefined,
       );
-      if (!worst && !delayedNow) {
+      if (!worst && !undecidedNow) {
         cleared.push({ subject: collector, reason: `${collector} enviando dados sem falha` });
       }
       if (worst && databaseDown) {
@@ -207,9 +304,11 @@ export const db010 = defineRule({
           subject: collector,
           severity: 'MEDIUM',
           vars: {
-            collector,
-            problem: `falhou em ${worst.points.length} coletas seguidas${ongoing ? ' e continua falhando' : ''}`,
-            hint: 'Os dados deste coletor estão incompletos no período.',
+            text: `O coletor ${collector} falhou em ${worst.points.length} coletas seguidas${ongoing ? ' e continua falhando' : ''}.`,
+            action: collectorAction(
+              collector,
+              'Os dados deste coletor estão incompletos no período.',
+            ),
           },
           evidence: [
             {
@@ -246,6 +345,16 @@ export const db010 = defineRule({
       return {
         status: 'not_applicable',
         reason: `falha de coleta em ${suppressed} coletor(es) atribuída à DB-001 (banco indisponível)`,
+      };
+    }
+    // Sem dado novo ainda (carência ou buffer a caminho), um achado aberto não pode fechar.
+    if (
+      undecided.some((s) => ctx.isOpen(s.exp.collector)) ||
+      (undecided.length && ctx.isOpen(AGENT_SUBJECT))
+    ) {
+      return {
+        status: 'insufficient_data',
+        reason: `${undecided.length} coletor(es) ainda sem dado novo; o achado aberto continua`,
       };
     }
     return {

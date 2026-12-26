@@ -58,7 +58,7 @@ export function PanelsIndex() {
       <div className="page-head">
         <div>
           <p className="eyebrow">{org.name}</p>
-          <h1>Painéis</h1>
+          <h1>Meus painéis</h1>
           <p className="muted">
             Visões prontas para cada papel e os painéis que você monta. Os filtros ficam no link.
           </p>

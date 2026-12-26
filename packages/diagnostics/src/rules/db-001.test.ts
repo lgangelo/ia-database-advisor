@@ -129,6 +129,32 @@ describe('DB-001 — banco indisponível', () => {
     expect(loose.findings).toHaveLength(1);
   });
 
+  it.each([10, 30, 60])('banco fora com coleta a cada %i min: abre e não fecha no meio', (m) => {
+    const at = (samples: number) =>
+      evaluate(
+        input({
+          expectedCollectors: [{ collector: 'c', intervalMs: m * MIN }],
+          series: [
+            series('db_up', [1, ...repeat(0, samples)], {
+              stepMs: m * MIN,
+              end: END - (m - 1) * MIN,
+            }),
+          ],
+        }),
+        SET,
+      ).results[0]!.status;
+    expect(at(1)).toBe('ok');
+    expect(at(2)).toBe('triggered');
+    expect(at(3)).toBe('triggered');
+  });
+
+  it('achado aberto e última coleta em falha: não resolve', () => {
+    const r = evaluate(input({ series: [series('db_up', [1, 1, 0], step)] }), SET, {
+      openFindings: [{ ruleId: 'DB-001', subject: 'instance' }],
+    }).results[0]!;
+    expect(r.status).toBe('insufficient_data');
+  });
+
   it('dados ausentes: sem db_up na janela → insufficient_data', () => {
     expect(run({ series: [] }).status).toBe('insufficient_data');
     const old = series('db_up', repeat(0, 10), { end: END - 30 * MIN });

@@ -15,10 +15,18 @@ import {
 // Fontes dos valores: docs/DIAGNOSTICS.md §3 e docs/pesquisas/limiares-e-ciclo-de-vida.md A.1.
 const params = {
   windowMs: {
+    value: 4 * 60 * 60_000,
+    unit: 'ms',
+    provisional: false,
+    description:
+      'Leitura para trás: cobre o maior intervalo de coleta permitido (1 h). O que conta é recentMs.',
+  },
+  recentMs: {
     value: 15 * 60_000,
     unit: 'ms',
     provisional: false,
-    description: 'Janela olhada para trás a partir do fim da avaliação.',
+    description:
+      'Período avaliado, até o fim da janela: este valor ou 3 intervalos de coleta, se for maior.',
   },
   minDownMs: {
     value: 60_000,
@@ -77,7 +85,7 @@ function transitions(points: readonly Point[], from: number): Point[] {
  */
 export const db001 = defineRule({
   id: 'DB-001',
-  version: 3,
+  version: 4,
   title: 'Banco indisponível',
   dimension: 'disponibilidade',
   engines: ENGINES,
@@ -91,11 +99,13 @@ export const db001 = defineRule({
   recommendationTemplate:
     'Confirme se o serviço do banco está em execução e aceitando conexões no host, e se a rede entre o agente e o banco está liberada. Verifique o log de erros do banco no período a partir de {from}.',
   evaluate(ctx): RuleEvaluation {
-    const points = combineByTime(ctx.series('db_up'), min);
+    const all = combineByTime(ctx.series('db_up'), min);
+    const intervalMs = collectionIntervalMs(ctx.expectedCollectors, all);
+    const recentMs = Math.max(ctx.params.recentMs, 3 * intervalMs);
+    const points = all.filter((p) => p.t >= ctx.windowEnd - recentMs);
     if (points.length === 0) {
       return { status: 'insufficient_data', reason: 'nenhuma amostra de db_up na janela' };
     }
-    const intervalMs = collectionIntervalMs(ctx.expectedCollectors, points);
     const maxGapMs = effectiveMaxGapMs(ctx.params.maxGapMs, intervalMs);
     const findings: FindingDraft[] = [];
     const cleared: ClearedSubject[] = [];
@@ -196,6 +206,13 @@ export const db001 = defineRule({
       });
     }
     if (findings.length) return { status: 'triggered', findings, cleared };
+    // Achado aberto e última coleta em falha: ainda não dá para dizer que o banco voltou.
+    if (points[points.length - 1]!.v === 0 && ctx.isActive('DB-001')) {
+      return {
+        status: 'insufficient_data',
+        reason: 'última coleta com o banco inacessível; queda anterior segue aberta',
+      };
+    }
     return {
       status: 'ok',
       reason: down.length

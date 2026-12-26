@@ -65,6 +65,35 @@ export function rateSeriesOption(
   };
 }
 
+/** Carga tem fração (1,17): o eixo não pode arredondar para inteiro como as contagens. */
+export function loadSeriesOption(
+  series: readonly DashboardSeries[],
+  theme: Parameters<typeof timeSeriesOption>[1],
+) {
+  const base = timeSeriesOption(series, theme);
+  return {
+    ...base,
+    tooltip: {
+      ...base.tooltip,
+      valueFormatter: (v: unknown) => formatLoad(typeof v === 'number' ? v : null),
+    },
+    yAxis: {
+      ...base.yAxis,
+      minInterval: 0,
+      axisLabel: { ...base.yAxis.axisLabel, formatter: (v: number) => formatLoad(v) },
+    },
+  };
+}
+
+/** O que a carga quer dizer, comparada ao número de CPUs. */
+export function loadNote(load1: number | null, cpus: number | null): string {
+  if (load1 === null || !cpus) return 'Comparar com o número de CPUs.';
+  const n = `${cpus} ${cpus === 1 ? 'CPU' : 'CPUs'}`;
+  return load1 > cpus
+    ? `Acima do que ${n} ${cpus === 1 ? 'atende' : 'atendem'}: há tarefas na fila.`
+    : `Dentro do que ${n} ${cpus === 1 ? 'atende' : 'atendem'}.`;
+}
+
 /** Linha da tabela de sistemas de arquivos. */
 export function filesystemText(f: HostDashboard['filesystems'][number]): {
   used: string;

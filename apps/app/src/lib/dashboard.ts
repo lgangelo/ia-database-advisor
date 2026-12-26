@@ -44,6 +44,15 @@ export function formatDurationMs(ms: number): string {
   return `${nf1.format(ms / 3_600_000)} h`;
 }
 
+/** Tempo ligado: "7 d 1 h" em vez de "169,2 h". */
+export function formatUptime(ms: number): string {
+  const min = Math.floor(ms / 60_000);
+  const [d, h, m] = [Math.floor(min / 1440), Math.floor(min / 60) % 24, min % 60];
+  if (d) return h ? `${d} d ${h} h` : `${d} d`;
+  if (h) return m ? `${h} h ${m} min` : `${h} h`;
+  return `${m} min`;
+}
+
 /** Valor com a unidade do catálogo, em pt-BR. */
 export function formatValue(value: number | null, unit: MetricUnit): string {
   if (value === null || !Number.isFinite(value)) return NO_DATA;
@@ -273,20 +282,53 @@ export function hasIsolatedPoints(points: readonly (readonly [number, number | n
   );
 }
 
+const HTML: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+/** Texto vindo do agente dentro de dica de gráfico escrita em HTML. */
+export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => HTML[c]!);
+
+const stampFmt = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+export const formatStamp = (ms: number) => stampFmt.format(new Date(ms));
+
+/** Divisões redondas em base 1024 (500 MB, 1 GB), com umas 5 linhas até o maior valor. */
+export function bytesAxis(max: number): { interval: number; max: number } | null {
+  if (!Number.isFinite(max) || max <= 0) return null;
+  const raw = Math.max(1, max / 5);
+  const unit = 1024 ** Math.floor(Math.log(raw) / Math.log(1024));
+  const nice = [1, 2, 5, 10, 20, 50, 100, 200, 256, 512, 1024].find((n) => n * unit >= raw)!;
+  const interval = nice * unit;
+  return { interval, max: interval * Math.ceil(max / interval) };
+}
+
 /** Contagens só têm valor inteiro: o eixo não pode dividir em 0,2 (vira "0 0 1 1"). */
 const INTEGER_UNITS: readonly MetricUnit[] = ['count', 'sessions', 'connections'];
 
 /** Opção do ECharts para série temporal (linhas). Buracos de coleta ficam como buracos. */
 export function timeSeriesOption(series: readonly DashboardSeries[], theme: ChartTheme) {
   const unit = series[0]?.unit ?? 'count';
+  const top = Math.max(0, ...series.flatMap((s) => s.points.map(([, v]) => v ?? 0)));
+  const scale = unit === 'bytes' ? bytesAxis(top) : null;
   return {
     animation: false,
     color: theme.series,
     textStyle: { color: theme.text, fontFamily: 'inherit' },
-    grid: { left: 48, right: 16, top: 32, bottom: 28 },
+    grid: { left: 64, right: 16, top: 32, bottom: 28 },
     legend: { top: 0, textStyle: { color: theme.muted }, icon: 'roundRect' },
     tooltip: {
       trigger: 'axis',
+      axisPointer: {
+        label: { formatter: (p: { value: unknown }) => formatStamp(Number(p.value)) },
+      },
       backgroundColor: theme.surface,
       borderColor: theme.grid,
       textStyle: { color: theme.text },
@@ -301,6 +343,7 @@ export function timeSeriesOption(series: readonly DashboardSeries[], theme: Char
     yAxis: {
       type: 'value',
       min: 0,
+      ...(scale ?? {}),
       ...(INTEGER_UNITS.includes(unit) ? { minInterval: 1 } : {}),
       axisLabel: { color: theme.muted, formatter: (v: number) => formatValue(v, unit) },
       splitLine: { lineStyle: { color: theme.grid } },
@@ -330,7 +373,7 @@ export function waitHeatmapOption(waits: InstanceDashboard['waits'], theme: Char
       borderColor: theme.grid,
       textStyle: { color: theme.text },
       formatter: (p: { value: [number, number, number] }) =>
-        `${waitClassLabel(waits.classes[p.value[1]] ?? '')} · ${formatTime(waits.buckets[p.value[0]] ?? 0)}<br/>` +
+        `${escapeHtml(waitClassLabel(waits.classes[p.value[1]] ?? ''))} · ${formatTime(waits.buckets[p.value[0]] ?? 0)}<br/>` +
         `${nf1.format(p.value[2])} ms de espera por segundo`,
     },
     xAxis: {

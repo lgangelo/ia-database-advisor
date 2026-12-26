@@ -107,7 +107,7 @@ describe('avaliação e organização encerrada', () => {
     // Cada métrica aparece em um grupo só.
     const all = [...groups.values()].flat();
     expect(new Set(all).size).toBe(all.length);
-    expect(groups.get(15 * 60_000)).toContain('db_up');
+    expect(groups.get(4 * 60 * 60_000)).toContain('db_up');
   });
 });
 

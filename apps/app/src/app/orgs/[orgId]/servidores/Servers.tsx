@@ -29,6 +29,7 @@ interface IssuedCommand {
  * status e revogação. O instalador ainda não existe — a tela diz isso com todas as letras.
  */
 export function Servers() {
+  const [newOs, setNewOs] = useState<AgentOs>('linux');
   const ws = useWorkspace();
   const orgId = ws.org?.id ?? '';
   const [org, setOrg] = useState<OrganizationWithRole | null>(null);
@@ -164,7 +165,12 @@ export function Servers() {
             />
             <div className="field">
               <label htmlFor="os">Sistema operacional</label>
-              <select id="os" name="os" defaultValue="linux">
+              <select
+                id="os"
+                name="os"
+                value={newOs}
+                onChange={(e) => setNewOs(e.target.value as AgentOs)}
+              >
                 <option value="linux">Linux</option>
                 <option value="windows">Windows</option>
               </select>
@@ -175,6 +181,12 @@ export function Servers() {
               </button>
             </div>
           </form>
+          {newOs === 'windows' && (
+            <Notice kind="warning">
+              O agente para Windows ainda não foi publicado. Para acompanhar um SQL Server em
+              Windows hoje, instale o agente em uma máquina Linux que alcance o banco pela rede.
+            </Notice>
+          )}
           {formError && !formApiErr?.fieldError('name') && (
             <Notice kind="error">{errorMessage(formError)}</Notice>
           )}

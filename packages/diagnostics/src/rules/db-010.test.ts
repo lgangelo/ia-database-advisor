@@ -164,11 +164,68 @@ describe('DB-010 — falha de coleta', () => {
       expect(r.status).toBe('not_applicable');
     });
 
-    it('o silêncio continua abrindo achado', () => {
+    it('com o agente também mudo, o silêncio continua abrindo achado', () => {
       const r = evaluate(input({ expectedCollectors: perMinute, series: [] }), SET, {
         openFindings: [{ ruleId: 'DB-001', subject: 'instance' }],
       }).results[0]!;
       expect(r.findings[0]?.severity).toBe('HIGH');
+    });
+  });
+
+  describe('uma causa, um achado (T-128)', () => {
+    const list = ['a.x', 'a.y', 'a.z'];
+    const slow = 'a.lento';
+    const exp = (since?: number) => [
+      ...list.map((collector) => ({ collector, intervalMs: MIN, cycle: 'fast' as const, since })),
+      { collector: slow, intervalMs: 5 * MIN, cycle: 'slow' as const, since },
+    ];
+    const sent = (end: number, slowEnd = end) => [
+      ...list.map((collector) =>
+        series('db_collector_up', repeat(1, 10), { labels: { collector }, ...step, end }),
+      ),
+      series('db_collector_up', [1, 1, 1], {
+        labels: { collector: slow },
+        stepMs: 5 * MIN,
+        end: slowEnd,
+      }),
+    ];
+    const open = (...subjects: string[]) => ({
+      openFindings: subjects.map((subject) => ({ ruleId: 'DB-010' as const, subject })),
+    });
+
+    it('agente parado: um achado só, mesmo depois do limite do ciclo lento', () => {
+      for (const minutes of [6, 20, 180]) {
+        const r = run({ expectedCollectors: exp(), series: sent(END - minutes * MIN) });
+        expect(r.findings.map((f) => [f.subject, f.severity])).toEqual([['agente', 'HIGH']]);
+      }
+    });
+
+    it('sem nenhuma amostra na janela também é um achado só', () => {
+      const r = run({ expectedCollectors: exp(), series: [] });
+      expect(r.findings.map((f) => f.subject)).toEqual(['agente']);
+    });
+
+    it('agente vivo (o ciclo lento segue mandando): abre por coletor', () => {
+      const r = run({ expectedCollectors: exp(), series: sent(END - 30 * MIN, END) });
+      expect(r.findings.map((f) => f.subject)).toEqual(list);
+    });
+
+    it('plataforma volta: na carência não abre nada e não fecha o que estava aberto', () => {
+      const back = { expectedCollectors: exp(END - 3 * MIN), series: sent(END - 40 * MIN) };
+      expect(run(back).status).toBe('ok');
+      for (const subject of ['agente', 'a.x']) {
+        const r = evaluate(input(back), SET, open(subject)).results[0]!;
+        expect(r.status, subject).toBe('insufficient_data');
+      }
+    });
+
+    it('os dados voltam: o achado do agente é liberado para fechar', () => {
+      const r = evaluate(
+        input({ expectedCollectors: exp(), series: sent(END) }),
+        SET,
+        open('agente'),
+      );
+      expect(r.results[0]!.status).toBe('ok');
     });
   });
 
@@ -190,7 +247,7 @@ describe('DB-010 — falha de coleta', () => {
       series('db_collector_up', repeat(1, 4), { labels: sess, ...step, end: END - 6 * MIN }),
     ];
 
-    it('com a DB-001: o silêncio dos coletores abre achado; a falha da instância fica com a DB-001', () => {
+    it('com a DB-001 e o agente mandando dados: um problema só, o do banco', () => {
       const report = evaluate(
         input({ instance: pg, expectedCollectors: expectedPg, series: outage }),
         {
@@ -198,10 +255,8 @@ describe('DB-010 — falha de coleta', () => {
           rules: [db001, db010],
         },
       );
-      expect(report.results.map((r) => r.status)).toEqual(['triggered', 'triggered']);
-      expect(report.results[1]!.findings.map((f) => [f.subject, f.severity])).toEqual([
-        [sess.collector, 'HIGH'],
-      ]);
+      expect(report.results.map((r) => r.status)).toEqual(['triggered', 'not_applicable']);
+      expect(report.findings.map((f) => f.ruleId)).toEqual(['DB-001']);
     });
 
     it('sem a DB-001: a falha explícita da instância aparece, ainda em curso', () => {

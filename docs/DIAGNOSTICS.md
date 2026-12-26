@@ -1,6 +1,6 @@
 # DIAGNOSTICS — Rule engine e regras DB-xxx
 
-**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v19, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
+**Status:** as regras DB-001 a DB-010 e DB-012 (tablespace, só Oracle) com código pronto (DB-009 só PostgreSQL; DB-011 reservada), conjunto de regras v20, com linha de base histórica nas DB-005, DB-006 e DB-007 (§5a). Achados persistidos, worker, API e página validados na VM em a539751; as regras DB-003 a DB-009 ainda não rodaram na VM. No SQL Server, a DB-009 e o uso de índices existentes (DB-008) aguardam a permissão de metadados (§6).
 **Fonte:** PRODUCT §10 (Intelligence Engine) e §11 (Health Score) · decisões T-50 a T-59 em [DECISIONS.md](DECISIONS.md).
 
 ## 1. Onde fica
@@ -44,13 +44,15 @@ Limiares aprovados pelo responsável em D-18 ([DECISIONS.md](DECISIONS.md)), aju
 
 **Estado entre avaliações:** o worker passa ao engine os achados ainda não resolvidos do banco (`EvaluateOptions.openFindings`). As regras os consultam por `ctx.isOpen(assunto)` (histerese da DB-004) e `ctx.isActive(regra)` (supressão da DB-010). `isActive` também é verdadeiro quando a regra disparou na mesma avaliação, desde que venha antes no conjunto. Uma regra pode devolver `not_applicable` quando o sinal não informa nada naquele banco. Como `insufficient_data`, isso nunca resolve achado.
 
-### DB-001 — Banco indisponível (v2) · dimensão: disponibilidade
+### DB-001 — Banco indisponível (v4) · dimensão: disponibilidade
 
 Dois sinais, cada um com o seu achado:
 1. **Queda** (assunto `instance`, **CRITICAL**): `db_up = 0` contínuo por pelo menos `minDownMs`, da primeira à última amostra em falha, e em pelo menos `minDownSamples` amostras. Várias séries de `db_up` no mesmo instante: vale a pior. Vale o trecho mais longo da janela. O finding diz se a instância continuava caída na última coleta ou quando voltou.
 2. **Oscilação** (assunto `flapping`, **HIGH**): `flapMinTransitions` ou mais transições disponível ↔ inacessível nos últimos `flapWindowMs`. Cada coleta boa zera o trecho de queda, então um banco que cai e volta a cada minuto nunca abriria o sinal 1. Ficou como segundo sinal da DB-001, e não como regra nova: é o mesmo problema (disponibilidade), com o mesmo `db_up`, e o catálogo de regras do documento mestre (DB-001..DB-010) não muda. Queda longa e oscilação podem aparecer juntas.
 
-Sem `db_up` na janela → `insufficient_data` (o silêncio é da DB-010).
+A regra lê 4 h para trás (`windowMs`) e avalia só os últimos `recentMs` (15 min) ou 3 intervalos de coleta, o que for maior: com coleta a cada 30 min ou 1 h, 15 min nunca juntavam duas amostras (T-128). Com achado aberto e a última coleta em falha, responde `insufficient_data` em vez de fechar.
+
+Sem `db_up` nesse período → `insufficient_data` (o silêncio é da DB-010).
 
 | Parâmetro | Padrão | Provisório | Fonte |
 |---|---|---|---|
@@ -230,7 +232,9 @@ Há um finding por banco (assunto = nome do banco), com até 5 tabelas no texto 
 
 Bordas: exatamente 30 min acima dos limiares dispara e 25 min não. Quando a tabela é analisada (modificadas voltam a 0), o finding resolve.
 
-### DB-010 — Falha de coleta (v4) · dimensão: saúde operacional
+### DB-010 — Falha de coleta (v5) · dimensão: saúde operacional
+
+**Uma causa, um achado (T-128):** com pelo menos 2 coletores, todos os do ciclo rápido em silêncio e nenhum do lento mandando depois deles, abre um achado só (**HIGH**, assunto `agente`). Com a DB-001 ativa e o agente ainda mandando algum dado, o silêncio dos outros coletores não abre achado. O silêncio também só conta a partir do início do worker (plataforma fora do ar não é falha do agente). Coletor ainda na carência ou com dado em trânsito não abre nem fecha: se há achado aberto dele, a regra responde `insufficient_data`.
 
 Por coletor (label reservado `collector`):
 1. **Silêncio** (**HIGH**): coletor esperado (`expectedCollectors`) sem nenhuma amostra de `db_collector_up` (todo item do agente traz essa métrica) há mais de `max(intervalo × missedIntervals, minSilenceMs)`. O **intervalo é o efetivo do coletor** (T-110): o da instância no ciclo rápido e max(instância, 5 min) no lento, pelo mapa `COLLECTOR_CYCLES` dos contratos, conferido contra o agente. Coletor fora do mapa conta como lento.

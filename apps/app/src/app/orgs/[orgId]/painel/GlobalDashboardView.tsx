@@ -50,7 +50,7 @@ export function GlobalDashboardView() {
       <div className="page-head">
         <div>
           <p className="eyebrow">{org.name}</p>
-          <h1>Painel</h1>
+          <h1>Painel geral</h1>
           <p className="muted">Todos os bancos da organização, numa tela.</p>
         </div>
       </div>

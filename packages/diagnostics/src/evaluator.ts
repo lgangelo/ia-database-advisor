@@ -59,7 +59,8 @@ interface InstanceRow {
 /**
  * Coletores esperados do banco (T-110): os que o último heartbeat declara para ele, exceto os
  * desligados, cada um com o intervalo efetivo do seu ciclo (rápido ou lento) e com a carência
- * a partir do mais recente entre o cadastro do banco e o início do agente.
+ * a partir do mais recente entre o cadastro do banco, o início do agente e `graceFrom` (início
+ * deste worker: enquanto a plataforma esteve fora, o agente não tinha para onde mandar).
  */
 export function expectedCollectorsFor(
   row: Pick<
@@ -67,6 +68,7 @@ export function expectedCollectorsFor(
     'collection_interval_seconds' | 'instance_created_at' | 'last_heartbeat_at' | 'last_heartbeat'
   >,
   instanceId: string,
+  graceFrom = Number.NEGATIVE_INFINITY,
 ): ExpectedCollector[] {
   const seconds = row.collection_interval_seconds ?? DEFAULT_COLLECTION_INTERVAL_SEC;
   const hb = row.last_heartbeat;
@@ -74,7 +76,7 @@ export function expectedCollectorsFor(
     row.last_heartbeat_at && typeof hb?.uptimeSeconds === 'number'
       ? row.last_heartbeat_at.getTime() - hb.uptimeSeconds * 1000
       : Number.NEGATIVE_INFINITY;
-  const since = Math.max(row.instance_created_at.getTime(), agentStart);
+  const since = Math.max(row.instance_created_at.getTime(), agentStart, graceFrom);
   return (hb?.collectors ?? [])
     .filter((c) => c.instanceRef === instanceId && c.state !== 'disabled')
     .map((c) => {
@@ -135,6 +137,8 @@ export interface DiagnosticsEvaluatorDeps {
   metrics: Pick<MetricsQueryService, 'rawSeries'>;
   ruleSet: RuleSet;
   logger: Logger;
+  /** Início do worker (epoch ms): o silêncio dos coletores só conta a partir daqui. */
+  graceFrom?: number;
   /** Padrão: MemoryBaselineCache do próprio avaliador. */
   baselineCache?: BaselineCache;
 }
@@ -288,7 +292,7 @@ export class DiagnosticsEvaluator {
         ),
       )
     ).flat();
-    const expectedCollectors = expectedCollectorsFor(instance, instanceId);
+    const expectedCollectors = expectedCollectorsFor(instance, instanceId, this.deps.graceFrom);
 
     const baselines = await this.baselines(
       orgId,

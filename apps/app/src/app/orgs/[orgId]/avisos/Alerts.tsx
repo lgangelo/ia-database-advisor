@@ -107,6 +107,8 @@ export function Alerts() {
       async () => {
         const r = await api.post<CreateAlertDestinationResponse>(`${base}/alerts`, body);
         setForm(null);
+        // A lista vem antes: com o estado antigo na tela, o link novo parecia vencido e sumia.
+        await load();
         if (r.link) setLinking({ id: r.destination.id, link: r.link });
       },
       channel === 'email' ? 'Pronto. Esta pessoa vai receber os avisos por e-mail.' : null,
@@ -340,6 +342,7 @@ export function Alerts() {
                             const link = await api.post<TelegramLink>(
                               `${base}/alerts/${d.id}/link`,
                             );
+                            await load();
                             setLinking({ id: d.id, link });
                           }, null)
                         }

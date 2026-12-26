@@ -86,6 +86,42 @@ export function counterIncreaseBuckets(
   return out;
 }
 
+/** Acima de tantas vezes o espaço normal entre amostras, o trecho é falta de dado, não coleta. */
+const MAX_RATE_GAP = 3;
+
+/**
+ * Variação por ms de contadores, somada entre séries. Divide pelo tempo real entre as amostras, não
+ * pela largura do intervalo do gráfico: com 15 s por ponto e coleta a cada 60 s, dividir pela largura
+ * multiplicava o valor por 4. Os pontos entre duas coletas recebem a mesma taxa; um buraco maior que
+ * o normal continua sem dado.
+ */
+export function counterRateBuckets(series: readonly RawSeries[], b: Buckets): (number | null)[] {
+  const out: (number | null)[] = Array.from({ length: b.count }, () => null);
+  const at = (t: number) => Math.floor((t - b.startMs) / b.stepMs);
+  for (const s of series) {
+    const samples = byTime(s);
+    const gaps = samples.slice(1).map((p, k) => p.t - samples[k]!.t);
+    const typical = [...gaps].sort((x, y) => x - y)[Math.floor((gaps.length - 1) / 2)] ?? 0;
+    const sum = new Map<number, { rise: number; ms: number }>();
+    for (let k = 1; k < samples.length; k++) {
+      const prev = samples[k - 1]!;
+      const cur = samples[k]!;
+      const ms = cur.t - prev.t;
+      const last = at(cur.t);
+      if (ms <= 0 || last < 0 || last >= b.count) continue;
+      const rise = cur.v >= prev.v ? cur.v - prev.v : cur.v;
+      const first =
+        ms > MAX_RATE_GAP * typical ? last : Math.min(last, Math.max(0, at(prev.t) + 1));
+      for (let i = first; i <= last; i++) {
+        const acc = sum.get(i) ?? { rise: 0, ms: 0 };
+        sum.set(i, { rise: acc.rise + rise, ms: acc.ms + ms });
+      }
+    }
+    for (const [i, { rise, ms }] of sum) out[i] = (out[i] ?? 0) + rise / ms;
+  }
+  return out;
+}
+
 function sumNullable(values: readonly (number | null)[]): number | null {
   let total: number | null = null;
   for (const v of values) if (v !== null) total = (total ?? 0) + v;
@@ -159,18 +195,18 @@ export function buildInstanceDashboard(
   });
 
   // Waits: aumento do contador por classe e intervalo, convertido para ms de espera por segundo.
-  const waitTotals: { cls: string; total: number; perBucket: (number | null)[] }[] = [];
+  const waitTotals: { cls: string; total: number; rate: (number | null)[] }[] = [];
   for (const [cls, group] of groupBy(of('db_wait_duration_ms'), 'wait_class')) {
-    const perBucket = counterIncreaseBuckets(group, b);
-    const total = sumNullable(perBucket);
-    if (total !== null) waitTotals.push({ cls: cls || '(sem classe)', total, perBucket });
+    const total = sumNullable(counterIncreaseBuckets(group, b));
+    if (total !== null)
+      waitTotals.push({ cls: cls || '(sem classe)', total, rate: counterRateBuckets(group, b) });
   }
   waitTotals.sort((x, y) => y.total - x.total || x.cls.localeCompare(y.cls));
   const shown = waitTotals.slice(0, MAX_WAIT_CLASSES);
   const cells: [number, number, number][] = [];
   shown.forEach((w, ci) =>
-    w.perBucket.forEach((v, bi) => {
-      if (v !== null) cells.push([bi, ci, Math.round((v / (b.stepMs / 1000)) * 100) / 100]);
+    w.rate.forEach((v, bi) => {
+      if (v !== null) cells.push([bi, ci, Math.round(v * 1000 * 100) / 100]);
     }),
   );
 

@@ -15,7 +15,7 @@ import {
 import { AppError, type Clock, isAppError } from '@advisor/core';
 import {
   type Buckets,
-  counterIncreaseBuckets,
+  counterRateBuckets,
   gaugeBuckets,
   groupBy,
   latestValue,
@@ -35,8 +35,9 @@ const HOST_METRICS: readonly MetricName[] = METRIC_CATALOG.filter((m) => m.scope
   (m) => m.name,
 );
 
-const rateOf = (values: readonly (number | null)[], stepMs: number, factor = 1000) =>
-  values.map((v) => (v === null ? null : (v / stepMs) * factor));
+/** Por segundo (padrão) ou por ms (factor = 1). */
+const rateOf = (series: readonly RawSeries[], b: Buckets, factor = 1000) =>
+  counterRateBuckets(series, b).map((v) => (v === null ? null : v * factor));
 
 function seriesOf(
   key: string,
@@ -144,22 +145,10 @@ export function buildHostDashboard(
       ],
       diskThroughput: [
         ...perLabel(of('host_disk_read_bytes_total'), 'device', b, (d, g) => [
-          seriesOf(
-            `read:${d}`,
-            `${d} · leitura`,
-            'bytes',
-            b,
-            rateOf(counterIncreaseBuckets(g, b), b.stepMs),
-          ),
+          seriesOf(`read:${d}`, `${d} · leitura`, 'bytes', b, rateOf(g, b)),
         ]),
         ...perLabel(of('host_disk_written_bytes_total'), 'device', b, (d, g) => [
-          seriesOf(
-            `write:${d}`,
-            `${d} · escrita`,
-            'bytes',
-            b,
-            rateOf(counterIncreaseBuckets(g, b), b.stepMs),
-          ),
+          seriesOf(`write:${d}`, `${d} · escrita`, 'bytes', b, rateOf(g, b)),
         ]),
       ],
       diskBusy: perLabel(of('host_disk_busy_ms_total'), 'device', b, (d, g) => [
@@ -169,29 +158,15 @@ export function buildHostDashboard(
           'ratio',
           b,
           // ms ocupados no intervalo ÷ ms do intervalo; o contador pode passar de 1 com fila.
-          rateOf(counterIncreaseBuckets(g, b), b.stepMs, 1).map((v) =>
-            v === null ? null : Math.min(1, v),
-          ),
+          rateOf(g, b, 1).map((v) => (v === null ? null : Math.min(1, v))),
         ),
       ]),
       network: [
         ...perLabel(of('host_network_received_bytes_total'), 'interface', b, (n, g) => [
-          seriesOf(
-            `rx:${n}`,
-            `${n} · recebidos`,
-            'bytes',
-            b,
-            rateOf(counterIncreaseBuckets(g, b), b.stepMs),
-          ),
+          seriesOf(`rx:${n}`, `${n} · recebidos`, 'bytes', b, rateOf(g, b)),
         ]),
         ...perLabel(of('host_network_sent_bytes_total'), 'interface', b, (n, g) => [
-          seriesOf(
-            `tx:${n}`,
-            `${n} · enviados`,
-            'bytes',
-            b,
-            rateOf(counterIncreaseBuckets(g, b), b.stepMs),
-          ),
+          seriesOf(`tx:${n}`, `${n} · enviados`, 'bytes', b, rateOf(g, b)),
         ]),
       ],
     },

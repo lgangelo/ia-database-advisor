@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { EmailJob } from '@advisor/contracts';
 import { Queue } from 'bullmq';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EMAIL_QUEUE, enqueueEmail, queueOptions } from './index';
 
 // Só roda com Redis real (REDIS_URL). Prefixo aleatório: não interfere no worker do compose.
@@ -9,7 +9,12 @@ const redisUrl = process.env.REDIS_URL;
 
 describe.skipIf(!redisUrl)('enqueueEmail (Redis real)', () => {
   const prefix = `advtest-${randomBytes(4).toString('hex')}`;
-  const queue = new Queue<EmailJob>(EMAIL_QUEUE, queueOptions(redisUrl!, prefix));
+  let queue: Queue<EmailJob>;
+
+  // No beforeAll: o corpo do describe roda mesmo quando ele é pulado, e abriria conexão sem Redis.
+  beforeAll(() => {
+    queue = new Queue<EmailJob>(EMAIL_QUEUE, queueOptions(redisUrl!, prefix));
+  });
 
   afterAll(async () => {
     await queue.obliterate({ force: true });

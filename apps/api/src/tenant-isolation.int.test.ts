@@ -310,6 +310,31 @@ describe('papéis dentro da organização (RBAC)', () => {
     expect(res.body.code).toBe('ORG_LAST_OWNER');
   });
 
+  it('convite de quem foi removido deixa de valer', async () => {
+    const inviter = await signUp('convidador-a@exemplo.test', 'Convidador A');
+    await invite(ownerA, orgA, 'convidador-a@exemplo.test', 'admin', inviter);
+    await http()
+      .post(`/api/v1/orgs/${orgA}/invitations`)
+      .set(headers(inviter))
+      .send({ email: 'porta-aberta@exemplo.test', role: 'viewer' })
+      .expect(201);
+    const list = await http().get(`/api/v1/orgs/${orgA}/members`).set(headers(ownerA)).expect(200);
+    const row = list.body.items.find(
+      (m: { user: { email: string } }) => m.user.email === 'convidador-a@exemplo.test',
+    );
+    await http()
+      .delete(`/api/v1/orgs/${orgA}/members/${row.membershipId}`)
+      .set(headers(ownerA))
+      .expect(204);
+    const pending = await http()
+      .get(`/api/v1/orgs/${orgA}/invitations`)
+      .set(headers(ownerA))
+      .expect(200);
+    expect(pending.body.items.map((i: { email: string }) => i.email)).not.toContain(
+      'porta-aberta@exemplo.test',
+    );
+  });
+
   it('membro removido perde o acesso imediatamente (404)', async () => {
     // Usuário só deste teste: os de papel fixo (billingA…) continuam membros para os seguintes.
     const leaving = await signUp('de-saida-a@exemplo.test', 'De Saída A');

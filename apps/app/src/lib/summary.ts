@@ -153,7 +153,8 @@ export function summarize(
     banks.length === 1
       ? 'Tudo certo com o seu banco'
       : `Tudo certo com os seus ${banks.length} bancos`;
-  let detail = 'Nenhum problema aberto no que estamos acompanhando.';
+  let detail =
+    'Nenhum problema aberto no que estamos acompanhando. O backup ainda não é verificado aqui.';
   if (problem > 0) {
     level = 'problem';
     headline = plural(problem, 'banco precisa de você agora', 'bancos precisam de você agora');

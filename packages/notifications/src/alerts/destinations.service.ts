@@ -306,7 +306,7 @@ export class AlertDestinationsService {
   }
 
   /** Link novo para um Telegram ainda não conectado (o anterior deixa de valer). */
-  async renewLink(actor: AlertActor, id: string): Promise<TelegramLink> {
+  async renewLink(actor: AlertActor, id: string, meta: Meta = {}): Promise<TelegramLink> {
     if (!isUuid(id)) throw notFound();
     this.assertChannel('telegram');
     const created = this.newLink();
@@ -325,6 +325,7 @@ export class AlertDestinationsService {
           row.kind === 'telegram' ? 'Esta conversa já está conectada.' : 'Destino de e-mail.',
         );
       }
+      await this.audit(client, actor, meta, 'alert_destination.link_renewed', id);
       return created.link;
     });
   }

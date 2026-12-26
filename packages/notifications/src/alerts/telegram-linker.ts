@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import { recordAudit } from '@advisor/audit';
 import type { Logger } from '@advisor/core';
+import { withTenant } from '@advisor/database';
 import type pg from 'pg';
 import { escapeHtml } from '../templates';
 import type { TelegramApi, TelegramIncoming } from './telegram';
@@ -112,11 +114,35 @@ export class TelegramLinker {
     const token = START.exec(u.text.trim())?.[1];
     let reply: string;
     if (token) {
-      const { rows } = await this.deps.pool.query<{ result: string; organization_name: string }>(
-        'SELECT result, organization_name FROM advisor.link_telegram_destination($1, $2, $3)',
+      const { rows } = await this.deps.pool.query<{
+        result: string;
+        organization_name: string;
+        organization_id: string;
+        destination_id: string;
+      }>(
+        'SELECT result, organization_name, organization_id, destination_id FROM advisor.link_telegram_destination($1, $2, $3)',
         [hashLinkToken(token), u.chatId, u.chatName || 'Conversa do Telegram'],
       );
-      const org = escapeHtml(rows[0]?.organization_name ?? '');
+      const link = rows[0];
+      if (link?.result === 'linked') {
+        // Quem conectou é quem tinha o link; o Telegram não diz qual usuário do Advisor é.
+        await withTenant(this.deps.pool, { orgId: link.organization_id }, ({ client }) =>
+          recordAudit(client, {
+            organizationId: link.organization_id,
+            actorType: 'system',
+            action: 'alert_destination.linked',
+            targetType: 'alert_destination',
+            targetId: link.destination_id,
+          }),
+        ).catch((err: Error) =>
+          // O código já foi gasto: repetir a leitura só diria à pessoa que o link venceu.
+          this.deps.logger.error(
+            { destinationId: link.destination_id, err: { message: err.message } },
+            'conexão do Telegram sem registro de auditoria',
+          ),
+        );
+      }
+      const org = escapeHtml(link?.organization_name ?? '');
       reply =
         rows[0]?.result === 'linked'
           ? `✅ Pronto! Os avisos de <b>${org}</b> vão chegar nesta conversa.`
