@@ -27,6 +27,8 @@ import {
   invitationPreviewSchema,
   invitationSchema,
   listAlertDestinationsResponseSchema,
+  listMaintenanceWindowsResponseSchema,
+  maintenanceWindowSchema,
   listPanelsResponseSchema,
   latestDataHistorySchema,
   latestDataResponseSchema,
@@ -365,6 +367,26 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Enviar mensagem de teste (entra na fila do worker)',
     tag: ALERTS,
     response: alertTestResponseSchema,
+  },
+  'GET /api/v1/orgs/:orgId/maintenance-windows': {
+    summary: 'Janelas de manutenção (o problema aparece, o aviso espera)',
+    tag: ALERTS,
+    response: listMaintenanceWindowsResponseSchema,
+  },
+  'POST /api/v1/orgs/:orgId/maintenance-windows': {
+    summary: 'Criar janela única ou semanal para um banco ou servidor',
+    tag: ALERTS,
+    response: maintenanceWindowSchema,
+  },
+  'PATCH /api/v1/orgs/:orgId/maintenance-windows/:windowId': {
+    summary: 'Trocar nome, alvo e horário da janela (corpo inteiro)',
+    tag: ALERTS,
+    response: maintenanceWindowSchema,
+  },
+  'DELETE /api/v1/orgs/:orgId/maintenance-windows/:windowId': {
+    summary: 'Remover janela; o aviso segurado de problema ainda aberto sai em seguida',
+    tag: ALERTS,
+    response: null,
   },
 
   // Cobrança (simulada até haver provedor, P-02)

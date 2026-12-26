@@ -38,7 +38,7 @@ import type { Clock, Logger } from '@advisor/core';
 import { FakePaymentProvider, type PaymentProvider } from '@advisor/payments';
 import { FindingsService, TechnicalReportService } from '@advisor/diagnostics';
 import { OnboardingService } from '@advisor/onboarding';
-import { AlertDestinationsService } from '@advisor/notifications';
+import { AlertDestinationsService, MaintenanceWindowsService } from '@advisor/notifications';
 import { PanelsService } from '@advisor/panels';
 import type { HttpMetrics } from '@advisor/monitoring';
 import { type DynamicModule, Module, type Type } from '@nestjs/common';
@@ -60,6 +60,7 @@ import { BlockingController } from './instances/blocking.controller';
 import { InstancesController } from './instances/instances.controller';
 import { OrgOverviewController } from './instances/overview.controller';
 import { AlertsController } from './alerts/alerts.controller';
+import { MaintenanceController } from './alerts/maintenance.controller';
 import { PanelsController } from './panels/panels.controller';
 import { ReportController } from './reports/report.controller';
 import { LatestDataController } from './latest-data/latest-data.controller';
@@ -96,6 +97,7 @@ import {
   HOST_DASHBOARD_SERVICE,
   PANELS_SERVICE,
   ALERTS_SERVICE,
+  MAINTENANCE_SERVICE,
   BILLING_SERVICE,
   ENTITLEMENTS_SERVICE,
   PAYMENT_PROVIDER,
@@ -282,11 +284,13 @@ function agentGatewayServices(deps: AppDeps) {
     emailAvailable: Boolean(config.SMTP_HOST),
     telegramBot: config.TELEGRAM_BOT_USERNAME,
   });
+  const maintenance = new MaintenanceWindowsService({ pool: deps.pool });
   return {
     billing,
     entitlements,
     paymentProvider,
     alerts,
+    maintenance,
     panels,
     agents,
     instances,
@@ -322,6 +326,7 @@ export const API_CONTROLLERS: readonly Type[] = [
   ReportController,
   PanelsController,
   AlertsController,
+  MaintenanceController,
   LatestDataController,
   BillingController,
   PublicPlansController,
@@ -397,6 +402,7 @@ export class AppModule {
         { provide: REPORT_SERVICE, useValue: gateway.reports },
         { provide: HOST_DASHBOARD_SERVICE, useValue: gateway.hostDashboard },
         { provide: ALERTS_SERVICE, useValue: gateway.alerts },
+        { provide: MAINTENANCE_SERVICE, useValue: gateway.maintenance },
         { provide: PANELS_SERVICE, useValue: gateway.panels },
         { provide: LATEST_DATA_SERVICE, useValue: gateway.latestData },
         TenantGuard,

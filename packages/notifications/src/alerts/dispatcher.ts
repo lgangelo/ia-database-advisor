@@ -24,6 +24,9 @@ export interface AlertDispatcherDeps {
   telegram?: TelegramApi | undefined;
 }
 
+/** Problema da máquina: janela de um banco não vale para ele. Valores do código, não do usuário. */
+const SERVER_WIDE = `f.rule_id IN (${SERVER_RULES.map((r) => `'${r}'`).join(', ')})`;
+
 interface ClaimedDelivery {
   id: string;
   destination_id: string;
@@ -79,7 +82,7 @@ export class AlertDispatcher {
 
   async plan(orgId: string): Promise<number> {
     return withTenant(this.deps.pool, { orgId }, async ({ client }) => {
-      const { rows: events } = await client.query<{
+      const { rows: found } = await client.query<{
         id: string;
         finding_id: string;
         kind: AlertEvent['kind'];
@@ -91,19 +94,37 @@ export class AlertDispatcher {
         first_seen_at: Date;
         resolved_at: Date | null;
         muted: boolean;
+        maintenance_until: Date | null;
       }>(
         `SELECT e.id, e.finding_id, e.kind, e.severity, f.rule_id, f.subject,
                 i.name AS instance_name, g.name AS server_name, f.first_seen_at, f.resolved_at,
-                (f.status = 'SUPPRESSED' OR i.deleted_at IS NOT NULL) AS muted
+                (f.status = 'SUPPRESSED' OR i.deleted_at IS NOT NULL
+                  -- Abriu e se resolveu dentro da janela: ninguém precisa saber (T-158).
+                  OR (e.kind <> 'resolved' AND f.status = 'RESOLVED' AND (e.held_until IS NOT NULL
+                    OR finding_maintenance_until(f.organization_id, i.id, g.id, ${SERVER_WIDE}, e.created_at)
+                       IS NOT NULL))) AS muted,
+                finding_maintenance_until(f.organization_id, i.id, g.id, ${SERVER_WIDE}, now())
+                  AS maintenance_until
            FROM alert_events e
            JOIN findings f ON f.id = e.finding_id
            JOIN database_instances i ON i.id = f.instance_id
            JOIN agents g ON g.id = i.agent_id AND g.organization_id = i.organization_id
-          WHERE e.processed_at IS NULL
+          WHERE e.processed_at IS NULL AND (e.held_until IS NULL OR e.held_until <= now())
           ORDER BY e.created_at, e.id
           LIMIT ${BATCH}
             FOR UPDATE OF e SKIP LOCKED`,
       );
+      if (!found.length) return 0;
+      // Em manutenção o aviso espera; no fim da janela o evento volta para cá.
+      const held = found.filter((e) => !e.muted && e.maintenance_until);
+      if (held.length) {
+        await client.query(
+          `UPDATE alert_events e SET held_until = h.until
+             FROM unnest($1::uuid[], $2::timestamptz[]) AS h(id, until) WHERE e.id = h.id`,
+          [held.map((e) => e.id), held.map((e) => e.maintenance_until)],
+        );
+      }
+      const events = found.filter((e) => e.muted || !e.maintenance_until);
       if (!events.length) return 0;
       const active = events.filter((e) => !e.muted);
       const findingIds = [...new Set(active.map((e) => e.finding_id))];

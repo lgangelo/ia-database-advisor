@@ -21,6 +21,7 @@ import {
 import { allPages } from '@/lib/all-pages';
 import { api, errorMessage } from '@/lib/api';
 import { canManageMembers } from '@/lib/roles';
+import { Maintenance } from './Maintenance';
 
 type Form = 'telegram' | 'email' | null;
 
@@ -404,6 +405,8 @@ export function Alerts() {
         A mensagem leva o nome da organização e do banco, o problema em linguagem comum e um link.
         Consultas, dados e credenciais nunca são enviados.
       </p>
+
+      {ws.org && <Maintenance base={base} manage={manage} />}
     </>
   );
 }

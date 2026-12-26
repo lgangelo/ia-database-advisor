@@ -38,7 +38,7 @@ export interface AlertActor {
   userId: string;
 }
 
-interface Meta {
+export interface AlertMeta {
   requestId?: string;
   ip?: string;
 }
@@ -113,7 +113,7 @@ export class AlertDestinationsService {
   private audit(
     client: Queryable,
     actor: AlertActor,
-    meta: Meta,
+    meta: AlertMeta,
     action: string,
     id: string,
     metadata = {},
@@ -175,7 +175,7 @@ export class AlertDestinationsService {
   async create(
     actor: AlertActor,
     input: CreateAlertDestinationRequest,
-    meta: Meta = {},
+    meta: AlertMeta = {},
   ): Promise<CreateAlertDestinationResponse> {
     this.assertChannel(input.channel);
     return withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
@@ -267,7 +267,7 @@ export class AlertDestinationsService {
     actor: AlertActor,
     id: string,
     input: UpdateAlertDestinationRequest,
-    meta: Meta = {},
+    meta: AlertMeta = {},
   ): Promise<AlertDestination> {
     if (!isUuid(id)) throw notFound();
     return withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
@@ -299,7 +299,7 @@ export class AlertDestinationsService {
   }
 
   /** Remoção de verdade: apaga também o identificador da conversa e o histórico de envios. */
-  async remove(actor: AlertActor, id: string, meta: Meta = {}): Promise<void> {
+  async remove(actor: AlertActor, id: string, meta: AlertMeta = {}): Promise<void> {
     if (!isUuid(id)) throw notFound();
     await withTenant(this.deps.pool, { orgId: actor.orgId }, async ({ client }) => {
       const { rowCount } = await client.query('DELETE FROM alert_destinations WHERE id = $1', [id]);
@@ -309,7 +309,7 @@ export class AlertDestinationsService {
   }
 
   /** Link novo para um Telegram ainda não conectado (o anterior deixa de valer). */
-  async renewLink(actor: AlertActor, id: string, meta: Meta = {}): Promise<TelegramLink> {
+  async renewLink(actor: AlertActor, id: string, meta: AlertMeta = {}): Promise<TelegramLink> {
     if (!isUuid(id)) throw notFound();
     this.assertChannel('telegram');
     const created = this.newLink();

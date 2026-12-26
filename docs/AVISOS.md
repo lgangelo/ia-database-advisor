@@ -32,6 +32,10 @@ EMAIL_FROM='Advisor <avisos@seu-dominio.com>'
 
 O domínio do remetente precisa de SPF e DKIM configurados no provedor, senão as mensagens caem no spam. **Ao ligar o SMTP, convites, confirmação de conta e troca de senha também passam a ser enviados de verdade.**
 
+## Janela de manutenção
+
+Em **Avisos → Janelas de manutenção**, marque o período em que um banco ou um servidor inteiro vai estar em trabalho: uma vez ou toda semana, no fuso que você escolher. Os problemas continuam nas telas, com a marca "Em manutenção", mas ninguém recebe aviso. O que ainda estiver aberto no fim da janela é avisado em seguida. Não precisa mudar nada no servidor.
+
 ## Quando não chega
 
 A tela **Avisos** mostra o estado de cada destino e o motivo da última falha. No servidor: `docker compose -f infrastructure/docker/compose.dev.yml --env-file infrastructure/docker/.env logs --tail 100 worker`.

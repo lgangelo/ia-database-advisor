@@ -25,6 +25,7 @@ import {
   SEVERITY_ORDER,
   STATUS_LABELS,
 } from '@/lib/findings';
+import { maintenanceText } from '@/lib/maintenance';
 import { type FindingsList, plainFinding, whereOf } from '@/lib/summary';
 
 const STATES: { key: State; label: string; param: string | null }[] = [
@@ -231,6 +232,12 @@ export function Diagnostics() {
                     </td>
                     <td>
                       {STATUS_LABELS[f.status]}
+                      {f.maintenanceUntil && (
+                        <>
+                          <br />
+                          <span className="in-maintenance">{maintenanceText(f)}</span>
+                        </>
+                      )}
                       {f.occurrences > 1 && (
                         <>
                           <br />

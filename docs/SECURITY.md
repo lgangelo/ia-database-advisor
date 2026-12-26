@@ -181,6 +181,7 @@ mudar organização, papel, e-mail, hash ou validade do convite é recusado por 
 - E-mail só para membro ativo com endereço confirmado, conferido de novo a cada envio: quem sai da organização para de receber.
 - Conversa do Telegram: código aleatório de 256 bits, uso único, 15 minutos, só o hash no banco. **Quem estiver no grupo conectado lê os avisos**, mesmo sem conta no Advisor; remover alguém da organização não o tira do grupo.
 - `TELEGRAM_BOT_TOKEN` e `SMTP_PASSWORD` ficam só no worker e nunca aparecem em log ou erro. O texto que as pessoas mandam ao bot não é guardado.
+- Janela de manutenção (T-158) cala avisos, então só owner e admin criam, mudam ou apagam, e cada mudança fica na auditoria com autor, alvo e horário. O problema nunca some das telas durante a janela.
 
 ## 8. Agentes (Sprint 3)
 

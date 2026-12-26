@@ -5,6 +5,7 @@ import type {
   GlobalDashboardInstance,
 } from '@advisor/contracts';
 import { PLAIN_FINDINGS, plainFinding } from '@advisor/contracts/dist/plain-findings';
+import { maintenanceText } from './maintenance';
 
 /**
  * Regras da Visão geral depois dos primeiros passos: transformam o painel global e os achados em
@@ -68,6 +69,8 @@ export interface AttentionItem {
   /** Efeito que deve passar junto com este problema. */
   also: string | null;
   since: string | null;
+  /** "Em manutenção até…", quando o aviso está esperando (T-158). */
+  maintenance?: string | null;
   /** Caminho a partir da organização. */
   href: string;
 }
@@ -142,6 +145,7 @@ export function summarize(
     technical: `${f.ruleId} · ${f.title}`,
     also: effects.has(f.id) ? plainFinding(effects.get(f.id)!).title : null,
     since: f.firstSeenAt,
+    maintenance: maintenanceText(f, now),
     href: `/diagnosticos/${f.id}`,
   }));
   for (const { row } of banks) {

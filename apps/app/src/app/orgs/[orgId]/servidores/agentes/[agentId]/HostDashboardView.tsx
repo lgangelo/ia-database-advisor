@@ -19,6 +19,7 @@ import { api, ApiError, errorMessage } from '@/lib/api';
 import { formatBytes, formatUptime, seriesSummary, timeSeriesOption } from '@/lib/dashboard';
 import { useDashboardFilters } from '@/lib/filters';
 import { SEVERITY_LABELS } from '@/lib/findings';
+import { maintenanceText } from '@/lib/maintenance';
 import {
   filesystemText,
   formatLoad,
@@ -102,6 +103,12 @@ export function HostFindings(props: { items: FindingSummary[] | null; base: stri
             </a>
             <br />
             <span className="muted">{readableText(f.summary)}</span>
+            {f.maintenanceUntil && (
+              <>
+                <br />
+                <span className="in-maintenance">{maintenanceText(f)}</span>
+              </>
+            )}
           </li>
         ))}
       </ul>

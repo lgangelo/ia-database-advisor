@@ -180,7 +180,7 @@ Matriz de permissões em código, versionada e testada (não em banco nesta fase
 | Alterar status de findings | ✔ | ✔ | ✔ | — | — |
 | Criar painéis próprios e ver os compartilhados (E10-08) | ✔ | ✔ | ✔ | ✔ | — |
 | Compartilhar painel próprio com a organização (`panels.share`) | ✔ | ✔ | ✔ | — | — |
-| Gerir destinos de aviso (`alerts.manage`) | ✔ | ✔ | — | — | — |
+| Gerir destinos de aviso e janelas de manutenção (`alerts.manage`) | ✔ | ✔ | — | — | — |
 | Convidar / remover membros, mudar papéis | ✔ | ✔¹ | — | — | — |
 | Ver / gerir assinatura e faturamento | ✔ | — | — | — | ✔ |
 | Transferir propriedade, encerrar organização | ✔ | — | — | — | — |
@@ -256,10 +256,11 @@ Ambas com RLS (`FORCE`) e política DELETE para o expurgo. A função `instances
 | Tabela | Colunas principais | Regras |
 |---|---|---|
 | alert_destinations | `kind` (`email`/`telegram`), `user_id` ou `telegram_chat_id`, `link_token_hash` (uso único, com prazo), `min_severity`, `notify_resolved`, `enabled`, `last_error` | RLS (`FORCE`); um e-mail por membro e uma vez cada conversa por organização; remoção física |
-| alert_events | `finding_id`, `kind` (`opened`/`escalated`/`resolved`), `severity`, `processed_at` | gravada na transação do achado; apagada 90 dias depois de processada |
+| alert_events | `finding_id`, `kind` (`opened`/`escalated`/`resolved`), `severity`, `processed_at`, `held_until` (espera o fim da janela de manutenção) | gravada na transação do achado; apagada 90 dias depois de processada |
 | alert_deliveries | `destination_id`, `status`, `announced` (achados anunciados), `message` (jsonb), `attempts`, `next_attempt_at`, `error` | uma mensagem por destino; guardada 90 dias |
+| maintenance_windows | `instance_id` ou `agent_id`, `name`, `kind` (`once`/`weekly`), `timezone`, `starts_at`/`ends_at` ou `weekdays`/`start_time`/`end_time` | RLS (`FORCE`); migration `0017_alerts_enterprise.sql` (T-158); apagada com o banco, o servidor ou a organização |
 
-`organizations_with_due_alerts(segundos)` e `link_telegram_destination(hash, conversa, nome)` são SECURITY DEFINER: a primeira devolve só ids de organizações ativas com algo a enviar; a segunda só liga a conversa a quem apresenta um código válido.
+`organizations_with_due_alerts(segundos)` e `link_telegram_destination(hash, conversa, nome)` são SECURITY DEFINER: a primeira devolve só ids de organizações ativas com algo a enviar; a segunda só liga a conversa a quem apresenta um código válido. `maintenance_until` e `finding_maintenance_until` dizem até quando vale a janela em curso; rodam com as permissões de quem chama, sob RLS.
 
 **Quem causa o bloqueio** (migration `0011_blocking_snapshots.sql`; E10-14, T-123):
 

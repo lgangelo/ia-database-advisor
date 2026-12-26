@@ -26,7 +26,7 @@ import { ZodPipe } from '../http/zod.pipe';
 import { Can, CurrentTenant, type TenantContextHttp, TenantGuard } from '../orgs/tenant.guard';
 import { ALERTS_SERVICE } from '../tokens';
 
-const actorOf = (auth: AuthContext, t: TenantContextHttp): AlertActor => ({
+export const actorOf = (auth: AuthContext, t: TenantContextHttp): AlertActor => ({
   orgId: t.orgId,
   userId: auth.userId,
 });

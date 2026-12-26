@@ -2443,6 +2443,32 @@ td.actions > * + * {
   color: var(--color-danger);
 }
 
+/* Janelas de manutenção (E10-28). */
+.in-maintenance {
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.form-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0 var(--space-3);
+}
+
+.weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.weekdays legend {
+  padding: 0;
+}
+
 /* T-132: painel de gestão. */
 .verdict {
   margin: 0;

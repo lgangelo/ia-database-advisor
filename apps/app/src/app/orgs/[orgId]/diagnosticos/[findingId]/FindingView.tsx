@@ -25,6 +25,7 @@ import { blockingCause, readableText, readableValue, valueLabel } from '@/lib/fi
 import { type EvidenceChart, evidenceChart } from '@/lib/evidence-chart';
 import { closingProof, liveText } from '@/lib/finding-time';
 import { rangeShowing, shareText } from '@/lib/finding-share';
+import { maintenanceText } from '@/lib/maintenance';
 import { nextSteps } from '@/lib/next-steps';
 import { TimeChartWidget } from '@/components/widgets/UsageWidgets';
 import { plainFinding, whereOf } from '@/lib/summary';
@@ -211,6 +212,12 @@ export function FindingContent(props: {
           </p>
         </div>
       </div>
+      {finding.maintenanceUntil && (
+        <Notice>
+          {maintenanceText(finding)}. O aviso só sai se o problema continuar depois disso.{' '}
+          <a href={`${base}/avisos#manutencao`}>Ver janelas</a>
+        </Notice>
+      )}
       {props.children}
 
       {proof && (

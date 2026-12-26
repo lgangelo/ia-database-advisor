@@ -92,6 +92,10 @@ export const ErrorCodes = {
   ALERT_CHANNEL_UNAVAILABLE: 'ALERT_CHANNEL_UNAVAILABLE',
   /** O destino ainda não pode receber (Telegram não conectado, pausado ou membro fora). */
   ALERT_DESTINATION_NOT_READY: 'ALERT_DESTINATION_NOT_READY',
+  /** Janela de manutenção com horário que não vale (já terminou, fuso desconhecido). */
+  MAINTENANCE_SCHEDULE_INVALID: 'MAINTENANCE_SCHEDULE_INVALID',
+  /** Quantidade máxima de janelas de manutenção da organização (proteção técnica). */
+  MAINTENANCE_LIMIT_REACHED: 'MAINTENANCE_LIMIT_REACHED',
   /** Lote fora do contrato ou do catálogo de métricas; reenviar igual não adianta. */
   TELEMETRY_INVALID: 'TELEMETRY_INVALID',
   /** O lote cita um banco que não pertence a este agente. */
