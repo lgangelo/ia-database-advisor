@@ -336,11 +336,66 @@ oracle_prepare() { # imprime no stdout só o motivo do SKIP; o resto vai para o 
   return 1
 }
 oracle_cleanup() { docker rm -f "$ORA_NAME" >/dev/null 2>&1 || true; }
+# Backup do RMAN e rotinas de verdade para a coleta (T-171 a T-173): o banco passa a ARCHIVELOG, o RMAN
+# faz nível 0, nível 1 e os arquivos de log, e a FREEPDB1 ganha uma rotina que dá certo, uma que falha,
+# uma desativada e uma do DBMS_JOB. $1 = senha do dono das rotinas.
+oracle_continuity() {
+  docker exec -i "$ORA_NAME" sqlplus -S -L "/ as sysdba" >>"$LOG" 2>&1 <<SQL || return 1
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+SHUTDOWN IMMEDIATE
+STARTUP MOUNT
+ALTER DATABASE ARCHIVELOG;
+ALTER DATABASE OPEN;
+WHENEVER SQLERROR CONTINUE
+ALTER PLUGGABLE DATABASE ALL OPEN;
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+ALTER SYSTEM REGISTER;
+ALTER SESSION SET CONTAINER = FREEPDB1;
+CREATE USER ADVISOR_ROTINAS IDENTIFIED BY "$1";
+GRANT CREATE SESSION, CREATE JOB TO ADVISOR_ROTINAS;
+EXIT
+SQL
+  local what
+  for what in "INCREMENTAL LEVEL 0 DATABASE" "INCREMENTAL LEVEL 1 DATABASE" "ARCHIVELOG ALL"; do
+    printf "BACKUP %s FORMAT '/tmp/advisor_%%U';\nEXIT;\n" "$what" |
+      timeout 900 docker exec -i "$ORA_NAME" rman target / >>"$LOG" 2>&1 || { echo "RMAN falhou: $what (detalhe no log)"; return 1; }
+  done
+  # Bloco com sleep: espera as duas execuções (até 90 s). A senha vai pela entrada padrão.
+  docker exec -i "$ORA_NAME" sqlplus -S /nolog >>"$LOG" 2>&1 <<SQL || return 1
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+WHENEVER OSERROR EXIT FAILURE
+CONNECT ADVISOR_ROTINAS/"$1"@//localhost:1521/FREEPDB1
+DECLARE
+  n NUMBER;
+  PROCEDURE add_job(p_name VARCHAR2, p_block VARCHAR2, p_enabled BOOLEAN) IS
+  BEGIN
+    DBMS_SCHEDULER.CREATE_JOB(job_name => p_name, job_type => 'PLSQL_BLOCK', job_action => p_block,
+      start_date => SYSTIMESTAMP, repeat_interval => 'FREQ=HOURLY', enabled => p_enabled, comments => 'teste');
+  END;
+BEGIN
+  add_job('ADVISOR_CERTA', 'BEGIN NULL; END;', TRUE);
+  add_job('ADVISOR_FALHA', 'BEGIN RAISE_APPLICATION_ERROR(-20001, ''falha de teste''); END;', TRUE);
+  add_job('ADVISOR_PARADA', 'BEGIN NULL; END;', FALSE);
+  DBMS_JOB.SUBMIT(n, 'NULL;', SYSDATE + 1, 'SYSDATE + 1');
+  COMMIT;
+  FOR i IN 1 .. 90 LOOP
+    SELECT COUNT(DISTINCT job_name) INTO n FROM user_scheduler_job_run_details WHERE job_name IN ('ADVISOR_CERTA', 'ADVISOR_FALHA');
+    EXIT WHEN n = 2;
+    DBMS_SESSION.SLEEP(1);
+  END LOOP;
+  IF n < 2 THEN RAISE_APPLICATION_ERROR(-20002, 'as rotinas de teste não rodaram'); END IF;
+END;
+/
+EXIT
+SQL
+  echo "backup do RMAN (nível 0, nível 1 e log) e 4 rotinas de teste prontos"
+}
 oracle_collector() {
   # 1. o usuário comum C##ADVISOR_MONITOR é criado PELO SCRIPT DE GRANT da 26ai, como SYSDBA no CDB$ROOT;
   # 2. "advisor-agent db add -engine oracle" com ele: versão, CDB/PDB, permissões, coleta de teste → exit 0;
   # 3. um usuário só com CREATE SESSION: "db add" sai com 3 e mostra o GRANT exato que falta;
-  # 4. go test -tags integration: coleta real do root e da FREEPDB1, catálogo, escrita recusada.
+  # 4. go test -tags integration: coleta real do root e da FREEPDB1, catálogo, escrita recusada, backup do
+  #    RMAN e rotinas (oracle_continuity).
   local mon_pw ora_ip; mon_pw="Mon1x$(openssl rand -hex 12)"
   # Pelo IP do contêiner a conexão deixa de ser local: o db setup exige a criptografia nativa do Oracle.
   ora_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$ORA_NAME")"
@@ -357,6 +412,7 @@ GRANT CREATE SESSION TO C##ADVISOR_SEMGRANT CONTAINER=ALL;
 EXIT
 SQL
   echo "usuários C##ADVISOR_MONITOR (script de GRANT) e C##ADVISOR_SEMGRANT (só CREATE SESSION) criados"
+  oracle_continuity "$mon_pw" || { echo "não foi possível preparar o backup do RMAN e as rotinas (detalhe no log)"; return 1; }
   git archive --format=tar HEAD agent packages/contracts/src/metrics/catalog.ts | docker run --rm -i "${GO_CACHE[@]}" --network host \
     -e CGO_ENABLED=0 -e GOFLAGS=-mod=readonly -e GOTOOLCHAIN=local \
     -e ADVISOR_ORA_HOST=127.0.0.1 -e "ADVISOR_ORA_PORT=$ORA_PORT" -e ADVISOR_ORA_SERVICE=FREE \
@@ -377,6 +433,7 @@ SQL
     grep -q "FREEPDB1" /tmp/add.out
     grep -q "\[ok      \] oracle.query_stats" /tmp/add.out
     grep -q "\[ok      \] oracle.tablespaces" /tmp/add.out
+    for id in rman standby routines; do grep -q "\[ok      \] oracle.$id" /tmp/add.out; done
     "$bin" db list -config /nao-existe.json | grep "127.0.0.1:$ADVISOR_ORA_PORT/FREE" >/dev/null
     if grep -rqF "$ADVISOR_ORA_PASSWORD" /tmp/add.out "$ADVISOR_AGENT_DATA_DIR/databases.json"; then echo "ERRO: senha em texto"; exit 1; fi
     test "$(stat -c %a "$ADVISOR_AGENT_DATA_DIR/databases.json")" = 600

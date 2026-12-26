@@ -16,11 +16,12 @@ import (
 	"advisor/agent/internal/scheduler"
 )
 
-// Coletores de cada ciclo. O rápido roda no intervalo da instância; o lento (tamanho, tablespaces
-// e estatísticas por SQL) nunca abaixo de 5 min.
+// Coletores de cada ciclo. O rápido roda no intervalo da instância; o lento (tamanho, tablespaces,
+// estatísticas por SQL, backup, banco de reserva e rotinas) nunca abaixo de 5 min.
 var (
 	FastCollectors = []string{"oracle.sessions", "oracle.locks", "oracle.waits", "oracle.sysstat", "oracle.con_sysstat"}
-	SlowCollectors = []string{"oracle.database_size", "oracle.tablespaces", "oracle.statements", "oracle.query_stats", "oracle.backups"}
+	SlowCollectors = []string{"oracle.database_size", "oracle.tablespaces", "oracle.statements", "oracle.query_stats", "oracle.backups",
+		"oracle.rman", "oracle.standby", "oracle.routines"}
 )
 
 // CollectorBackups lê as rotinas de backup por script cadastradas neste servidor (DB-013, T-135).
@@ -65,6 +66,7 @@ type Collector struct {
 	sysPrev   *sysTotals
 	stmtPrev  map[string]stmtTotals
 	queryPrev map[collect.QueryKey]collect.QueryTotals
+	retryAt   map[string]time.Time // coletor opcional lento demais: quando tentar de novo
 }
 
 // New cria o coletor de uma instância.
@@ -82,6 +84,7 @@ func New(o Options) (*Collector, error) {
 	}
 	ids := append(append([]string{CollectorInstance}, FastCollectors...), SlowCollectors...)
 	return &Collector{ref: o.InstanceRef, q: o.Querier, scripts: s, log: o.Log, now: now, backups: o.Backups,
+		retryAt: map[string]time.Time{},
 		status: collect.NewTracker(o.InstanceRef, ids)}, nil
 }
 
@@ -167,7 +170,7 @@ func (c *Collector) CollectSlow(ctx context.Context) []payload.TelemetryItem {
 	if it := c.backupRoutines(); it != nil {
 		out = append(out, *it)
 	}
-	return out
+	return append(out, c.continuity(ctx, *caps)...)
 }
 
 // backupRoutines envia a situação das rotinas de backup. Sem nenhuma cadastrada, o coletor fica
@@ -356,6 +359,10 @@ func (c *Collector) emit(ctx context.Context, sink Sink, agentVersion string, it
 // permissionMessage traz o GRANT exato de cada view que falta (a tela do app mostra a mensagem como
 // veio); o contrato limita a 500 caracteres, então o texto corta no último GRANT inteiro.
 func permissionMessage(caps Capabilities, views []string) string {
+	return grantsMessage("faltam permissões; rode como SYSDBA", caps, views)
+}
+
+func grantsMessage(msg string, caps Capabilities, views []string) string {
 	login := caps.Login
 	if login == "" {
 		login = "<usuário de monitoramento>"
@@ -364,7 +371,6 @@ func permissionMessage(caps Capabilities, views []string) string {
 	for _, v := range views {
 		perms = append(perms, Permission{View: strings.TrimPrefix(v, "SYS.")})
 	}
-	msg := "faltam permissões; rode como SYSDBA"
 	if caps.CDB {
 		msg += " no CDB$ROOT"
 	}

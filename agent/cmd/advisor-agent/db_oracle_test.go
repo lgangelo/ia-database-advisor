@@ -43,7 +43,7 @@ func TestDBAddOracle(t *testing.T) {
 	}
 	for _, want := range []string{"Oracle 26ai (23.26.0.0.0), edição FREE, primary, CDB, contêiner CDB$ROOT, PDBs visíveis: 1",
 		"Contêineres coletados: CDB$ROOT, FREEPDB1", "[ok      ] SELECT ON SYS.V_$SESSION", "[ok      ] oracle.query_stats",
-		"[ok      ] oracle.tablespaces", "cadastrado"} {
+		"[ok      ] oracle.tablespaces", "[ok      ] oracle.rman", "[ok      ] oracle.standby", "[ok      ] oracle.routines", "cadastrado"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("saída sem %q:\n%s", want, out.String())
 		}
@@ -79,8 +79,24 @@ func TestDBAddOracleMissingGrants(t *testing.T) {
 		t.Fatalf("código %d, esperado %d\n%s", code, exitPermission, out.String())
 	}
 	for _, want := range []string{"[FALTANDO] SELECT ON SYS.V_$LOCK", "[FALTANDO] SELECT ON SYS.V_$SQLSTATS",
+		"[opcional] SELECT ON SYS.CDB_SCHEDULER_JOBS",
 		`GRANT SELECT ON SYS.V_$LOCK TO "ADVISOR" CONTAINER=ALL;`, "como SYSDBA no CDB$ROOT",
 		"advisor-agent db grants -engine oracle -version 21", "Nada foi gravado"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("saída sem %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// Usuário criado pelo script antigo: o cadastro passa e diz o que falta liberar.
+func TestDBAddOracleOptionalGrants(t *testing.T) {
+	cfg := setupOra(t, "oracle19c_old_grants.json")
+	var out, errb bytes.Buffer
+	if code := run(oraAddArgs(cfg), &out, &errb); code != exitOK {
+		t.Fatalf("código %d\n%s\n%s", code, out.String(), errb.String())
+	}
+	for _, want := range []string{"[opcional] SELECT ON SYS.V_$RMAN_BACKUP_JOB_DETAILS", "Só faltam leituras opcionais",
+		"[desligado] oracle.routines", `GRANT SELECT ON SYS.CDB_SCHEDULER_JOBS TO "ADVISOR_MONITOR";`, "cadastrado"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("saída sem %q:\n%s", want, out.String())
 		}

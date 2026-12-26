@@ -46,6 +46,33 @@
       },
       {
         "object_name": "CDB_TABLESPACES"
+      },
+      {
+        "object_name": "V_$RMAN_BACKUP_JOB_DETAILS"
+      },
+      {
+        "object_name": "V_$BACKUP_SET_DETAILS"
+      },
+      {
+        "object_name": "V_$ARCHIVE_DEST"
+      },
+      {
+        "object_name": "V_$ARCHIVE_DEST_STATUS"
+      },
+      {
+        "object_name": "V_$ARCHIVED_LOG"
+      },
+      {
+        "object_name": "V_$DATAGUARD_STATS"
+      },
+      {
+        "object_name": "V_$DATAFILE_HEADER"
+      },
+      {
+        "object_name": "CDB_SCHEDULER_JOBS"
+      },
+      {
+        "object_name": "CDB_SCHEDULER_JOB_RUN_DETAILS"
       }
     ],
     "oracle.waits": [
