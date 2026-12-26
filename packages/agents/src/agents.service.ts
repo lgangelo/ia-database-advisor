@@ -202,7 +202,13 @@ export class AgentsService {
         'SELECT count(*) AS n FROM agents WHERE organization_id = $1 AND revoked_at IS NULL',
         [actor.orgId],
       );
-      await this.deps.entitlements.assertWithinLimit(actor.orgId, 'agents.max', Number(used[0]!.n));
+      await this.deps.entitlements.assertWithinLimit(
+        actor.orgId,
+        'agents.max',
+        Number(used[0]!.n),
+        1,
+        client,
+      );
       const id = newId();
       try {
         await client.query(
@@ -417,9 +423,12 @@ export class AgentsService {
         if (org[0]?.status !== 'active') return { invalid: true };
         const agent = await this.loadAgent(client, token.agent_id);
         if (agent.revoked_at) return { invalid: true };
-        if (!(await this.deps.entitlements.isEnabled(token.organization_id, 'agents.enroll'))) {
-          return { invalid: true };
-        }
+        const enabled = await this.deps.entitlements.isEnabled(
+          token.organization_id,
+          'agents.enroll',
+          client,
+        );
+        if (!enabled) return { invalid: true };
 
         await client.query('UPDATE agent_enrollment_tokens SET used_at = $2 WHERE id = $1', [
           token.id,
@@ -643,7 +652,7 @@ export class AgentsService {
     client: Queryable,
     agent: AuthenticatedAgent,
   ): Promise<AgentConfigResponse> {
-    const policy = await this.deps.entitlements.policyFor(agent.orgId);
+    const policy = await this.deps.entitlements.policyFor(agent.orgId, client);
     const min = Math.max(
       AGENT_LIMITS.minCollectionIntervalSeconds,
       policy.limits['collection.min_interval_seconds'] ?? AGENT_LIMITS.minCollectionIntervalSeconds,

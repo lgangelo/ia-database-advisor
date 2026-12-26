@@ -14,6 +14,7 @@ público. Ainda não há agente, diagnóstico, IA nem billing (ver [docs/ROADMAP
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)     | Inconsistências, riscos, estrutura do monorepo, módulos, Cloudflare |
 | [docs/DATABASE_MODEL.md](docs/DATABASE_MODEL.md) | Modelo de dados inicial e estratégia de isolamento                  |
 | [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)   | Contratos frontend/API/worker/agente/VM/LLM/webhooks                |
+| [docs/BILLING.md](docs/BILLING.md)               | Vida do cliente, assinatura, catálogo e simulação de cobrança       |
 | [docs/ONBOARDING.md](docs/ONBOARDING.md)         | Instalação do agente em 2–3 cliques                                 |
 | [docs/ROADMAP.md](docs/ROADMAP.md)               | Definition of Done, Sprint 1, backlog e primeiros passos            |
 | [docs/DECISIONS.md](docs/DECISIONS.md)           | Decisões, pendências e ADRs ([docs/adr](docs/adr))                  |

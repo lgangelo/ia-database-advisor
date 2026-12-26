@@ -191,29 +191,34 @@ Matriz de permissões em código, versionada e testada (não em banco nesta fase
 
 ---
 
-## 3. Camada 2 — Catálogo, billing, payments, entitlements (Épicos 03–07, lógico)
+## 3. Camada 2 — Catálogo, billing, payments, entitlements (Épicos 03–07)
+
+**Implementado** na migration `0016_billing.sql` (T-140 a T-146; regras em [BILLING.md](BILLING.md)). A
+migration não grava plano, preço nem assinatura.
 
 | Tabela | Módulo dono | Tenant | Pontos-chave |
 |---|---|:-:|---|
-| products | billing | — | |
-| plans | billing | — | `code` estável (ex.: `starter`), nunca usado em `if` no código |
-| plan_versions | billing | — | imutável após publicada; `valid_from/valid_to`; assinaturas apontam para a versão |
-| plan_features | billing | — | (plan_version_id, feature_key, enabled) |
-| plan_limits | billing | — | (plan_version_id, limit_key, value bigint NULL = ilimitado) |
-| plan_prices | billing | — | (plan_version_id, interval, amount_cents, currency) — valores **[PENDENTE]** |
-| coupons | billing | — | |
-| customers | billing | ✔ | dados fiscais (CPF/CNPJ criptografado) |
-| subscriptions | billing | ✔ | `status` (PENDING…EXPIRED), `trial_ends_at`, `current_period_end`, `cancel_at_period_end`; 1 assinatura vigente por org (índice parcial) |
-| subscription_items | billing | ✔ | |
-| subscription_history | billing | ✔ | toda transição: from, to, causa, evento de origem |
-| trial_grants | billing | ✔ | garante "uma avaliação por organização" (UNIQUE organization_id) + sinais anti-abuso |
-| checkout_sessions | billing | ✔ | estado, plano/versão, cupom, método, `provider_checkout_id` |
-| invoices | billing | ✔ | |
-| payments / payment_attempts | payments | ✔ | nunca dados completos de cartão |
-| billing_events | payments | ✔/— | webhook bruto + `UNIQUE (provider, provider_event_id)` (idempotência), status de processamento |
-| provider_customer_mappings | payments | ✔ | |
-| entitlement_snapshots | entitlements | ✔ | features/limites efetivos + `source_subscription_id` + versão |
-| usage_counters / usage_records | entitlements | ✔ | contador por (org, limit_key, período) com `UPDATE … WHERE used + n <= limit` para consumo atômico |
+| plans | billing | — | `code` estável, nunca usado em `if` no código; no máximo um plano de teste (`is_trial`) |
+| plan_versions | billing | — | imutável depois de publicada (trigger); uma versão à venda por plano; `trial_days`, `grace_days` (NULL = nunca suspende sozinho), `invoice_lead_days` |
+| plan_features / plan_limits | billing | — | por versão; limite NULL = sem limite |
+| plan_prices | billing | — | (versão, intervalo, moeda) único, em centavos; valores **[PENDENTE]** (P-03) |
+| subscriptions | billing | ✔ | **uma linha por organização, para sempre**; sem linha = piloto; `next_action_at` é a próxima passagem por tempo |
+| subscription_history | billing | ✔ | só inserção: evento, de, para, quem causou |
+| invoices | billing | ✔ | no máximo uma em aberto por organização; não é documento fiscal (P-16); a aplicação não altera o valor |
+| checkout_sessions | billing | ✔ | no máximo uma aberta; chave de idempotência única por organização |
+| billing_notices | billing | ✔ | avisos por e-mail, gravados na transação da passagem |
+| provider_customers | payments | ✔ | id da organização no provedor |
+| billing_events | payments | ✔/— | evento normalizado, único por (provedor, id); é a fila do worker; sem organização = referência desconhecida |
+| payments | payments | ✔ | uma linha por pagamento no provedor; nunca dado de cartão |
+| entitlement_snapshots | entitlements | ✔ | acesso que vale agora; sem linha = política piloto |
+
+As tabelas com tenant têm RLS (`FORCE`), FK composta com `organization_id` e política de DELETE só para o
+expurgo de D-12. O `advisor_app` só lê o catálogo e não tem DELETE em nenhuma delas. As funções
+SECURITY DEFINER do worker devolvem só ids.
+
+**Fora por enquanto:** `products`, `coupons` e `subscription_items` (nada usa); `customers` (depende dos
+dados fiscais, P-16); `trial_grants` (a linha única da assinatura já garante um teste por organização);
+`usage_counters` (E06-03, quando houver limite de consumo).
 
 ## 4. Camada 3 — Agentes, instâncias, diagnóstico, IA (Épicos 08–12, lógico)
 

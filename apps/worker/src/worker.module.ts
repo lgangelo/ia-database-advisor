@@ -4,6 +4,7 @@ import { FileEmailSender, SmtpEmailSender, type EmailSender } from '@advisor/not
 import { Module, type DynamicModule } from '@nestjs/common';
 import type { WorkerConfig } from './config';
 import { AlertsScheduler } from './processors/alerts.scheduler';
+import { BillingScheduler } from './processors/billing.scheduler';
 import { DiagnosticsWorker } from './processors/diagnostics.worker';
 import { EmailWorker } from './processors/email.worker';
 import { OrganizationPurgeScheduler } from './processors/purge.scheduler';
@@ -55,6 +56,7 @@ export class WorkerModule {
         OrganizationPurgeScheduler,
         DiagnosticsWorker,
         AlertsScheduler,
+        BillingScheduler,
       ],
     };
   }

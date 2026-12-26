@@ -1,12 +1,13 @@
 import { ErrorCodes } from '@advisor/contracts';
 import { AppError } from '@advisor/core';
 import type { NextFunction, Request, Response } from 'express';
+import { WEBHOOK_PREFIX } from '../agents/raw-body';
 
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-/** Rotas do agente: sem navegador, sem cookie, autenticadas por HMAC sobre os bytes crus (T-31). */
-function isAgentRoute(req: Request): boolean {
-  return req.url.startsWith('/agent/');
+/** Agente e webhook de pagamento: sem navegador nem cookie, autenticados pela assinatura do corpo. */
+function isSignedRoute(req: Request): boolean {
+  return req.url.startsWith('/agent/') || req.url.startsWith(WEBHOOK_PREFIX);
 }
 
 /** Origem desta própria requisição (protocolo segundo o proxy confiável + Host). */
@@ -25,7 +26,8 @@ function hasBody(req: Request): boolean {
 /**
  * Proteções contra requisições forjadas por outro site, em todo método que altera estado (inclusive
  * nas rotas `@SkipCsrf`, como o login: sem isso, um formulário de outro site logaria a vítima
- * na conta do atacante). Não vale para `/agent/*`, que não vem de navegador.
+ * na conta do atacante). Não vale para `/agent/*` nem para
+ * `/api/v1/webhooks/*`, que não vêm de navegador.
  *
  * 1. `Origin` presente e diferente da própria origem e de `CORS_ORIGINS` → 403.
  * 2. `Sec-Fetch-Site: cross-site` sem uma origem permitida → 403.
@@ -34,7 +36,7 @@ function hasBody(req: Request): boolean {
  */
 export function requestOriginGuard(allowedOrigins: ReadonlySet<string>) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    if (!STATE_CHANGING.has(req.method) || isAgentRoute(req)) return next();
+    if (!STATE_CHANGING.has(req.method) || isSignedRoute(req)) return next();
 
     const origin = req.get('origin');
     const allowed =

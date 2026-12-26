@@ -6,10 +6,12 @@ import {
   type NonceStore,
 } from '@advisor/agents';
 import { AuthService, type EmailOutbox } from '@advisor/auth';
+import { BillingService } from '@advisor/billing';
 import {
   EntitlementService,
   pilotPolicyFromConfig,
-  StaticPolicySource,
+  recalculateEntitlements,
+  SubscriptionPolicySource,
 } from '@advisor/entitlements';
 import { InstancesService } from '@advisor/instances';
 import {
@@ -33,6 +35,7 @@ import {
 } from '@advisor/telemetry';
 import { OrganizationsService } from '@advisor/organizations';
 import type { Clock, Logger } from '@advisor/core';
+import { FakePaymentProvider, type PaymentProvider } from '@advisor/payments';
 import { FindingsService, TechnicalReportService } from '@advisor/diagnostics';
 import { OnboardingService } from '@advisor/onboarding';
 import { AlertDestinationsService } from '@advisor/notifications';
@@ -60,9 +63,14 @@ import { AlertsController } from './alerts/alerts.controller';
 import { PanelsController } from './panels/panels.controller';
 import { ReportController } from './reports/report.controller';
 import { LatestDataController } from './latest-data/latest-data.controller';
-import { agentRawBody } from './agents/raw-body';
+import { signedRawBody } from './agents/raw-body';
 import { AuthController, MeController } from './auth/auth.controller';
 import { AuthGuard, CsrfGuard } from './auth/guards';
+import {
+  BillingController,
+  PaymentWebhookController,
+  PublicPlansController,
+} from './billing/billing.controller';
 import { HealthController } from './health/health.controller';
 import {
   ClosedOrgsController,
@@ -88,6 +96,9 @@ import {
   HOST_DASHBOARD_SERVICE,
   PANELS_SERVICE,
   ALERTS_SERVICE,
+  BILLING_SERVICE,
+  ENTITLEMENTS_SERVICE,
+  PAYMENT_PROVIDER,
   LATEST_DATA_SERVICE,
   FINDINGS_SERVICE,
   AUTH_SERVICE,
@@ -128,6 +139,8 @@ export interface AppDeps {
   telemetryCounters?: CounterStore;
   /** Leitura de métricas do dashboard. Padrão: VictoriaMetrics de VICTORIAMETRICS_URL (ou indisponível). */
   metricsReader?: MetricsReader;
+  /** Provedor de pagamento. Padrão: o de BILLING_PROVIDER. */
+  paymentProvider?: PaymentProvider;
   /** Controllers/módulos extras (ex.: rotas de teste). */
   extraModules?: DynamicModule[];
 }
@@ -152,8 +165,30 @@ const unavailableReader: MetricsReader = {
 function agentGatewayServices(deps: AppDeps) {
   const { config } = deps;
   const entitlements = new EntitlementService(
-    new StaticPolicySource(pilotPolicyFromConfig(config.ENTITLEMENTS_PILOT_POLICY)),
+    new SubscriptionPolicySource(
+      deps.pool,
+      pilotPolicyFromConfig(config.ENTITLEMENTS_PILOT_POLICY),
+    ),
   );
+  const paymentProvider =
+    deps.paymentProvider ??
+    (config.BILLING_PROVIDER === 'fake'
+      ? new FakePaymentProvider(undefined, deps.clock)
+      : undefined);
+  const billing = new BillingService({
+    pool: deps.pool,
+    clock: deps.clock,
+    logger: deps.logger,
+    provider: paymentProvider,
+    appUrl: config.APP_URL,
+    // Billing não conhece os entitlements: quem liga os dois é a aplicação, na mesma transação.
+    onChanged: recalculateEntitlements,
+  });
+  /** No modo só consulta a coleta para, mas o que já foi coletado continua visível. */
+  const hostMetricsVisible = async (orgId: string) => {
+    const policy = await entitlements.policyFor(orgId);
+    return policy.readOnly === true || policy.features['host_metrics.collect'];
+  };
   const instances = new InstancesService({ pool: deps.pool, entitlements });
   const agents = new AgentsService({
     pool: deps.pool,
@@ -204,7 +239,7 @@ function agentGatewayServices(deps: AppDeps) {
   const hostDashboard = new HostDashboardService({
     agents,
     metrics,
-    isEnabled: (orgId) => entitlements.isEnabled(orgId, 'host_metrics.collect'),
+    isEnabled: hostMetricsVisible,
     clock: deps.clock,
   });
   const findings = new FindingsService({ pool: deps.pool });
@@ -222,7 +257,7 @@ function agentGatewayServices(deps: AppDeps) {
     metrics,
     clock: deps.clock,
     findings: (orgId, sinceMs) => findings.history(orgId, sinceMs),
-    hostMetricsEnabled: (orgId) => entitlements.isEnabled(orgId, 'host_metrics.collect'),
+    hostMetricsEnabled: hostMetricsVisible,
   });
   // Onboarding (E08): derivado de agentes, bancos, heartbeat e primeira coleta válida.
   const onboarding = new OnboardingService({ pool: deps.pool, agents });
@@ -247,6 +282,9 @@ function agentGatewayServices(deps: AppDeps) {
     telegramBot: config.TELEGRAM_BOT_USERNAME,
   });
   return {
+    billing,
+    entitlements,
+    paymentProvider,
     alerts,
     panels,
     agents,
@@ -284,6 +322,9 @@ export const API_CONTROLLERS: readonly Type[] = [
   PanelsController,
   AlertsController,
   LatestDataController,
+  BillingController,
+  PublicPlansController,
+  PaymentWebhookController,
 ];
 
 @Module({})
@@ -328,8 +369,21 @@ export class AppModule {
               logger: deps.logger,
               outbox: deps.emailOutbox,
               appUrl: deps.config.APP_URL,
+              hooks: {
+                ...(deps.config.BILLING_NEW_ORGS === 'trial'
+                  ? {
+                      created: (client, actor, meta) =>
+                        gateway.billing.startTrial(client, actor, meta),
+                    }
+                  : {}),
+                closing: (client, actor, meta) =>
+                  gateway.billing.onOrganizationClosing(client, actor, meta),
+              },
             }),
         },
+        { provide: BILLING_SERVICE, useValue: gateway.billing },
+        { provide: ENTITLEMENTS_SERVICE, useValue: gateway.entitlements },
+        { provide: PAYMENT_PROVIDER, useValue: gateway.paymentProvider ?? null },
         { provide: AGENTS_SERVICE, useValue: gateway.agents },
         { provide: INSTANCES_SERVICE, useValue: gateway.instances },
         { provide: INGESTION_SERVICE, useValue: gateway.ingestion },
@@ -374,9 +428,9 @@ export async function createApp(deps: AppDeps): Promise<NestExpressApplication> 
   app.use(helmet());
   // Origin/Sec-Fetch-Site e só JSON em métodos que alteram estado (exceto /agent/*).
   app.use(requestOriginGuard(allowed));
-  // /agent/v1: corpo cru (Buffer), sem descompressão automática — a assinatura HMAC cobre os bytes
+  // /agent/v1 e webhooks: corpo cru (Buffer), sem descompressão automática — a assinatura HMAC cobre os bytes
   // exatos que trafegaram (T-31). O parser JSON ignora o que já foi lido aqui.
-  app.use(agentRawBody());
+  app.use(signedRawBody());
   // Mesmo parser e mesmo limite (100 KB, padrão do Express) que o Nest registrava por padrão.
   app.useBodyParser('json');
   app.use(cookieParser());

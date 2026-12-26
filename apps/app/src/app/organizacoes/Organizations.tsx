@@ -10,6 +10,7 @@ import type {
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { billingPath } from '@/lib/billing';
 import { formatDateTime } from '@/lib/device';
 import { ORG_STATUS_LABELS, ROLE_LABELS } from '@/lib/roles';
 
@@ -141,15 +142,20 @@ export function Organizations() {
           {me.memberships.map((m) => (
             <li key={m.organization.id}>
               {m.role === 'billing' ? (
-                // O papel de faturamento não lê a organização; o faturamento ainda não existe (D-01).
-                <div className="card-static">
-                  <span className="card-title">{m.organization.name}</span>
+                // O papel Financeiro não lê a organização: vai direto para a assinatura.
+                <a href={billingPath(m.organization.id)}>
+                  <span className="card-title">
+                    {m.organization.name}
+                    <span className="card-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </span>
                   <span className="card-chips">
                     <OrgStatus status={m.organization.status} />
                     <span className="role-chip">{ROLE_LABELS[m.role]}</span>
                   </span>
-                  <span className="muted">Faturamento ainda não disponível.</span>
-                </div>
+                  <span className="muted">Assinatura e faturas</span>
+                </a>
               ) : (
                 <a href={`/orgs/${m.organization.id}`}>
                   <span className="card-title">

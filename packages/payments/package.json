@@ -1,0 +1,24 @@
+{
+  "name": "@advisor/payments",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pagamentos: porta PaymentProvider, adapter de simulação e eventos recebidos (webhooks) idempotentes.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --exclude \"**/*.int.test.ts\""
+  },
+  "dependencies": {
+    "@advisor/core": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

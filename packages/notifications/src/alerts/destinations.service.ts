@@ -189,6 +189,8 @@ export class AlertDestinationsService {
         actor.orgId,
         'alerts.max_destinations',
         Number(used[0]!.n),
+        1,
+        client,
       );
       const id = newId();
       let link: TelegramLink | null = null;

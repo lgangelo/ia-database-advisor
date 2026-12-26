@@ -108,6 +108,8 @@ export class InstancesService {
         actor.orgId,
         'instances.max',
         Number(used[0]!.n),
+        1,
+        client,
       );
       const id = newId();
       try {

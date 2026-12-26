@@ -84,6 +84,14 @@ Sprint 1 acima. Sprint 2:
 - E02-12 Demo fictícia com banner "dados fictícios" permanente → nunca usa API real.
 - E02-13 Blog (MDX) → ⛔ termos/política de privacidade dependem do jurídico.
 
+> **Épicos 03 a 07, estado em 2026-12-26:** a base está pronta em código e testada com a simulação
+> (T-140 a T-146, [BILLING.md](BILLING.md)). **Prontos:** E03-01 a E03-06, E04-02, E04-03, E04-05,
+> E04-06, E05-02 a E05-05, E06-01, E06-02 e E06-04, E07-01, E07-03 e E07-04. **Em parte:** E04-04
+> (mesma transação no lugar do evento), E04-07 (troca só na próxima fatura, P-51), E04-08 (fatura sem
+> documento fiscal, P-16), E06-05 (sem IA, usuários e exportação) e E07-02 (sem escolha de método).
+> **Faltam:** E03-07, E03-08, E04-01, E05-01, E05-06 a E05-09, E06-03 e E06-06. Contratação desligada
+> por padrão; nenhuma cobrança real é possível.
+
 ### Épico 03 — Catálogo e trial
 - E03-01 Tabelas de catálogo + seed via dados → nenhuma referência a nome de plano no código (lint).
 - E03-02 Publicação de PlanVersion imutável → alterar versão publicada falha.
@@ -239,12 +247,12 @@ Incorpora a pesquisa de mercado ([reports/Pesquisa de mercado AI Database Adviso
 | 8 | AI Advisor (E12) — ⛔ provedor LLM | explicação validada contra evidências |
 | 9 | Spike e **coletor Oracle** sem packs (E09-11, E09-12) + DB-011 homologação ERP | três engines coletando; CI prova que nenhum objeto pago do Oracle é usado |
 | 10+ | Demais regras, notificações, pacotes `.deb/.rpm/.msi`, E13, lançamento | — |
-| Depois | E03 Catálogo/Trial, E04 Billing, E05 Gateway, E07 Checkout | quando houver decisão comercial |
+| Depois | E03 Catálogo/Trial, E04 Billing, E05 Gateway, E07 Checkout | base pronta com simulação ([BILLING.md](BILLING.md)); venda depende de preços, limites e gateway (P-02 a P-06) |
 
 ### 3.1 O que muda com o billing adiado (D-01)
 
 - **Entitlements continua existindo como porta** desde a Sprint 3. Todo código que precisa de limite pergunta ao `EntitlementService`, que nesta fase responde com uma política "piloto" lida de configuração. Quando o billing chegar, muda só a fonte da política.
-- **Nenhuma tabela comercial é criada agora** (`plans`, `subscriptions`, `payments`…).
+- **Tabelas comerciais:** adiadas em D-01 e criadas depois, na migration 0016, vazias (T-140). Organização sem assinatura continua piloto (T-146).
 - **Site público:** "Preços" vira "Planos em breve / Fale conosco"; o CTA leva ao cadastro no app ou à lista de acesso antecipado (P-24).
 - **Pilotos:** a pesquisa recomenda pilotos pagos faturados manualmente, para validar disposição a pagar antes de construir o billing. Quando o billing voltar: PIX, boleto e NFS-e automática são requisitos de entrada no B2B brasileiro.
 

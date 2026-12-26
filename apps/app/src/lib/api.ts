@@ -73,8 +73,8 @@ export class ApiClient {
   get<T>(path: string): Promise<T> {
     return this.request<T>('GET', path);
   }
-  post<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>('POST', path, body);
+  post<T>(path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+    return this.request<T>('POST', path, body, false, headers);
   }
   patch<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>('PATCH', path, body);
@@ -83,8 +83,14 @@ export class ApiClient {
     return this.request<T>('DELETE', path);
   }
 
-  async request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+  async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    retried = false,
+    extra?: Record<string, string>,
+  ): Promise<T> {
+    const headers: Record<string, string> = { ...extra, Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (MUTATING.has(method)) {
       const csrf = CSRF_COOKIE_NAMES.map((n) => this.readCookie(n)).find(Boolean);
@@ -100,7 +106,7 @@ export class ApiClient {
     if (res.status === 401 && !retried && !NO_REFRESH.some((p) => path.startsWith(p))) {
       const outcome = await this.refresh();
       // 'concurrent': outra aba renovou primeiro e os cookies novos já valem; repete também.
-      if (outcome !== 'expired') return this.request<T>(method, path, body, true);
+      if (outcome !== 'expired') return this.request<T>(method, path, body, true, extra);
       this.opts.onSessionExpired?.();
     }
     if (!res.ok) throw new ApiError(await parseProblem(res));
@@ -159,6 +165,11 @@ const MESSAGES: Record<string, string> = {
   FINDING_STATUS_INVALID: 'A situação deste achado mudou. Recarregue a página e tente de novo.',
   ENTITLEMENT_LIMIT_EXCEEDED: 'O limite do seu plano para este recurso foi atingido.',
   ENTITLEMENT_FEATURE_LOCKED: 'Este recurso não está liberado para a sua organização.',
+  ENTITLEMENT_READ_ONLY:
+    'A assinatura está suspensa ou encerrada: por enquanto, só é possível consultar.',
+  BILLING_TRIAL_UNAVAILABLE: 'O período de teste está indisponível no momento. Tente mais tarde.',
+  BILLING_PROVIDER_UNAVAILABLE:
+    'O provedor de pagamento não respondeu. Tente de novo em instantes.',
 };
 
 export function errorMessage(err: unknown): string {

@@ -75,7 +75,9 @@ Recomendação da segunda revisão (2026-12-24), para decisão do responsável:
   urlencoded, multipart, text/plain): o parser urlencoded padrão do Nest está desligado. Assim um
   formulário de outro site não consegue logar a vítima na conta do atacante (CSRF de login), mesmo nas
   rotas que dispensam o token CSRF. As rotas `/agent/*` ficam de fora: não vêm de navegador, leem o
-  corpo cru (gzip) e são autenticadas por HMAC (`apps/api/src/http/request-origin.ts`).
+  corpo cru (gzip) e são autenticadas por HMAC (`apps/api/src/http/request-origin.ts`). O mesmo vale
+  para `/api/v1/webhooks/*`: servidor a servidor, com a assinatura do provedor conferida sobre o corpo
+  exato recebido (T-143).
 - **Rotas protegidas por padrão:** o `AuthGuard` é global; rota pública precisa de `@Public()` explícito.
 - **Mesma origem (T-23):** app e API respondem no mesmo host (`app.<domínio>` e `app.<domínio>/api`),
   então os cookies são first-party e o navegador não precisa de CORS.

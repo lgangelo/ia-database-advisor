@@ -221,6 +221,9 @@ importers:
       '@advisor/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@advisor/billing':
+        specifier: workspace:*
+        version: link:../../packages/billing
       '@advisor/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -257,6 +260,9 @@ importers:
       '@advisor/panels':
         specifier: workspace:*
         version: link:../../packages/panels
+      '@advisor/payments':
+        specifier: workspace:*
+        version: link:../../packages/payments
       '@advisor/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
@@ -371,6 +377,9 @@ importers:
       '@advisor/audit':
         specifier: workspace:*
         version: link:../../packages/audit
+      '@advisor/billing':
+        specifier: workspace:*
+        version: link:../../packages/billing
       '@advisor/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -386,6 +395,9 @@ importers:
       '@advisor/diagnostics':
         specifier: workspace:*
         version: link:../../packages/diagnostics
+      '@advisor/entitlements':
+        specifier: workspace:*
+        version: link:../../packages/entitlements
       '@advisor/monitoring':
         specifier: workspace:*
         version: link:../../packages/monitoring
@@ -487,6 +499,28 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  packages/billing:
+    dependencies:
+      '@advisor/audit':
+        specifier: workspace:*
+        version: link:../audit
+      '@advisor/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@advisor/core':
+        specifier: workspace:*
+        version: link:../core
+      '@advisor/database':
+        specifier: workspace:*
+        version: link:../database
+      '@advisor/payments':
+        specifier: workspace:*
+        version: link:../payments
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+
   packages/config:
     dependencies:
       zod:
@@ -551,15 +585,25 @@ importers:
 
   packages/entitlements:
     dependencies:
+      '@advisor/billing':
+        specifier: workspace:*
+        version: link:../billing
       '@advisor/contracts':
         specifier: workspace:*
         version: link:../contracts
       '@advisor/core':
         specifier: workspace:*
         version: link:../core
+      '@advisor/database':
+        specifier: workspace:*
+        version: link:../database
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
 
   packages/instances:
     dependencies:
@@ -678,6 +722,19 @@ importers:
       '@advisor/entitlements':
         specifier: workspace:*
         version: link:../entitlements
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+
+  packages/payments:
+    dependencies:
+      '@advisor/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/pg':
         specifier: ^8.23.1

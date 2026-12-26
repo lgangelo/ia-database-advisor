@@ -41,6 +41,8 @@ export const workerEnvSchema = baseEnvSchema.extend({
   /** Avisos de problema (T-127). URL pública do app, para os links; sem ela, avisos desligados. */
   APP_URL: z.string().url().optional(),
   ALERTS_INTERVAL_MS: z.coerce.number().int().min(5_000).max(600_000).default(15_000),
+  /** Assinaturas: pagamentos recebidos, vencimentos e avisos (docs/BILLING.md). */
+  BILLING_INTERVAL_MS: z.coerce.number().int().min(1_000).max(600_000).default(5_000),
   /** Token do bot do Telegram (BotFather). Segredo: só o worker o recebe. */
   TELEGRAM_BOT_TOKEN: optionalText.refine(
     (v) => v === undefined || /^\d+:[A-Za-z0-9_-]{30,}$/.test(v),

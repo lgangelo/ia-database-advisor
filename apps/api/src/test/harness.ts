@@ -3,6 +3,7 @@ import type { AuthService, EmailOutbox } from '@advisor/auth';
 import type { OrganizationsService } from '@advisor/organizations';
 import { FixedClock, createLogger } from '@advisor/core';
 import type { HttpMetrics } from '@advisor/monitoring';
+import type { PaymentProvider } from '@advisor/payments';
 import type { MetricsReader, MetricsWriter } from '@advisor/telemetry';
 import type { DynamicModule } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -35,6 +36,8 @@ export interface StartOptions {
   metricsWriter?: MetricsWriter;
   /** Leitura de métricas do dashboard (E10-03). */
   metricsReader?: MetricsReader;
+  /** Provedor de pagamento com segredo conhecido, para assinar webhooks no teste. */
+  paymentProvider?: PaymentProvider;
 }
 
 /** Store que nunca limita (só para testes). */
@@ -93,6 +96,7 @@ export async function startTestApp(opts: StartOptions = {}): Promise<Harness> {
     ...(opts.httpMetrics ? { httpMetrics: opts.httpMetrics } : {}),
     ...(opts.metricsWriter ? { metricsWriter: opts.metricsWriter } : {}),
     ...(opts.metricsReader ? { metricsReader: opts.metricsReader } : {}),
+    ...(opts.paymentProvider ? { paymentProvider: opts.paymentProvider } : {}),
     extraModules: opts.extraModules ?? [],
   });
   return { app, logs, state, clock };

@@ -25,5 +25,9 @@ export const ONBOARDING_SERVICE = Symbol('ONBOARDING_SERVICE');
 export const REPORT_SERVICE = Symbol('REPORT_SERVICE');
 export const HOST_DASHBOARD_SERVICE = Symbol('HOST_DASHBOARD_SERVICE');
 export const ALERTS_SERVICE = Symbol('ALERTS_SERVICE');
+export const BILLING_SERVICE = Symbol('BILLING_SERVICE');
+export const ENTITLEMENTS_SERVICE = Symbol('ENTITLEMENTS_SERVICE');
+/** Provedor de pagamento, ou `null` com a contratação desligada. */
+export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
 export const PANELS_SERVICE = Symbol('PANELS_SERVICE');
 export const LATEST_DATA_SERVICE = Symbol('LATEST_DATA_SERVICE');

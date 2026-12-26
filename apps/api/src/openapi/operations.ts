@@ -9,6 +9,10 @@ import {
   alertDestinationSchema,
   alertTestResponseSchema,
   auditLogEntrySchema,
+  billingAccessSchema,
+  billingEntitlementsSchema,
+  billingOverviewSchema,
+  checkoutSchema,
   blockingResponseSchema,
   closedOrganizationSchema,
   createAlertDestinationResponseSchema,
@@ -27,6 +31,8 @@ import {
   latestDataResponseSchema,
   listClosedOrganizationsResponseSchema,
   listInstancesResponseSchema,
+  listInvoicesResponseSchema,
+  listPlansResponseSchema,
   listSessionsResponseSchema,
   memberSchema,
   meResponseSchema,
@@ -40,6 +46,7 @@ import {
   telemetryAcceptedResponseSchema,
   telemetryBatchSchema,
   userSchema,
+  webhookAcceptedSchema,
 } from '@advisor/contracts';
 import { z } from 'zod';
 
@@ -79,6 +86,7 @@ const INSTANCES = 'Bancos e painéis';
 const ALERTS = 'Avisos';
 const FINDINGS = 'Achados';
 const GATEWAY = 'Agent Gateway (/agent/v1)';
+const BILLING = 'Assinatura e faturas';
 const PLATFORM = 'Plataforma';
 
 export const OPERATION_DOCS: Record<string, OperationDoc> = {
@@ -351,6 +359,78 @@ export const OPERATION_DOCS: Record<string, OperationDoc> = {
     summary: 'Enviar mensagem de teste (entra na fila do worker)',
     tag: ALERTS,
     response: alertTestResponseSchema,
+  },
+
+  // Cobrança (simulada até haver provedor, P-02)
+  'GET /api/v1/public/plans': {
+    summary: 'Planos à venda (público)',
+    tag: BILLING,
+    response: listPlansResponseSchema,
+  },
+  'GET /api/v1/orgs/:orgId/billing/access': {
+    summary: 'Situação do acesso (sem valores)',
+    tag: BILLING,
+    response: billingAccessSchema,
+  },
+  'GET /api/v1/orgs/:orgId/billing/entitlements': {
+    summary: 'Recursos e limites em vigor',
+    tag: BILLING,
+    response: billingEntitlementsSchema,
+  },
+  'GET /api/v1/orgs/:orgId/billing/overview': {
+    summary: 'Assinatura, fatura em aberto e contratação em andamento',
+    tag: BILLING,
+    response: billingOverviewSchema,
+  },
+  'GET /api/v1/orgs/:orgId/billing/plans': {
+    summary: 'Planos que a organização pode contratar',
+    tag: BILLING,
+    response: listPlansResponseSchema,
+  },
+  'GET /api/v1/orgs/:orgId/billing/invoices': {
+    summary: 'Faturas (as 100 mais recentes)',
+    tag: BILLING,
+    response: listInvoicesResponseSchema,
+  },
+  'POST /api/v1/orgs/:orgId/billing/checkout': {
+    summary: 'Contratar um preço ou pagar uma fatura (exige Idempotency-Key)',
+    tag: BILLING,
+    response: checkoutSchema,
+  },
+  'GET /api/v1/orgs/:orgId/billing/checkout/:checkoutId': {
+    summary: 'Situação da contratação',
+    tag: BILLING,
+    response: checkoutSchema,
+  },
+  'POST /api/v1/orgs/:orgId/billing/checkout/:checkoutId/cancel': {
+    summary: 'Desistir da contratação',
+    tag: BILLING,
+    response: checkoutSchema,
+  },
+  'POST /api/v1/orgs/:orgId/billing/checkout/:checkoutId/simulate': {
+    summary: 'Simular o resultado do pagamento (só com o provedor de simulação)',
+    tag: BILLING,
+    response: webhookAcceptedSchema,
+  },
+  'POST /api/v1/orgs/:orgId/billing/subscription/cancel': {
+    summary: 'Cancelar no fim do período ou agora',
+    tag: BILLING,
+    response: billingOverviewSchema,
+  },
+  'POST /api/v1/orgs/:orgId/billing/subscription/reactivate': {
+    summary: 'Desfazer o cancelamento agendado',
+    tag: BILLING,
+    response: billingOverviewSchema,
+  },
+  'POST /api/v1/orgs/:orgId/billing/subscription/change-plan': {
+    summary: 'Agendar a troca de plano para a próxima fatura (null desfaz)',
+    tag: BILLING,
+    response: billingOverviewSchema,
+  },
+  'POST /api/v1/webhooks/:provider': {
+    summary: 'Evento do provedor de pagamento (assinado sobre o corpo cru)',
+    tag: BILLING,
+    response: webhookAcceptedSchema,
   },
   'GET /api/v1/orgs/:orgId/instances/:instanceId/dashboard': {
     summary: 'Painel do banco',

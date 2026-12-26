@@ -17,6 +17,7 @@ describe('matriz de permissões (DATABASE_MODEL §2.1)', () => {
     'findings.update': ['owner', 'admin', 'member'],
     'panels.share': ['owner', 'admin', 'member'],
     'alerts.manage': ['owner', 'admin'],
+    'billing.access': ['owner', 'admin', 'member', 'viewer', 'billing'],
     'billing.manage': ['owner', 'billing'],
     'audit.read': ['owner', 'admin'],
   };

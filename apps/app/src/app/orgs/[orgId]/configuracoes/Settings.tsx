@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { useWorkspace } from '@/components/AppShell';
 import { Field, Notice } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { billingPath } from '@/lib/billing';
 import { formatDateTime } from '@/lib/device';
 import { CloseOrganization } from './CloseOrganization';
 
@@ -96,6 +97,14 @@ export function Settings() {
             </div>
           </dl>
         )}
+      </section>
+
+      <section className="panel" aria-labelledby="assinatura">
+        <h2 id="assinatura">Assinatura</h2>
+        <p className="muted">Situação do acesso, plano e faturas da organização.</p>
+        <a className="button-link secondary" href={billingPath(org.id)}>
+          Ver assinatura
+        </a>
       </section>
 
       {org.role === 'owner' && <CloseOrganization orgId={org.id} orgName={org.name} />}

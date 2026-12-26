@@ -175,6 +175,8 @@ billing (transição de Subscription + SubscriptionHistory + audit) ──evento
 entitlements (recalcula snapshot) ──> notifications
 ```
 
+Na implementação (T-142, T-143, [BILLING.md](BILLING.md)) as setas não são filas: o webhook grava o evento, o worker o aplica, e assinatura, histórico, auditoria, snapshot e aviso ficam na mesma transação.
+
 ---
 
 ## 5. Visão de runtime
