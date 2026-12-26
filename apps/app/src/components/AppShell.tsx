@@ -65,6 +65,9 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  /** Versão no ar, escrita pelo servidor no <html> (layout.tsx). */
+  const [version, setVersion] = useState<string>();
+  useEffect(() => setVersion(document.documentElement.dataset.version), []);
   const menuButton = useRef<HTMLButtonElement>(null);
 
   const reload = useCallback(async () => {
@@ -299,6 +302,7 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
                   Sair
                 </button>
               </div>
+              {version && <p className="app-version">versão {version}</p>}
             </nav>
           </div>
         </aside>
