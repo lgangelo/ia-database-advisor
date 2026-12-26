@@ -6,7 +6,14 @@ import {
 } from '@advisor/contracts';
 import { type ReactNode, useId } from 'react';
 import { timeAgo } from '@/lib/agents';
-import { formatValue, NO_DATA, sparklinePaths, topNRows, trendOf } from '@/lib/dashboard';
+import {
+  formatValue,
+  NO_DATA,
+  sparklineArea,
+  sparklinePaths,
+  topNRows,
+  trendOf,
+} from '@/lib/dashboard';
 import { SEVERITY_LABELS } from '@/lib/findings';
 
 /** Moldura comum dos widgets (E10-06): título, conteúdo e nota de rodapé opcional. */
@@ -15,6 +22,8 @@ export function Widget(props: {
   children: ReactNode;
   note?: ReactNode;
   wide?: boolean;
+  /** Valor de agora, em destaque ao lado do título. */
+  value?: string | undefined;
   id?: string;
 }) {
   const auto = useId();
@@ -28,6 +37,7 @@ export function Widget(props: {
       <h2 className="widget-title" id={titleId}>
         {props.title}
       </h2>
+      {props.value && <p className="widget-value">{props.value}</p>}
       {props.children}
       {props.note && <p className="muted widget-note">{props.note}</p>}
     </section>
@@ -35,6 +45,26 @@ export function Widget(props: {
 }
 
 const isOld = (iso: string) => Date.now() - Date.parse(iso) > 5 * 60_000;
+
+/** Anel de 0 a 100%: decorativo, o número está ao lado. */
+function Ring({ value }: { value: number }) {
+  const part = Math.min(1, Math.max(0, value)) * 100;
+  return (
+    <svg className="ring" viewBox="0 0 36 36" aria-hidden="true">
+      <circle cx="18" cy="18" r="15" pathLength="100" />
+      {part > 0 && (
+        <circle
+          className="ring-part"
+          cx="18"
+          cy="18"
+          r="15"
+          pathLength="100"
+          strokeDasharray={`${part} 100`}
+        />
+      )}
+    </svg>
+  );
+}
 
 /** Número com tendência. Sem amostra: "sem dado", nunca zero. */
 export function StatWidget(props: {
@@ -51,9 +81,14 @@ export function StatWidget(props: {
   const trail = !empty && props.trail ? sparklinePaths(props.trail) : [];
   return (
     <Widget title={props.title}>
-      <p className={`stat-value${empty ? ' is-empty' : ''}`}>
-        {formatValue(props.stat.current, props.stat.unit)}
-      </p>
+      <div className="stat-line">
+        <p className={`stat-value${empty ? ' is-empty' : ''}`}>
+          {formatValue(props.stat.current, props.stat.unit)}
+        </p>
+        {props.stat.unit === 'ratio' && props.stat.current !== null && (
+          <Ring value={props.stat.current} />
+        )}
+      </div>
       {trail.length > 0 && (
         <svg
           className="sparkline"
@@ -62,7 +97,10 @@ export function StatWidget(props: {
           aria-hidden="true"
         >
           {trail.map((d) => (
-            <path key={d} d={d} />
+            <g key={d}>
+              <path className="sparkline-area" d={sparklineArea(d)} />
+              <path d={d} />
+            </g>
           ))}
         </svg>
       )}

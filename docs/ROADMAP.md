@@ -206,6 +206,7 @@ Sprint 1 acima. Sprint 2:
   ações perigosas (T-166). Código pronto, Aguardando VM. Falta trocar a confirmação da tela Avisos.
 - E10-33 Resumo do mês para gestores: tempo no ar, problemas, tempo até resolver, backup, espaço, três pontos de atenção com o que fazer, comparação e o que faltou de dado; seletor de mês e impressão em A4 (T-167 a T-169). Código pronto, Aguardando VM.
 - E10-34 E-mail do resumo do mês, opcional e desligado por padrão, só com o link (T-170). Código pronto, Aguardando VM com SMTP.
+- E10-39 Gráficos mais informativos nas páginas do banco e do servidor (T-180): valor de agora em destaque, tabela de agora, mínimo e máximo, áreas, limite tracejado e esperas empilhadas por motivo. Código pronto, Aguardando VM.
 
 **Viabilidade dos painéis personalizáveis (E10-08), avaliada em 2026-12-20: viável, sem mudar a arquitetura.**
 - Os dados já passam por um único ponto com escopo de tenant (`MetricsQueryService`, E10-02); um widget é só uma consulta do catálogo (E10-01) com parâmetros validados. A personalização não abre acesso novo aos dados.

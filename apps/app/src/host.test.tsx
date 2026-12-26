@@ -7,7 +7,7 @@ import type {
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { HostFindings } from '@/app/orgs/[orgId]/servidores/agentes/[agentId]/HostDashboardView';
-import { DEFAULT_THEME, NO_DATA } from '@/lib/dashboard';
+import { DEFAULT_THEME, NO_DATA, timeSeriesOption } from '@/lib/dashboard';
 import { evidenceChart } from '@/lib/evidence-chart';
 import {
   filesystemText,
@@ -15,7 +15,6 @@ import {
   formatRate,
   hostCollectorRows,
   hostStatusText,
-  rateSeriesOption,
   withData,
 } from '@/lib/host';
 
@@ -71,7 +70,7 @@ describe('página do servidor (E09-25, T-121)', () => {
     ];
     const kept = withData(series);
     expect(kept.map((s) => s.key)).toEqual(['rx:eth0']);
-    const option = rateSeriesOption(kept, DEFAULT_THEME);
+    const option = timeSeriesOption(kept, DEFAULT_THEME, { perSecond: true });
     expect(option.tooltip.formatter({ seriesName: 'eth0', value: [0, 2048] })).toContain('2 KB/s');
     expect(option.yAxis.axisLabel.formatter(0)).toBe('0 B/s');
   });
