@@ -26,6 +26,7 @@ import {
   STATUS_LABELS,
 } from '@/lib/findings';
 import { maintenanceText } from '@/lib/maintenance';
+import { caseName } from '@/lib/finding-group';
 import { type FindingsList, plainFinding, whereOf } from '@/lib/summary';
 
 const STATES: { key: State; label: string; param: string | null }[] = [
@@ -223,7 +224,10 @@ export function Diagnostics() {
                     </td>
                     <td data-label="Problema">
                       <a href={`${base}/diagnosticos/${f.id}`}>
-                        <strong>{plainFinding(f).title}</strong>
+                        <strong>
+                          {plainFinding(f).title}
+                          {caseName(f) && `: ${caseName(f)}`}
+                        </strong>
                       </a>
                       <br />
                       <span className="muted">

@@ -104,7 +104,7 @@ export function InstanceDashboardView() {
       const url = (state: string, limit: number) =>
         `${base}/findings?state=${state}&instanceId=${encodeURIComponent(params.instanceId)}&limit=${limit}`;
       const [list, past] = await Promise.all([
-        api.get<{ items: FindingSummary[] }>(url('open', 20)),
+        api.get<{ items: FindingSummary[] }>(url('open', 100)),
         api.get<{ items: FindingSummary[] }>(url('resolved', 50)),
       ]);
       if (!isNewest()) return;
@@ -323,7 +323,9 @@ export function InstanceDashboardView() {
                 : 'Um ponto a cada 3 horas, mais ou menos; sessões e conexões mostram o maior valor de cada ponto. Picos curtos podem não aparecer na linha, mas os problemas encontrados continuam marcados.'
               : charts.marks.length > 0
                 ? 'As faixas coloridas mostram quando houve problema. Um problema que dura o período inteiro aparece só na lista.'
-                : 'Nenhum problema encontrado neste período.'}
+                : findings?.length
+                  ? 'Os problemas abertos não têm relação com um horário: veja a lista no começo da página.'
+                  : 'Nenhum problema encontrado neste período.'}
             {charts.start && ` ${startText(charts.start.firstMs)}`}
           </p>
           {charts.marks.length > 0 && (

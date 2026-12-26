@@ -5,8 +5,9 @@ import type {
   InstanceDashboard,
 } from '@advisor/contracts';
 import { timeAgo } from './agents';
+import { groupFindings } from './finding-group';
 import { maintenanceText } from './maintenance';
-import { bankState, type BankState, type FindingsList, type Level, plainFinding } from './summary';
+import { bankState, type BankState, type FindingsList, type Level } from './summary';
 
 /**
  * Situação de um banco ou de um servidor em uma frase, no topo da página dele (T-147). Usa os
@@ -36,14 +37,15 @@ export function bankSituation(
 ): Situation {
   const now = new Date(data.generatedAt);
   const issues = (findings ?? []).filter((f) => active(f) && (grave(f) || f.severity === 'MEDIUM'));
-  const problems = issues.slice(0, SHOWN).map((f) => ({
-    key: f.id,
-    title: plainFinding(f).title,
-    note: `${f.server ? 'no servidor · ' : ''}detectado ${timeAgo(f.firstSeenAt, now)}${f.status === 'ACKNOWLEDGED' ? ' · em tratamento' : ''}${f.maintenanceUntil ? ` · ${maintenanceText(f, now)!.toLowerCase()}` : ''}`,
-    href: `/diagnosticos/${f.id}`,
+  const groups = groupFindings(issues);
+  const problems = groups.slice(0, SHOWN).map(({ first: f, ...g }) => ({
+    key: g.key,
+    title: g.title,
+    note: `${g.names ? `${g.names} · ` : ''}${f.server ? 'no servidor · ' : ''}detectado ${timeAgo(f.firstSeenAt, now)}${f.status === 'ACKNOWLEDGED' ? ' · em tratamento' : ''}${f.maintenanceUntil ? ` · ${maintenanceText(f, now)!.toLowerCase()}` : ''}`,
+    href: g.href,
   }));
   const more =
-    issues.length > SHOWN ? ` Mostrando os ${SHOWN} mais graves de ${issues.length}.` : '';
+    groups.length > SHOWN ? ` Mostrando os ${SHOWN} mais graves de ${groups.length}.` : '';
   const { up, lastSampleAt } = data.availability;
   const fresh = lastSampleAt !== null && now.getTime() - Date.parse(lastSampleAt) <= FRESH_MS;
 

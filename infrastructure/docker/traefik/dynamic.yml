@@ -1,5 +1,36 @@
-# Middlewares de borda (provider "file"). Referenciados nos entrypoints do compose.
+# Rotas e middlewares de borda, iguais no compose de desenvolvimento e no de homologação. O Traefik troca
+# o que está entre chaves pelas variáveis do serviço (APP_RULE, SITE_RULE, WHOAMI_RULE) antes de ler o YAML,
+# inclusive em comentários. Conferido com o Traefik de verdade em scripts/check-traefik.sh.
 http:
+  routers:
+    # App e API na mesma origem. As duas regras se excluem: a divisão não depende de prioridade.
+    api:
+      rule: '({{ env "APP_RULE" }}) && (PathPrefix(`/api/`) || PathPrefix(`/agent/`))'
+      entryPoints: [web, tunnel]
+      service: api
+    app:
+      rule: '({{ env "APP_RULE" }}) && !PathPrefix(`/api/`) && !PathPrefix(`/agent/`)'
+      entryPoints: [web, tunnel]
+      service: app
+    marketing:
+      rule: '{{ env "SITE_RULE" }}'
+      entryPoints: [web, tunnel]
+      service: marketing
+    # {{ if env "WHOAMI_RULE" }}
+    whoami:
+      rule: '{{ env "WHOAMI_RULE" }}'
+      entryPoints: [web]
+      service: whoami
+    # {{ end }}
+  services:
+    api:
+      loadBalancer: { servers: [{ url: 'http://api:3000' }] }
+    app:
+      loadBalancer: { servers: [{ url: 'http://app:3000' }] }
+    marketing:
+      loadBalancer: { servers: [{ url: 'http://marketing:3000' }] }
+    whoami:
+      loadBalancer: { servers: [{ url: 'http://whoami:80' }] }
   middlewares:
     # Entrypoint "tunnel": só o cloudflared chega aqui, e a Cloudflare sempre atende o visitante em
     # HTTPS. A API usa isso para marcar os cookies como Secure (COOKIE_SECURE=auto).

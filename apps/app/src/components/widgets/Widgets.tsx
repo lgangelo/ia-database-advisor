@@ -5,6 +5,7 @@ import {
   plainFinding,
 } from '@advisor/contracts';
 import { type ReactNode, useId } from 'react';
+import { caseName, groupFindings } from '@/lib/finding-group';
 import { timeAgo } from '@/lib/agents';
 import {
   formatValue,
@@ -180,16 +181,34 @@ export function FindingsListWidget(props: {
         </p>
       ) : (
         <ul className="finding-list">
-          {props.items.map((f) => (
-            <li key={f.id}>
+          {groupFindings(props.items).map(({ first: f, ...g }) => (
+            <li key={g.key}>
               <span className={`severity severity-${f.severity.toLowerCase()}`}>
                 {SEVERITY_LABELS[f.severity]}
               </span>{' '}
-              <a href={`${props.base}/diagnosticos/${f.id}`}>{plainFinding(f).title}</a>{' '}
+              {g.items.length === 1 ? (
+                <a href={`${props.base}${g.href}`}>{g.title}</a>
+              ) : (
+                <strong>{g.title}</strong>
+              )}{' '}
               <span className="muted">
                 · {f.ruleId} {f.title} ·{' '}
                 <time dateTime={f.lastSeenAt}>{timeAgo(f.lastSeenAt)}</time>
               </span>
+              {g.items.length > 1 && (
+                <details>
+                  <summary>{g.names ?? 'Ver cada caso'}</summary>
+                  <ul className="case-list">
+                    {g.items.map((c) => (
+                      <li key={c.id}>
+                        <a href={`${props.base}/diagnosticos/${c.id}`}>
+                          {caseName(c) ?? plainFinding(c).title}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </li>
           ))}
         </ul>

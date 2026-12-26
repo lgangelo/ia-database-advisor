@@ -61,6 +61,8 @@ describe('textos dos gráficos (T-129)', () => {
         f('leve', 'LOW', 11 * HOUR, null),
         f('aberto', 'HIGH', 5 * HOUR, null),
         f('fechado', 'MEDIUM', 11 * HOUR, 11.5 * HOUR),
+        // Descoberto agora, mas não aconteceu agora: não pinta o gráfico.
+        { ...f('backup', 'HIGH', 11 * HOUR, null), ruleId: 'DB-013', subject: 'vendas' },
       ],
       { startMs: 10 * HOUR, endMs: 13 * HOUR },
       12 * HOUR,

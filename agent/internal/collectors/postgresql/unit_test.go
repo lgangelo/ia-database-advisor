@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"regexp"
@@ -223,5 +224,38 @@ func TestTargetConfig(t *testing.T) {
 	err = scrub(errors.New("falhou com s3nh@ ' \\ x"), tg.Password.Reveal())
 	if strings.Contains(err.Error(), "s3nh@") {
 		t.Error("senha no erro")
+	}
+}
+
+type addrConn struct {
+	net.Conn
+	local, remote net.Addr
+}
+
+func (c addrConn) LocalAddr() net.Addr  { return c.local }
+func (c addrConn) RemoteAddr() net.Addr { return c.remote }
+
+func TestPlainOverNetwork(t *testing.T) {
+	tcp := func(ip string) net.Addr { return &net.TCPAddr{IP: net.ParseIP(ip), Port: 5432} }
+	remote := addrConn{local: tcp("192.0.2.10"), remote: tcp("192.0.2.20")}
+	cases := []struct {
+		name string
+		conn net.Conn
+		want bool
+	}{
+		{"outro servidor, sem TLS", remote, true},
+		{"outro servidor, com TLS", tls.Client(remote, &tls.Config{ServerName: "x"}), false},
+		{"127.0.0.1", addrConn{local: tcp("127.0.0.1"), remote: tcp("127.0.0.1")}, false},
+		{"::1", addrConn{local: tcp("::1"), remote: tcp("::1")}, false},
+		{"endereço desta máquina", addrConn{local: tcp("192.0.2.10"), remote: tcp("192.0.2.10")}, false},
+		{"socket local", addrConn{local: &net.UnixAddr{}, remote: &net.UnixAddr{Name: "/run/x"}}, false},
+	}
+	for _, c := range cases {
+		if got := plainOverNetwork(c.conn); got != c.want {
+			t.Errorf("%s: %v, esperado %v", c.name, got, c.want)
+		}
+	}
+	if w := (Capabilities{Unencrypted: true, PgssSchema: "public", Version: Version{Major: 17}}).Warnings(); len(w) != 1 || !strings.Contains(w[0], "sem criptografia") {
+		t.Errorf("aviso de conexão sem criptografia: %q", w)
 	}
 }

@@ -32,7 +32,10 @@ describe('situação do banco (T-147)', () => {
   });
   it('fora do ar e problema grave pedem ação; médio pede atenção', () => {
     expect(bank(false, 1, []).headline).toBe('Este banco está fora do ar');
-    const s = bank(true, 1, [f('a', 'HIGH'), f('b', 'MEDIUM', { status: 'ACKNOWLEDGED' })]);
+    const s = bank(true, 1, [
+      f('a', 'HIGH'),
+      f('b', 'MEDIUM', { ruleId: 'DB-006', status: 'ACKNOWLEDGED' }),
+    ]);
     expect(s.level).toBe('problem');
     expect(s.problems.map((p) => p.href)).toEqual(['/diagnosticos/a', '/diagnosticos/b']);
     expect(s.problems[1]!.note).toContain('em tratamento');
@@ -45,10 +48,24 @@ describe('situação do banco (T-147)', () => {
     const s = bank(
       true,
       1,
-      ['a', 'b', 'c', 'd'].map((i) => f(i, 'HIGH')),
+      ['DB-002', 'DB-003', 'DB-004', 'DB-006'].map((ruleId) => f(ruleId, 'HIGH', { ruleId })),
     );
     expect(s.problems).toHaveLength(3);
     expect(s.detail).toContain('3 mais graves de 4');
+  });
+  it('o mesmo problema em vários bancos vira uma linha, com os nomes', () => {
+    const backup = (subject: string) =>
+      f(subject, 'HIGH', { ruleId: 'DB-013', subject, instanceId: 'i1' });
+    const s = bank(true, 1, ['um', 'dois', 'tres', 'quatro', 'cinco'].map(backup));
+    expect(s.detail).toBe('5 problemas abertos. Comece pelo primeiro.');
+    expect(s.problems).toHaveLength(1);
+    expect(s.problems[0]).toMatchObject({
+      title: 'Backup atrasado ou ausente (5 casos)',
+      href: '/diagnosticos?banco=i1',
+    });
+    expect(s.problems[0]!.note).toContain('um, dois, tres e mais 2 · detectado');
+    const one = bank(true, 1, [backup('um')]).problems[0]!;
+    expect([one.title, one.href]).toEqual(['Backup atrasado ou ausente: um', '/diagnosticos/um']);
   });
 });
 

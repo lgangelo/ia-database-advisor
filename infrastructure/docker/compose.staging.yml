@@ -77,28 +77,27 @@ services:
   traefik:
     image: ${TRAEFIK_IMAGE:?fixe a versão no .env.staging (ex. traefik:v3.x.y)}
     command:
-      - '--providers.docker=true'
-      - '--providers.docker.exposedbydefault=false'
-      - '--providers.docker.network=advisor-staging_edge'
-      # Só enxerga os contêineres deste projeto (o dev roda na mesma VM).
-      - '--providers.docker.constraints=Label(`com.docker.compose.project`,`advisor-staging`)'
       - '--entrypoints.web.address=:80'
       - '--entrypoints.web.http.middlewares=strip-cf-ip@file'
       - '--entrypoints.tunnel.address=:8081'
       - '--entrypoints.tunnel.http.middlewares=tunnel-https@file'
-      - '--providers.file.filename=/etc/traefik/dynamic.yml'
+      # Rotas em arquivo, e não por rótulos: quem recebe a internet não pode falar com o Docker (T-184).
+      - '--providers.file.directory=/etc/traefik/dynamic'
       - '--ping=true'
       - '--api.dashboard=false'
       - '--accesslog=true'
       - '--accesslog.format=json'
       - '--log.format=json'
+    environment: # usadas em traefik/dynamic.yml
+      APP_RULE: 'Host(`${STAGING_APP_HOST:-app.staging.localhost}`)'
+      SITE_RULE: 'Host(`${STAGING_SITE_HOST:-staging.localhost}`)'
     ports:
       # Só localhost; portas diferentes das do dev (8080/8081).
       - '${STAGING_TRAEFIK_BIND:-127.0.0.1:8180}:80'
       - '${STAGING_TRAEFIK_TUNNEL_BIND:-127.0.0.1:8181}:8081'
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      # A pasta, e não o arquivo: assim o git pull que troca o arquivo é visto na hora.
+      - ./traefik:/etc/traefik/dynamic:ro
     networks: [edge]
     <<: *hardening
     # Escuta em portas < 1024 dentro do contêiner.
@@ -170,12 +169,6 @@ services:
     depends_on:
       redis: { condition: service_healthy }
       victoriametrics: { condition: service_healthy }
-    labels:
-      - 'traefik.enable=true'
-      - 'traefik.docker.network=advisor-staging_edge'
-      - 'traefik.http.routers.stg-api.rule=Host(`${STAGING_APP_HOST:-app.staging.localhost}`) && (PathPrefix(`/api/`) || PathPrefix(`/agent/`))'
-      - 'traefik.http.routers.stg-api.entrypoints=web,tunnel'
-      - 'traefik.http.services.stg-api.loadbalancer.server.port=3000'
 
   worker:
     image: advisor-worker:${ADVISOR_VERSION:?rode scripts/build-images.sh e defina ADVISOR_VERSION}
@@ -219,12 +212,6 @@ services:
     # Única pasta gravável do Next.js standalone (cache de imagens/ISR), em memória.
     tmpfs: ['/tmp:size=64m', '/app/apps/app/.next/cache:size=64m,uid=1000,gid=1000']
     deploy: { resources: { limits: { memory: 512m } } }
-    labels:
-      - 'traefik.enable=true'
-      - 'traefik.docker.network=advisor-staging_edge'
-      - 'traefik.http.routers.stg-app.rule=Host(`${STAGING_APP_HOST:-app.staging.localhost}`) && !PathPrefix(`/api/`) && !PathPrefix(`/agent/`)'
-      - 'traefik.http.routers.stg-app.entrypoints=web,tunnel'
-      - 'traefik.http.services.stg-app.loadbalancer.server.port=3000'
 
   marketing:
     image: advisor-marketing:${ADVISOR_VERSION:?rode scripts/build-images.sh e defina ADVISOR_VERSION}
@@ -232,12 +219,6 @@ services:
     <<: *hardening
     tmpfs: ['/tmp:size=64m', '/app/apps/marketing/.next/cache:size=64m,uid=1000,gid=1000']
     deploy: { resources: { limits: { memory: 512m } } }
-    labels:
-      - 'traefik.enable=true'
-      - 'traefik.docker.network=advisor-staging_edge'
-      - 'traefik.http.routers.stg-marketing.rule=Host(`${STAGING_SITE_HOST:-staging.localhost}`)'
-      - 'traefik.http.routers.stg-marketing.entrypoints=web,tunnel'
-      - 'traefik.http.services.stg-marketing.loadbalancer.server.port=3000'
 
 networks:
   edge:

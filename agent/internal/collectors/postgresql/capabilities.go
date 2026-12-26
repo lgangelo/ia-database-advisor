@@ -50,6 +50,7 @@ type Capabilities struct {
 	PgssSchema     string // "" = pg_stat_statements não instalado no banco da conexão
 	PgssVersion    string
 	Databases      []Database
+	Unencrypted    bool // conexão pela rede sem TLS (DB.Unencrypted)
 }
 
 // Problem é um motivo para não coletar.
@@ -70,6 +71,10 @@ func (c Capabilities) Check() []Problem {
 // Warnings são avisos que não impedem a coleta.
 func (c Capabilities) Warnings() []string {
 	var w []string
+	if c.Unencrypted {
+		w = append(w, "a conexão com este servidor passa pela rede sem criptografia: quem estiver no caminho pode ler as medidas e os nomes de bancos e tabelas. "+
+			"Ligue o ssl no PostgreSQL e cadastre de novo com db add -sslmode require (ou verify-full, que também confere se o servidor é o verdadeiro)")
+	}
 	if c.Version.Major > MaxTestedMajor {
 		w = append(w, fmt.Sprintf("PostgreSQL %d é mais novo que a última versão testada (%d); a coleta segue, mas avise o suporte se algo faltar", c.Version.Major, MaxTestedMajor))
 	}
@@ -158,6 +163,9 @@ func Detect(ctx context.Context, q Querier, s map[string]Script) (Capabilities, 
 	c.BlockSize = int(bs)
 	c.PgssSchema = str(r["pgss_schema"])
 	c.PgssVersion = str(r["pgss_version"])
+	if e, ok := q.(interface{ Unencrypted() bool }); ok {
+		c.Unencrypted = e.Unencrypted()
+	}
 
 	rows, err = run(ctx, q, s, "postgresql.databases", nil)
 	if err != nil {

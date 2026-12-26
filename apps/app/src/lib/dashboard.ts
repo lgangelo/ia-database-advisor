@@ -27,6 +27,7 @@ export const NO_DATA = 'sem dado';
 
 const nf0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 
 export function formatBytes(bytes: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -73,6 +74,8 @@ export function formatValue(value: number | null, unit: MetricUnit): string {
   if (value === null || !Number.isFinite(value)) return NO_DATA;
   switch (unit) {
     case 'ratio':
+      // 99,96% não é 100%: perto do teto, mostra duas casas, sempre para baixo.
+      if (value < 1 && value >= 0.9995) return `${nf2.format(Math.floor(value * 1e4) / 100)}%`;
       return `${nf1.format(value * 100)}%`;
     case 'bytes':
       return formatBytes(value);
@@ -101,6 +104,8 @@ export function trendOf(stat: DashboardStat): Trend | null {
     stat.unit === 'ratio'
       ? `${nf1.format(Math.abs(delta) * 100)} p.p.`
       : formatValue(Math.abs(delta), stat.unit);
+  // Diferença menor que uma casa da tela: "−0 p.p." com seta de alerta não informa nada.
+  if (/^[0,]+\D*$/.test(abs)) return { direction: 'flat', text: 'estável no intervalo' };
   return { direction, text: `${delta > 0 ? '+' : '−'}${abs} desde o início do intervalo` };
 }
 

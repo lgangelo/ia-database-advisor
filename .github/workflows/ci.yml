@@ -98,3 +98,10 @@ jobs:
         env:
           REDIS_URL: redis://127.0.0.1:6379
         run: node scripts/turbo.mjs run test:integration --filter @advisor/notifications --filter @advisor/worker
+
+  rotas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Rotas do Traefik, sem acesso ao Docker
+        run: bash scripts/check-traefik.sh

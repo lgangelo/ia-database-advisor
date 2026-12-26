@@ -50,36 +50,40 @@ services:
   traefik:
     image: ${TRAEFIK_IMAGE:-traefik:v3}
     command:
-      - '--providers.docker=true'
-      - '--providers.docker.exposedbydefault=false'
-      - '--providers.docker.network=advisor-dev_edge'
-      # Só enxerga os contêineres deste projeto (o staging pode rodar na mesma VM — E01-25).
-      - '--providers.docker.constraints=Label(`com.docker.compose.project`,`advisor-dev`)'
       - '--entrypoints.web.address=:80'
       - '--entrypoints.web.http.middlewares=strip-cf-ip@file'
       # Entrada exclusiva do Cloudflare Tunnel (D-10): toda requisição aqui veio por HTTPS na borda.
       - '--entrypoints.tunnel.address=:8081'
       - '--entrypoints.tunnel.http.middlewares=tunnel-https@file'
-      - '--providers.file.filename=/etc/traefik/dynamic.yml'
+      # Rotas em arquivo, e não por rótulos: quem recebe a internet não pode falar com o Docker (T-184).
+      - '--providers.file.directory=/etc/traefik/dynamic'
       - '--ping=true'
       - '--api.dashboard=false'
       - '--accesslog=true'
       - '--accesslog.format=json'
       - '--log.format=json'
+    environment: # usadas em traefik/dynamic.yml
+      APP_RULE: 'Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)'
+      SITE_RULE: 'Host(`localhost`) || Host(`www.localhost`) || Host(`${SITE_PUBLIC_HOST:-localhost}`)'
+      WHOAMI_RULE: 'Host(`whoami.localhost`)'
     ports:
       # Padrão: só localhost (o cloudflared na VM conecta aqui). Para testar pela rede, ajuste TRAEFIK_BIND.
       - '${TRAEFIK_BIND:-127.0.0.1:8080}:80'
       # Para um cloudflared instalado direto na VM (fora do Docker). Só localhost.
       - '${TRAEFIK_TUNNEL_BIND:-127.0.0.1:8081}:8081'
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      # A pasta, e não o arquivo: assim o git pull que troca o arquivo é visto na hora.
+      - ./traefik:/etc/traefik/dynamic:ro
     networks: [edge]
     healthcheck:
       test: ['CMD', 'traefik', 'healthcheck', '--ping']
       interval: 5s
       timeout: 3s
       retries: 10
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE] # portas < 1024 dentro do contêiner
+    security_opt: ['no-new-privileges:true']
     restart: unless-stopped
 
   # Worker (S1-11): consome as filas do BullMQ. Sem HTTP e sem portas; só a rede interna.
@@ -193,12 +197,6 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-    labels:
-      - 'traefik.enable=true'
-      - 'traefik.docker.network=advisor-dev_edge'
-      - 'traefik.http.routers.api.rule=(Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)) && (PathPrefix(`/api/`) || PathPrefix(`/agent/`))'
-      - 'traefik.http.routers.api.entrypoints=web,tunnel'
-      - 'traefik.http.services.api.loadbalancer.server.port=3000'
     restart: unless-stopped
 
   # App autenticado (S1-17). Sem porta publicada.
@@ -208,25 +206,15 @@ services:
       dockerfile: apps/app/Dockerfile
     image: advisor-dev-app
     environment:
-      # Data e commit, no rodapé do menu (scripts/vm/set-version.sh grava no .env).
+      # Número e commit, no rodapé do menu (scripts/vm/set-version.sh grava no .env).
       ADVISOR_VERSION: ${ADVISOR_VERSION:-}
     networks: [edge]
-    labels:
-      - 'traefik.enable=true'
-      # Exclui /api/ explicitamente: a divisão app × API não depende de prioridade entre routers.
-      - 'traefik.http.routers.app.rule=(Host(`app.localhost`) || Host(`${APP_PUBLIC_HOST:-app.localhost}`)) && !PathPrefix(`/api/`) && !PathPrefix(`/agent/`)'
-      - 'traefik.http.routers.app.entrypoints=web,tunnel'
-      - 'traefik.http.services.app.loadbalancer.server.port=3000'
     restart: unless-stopped
 
   # Serviço provisório só para provar o roteamento do Traefik até os apps existirem (S1-08).
   whoami:
     image: traefik/whoami
     networks: [edge]
-    labels:
-      - 'traefik.enable=true'
-      - 'traefik.http.routers.whoami.rule=Host(`whoami.localhost`)'
-      - 'traefik.http.routers.whoami.entrypoints=web'
 
   # Site público (S1-18). Sem porta publicada: só o Traefik o alcança, pela rede edge.
   marketing:
@@ -238,11 +226,6 @@ services:
         NEXT_PUBLIC_SITE_URL: ${MARKETING_SITE_URL:-http://localhost}
     image: advisor-dev-marketing
     networks: [edge]
-    labels:
-      - 'traefik.enable=true'
-      - 'traefik.http.routers.marketing.rule=Host(`localhost`) || Host(`www.localhost`) || Host(`${SITE_PUBLIC_HOST:-localhost}`)'
-      - 'traefik.http.routers.marketing.entrypoints=web,tunnel'
-      - 'traefik.http.services.marketing.loadbalancer.server.port=3000'
     restart: unless-stopped
 
   # Cloudflare Tunnel (D-10), opcional: ligue com COMPOSE_PROFILES=tunnel no .env.

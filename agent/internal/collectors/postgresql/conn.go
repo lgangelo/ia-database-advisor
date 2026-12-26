@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -138,6 +139,27 @@ func (d *DB) Close() error {
 	err := d.conn.Close(ctx)
 	d.conn = nil
 	return err
+}
+
+// Unencrypted diz se a conexão aberta sai desta máquina sem TLS: o modo padrão (prefer) aceita isso
+// quando o servidor não oferece TLS. Sem conexão aberta, false.
+func (d *DB) Unencrypted() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.conn != nil && plainOverNetwork(d.conn.PgConn().Conn())
+}
+
+func plainOverNetwork(c net.Conn) bool {
+	if _, ok := c.(*tls.Conn); ok {
+		return false
+	}
+	a, ok := c.RemoteAddr().(*net.TCPAddr) // socket local não é TCP
+	if !ok || a.IP.IsLoopback() {
+		return false
+	}
+	// O próprio endereço de rede desta máquina também não sai dela.
+	l, ok := c.LocalAddr().(*net.TCPAddr)
+	return !ok || !l.IP.Equal(a.IP)
 }
 
 // Query executa uma consulta no banco da conexão. database diferente do banco da conexão é

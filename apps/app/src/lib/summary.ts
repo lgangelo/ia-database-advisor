@@ -5,6 +5,7 @@ import type {
   GlobalDashboardInstance,
 } from '@advisor/contracts';
 import { PLAIN_FINDINGS, plainFinding } from '@advisor/contracts/dist/plain-findings';
+import { groupFindings } from './finding-group';
 import { maintenanceText } from './maintenance';
 
 /**
@@ -137,16 +138,17 @@ export function summarize(
   }
   const merged = new Set([...effects.values()].map((f) => f.id));
   const shown = active.filter((f) => isIssue(f) && !merged.has(f.id));
-  const items: AttentionItem[] = shown.map((f) => ({
-    key: f.id,
+  const items: AttentionItem[] = groupFindings(shown).map(({ first: f, ...g }) => ({
+    key: g.key,
     level: f.severity === 'MEDIUM' ? 'attention' : 'problem',
-    ...plainFinding(f),
+    title: g.title,
+    meaning: g.names ? `${plainFinding(f).meaning} São eles: ${g.names}.` : plainFinding(f).meaning,
     where: whereOf(f),
     technical: `${f.ruleId} · ${f.title}`,
     also: effects.has(f.id) ? plainFinding(effects.get(f.id)!).title : null,
     since: f.firstSeenAt,
     maintenance: maintenanceText(f, now),
-    href: `/diagnosticos/${f.id}`,
+    href: g.href,
   }));
   for (const { row } of banks) {
     const { id, name } = row.instance;

@@ -291,6 +291,14 @@ describe('widgets (render)', () => {
     expect(vazio).not.toContain('<ol');
   });
 
+  it('diferença invisível é "estável", e 99,96% não vira 100%', () => {
+    const stat = { current: 0.99996, first: 1, min: null, max: null, unit: 'ratio' } as never;
+    expect(trendOf(stat)).toEqual({ direction: 'flat', text: 'estável no intervalo' });
+    expect(formatValue(0.9996, 'ratio')).toBe('99,96%');
+    expect(formatValue(0.999999, 'ratio')).toBe('99,99%');
+    expect(formatValue(1, 'ratio')).toBe('100%');
+  });
+
   it('FindingsListWidget: carregando, vazio e lista com link', () => {
     const base = '/orgs/o1';
     expect(renderToStaticMarkup(<FindingsListWidget items={null} base={base} />)).toContain(

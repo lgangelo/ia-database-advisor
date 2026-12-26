@@ -165,11 +165,11 @@ describe('compose de staging', () => {
     }
   });
 
-  it('Traefik do staging só enxerga o próprio projeto', () => {
-    expect(compose).toContain('Label(`com.docker.compose.project`,`advisor-staging`)');
-    expect(read('infrastructure/docker/compose.dev.yml')).toContain(
-      'Label(`com.docker.compose.project`,`advisor-dev`)',
-    );
+  it('nenhum serviço alcança o Docker do servidor, nem no staging nem no que está no ar (T-184)', () => {
+    for (const text of [compose, read('infrastructure/docker/compose.dev.yml')]) {
+      expect(text).not.toMatch(/docker\.sock|providers\.docker|traefik\.enable|privileged: true/);
+      expect(text).toContain('--providers.file.directory=/etc/traefik/dynamic');
+    }
   });
 });
 

@@ -95,7 +95,7 @@ describe('Visão geral: problema do servidor (T-148)', () => {
     expect(s.items).toHaveLength(1);
     expect(s.items[0]).toMatchObject({
       where: 'Servidor srv-01',
-      title: 'O disco do servidor está enchendo',
+      title: 'O disco do servidor está enchendo: /dados',
     });
     expect(s.banks.every((b) => b.state.level === 'ok')).toBe(true);
   });

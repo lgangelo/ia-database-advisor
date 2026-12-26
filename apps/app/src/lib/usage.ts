@@ -15,7 +15,7 @@ import {
   type SqlServerDatabaseState,
 } from '@advisor/contracts/dist/sqlserver-codes';
 import { formatBytes, formatStamp, formatUptime } from './dashboard';
-import { plainFinding } from './summary';
+import { groupFindings } from './finding-group';
 
 /** Textos e contas dos gráficos do banco (T-129): puros, testáveis sem navegador. */
 
@@ -36,6 +36,11 @@ export interface ProblemMark {
 }
 
 const MAX_MARKS = 8;
+/**
+ * Problemas sem hora: a data é a da descoberta, não a de algo que aconteceu no banco. Pintar o
+ * gráfico com eles sugeriria uma relação que não existe. Continuam na lista de problemas.
+ */
+const TIMELESS = new Set(['DB-008', 'DB-009', 'DB-013']);
 
 export function problemMarks(
   findings: readonly FindingSummary[],
@@ -44,10 +49,10 @@ export function problemMarks(
 ): ProblemMark[] {
   const until = Math.min(range.endMs, nowMs);
   return findings
-    .filter((f) => f.severity !== 'LOW' && f.severity !== 'INFO')
+    .filter((f) => f.severity !== 'LOW' && f.severity !== 'INFO' && !TIMELESS.has(f.ruleId))
     .map((f) => ({
       id: f.id,
-      title: plainFinding(f).title,
+      title: groupFindings([f])[0]!.title,
       startMs: Date.parse(f.firstSeenAt),
       endMs: f.resolvedAt ? Date.parse(f.resolvedAt) : until,
       serious: f.severity === 'CRITICAL' || f.severity === 'HIGH',
