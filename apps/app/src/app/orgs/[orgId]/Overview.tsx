@@ -30,16 +30,34 @@ export function Overview() {
   const orgId = org?.id;
   /** undefined = ainda não sabemos; evita mostrar uma tela e trocar por outra. */
   const [completed, setCompleted] = useState<boolean | undefined>(undefined);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!orgId) return;
+    let live = true;
     setCompleted(undefined);
+    setFailure(null);
     api
       .get<OnboardingResponse>(`/orgs/${encodeURIComponent(orgId)}/onboarding`)
-      .then((o) => setCompleted(o.completed))
-      .catch(() => setCompleted(false));
-  }, [orgId]);
+      .then((o) => live && setCompleted(o.completed))
+      // Falha não é "cliente novo": quem já monitora não pode cair nos primeiros passos.
+      .catch((err) => live && setFailure(errorMessage(err)));
+    return () => {
+      live = false;
+    };
+  }, [orgId, attempt]);
 
   if (!org) return null;
+  if (failure) {
+    return (
+      <Notice kind="error">
+        Não foi possível abrir a visão geral: {failure}{' '}
+        <button type="button" className="secondary" onClick={() => setAttempt((n) => n + 1)}>
+          Tentar de novo
+        </button>
+      </Notice>
+    );
+  }
   if (completed === undefined) return <p className="loading">Carregando…</p>;
   return completed ? <MonitoringOverview key={org.id} /> : <GettingStarted />;
 }

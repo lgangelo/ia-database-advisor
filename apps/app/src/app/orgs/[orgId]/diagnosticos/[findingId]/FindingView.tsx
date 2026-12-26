@@ -182,8 +182,8 @@ export function FindingContent(props: {
         </p>
         {!resolved && (
           <p className="muted">
-            Quando o problema passar, este achado se resolve sozinho. Reconhecer avisa a equipe que
-            alguém já viu; silenciar tira da lista de atenção.
+            Quando o problema passar, este achado se resolve sozinho. Reconhecer marca aqui que
+            alguém já viu, sem enviar aviso; silenciar tira da lista de atenção.
           </p>
         )}
       </section>

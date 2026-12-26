@@ -37,7 +37,7 @@ export const STEP_TEXT: Record<OnboardingStepKey, { title: string; hint: string 
   },
   first_collection: {
     title: 'Primeira coleta válida',
-    hint: 'Conceda as permissões, rode o "db add" no servidor e aguarde a primeira coleta.',
+    hint: 'Rode no servidor o comando que a tela do banco mostra e aguarde a primeira coleta.',
   },
 };
 
@@ -85,7 +85,7 @@ export function connectionText(s: InstanceLiveStatus): string {
   if (s.connection.state === 'ok') return 'Conectado';
   if (s.agentStatus === 'pending_install') return 'Agente ainda não instalado';
   if (s.agentStatus === 'revoked') return 'Agente revogado';
-  return 'Sem relato do agente ainda (rode o "db add" no servidor)';
+  return 'Sem relato do agente ainda (rode no servidor o comando de conexão do banco)';
 }
 
 export const HEALTH_LABELS: Record<InstanceHealth, string> = {

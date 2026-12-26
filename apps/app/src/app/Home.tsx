@@ -51,13 +51,11 @@ const STEPS = [
     key: 'agent',
     title: 'Instalar o agente',
     text: 'Coleta somente leitura, só conexões de saída.',
-    soon: true,
   },
   {
     key: 'diag',
     title: 'Ver o primeiro diagnóstico',
     text: 'Achados com evidências e explicação clara.',
-    soon: true,
   },
 ] as const;
 
@@ -123,10 +121,7 @@ function Onboarding({ me }: { me: MeResponse }) {
                     {done ? '✓' : i + 1}
                   </span>
                   <span className="step-text">
-                    <span className="step-title">
-                      {s.title}
-                      {'soon' in s && <span className="soon">em breve</span>}
-                    </span>
+                    <span className="step-title">{s.title}</span>
                     <span className="step-desc">{s.text}</span>
                   </span>
                 </li>
