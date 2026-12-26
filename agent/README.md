@@ -230,8 +230,8 @@ compila e não coleta nada.
 
 Versões: 15–19 (D-17). Detalhes de permissões e do `db add -engine postgresql` em
 [docs/ONBOARDING.md §2.2](../docs/ONBOARDING.md); normalização em DECISIONS T-69. Uma conexão só,
-no banco informado: todas as visões usadas cobrem a instância inteira. O texto das queries nunca
-é lido.
+no banco informado: todas as visões usadas cobrem a instância inteira. O texto das consultas só é
+lido com o envio ligado (ver abaixo).
 
 | Coletor                    | Script                                                        | Métricas                                                                                                                    | Ciclo  |
 | -------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------ |
@@ -260,7 +260,7 @@ Versões: 19c, 21c e 26ai (23.26) (D-17); a 23ai sem o RU 23.26 é recusada. **I
 RAC (`cluster_database = TRUE`) é recusado até a política P-12. Driver `go-ora` (Go puro, T-103).
 Sem packs pagos (D-02): só views V$ e CDB_ gratuitas; a guarda de licenciamento confere. O
 histórico de sessões é amostragem própria de `V$SESSION` a cada ciclo rápido. O texto das
-consultas (`SQL_TEXT`, `SQL_FULLTEXT`) nunca é lido. Em CDB, a conexão no `CDB$ROOT` com o
+consultas (`SQL_FULLTEXT`) só é lido com o envio ligado (ver abaixo). Em CDB, a conexão no `CDB$ROOT` com o
 usuário comum (`C##…`, com `CONTAINER_DATA=ALL`) coleta root e PDBs, uma série por contêiner
 (rótulo `database`); conectado numa PDB, só ela. Decisões em T-107.
 
@@ -276,6 +276,27 @@ usuário comum (`C##…`, com `CONTAINER_DATA=ALL`) coleta root e PDBs, uma sér
 | `oracle.tablespaces`   | `tablespaces.sql` (CDB_TABLESPACE_USAGE_METRICS, só PERMANENT, top 20) | `db_tablespace_used_ratio`, `db_tablespace_used_bytes` (`contents="permanent"`)                            | lento  |
 | `oracle.statements`    | `statements.sql` (V$SQLSTATS por contêiner)                            | `db_query_duration_ms`                                                                                     | lento  |
 | `oracle.query_stats`   | `query_stats.sql` (V$SQLSTATS por SQL_ID, sem texto)                   | `db_statement_executions`, `db_statement_duration_ms`, `db_statement_cpu_ms`, `db_statement_logical_reads` | lento  |
+
+## Texto das consultas (D-25, T-176 a T-179)
+
+Opcional, por banco e **desligado por padrão**. Só liga aqui, no servidor; a plataforma pode desligar, nunca ligar.
+
+```bash
+sudo /opt/advisor-agent/bin/advisor-agent db query-text on -instance-ref <uuid>      # explica e pede confirmação
+sudo /opt/advisor-agent/bin/advisor-agent db query-text status -instance-ref <uuid>
+sudo /opt/advisor-agent/bin/advisor-agent db query-text off -instance-ref <uuid>
+```
+
+- **Autorização** (`internal/consent`): identificador aleatório gravado no diretório de dados e preso ao
+  endereço do banco. O envio só começa depois que a plataforma reconhece o mesmo identificador.
+- **Coleta** (`internal/collectors/querytext` e `scripts/<banco>/query_text.sql`): depois do ciclo lento, só
+  das consultas que acabaram de sair em `query_stats`, uma vez cada, até 50 por vez e 5 s. Mesmas permissões;
+  `sys.dm_exec_sql_text`, `pg_stat_statements(true)` e `V$SQLSTATS`, sem pacote pago.
+- **Limpeza** (`internal/sqltext`): valores viram `?` e comentários saem. O que não for entendido por inteiro não
+  é enviado, só o identificador. Casos em `packages/contracts/fixtures/agent/query-text/cases.json`, os mesmos da
+  conferência na plataforma; fuzz com `go test -fuzz=FuzzClean ./internal/sqltext`.
+- **Buffer:** só guarda texto já limpo; a autorização é conferida de novo antes de cada envio.
+- **Log:** nunca leva o texto, só o código de um erro.
 
 ## Backup por script (Linux, T-135)
 

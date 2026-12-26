@@ -23,6 +23,10 @@ const QUESTIONS = [
     a: 'Não. O agente só faz conexões de saída, por HTTPS na porta 443, para a plataforma.',
   },
   {
+    q: 'O texto das minhas consultas sai do servidor?',
+    a: 'Só se você ligar. Por padrão, saem números e nomes, como os de bancos e tabelas, e não o texto das consultas. Se você ligar a opção com um comando no seu servidor, o texto das consultas mais pesadas vai sem os valores digitados, mas com os nomes de tabelas e colunas.',
+  },
+  {
     q: 'A IA acessa o meu banco de dados?',
     a: 'Não. Hoje o diagnóstico é feito por regras fixas, sem IA. A explicação com IA está planejada e, quando chegar, vai trabalhar só sobre o diagnóstico já calculado: sem conexão com o banco, sem credenciais e sem executar comandos.',
   },

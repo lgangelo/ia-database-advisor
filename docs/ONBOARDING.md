@@ -97,7 +97,21 @@ Para SQL Server com o agente no Windows, dá para usar **autenticação integrad
 
 #### O que sai do servidor do banco
 
-Métricas: contagens, tempos e tamanhos, com nomes de bancos e, em alguns casos, de tabelas, índices e discos (`D:\`; de um caminho de rede vai só o tamanho, porque ele traz o nome de outra máquina). Quando há sessão bloqueada (PostgreSQL e SQL Server), também **quem causa o bloqueio** (T-123): número da sessão, **usuário do banco**, **nome do programa** informado na conexão, há quanto tempo a transação está aberta, se está parada e quantas sessões esperam por ela. A plataforma guarda só a última situação de cada banco. Nunca saem o texto das consultas, os dados das tabelas, a máquina ou o IP de quem se conecta.
+Métricas: contagens, tempos e tamanhos, com nomes de bancos e, em alguns casos, de tabelas, índices e discos (`D:\`; de um caminho de rede vai só o tamanho, porque ele traz o nome de outra máquina). Quando há sessão bloqueada (PostgreSQL e SQL Server), também **quem causa o bloqueio** (T-123): número da sessão, **usuário do banco**, **nome do programa** informado na conexão, há quanto tempo a transação está aberta, se está parada e quantas sessões esperam por ela. A plataforma guarda só a última situação de cada banco. Nunca saem os dados das tabelas, a máquina ou o IP de quem se conecta. O texto das consultas só sai se for ligado neste servidor.
+
+##### Texto das consultas (opcional, desligado por padrão, D-25)
+
+Mostra, na tela do banco, o comando das consultas mais pesadas, sem os valores digitados. Precisa do agente 0.5.0 ou mais novo e não pede permissão nova no banco. O app mostra o comando pronto ao dono e ao administrador; ele roda no servidor do agente:
+
+```bash
+sudo /opt/advisor-agent/bin/advisor-agent db query-text on -instance-ref <id do banco>
+```
+
+No Windows, no PowerShell como administrador: `& "$env:ProgramFiles\AdvisorAgent\advisor-agent.exe" db query-text on -instance-ref <id do banco>`. O comando explica o que passa a sair e pede confirmação; não precisa reiniciar o serviço. Os textos aparecem depois do segundo ciclo lento, em geral de 5 a 10 minutos.
+
+- **Sai:** o comando, com nomes de tabelas, colunas e apelidos, uma vez por consulta. **Não sai:** valores (viram `?`), comentários e qualquer comando que o agente não consiga limpar com certeza (a tela diz que o texto não foi enviado).
+- **Desligar:** `db query-text off` no servidor, ou o botão na tela do banco (dono e administrador). Os dois apagam os textos guardados. Para ligar de novo, só com o comando.
+- **Conferir:** `db query-text status -instance-ref <id do banco>`.
 
 ### 2.1 SQL Server — usuário de monitoramento e `db add` (E09-22, E09-23)
 
@@ -191,7 +205,7 @@ Códigos de saída do `db`: 0 ok · 1 conexão ou coleta falhou · 2 uso inváli
 Versões suportadas: **19c, 21c e 26ai** (DECISIONS D-17). A 23ai sem o Release Update 23.26 e as versões até a 18c são recusadas com mensagem clara. **Só instância única:** RAC (`cluster_database = TRUE`) é recusado até a política P-12. Nenhum recurso dos Diagnostics/Tuning Packs é usado (D-02): o histórico de sessões é amostragem própria de `V$SESSION`.
 
 Permissões (as mesmas nas três versões; script em `agent/scripts/grants/oracle/oracle-19.sql`, `oracle-21.sql` e `oracle-23.sql` para a 26ai):
-`CREATE SESSION` e `SELECT` em `V_$INSTANCE`, `V_$DATABASE`, `V_$PARAMETER`, `V_$CONTAINERS`, `V_$SESSION`, `V_$LOCK`, `V_$SYSTEM_EVENT`, `V_$SYSSTAT`, `V_$CON_SYSSTAT`, `V_$OSSTAT`, `V_$SQLSTATS`, `V_$DATAFILE`, `V_$TEMPFILE`, `CDB_TABLESPACE_USAGE_METRICS` e `CDB_TABLESPACES`. Nada de DBA, `SELECT ANY DICTIONARY` ou `SELECT_CATALOG_ROLE`, nem acesso às tabelas da aplicação. Em CDB o usuário é **comum** (`C##…`), com os privilégios em todos os contêineres e `CONTAINER_DATA=ALL`, para que a conexão no `CDB$ROOT` colete root e PDBs. `V$SQLSTATS` tem as colunas de texto da consulta; o agente não as lê.
+`CREATE SESSION` e `SELECT` em `V_$INSTANCE`, `V_$DATABASE`, `V_$PARAMETER`, `V_$CONTAINERS`, `V_$SESSION`, `V_$LOCK`, `V_$SYSTEM_EVENT`, `V_$SYSSTAT`, `V_$CON_SYSSTAT`, `V_$OSSTAT`, `V_$SQLSTATS`, `V_$DATAFILE`, `V_$TEMPFILE`, `CDB_TABLESPACE_USAGE_METRICS` e `CDB_TABLESPACES`. Nada de DBA, `SELECT ANY DICTIONARY` ou `SELECT_CATALOG_ROLE`, nem acesso às tabelas da aplicação. Em CDB o usuário é **comum** (`C##…`), com os privilégios em todos os contêineres e `CONTAINER_DATA=ALL`, para que a conexão no `CDB$ROOT` colete root e PDBs. `V$SQLSTATS` tem as colunas de texto da consulta; o agente só as lê se o envio do texto for ligado neste servidor (D-25).
 
 Passo a passo no servidor do agente:
 
