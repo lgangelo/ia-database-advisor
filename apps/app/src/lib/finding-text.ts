@@ -190,6 +190,26 @@ const LABELS: Record<string, string> = {
   cpuUsedRatio: 'CPU em uso: limite',
   loadPerCpu: 'Tarefas por CPU: limite',
   state: 'Estado do banco',
+  lagMs: 'Defasagem',
+  appliedUntil: 'Dados aplicados até',
+  plannedDelayMs: 'Atraso combinado',
+  destinationOk: 'Envio funcionando',
+  lagLimitMs: 'Defasagem tolerada',
+  highLimitMs: 'Limite para alto',
+  cycles: 'Vezes o ritmo observado',
+  minLagMs: 'Defasagem mínima para avisar',
+  maxLagMs: 'Defasagem máxima tolerada',
+  highFactor: 'Vezes o limite para alto',
+  logCycles: 'Backup do log: vezes o ritmo observado',
+  lastRunAt: 'Última execução',
+  failures24h: 'Falhas em 24 h',
+  delayMs: 'Atraso',
+  lateLimitMs: 'Atraso tolerado para esta rotina',
+  lateShare: 'Parte do intervalo que pode atrasar',
+  minLateMs: 'Atraso mínimo para avisar',
+  maxLateMs: 'Atraso máximo tolerado',
+  veryLateMs: 'Atraso grave',
+  frequentMs: 'Rotina frequente: intervalo menor que',
   recoveringMs: 'Tempo em recuperação para avisar',
   restoringMs: 'Tempo em restauração para avisar',
 };
@@ -200,7 +220,7 @@ export const valueLabel = (key: string): string =>
 
 /** Proporções de 0 a 1. Outros "Ratio" são multiplicadores ("3 vezes mais lenta"). */
 const PERCENT =
-  /^(saturation|critical|resolveBelow|peak|growth|minGrowth|highGrowth|minImpact|highImpact|minModified|highModified|minUsed|highUsed|free|limitUsed|limitHighUsed|lowFree|highFree|criticalFree|forecastMaxFree|forecastNoHistoryFree|belowUsual|memoryUsed|swapUsed|cpuUsed|limit)Ratio$|^minSeqShare$|^(memory|swap|cpu)Used$/;
+  /^(saturation|critical|resolveBelow|peak|growth|minGrowth|highGrowth|minImpact|highImpact|minModified|highModified|minUsed|highUsed|free|limitUsed|limitHighUsed|lowFree|highFree|criticalFree|forecastMaxFree|forecastNoHistoryFree|belowUsual|memoryUsed|swapUsed|cpuUsed|limit)Ratio$|^(minSeq|late)Share$|^(memory|swap|cpu)Used$/;
 
 function duration(ms: number): string {
   if (ms < 60_000 || ms >= 3_600_000) return formatDurationMs(ms);

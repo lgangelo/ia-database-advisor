@@ -122,6 +122,9 @@ const COLLECTOR_AREAS: Record<string, string> = {
   table_scans: 'Varreduras e uso de índices',
   missing_indexes: 'Índices ausentes sugeridos',
   backups: 'Backup dos bancos',
+  rman: 'Backup (RMAN)',
+  standby: 'Banco de reserva (DR)',
+  routines: 'Rotinas agendadas',
   index_usage: 'Uso dos índices',
   sysstat: 'Estatísticas da instância',
   con_sysstat: 'Estatísticas por contêiner',
@@ -225,6 +228,25 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_backup_log_age_ms: 'Tempo desde o último backup do log',
   db_backup_interval_ms: 'Intervalo esperado do backup',
   db_backup_last_run_ok: 'Última execução do backup deu certo',
+  db_backup_kind_age_ms: 'Tempo desde o último backup, por tipo',
+  db_backup_kind_duration_ms: 'Duração do backup, por tipo',
+  db_backup_kind_interval_ms: 'Intervalo observado do backup, por tipo',
+  db_backup_failures: 'Backups com erro em 24 h',
+  db_standby_count: 'Bancos de reserva',
+  db_standby_lag_ms: 'Defasagem do banco de reserva',
+  db_standby_sync_age_ms: 'Tempo desde o último log recebido na reserva',
+  db_standby_interval_ms: 'Intervalo observado do envio à reserva',
+  db_standby_planned_delay_ms: 'Atraso combinado do banco de reserva',
+  db_standby_destination_ok: 'Envio ao banco de reserva funcionando',
+  db_routine_count: 'Rotinas agendadas',
+  db_routine_state: 'Situação da rotina',
+  db_routine_last_run_age_ms: 'Tempo desde a última execução da rotina',
+  db_routine_last_run_ok: 'Última execução da rotina deu certo',
+  db_routine_duration_ms: 'Duração da rotina',
+  db_routine_next_run_ms: 'Tempo até a próxima execução da rotina',
+  db_routine_delay_ms: 'Atraso da rotina',
+  db_routine_interval_ms: 'Intervalo da rotina',
+  db_routine_failures: 'Falhas da rotina em 24 h',
   db_tablespace_used_ratio: 'Uso das tablespaces',
   db_tablespace_used_bytes: 'Espaço usado nas tablespaces',
   // Servidor do agente (escopo host, T-121).
@@ -375,6 +397,8 @@ export const formatPerSecond = (v: number | null) =>
 export interface ChartLimit {
   value: number;
   label: string;
+  /** Cor de situação da linha; sem ela, a cor do texto. */
+  tone?: 'warning' | 'danger';
 }
 
 export interface ChartOptions {
@@ -384,8 +408,12 @@ export interface ChartOptions {
   marks?: readonly { startMs: number; endMs: number; serious: boolean; title?: string }[];
   /** Linhas de limite com nome e valor, em ordem crescente. */
   limits?: readonly ChartLimit[];
+  /** Mostra todos os limites, mesmo os muito acima das medidas. */
+  keepLimits?: boolean;
   /** Troca o formato padrão da unidade. */
   format?: (v: number) => string;
+  /** Divisões do eixo escolhidas por quem conhece a medida (15 min, 1 h). */
+  axis?: { interval: number; max: number };
   /** Valores já são por segundo. */
   perSecond?: boolean;
   bars?: boolean;
@@ -448,7 +476,9 @@ export function timeSeriesOption(
       : show;
   const stepMs = xs.length > 1 ? xs[1]![0] - xs[0]![0] : 0;
   // Limite muito acima das medidas achataria a linha: só o primeiro aparece sempre.
-  const limits = (opts.limits ?? []).filter((l, i) => i === 0 || l.value <= highest * 1.5);
+  const limits = (opts.limits ?? []).filter(
+    (l, i) => i === 0 || opts.keepLimits || l.value <= highest * 1.5,
+  );
   const topLimit = Math.max(0, ...limits.map((l) => l.value));
   const markLine = limits.length
     ? {
@@ -456,8 +486,17 @@ export function timeSeriesOption(
           silent: true,
           symbol: 'none',
           lineStyle: { color: theme.text, type: [6, 4], width: 1.5 },
-          label: { position: 'insideEndTop', color: theme.text, formatter: '{b}' },
-          data: limits.map((l) => ({ yAxis: l.value, name: `${l.label}: ${show(l.value)}` })),
+          label: {
+            // O que passou do limite costuma estar no fim da linha: o nome fica no começo.
+            position: opts.keepLimits ? 'insideStartTop' : 'insideEndTop',
+            color: theme.text,
+            formatter: '{b}',
+          },
+          data: limits.map((l) => ({
+            yAxis: l.value,
+            name: `${l.label}: ${show(l.value)}`,
+            ...(l.tone ? { lineStyle: { color: theme[l.tone] } } : {}),
+          })),
         },
       }
     : {};
@@ -517,6 +556,7 @@ export function timeSeriesOption(
       ...(scale ?? {}),
       // O ECharts não conta a linha de limite na escala: sem isto ela some acima do gráfico.
       ...(topLimit > highest ? { max: roundUp(topLimit * 1.15, unit) } : {}),
+      ...(opts.axis ?? {}),
       ...(INTEGER_UNITS.includes(unit) && !opts.perSecond && !opts.format
         ? { minInterval: 1 }
         : {}),

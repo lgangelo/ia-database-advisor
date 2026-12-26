@@ -58,6 +58,13 @@ export function missingReason(
 export const isCollected = (engine: DatabaseInstance['engine'], metric: MetricName) =>
   Boolean(metricSource(engine, metric));
 
+/** Coletores que agentes já instalados não têm (T-171). */
+const NEW_IN_AGENT: ReadonlySet<string> = new Set([
+  'oracle.rman',
+  'oracle.standby',
+  'oracle.routines',
+]);
+
 function reasonFor(
   metric: MetricName,
   instance: InstanceDashboard['instance'],
@@ -68,6 +75,11 @@ function reasonFor(
     return `O agente não coleta no ${ENGINE_LABELS[instance.engine]}.`;
   }
   const s = states?.find((c) => c.id === collector);
+  // Uma permissão pedida ou um comando já termina com pontuação.
+  const sentence = (m: string) => (/[.;…]$/.test(m) ? m : `${m}.`);
+  if (!s && states?.length && NEW_IN_AGENT.has(collector ?? '')) {
+    return 'O agente instalado é de uma versão que ainda não lê isto. Atualize o agente.';
+  }
   if (!collector || !s) return 'O agente ainda não informou o motivo.';
   const message = s.lastError?.message;
   switch (s.state) {
@@ -81,11 +93,11 @@ function reasonFor(
           return `A extensão pg_stat_statements está instalada, mas não carregada. ${PGSS_IMPACT}`;
         }
       }
-      return message ? `Coleta desligada: ${message}.` : 'Coleta desligada no agente.';
+      return message ? sentence(`Coleta desligada: ${message}`) : 'Coleta desligada no agente.';
     case 'error':
       return s.lastError?.code === 'PERMISSION_DENIED'
         ? 'Falta permissão ao login do agente; os passos estão em Servidores e agentes.'
-        : `A última coleta falhou${message ? `: ${message}` : ''}.`;
+        : sentence(`A última coleta falhou${message ? `: ${message}` : ''}`);
     case 'starting': {
       const slow = COLLECTOR_CYCLES[collector] === 'slow';
       const min = Math.round(collectorIntervalMs(collector, 60).intervalMs / 60_000);

@@ -1,0 +1,266 @@
+/* Backup e DR e Rotinas (T-174). Verde, amarelo e vermelho só para situação; o resto é neutro. */
+.cont {
+  margin-top: var(--space-4);
+}
+
+.cont-body {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.cont-body > * {
+  min-width: 0;
+}
+
+@media (min-width: 64rem) {
+  .cont-body {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+}
+
+/* Fluxo: produção de um lado, os destinos do outro; no celular, um embaixo do outro. */
+.cont-flow {
+  --line: var(--color-border-strong);
+  display: grid;
+}
+
+.cont-node {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-well);
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
+}
+
+.cont-node > strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cont-edge-ok {
+  border-color: var(--color-success-border);
+}
+.cont-edge-warn {
+  border-color: var(--color-warning-border);
+}
+.cont-edge-bad {
+  border-color: var(--color-danger-border);
+}
+.cont-edge-unknown {
+  border-style: dashed;
+  border-color: var(--color-border-strong);
+}
+
+.cont-branches {
+  margin: 0;
+  padding: 0 0 0 1.25rem;
+  list-style: none;
+}
+
+.cont-branches > li {
+  position: relative;
+  padding: var(--space-3) 0 0 1.25rem;
+}
+
+/* Tronco e ramo de cada destino; no último, o tronco termina no ramo. */
+.cont-branches > li::before,
+.cont-branches > li::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  background: var(--line);
+}
+.cont-branches > li::before {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.cont-branches > li:last-child::before {
+  bottom: auto;
+  height: 3.5rem;
+}
+.cont-branches > li::after {
+  top: 3.5rem;
+  width: 1.25rem;
+  height: 1px;
+}
+
+.cont-pace {
+  display: block;
+  min-height: 1.1rem;
+  margin-bottom: 0.2rem;
+  font-size: var(--font-size-xs);
+}
+
+@media (min-width: 40rem) {
+  .cont-flow {
+    grid-template-columns: minmax(8rem, 0.7fr) minmax(0, 2fr);
+    align-items: center;
+  }
+
+  .cont-branches {
+    padding-left: 1.25rem;
+    position: relative;
+  }
+  /* Da produção até o tronco. */
+  .cont-branches::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 1.25rem;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .cont-branches > li {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    align-items: center;
+    padding: 0.4rem 0;
+  }
+  .cont-pace {
+    min-height: 0;
+    margin: 0 0 1.5rem;
+    padding: 0 0.4rem 0 0.6rem;
+  }
+  .cont-branches > li::after {
+    top: 50%;
+    width: 7.5rem;
+  }
+  .cont-branches > li:first-child::before {
+    top: 50%;
+  }
+  .cont-branches > li:last-child::before {
+    bottom: 50%;
+    height: auto;
+  }
+}
+
+.cont-mark {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-text-muted);
+}
+.cont-ok {
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+.cont-warn {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+.cont-bad {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.cont-unknown {
+  border-style: dashed;
+}
+
+.cont-checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cont-checks > li {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--color-border);
+}
+.cont-checks > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.cont-checks > li > div {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.cont-command {
+  display: block;
+  max-height: 9rem;
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cont-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cont-extra {
+  display: block;
+  margin-left: 1.75rem;
+  font-size: var(--font-size-xs);
+}
+
+.widget > .cont-lead {
+  margin: 0 0 var(--space-3);
+  font-size: 1.25rem;
+}
+
+/* No celular cada rotina vira um cartão, com o nome da coluna (data-label) ao lado do valor. */
+@media screen and (max-width: 639.98px) {
+  .cont-routines,
+  .cont-routines tbody,
+  .cont-routines tr,
+  .cont-routines td {
+    display: block;
+  }
+  .cont-routines thead {
+    display: none;
+  }
+  .cont-routines tr {
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .cont-routines tr:last-child {
+    border-bottom: 0;
+  }
+  .cont-routines td {
+    padding: 0.25rem 0;
+    border-bottom: 0;
+  }
+  .cont-routines td[data-label] {
+    display: flow-root;
+    padding-left: 8.5rem;
+  }
+  .cont-routines td[data-label]::before {
+    content: attr(data-label);
+    float: left;
+    width: 7.75rem;
+    margin-left: -8.5rem;
+    color: var(--color-text-muted);
+  }
+}

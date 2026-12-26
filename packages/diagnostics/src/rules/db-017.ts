@@ -167,7 +167,7 @@ export const db017 = defineRule({
           {
             kind: 'threshold',
             description: 'Limites aplicados a este banco de reserva.',
-            values: { limitMs: warnMs, highLimitMs: highMs, minSamples: ctx.params.minSamples },
+            values: { lagLimitMs: warnMs, highLimitMs: highMs, minSamples: ctx.params.minSamples },
           },
         ],
       });
