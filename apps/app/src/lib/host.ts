@@ -36,7 +36,7 @@ export function hostStatusText(status: HostSupportStatus): { title: string; body
     case 'os_not_supported':
       return {
         title: 'Coleta do servidor ainda não disponível neste sistema',
-        body: 'Por enquanto o agente coleta as métricas da máquina só no Linux. Os bancos deste servidor continuam monitorados normalmente.',
+        body: 'Por enquanto o agente coleta CPU, memória, disco e rede da máquina só no Linux. Os bancos são acompanhados normalmente.',
       };
     case 'no_data':
       return {

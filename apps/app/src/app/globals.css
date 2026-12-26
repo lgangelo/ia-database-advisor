@@ -1984,6 +1984,10 @@ button.text-link:hover:not(:disabled) {
   gap: 1rem;
   margin-top: 2rem;
 }
+.panel > .section-head,
+.panel > .section-head > h2 {
+  margin-top: 0;
+}
 .command-block {
   display: flex;
   align-items: flex-start;
