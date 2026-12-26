@@ -4,7 +4,6 @@ import type { MeResponse, OnboardingResponse, Role } from '@advisor/contracts';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   createContext,
-  Fragment,
   type MouseEvent,
   type ReactNode,
   useCallback,
@@ -13,6 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { ConfirmProvider } from '@/components/ConfirmDialog';
 import { api, errorMessage } from '@/lib/api';
 import { rememberOnboardingDone, useOnboardingDone } from '@/lib/onboarding-nav';
 import { PRODUCT_NAME } from '@/lib/product';
@@ -318,7 +318,7 @@ export function AppShell({ orgId, children }: { orgId?: string; children: ReactN
             <>
               {org && !onBillingScreen && <AccessBanner orgId={org.id} role={org.role} />}
               {/* Endereço novo, tela nova: nada da tela anterior fica à mostra. */}
-              <Fragment key={pathname}>{children}</Fragment>
+              <ConfirmProvider key={pathname}>{children}</ConfirmProvider>
             </>
           )}
         </main>

@@ -9,6 +9,7 @@ import {
   type PanelWidget,
 } from '@advisor/contracts';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { useWorkspace } from '@/components/AppShell';
 import { FilterBar } from '@/components/dashboards/FilterBar';
 import { PanelBankNotice, usePanelBanks } from '@/components/dashboards/PanelBank';
@@ -36,6 +37,7 @@ const draftOf = (p: Panel): Draft => ({
 
 /** Um painel personalizado (E10-08): leitura para quem pode ver; edição só do dono. */
 export function CustomPanel({ id }: { id: string }) {
+  const confirm = useConfirm();
   const { org } = useWorkspace();
   const orgId = org?.id ?? '';
   const base = `/orgs/${encodeURIComponent(orgId)}`;
@@ -147,8 +149,26 @@ export function CustomPanel({ id }: { id: string }) {
     }
   }
 
-  function cancel() {
-    if (dirty && !window.confirm('Descartar as mudanças que não foram salvas?')) return;
+  const discard = (title: string, effect: string, action: string) =>
+    confirm({
+      title,
+      effect,
+      undo: 'Não. O que não foi salvo se perde.',
+      affected: 'Só você. O painel salvo não muda.',
+      action,
+    });
+
+  async function cancel() {
+    if (
+      dirty &&
+      !(await discard(
+        'Descartar as mudanças?',
+        'O painel volta ao que estava salvo.',
+        'Descartar mudanças',
+      ))
+    ) {
+      return;
+    }
     setDraft(null);
     setError(null);
     setConflict(false);
@@ -156,9 +176,16 @@ export function CustomPanel({ id }: { id: string }) {
 
   async function remove() {
     if (
-      !window.confirm(
-        `Remover o painel "${current.name}"?${current.visibility === 'organization' ? ' Ele some também para as outras pessoas da organização.' : ''}`,
-      )
+      !(await confirm({
+        title: `Remover o painel "${current.name}"?`,
+        effect: 'O painel some da lista. Os bancos e os dados coletados não mudam.',
+        undo: 'Não. Para ter o painel de volta, é preciso montar outro.',
+        affected:
+          current.visibility === 'organization'
+            ? 'Toda a organização: o painel é compartilhado.'
+            : 'Só você: o painel não é compartilhado.',
+        action: 'Remover painel',
+      }))
     ) {
       return;
     }
@@ -218,9 +245,13 @@ export function CustomPanel({ id }: { id: string }) {
             <button
               type="button"
               className="text-link"
-              onClick={() => {
-                if (!window.confirm('Recarregar descarta as mudanças desta aba. Continuar?'))
-                  return;
+              onClick={async () => {
+                const ok = await discard(
+                  'Recarregar o painel?',
+                  'A versão mais nova é carregada e as mudanças desta aba somem.',
+                  'Recarregar',
+                );
+                if (!ok) return;
                 setDraft(null);
                 void load();
               }}
@@ -262,7 +293,7 @@ export function CustomPanel({ id }: { id: string }) {
               <button type="submit" disabled={saving || !dirty}>
                 {saving ? 'Salvando…' : 'Salvar'}
               </button>
-              <button type="button" className="secondary" onClick={cancel}>
+              <button type="button" className="secondary" onClick={() => void cancel()}>
                 Cancelar
               </button>
             </div>

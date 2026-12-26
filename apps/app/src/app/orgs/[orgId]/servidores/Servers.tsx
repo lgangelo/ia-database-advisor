@@ -7,6 +7,7 @@ import type {
   OrganizationWithRole,
 } from '@advisor/contracts';
 import { useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { useWorkspace } from '@/components/AppShell';
 import {
   InstallCommand,
@@ -30,6 +31,7 @@ const POLL_MS = 15_000;
  * status e revogação. Formulário e comando são os mesmos dos Primeiros passos.
  */
 export function Servers() {
+  const confirm = useConfirm();
   const ws = useWorkspace();
   const orgId = ws.org?.id ?? '';
   const [org, setOrg] = useState<OrganizationWithRole | null>(null);
@@ -234,12 +236,16 @@ export function Servers() {
                               type="button"
                               className="danger"
                               disabled={busy}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Revogar o agente "${a.name}"? Ele para de enviar dados na hora e não pode ser reativado.`,
-                                  )
-                                ) {
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: `Revogar o agente "${a.name}"?`,
+                                  effect:
+                                    'O agente para de enviar dados na hora, e os comandos de instalação dele que não foram usados deixam de valer. O que já foi coletado continua guardado.',
+                                  undo: 'Não. Para voltar a acompanhar este servidor, cadastre-o de novo e reinstale o agente.',
+                                  affected: `Toda a organização: os bancos deste servidor deixam de ser acompanhados.`,
+                                  action: 'Revogar agente',
+                                });
+                                if (ok) {
                                   void act(
                                     () => api.post(`${base}/agents/${a.id}/revoke`),
                                     `Agente "${a.name}" revogado.`,

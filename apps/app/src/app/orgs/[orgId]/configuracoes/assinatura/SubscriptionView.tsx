@@ -10,6 +10,7 @@ import type {
   StartCheckoutRequest,
 } from '@advisor/contracts';
 import { useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { Notice } from '@/components/ui';
 import {
   formatDate,
@@ -315,6 +316,7 @@ function Plans({ overview: o, plans, busy, onCheckout, onChangePlan }: Subscript
 }
 
 function CancelSection({ overview: o, busy, onCancel }: SubscriptionViewProps) {
+  const confirm = useConfirm();
   const [asking, setAsking] = useState(false);
   const s = o.subscription;
   if (!s || !['ACTIVE', 'PAST_DUE', 'SUSPENDED'].includes(s.status) || s.cancelAtPeriodEnd) {
@@ -341,7 +343,22 @@ function CancelSection({ overview: o, busy, onCancel }: SubscriptionViewProps) {
               Cancelar no fim do período
             </button>
           )}
-          <button type="button" className="danger" disabled={busy} onClick={() => onCancel('now')}>
+          <button
+            type="button"
+            className="danger"
+            disabled={busy}
+            onClick={async () => {
+              const ok = await confirm({
+                title: 'Cancelar a assinatura agora?',
+                effect:
+                  'A coleta para na hora e o acesso fica só de consulta. Os dados não são apagados.',
+                undo: 'Não. Para voltar a coletar, é preciso assinar de novo.',
+                affected: 'Toda a organização: nenhum banco continua sendo acompanhado.',
+                action: 'Cancelar agora',
+              });
+              if (ok) onCancel('now');
+            }}
+          >
             Cancelar agora e parar a coleta
           </button>
           <button

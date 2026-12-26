@@ -8,6 +8,7 @@ import {
   supportedEngine,
 } from '@advisor/contracts';
 import { type FormEvent, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { GrantSteps, InstanceForm } from '@/components/instances/InstanceSetup';
 import { FleetEmpty, FleetTools, Pager } from '@/components/FleetTools';
 import { Field, Notice } from '@/components/ui';
@@ -30,6 +31,7 @@ export function Databases(props: {
   onChanged: () => void;
 }) {
   const { base, agents, live, manage } = props;
+  const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
   const [openSteps, setOpenSteps] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -40,9 +42,14 @@ export function Databases(props: {
   const [error, setError] = useState<string | null>(null);
 
   async function remove(s: InstanceLiveStatus) {
-    const ok = window.confirm(
-      `Remover o banco "${s.instance.name}"? Ele some dos painéis e o agente para de coletá-lo na próxima atualização da configuração. Os dados já coletados não são apagados.`,
-    );
+    const ok = await confirm({
+      title: `Remover o banco "${s.instance.name}"?`,
+      effect:
+        'Ele some das listas, dos painéis e dos diagnósticos, e o agente para de coletá-lo na próxima atualização da configuração. Nada muda dentro do seu banco.',
+      undo: 'Não por esta tela. Os dados já coletados não são apagados, mas cadastrar de novo cria outro banco, sem o histórico.',
+      affected: 'Toda a organização: ninguém mais vê este banco aqui.',
+      action: 'Remover banco',
+    });
     if (!ok) return;
     setError(null);
     try {

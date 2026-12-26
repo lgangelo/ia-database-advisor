@@ -69,6 +69,7 @@
   --color-accent-2-border: rgb(255 196 107 / 0.25);
   --color-accent-2-edge: rgb(255 196 107 / 0.35);
   --color-surface-fade: rgb(17 17 20 / 0.7);
+  --color-backdrop: rgb(0 0 0 / 0.7);
   --color-muted-ring: rgb(139 139 149 / 0.18);
   --color-warning-faint: rgb(250 204 21 / 0.05);
   --color-warning-soft: rgb(250 204 21 / 0.1);

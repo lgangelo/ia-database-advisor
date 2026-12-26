@@ -2,11 +2,13 @@
 
 import type { ActiveSession, ListSessionsResponse } from '@advisor/contracts';
 import { useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { Notice } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { deviceLabel, formatDateTime } from '@/lib/device';
 
 export function Sessions() {
+  const confirm = useConfirm();
   const [items, setItems] = useState<ActiveSession[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -25,8 +27,18 @@ export function Sessions() {
   }, [load]);
 
   async function revoke(s: ActiveSession) {
-    if (s.current && !window.confirm('Encerrar esta sessão? Você vai sair deste navegador.'))
-      return;
+    const ok = await confirm({
+      title: s.current
+        ? 'Sair deste navegador?'
+        : `Encerrar o acesso de ${deviceLabel(s.userAgent)}?`,
+      effect: s.current
+        ? 'Você sai da conta aqui e volta para a tela de entrada.'
+        : 'A conta é desconectada nesse aparelho na hora.',
+      undo: 'Sim. Basta entrar de novo com e-mail e senha.',
+      affected: s.current ? 'Só você, neste navegador.' : 'Só quem usa a sua conta nesse aparelho.',
+      action: s.current ? 'Sair daqui' : 'Encerrar acesso',
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -45,7 +57,15 @@ export function Sessions() {
     }
   }
 
-  async function revokeOthers() {
+  async function revokeOthers(count: number) {
+    const ok = await confirm({
+      title: 'Sair dos outros aparelhos?',
+      effect: `A conta é desconectada na hora em ${count === 1 ? '1 aparelho' : `${count} aparelhos`}. Este navegador continua conectado.`,
+      undo: 'Sim. Basta entrar de novo com e-mail e senha em cada um.',
+      affected: 'Só quem usa a sua conta nos outros aparelhos.',
+      action: 'Sair dos outros',
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -89,7 +109,7 @@ export function Sessions() {
           </p>
         </div>
         {others > 0 && (
-          <button className="secondary" onClick={revokeOthers} disabled={busy}>
+          <button className="secondary" onClick={() => void revokeOthers(others)} disabled={busy}>
             Sair dos outros aparelhos
           </button>
         )}
