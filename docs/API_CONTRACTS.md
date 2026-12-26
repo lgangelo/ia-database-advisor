@@ -151,7 +151,29 @@ Schemas em `packages/contracts/src/http/onboarding.ts` e `dashboard.ts`. Ver: `o
 | `POST /agents/enrollments` | `POST /orgs/:orgId/agents/enrollments` |
 | `POST /agents/enrollments/claim` | `POST /agent/v1/enroll` |
 | `/agent/v1/*` | mantido (namespace do agente) |
-| `GET /public/plans`, `POST /webhooks/:provider` | mantidos |
+| `GET /public/plans`, `POST /webhooks/:provider` | sob `/api/v1` (ver §1, Assinatura, e §6) |
+
+### Assinatura (E03 a E07, T-140 a T-146)
+
+Schemas em `packages/contracts/src/http/billing.ts`; regras em [BILLING.md](BILLING.md). As rotas com
+`:orgId` ficam sob `/orgs/:orgId/billing`.
+
+| Rota | Permissão | Resposta e erros |
+|---|---|---|
+| `GET /public/plans` | pública | versões à venda, com preços e limites; lista vazia sem catálogo |
+| `GET access` | `billing.access` (todos os papéis) | situação do acesso, sem valores |
+| `GET entitlements` | `billing.access` | recursos e limites que valem agora |
+| `GET overview`, `GET plans`, `GET invoices` | `billing.manage` (owner, billing) | assinatura, fatura e pedido em aberto; planos; faturas |
+| `POST checkout` | `billing.manage` + CSRF + `Idempotency-Key` | `{ priceId }` ou `{ invoiceId }` → `201 Checkout`; a mesma chave devolve o mesmo pedido. Sem provedor → `BILLING_CHECKOUT_UNAVAILABLE` |
+| `GET checkout/:checkoutId` | `billing.manage` | andamento do pagamento |
+| `POST checkout/:checkoutId/cancel` | `billing.manage` + CSRF | desiste do pedido |
+| `POST checkout/:checkoutId/simulate` | `billing.manage` + CSRF | só com a simulação ligada (`404` fora dela) → `202` |
+| `POST subscription/cancel` | `billing.manage` + CSRF | `{ when: period_end \| now }` |
+| `POST subscription/reactivate` | `billing.manage` + CSRF | desfaz o cancelamento agendado |
+| `POST subscription/change-plan` | `billing.manage` + CSRF | `{ priceId }`; `null` desfaz a troca |
+
+Ação que a situação não permite → `409 BILLING_STATE_INVALID`. Com o acesso só de consulta, as rotas que
+cadastram ou recebem coleta respondem `403 ENTITLEMENT_READ_ONLY`.
 
 ---
 
@@ -253,11 +275,10 @@ Regras (validadas no servidor):
 | Fila | Produtor | Consumidor | Payload (resumo) | Garantias |
 |---|---|---|---|---|
 | `notifications.email` | api, worker | worker | `{ template, to, locale, data, orgId? }` | retry exponencial, DLQ |
-| `payments.webhook` | api (após persistir BillingEvent) | worker | `{ billingEventId }` | idempotente pelo BillingEvent |
-| `billing.lifecycle` | scheduler | worker | `{ kind: 'trial_expiry' \| 'grace_period' , at }` | job repetível, idempotente |
-| `entitlements.recompute` | worker (billing) | worker | `{ orgId, reason, subscriptionId }` | último vence (job id = orgId) |
 | `diagnostics.evaluate` | worker (agendador, T-80) | worker | `{ orgId, instanceId, windowEnd (ISO), ruleSetVersion }` (`diagnosticsJobSchema`) | job id determinístico `diag-<instanceId>-<windowEnd ms>`; 3 tentativas exponenciais |
 | `ai.explain` | api | worker | `{ orgId, findingId, requestedBy, promptVersion }` | timeout, fallback, cota consumida antes |
+
+**Cobrança não usa fila do BullMQ** (T-142, T-143): o worker lê `billing_events`, as passagens por tempo e os avisos direto do PostgreSQL, e o acesso é recalculado na mesma transação.
 
 Regras: payload contém **IDs**, nunca dados sensíveis; todo job carrega `orgId` e o worker reabre o `TenantContext` a partir dele (o job é produzido apenas pelo backend). Chaves Redis prefixadas `adv:{orgId}:...`.
 
@@ -292,4 +313,4 @@ Resposta inválida ou que cita evidência inexistente → descartada, registrada
 
 ## 6. Gateway ↔ API (webhooks)
 
-`POST /webhooks/:provider` → `verifyWebhook` (assinatura) → persistir `BillingEvent` (UNIQUE provider+event_id) → `200` imediatamente → fila `payments.webhook`. Redirect de sucesso do checkout nunca ativa assinatura.
+`POST /api/v1/webhooks/:provider` → confere a assinatura sobre o corpo exato recebido (inválida → `401`, nada é gravado; provedor que não é o configurado → `404`) → grava o evento normalizado em `billing_events` (único por provedor e id) → `200` → o worker aplica (T-143). O redirect de sucesso do checkout nunca ativa assinatura.
