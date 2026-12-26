@@ -91,7 +91,8 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 	items := c.CollectFast(context.Background())
 	assertCatalog(t, items)
 
-	want := map[string]bool{"sqlserver.instance": true, "sqlserver.sessions": true, "sqlserver.waits": true, "sqlserver.locks": true, "sqlserver.deadlocks": true}
+	want := map[string]bool{"sqlserver.instance": true, "sqlserver.sessions": true, "sqlserver.waits": true, "sqlserver.locks": true, "sqlserver.deadlocks": true,
+		"sqlserver.performance": true, "sqlserver.system": true, "sqlserver.transaction_log": true}
 	if len(items) != len(want) {
 		t.Fatalf("itens: %d, esperados %d", len(items), len(want))
 	}
@@ -123,6 +124,14 @@ func TestCollectFastSQLServer2019(t *testing.T) {
 		{"sqlserver.locks", "db_blocked_sessions", db("app"), 2},
 		{"sqlserver.locks", "db_blocked_sessions", db("master"), 0},
 		{"sqlserver.deadlocks", "db_deadlocks_total", nil, 7},
+		{"sqlserver.performance", "db_transactions_total", db("app"), 5000},
+		{"sqlserver.performance", "db_batch_requests_total", nil, 123456},
+		{"sqlserver.performance", "db_cache_hit_ratio", nil, 0.995},
+		{"sqlserver.performance", "db_page_life_expectancy_ms", nil, 4200000},
+		{"sqlserver.system", "db_server_memory_total_bytes", nil, 17179869184},
+		{"sqlserver.system", "db_server_memory_available_bytes", nil, 4294967296},
+		{"sqlserver.transaction_log", "db_log_used_ratio", db("app"), 0.75},
+		{"sqlserver.transaction_log", "db_log_reuse_wait", db("app"), 2},
 		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "lock"}, 6000},
 		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "buffer_io"}, 12000},
 		{"sqlserver.waits", "db_wait_duration_ms", map[string]string{"wait_class": "tran_log_io"}, 8000},
@@ -168,6 +177,12 @@ func TestCollectSlowQueryStoreDelta(t *testing.T) {
 	}
 	if find(t, first, "sqlserver.database_size", "db_io_read_bytes_total", db("app")) != 987654321 {
 		t.Error("bytes lidos do banco app")
+	}
+	if find(t, first, "sqlserver.database_size", "db_io_reads_total", db("app")) != 1000 ||
+		find(t, first, "sqlserver.database_size", "db_io_read_stall_ms_total", db("app")) != 8000 ||
+		find(t, first, "sqlserver.database_size", "db_io_writes_total", db("app")) != 500 ||
+		find(t, first, "sqlserver.database_size", "db_io_write_stall_ms_total", db("app")) != 1000 {
+		t.Error("operações e espera de disco do banco app")
 	}
 	if find(t, first, "sqlserver.database_size", "db_io_write_bytes_total", db("legado")) != 0 {
 		t.Error("bytes escritos do banco legado")

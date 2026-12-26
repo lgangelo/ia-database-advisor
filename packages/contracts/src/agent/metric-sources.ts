@@ -24,10 +24,22 @@ export const METRIC_SOURCES: Readonly<
     'sqlserver.waits': ['db_wait_duration_ms'],
     'sqlserver.locks': ['db_blocked_sessions'],
     'sqlserver.deadlocks': ['db_deadlocks_total'],
+    'sqlserver.performance': [
+      'db_transactions_total',
+      'db_batch_requests_total',
+      'db_cache_hit_ratio',
+      'db_page_life_expectancy_ms',
+    ],
+    'sqlserver.system': ['db_server_memory_total_bytes', 'db_server_memory_available_bytes'],
+    'sqlserver.transaction_log': ['db_log_used_ratio', 'db_log_reuse_wait'],
     'sqlserver.database_size': [
       'db_database_size_bytes',
       'db_io_read_bytes_total',
       'db_io_write_bytes_total',
+      'db_io_reads_total',
+      'db_io_writes_total',
+      'db_io_read_stall_ms_total',
+      'db_io_write_stall_ms_total',
     ],
     'sqlserver.query_store': ['db_query_duration_ms'],
     'sqlserver.query_stats': [

@@ -297,6 +297,11 @@ func run(ctx context.Context, q Querier, s map[string]Script, collector, databas
 	if !ok {
 		return nil, fmt.Errorf("script do coletor %s não encontrado", collector)
 	}
+	if d, ok := queryTimeout[collector]; ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
 	rows, err := q.Query(ctx, database, sc.Text)
 	if err != nil {
 		return nil, &CollectError{Collector: collector, Database: database, Err: err}

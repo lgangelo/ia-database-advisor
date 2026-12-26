@@ -182,7 +182,8 @@ export const METRIC_CATALOG = [
     type: 'counter',
     unit: 'count',
     labels: ['database'],
-    description: 'Transações confirmadas e desfeitas desde o reset do contador.',
+    description:
+      'Transações confirmadas e desfeitas desde o reset do contador. SQL Server: transações iniciadas (Transactions/sec), sem o tempdb.',
   }),
   metric('db_database_size_bytes', {
     type: 'gauge',
@@ -230,6 +231,85 @@ export const METRIC_CATALOG = [
     unit: 'bytes',
     labels: ['database'],
     description: 'Bytes lidos do disco desde o reset do contador.',
+  }),
+  metric('db_io_reads_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Operações de leitura em disco desde o reset do contador (SQL Server: num_of_reads, dados e log).',
+  }),
+  metric('db_io_writes_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Operações de escrita em disco desde o reset do contador (SQL Server: num_of_writes, dados e log).',
+  }),
+  metric('db_io_read_stall_ms_total', {
+    type: 'counter',
+    unit: 'ms',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Tempo que as sessões esperaram por leituras em disco (io_stall_read_ms). A latência é a variação disto dividida pela de db_io_reads_total.',
+  }),
+  metric('db_io_write_stall_ms_total', {
+    type: 'counter',
+    unit: 'ms',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Tempo que as sessões esperaram por escritas em disco (io_stall_write_ms). A latência é a variação disto dividida pela de db_io_writes_total.',
+  }),
+  metric('db_batch_requests_total', {
+    type: 'counter',
+    unit: 'count',
+    labels: [],
+    engines: ['sqlserver'],
+    description:
+      'Lotes de comandos recebidos pela instância desde o início dela (Batch Requests/sec, que é acumulado).',
+  }),
+  metric('db_page_life_expectancy_ms', {
+    type: 'gauge',
+    unit: 'ms',
+    labels: [],
+    engines: ['sqlserver'],
+    description:
+      'Quanto tempo uma página de dados fica na memória sem ser usada antes de sair (Buffer Manager: Page life expectancy).',
+  }),
+  metric('db_log_used_ratio', {
+    type: 'gauge',
+    unit: 'ratio',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Parte usada do log de transações sobre o tamanho atual do arquivo (0 a 1), não sobre o máximo a que ele pode crescer.',
+  }),
+  metric('db_log_reuse_wait', {
+    type: 'gauge',
+    unit: 'count',
+    labels: ['database'],
+    engines: ['sqlserver'],
+    description:
+      'Por que o espaço do log não é reaproveitado, no código de sys.databases.log_reuse_wait: 0 nada impede, 2 falta backup do log, 4 transação aberta. É um código, não uma quantidade.',
+  }),
+  metric('db_server_memory_total_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: [],
+    engines: ['sqlserver'],
+    description: 'Memória física do servidor vista pelo SQL Server (sys.dm_os_sys_memory).',
+  }),
+  metric('db_server_memory_available_bytes', {
+    type: 'gauge',
+    unit: 'bytes',
+    labels: [],
+    engines: ['sqlserver'],
+    description:
+      'Memória física disponível no servidor vista pelo SQL Server (sys.dm_os_sys_memory).',
   }),
   metric('db_table_stats_modified_rows', {
     type: 'gauge',

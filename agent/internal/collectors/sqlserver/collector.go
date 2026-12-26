@@ -15,7 +15,7 @@ import (
 // Coletores de cada ciclo. O rápido roda no intervalo da instância; o lento (tamanho e Query
 // Store, que mudam devagar e custam mais) no mesmo intervalo, mas nunca abaixo de 5 min.
 var (
-	FastCollectors = []string{"sqlserver.sessions", "sqlserver.waits", "sqlserver.locks", "sqlserver.deadlocks"}
+	FastCollectors = []string{"sqlserver.sessions", "sqlserver.waits", "sqlserver.locks", "sqlserver.deadlocks", "sqlserver.performance", "sqlserver.system", "sqlserver.transaction_log"}
 	SlowCollectors = []string{"sqlserver.database_size", "sqlserver.query_store", "sqlserver.query_stats", "sqlserver.missing_indexes", "sqlserver.backups"}
 )
 
@@ -125,6 +125,12 @@ func (c *Collector) CollectFast(ctx context.Context) []payload.TelemetryItem {
 			it = c.runInstanceScript(ctx, id, caps, normLocks)
 		case "sqlserver.deadlocks":
 			it = c.runInstanceScript(ctx, id, caps, c.deadlocks)
+		case "sqlserver.performance":
+			it = c.runInstanceScript(ctx, id, caps, normPerformance)
+		case "sqlserver.system":
+			it = c.runInstanceScript(ctx, id, caps, normSystem)
+		case "sqlserver.transaction_log":
+			it = c.runInstanceScript(ctx, id, caps, normTransactionLog)
 		}
 		if it != nil {
 			out = append(out, *it)

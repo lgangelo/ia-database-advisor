@@ -70,6 +70,18 @@
     "sqlserver.query_stats": {
       "error": 300,
       "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.performance": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.system": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
+    },
+    "sqlserver.transaction_log": {
+      "error": 300,
+      "message": "VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'."
     }
   }
 }

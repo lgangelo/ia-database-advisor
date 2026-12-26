@@ -126,6 +126,9 @@ const COLLECTOR_AREAS: Record<string, string> = {
   sysstat: 'Estatísticas da instância',
   con_sysstat: 'Estatísticas por contêiner',
   tablespaces: 'Tablespaces',
+  performance: 'Movimento e cache',
+  system: 'Memória do servidor',
+  transaction_log: 'Log de transações',
 };
 
 /** Só o nome legível; o técnico vai no `title`. Desconhecido aparece como veio. */
@@ -191,6 +194,16 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   db_cpu_usage_ratio: 'CPU',
   db_io_read_bytes_total: 'Leitura em disco',
   db_io_write_bytes_total: 'Escrita em disco',
+  db_io_reads_total: 'Operações de leitura em disco',
+  db_io_writes_total: 'Operações de escrita em disco',
+  db_io_read_stall_ms_total: 'Espera por leitura em disco',
+  db_io_write_stall_ms_total: 'Espera por escrita em disco',
+  db_batch_requests_total: 'Comandos recebidos',
+  db_page_life_expectancy_ms: 'Vida útil da página na memória',
+  db_log_used_ratio: 'Uso do log de transações',
+  db_log_reuse_wait: 'Motivo de o log não ser reaproveitado',
+  db_server_memory_total_bytes: 'Memória do servidor',
+  db_server_memory_available_bytes: 'Memória livre no servidor',
   db_table_stats_modified_rows: 'Linhas modificadas desde as estatísticas',
   db_table_live_rows: 'Linhas por tabela',
   db_table_stats_age_ms: 'Idade das estatísticas',

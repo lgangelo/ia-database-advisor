@@ -331,7 +331,7 @@ Só SQL Server (T-149). A instância responde, então a DB-001 não vê nada, ma
 |---|---|---|---|
 | `minSamples` | 2 | **sim** | convenção nossa: uma leitura isolada não abre (§4a) |
 | `recoveringMs` | 15 min | **sim** | convenção nossa. A [Microsoft](https://learn.microsoft.com/en-us/sql/relational-databases/databases/database-states) só diz que o estado é passageiro |
-| `restoringMs` | 60 min | **sim** | convenção nossa (P-61). O [template do Zabbix](https://git.zabbix.com/projects/ZBX/repos/zabbix/browse/templates/db/mssql_odbc) não alarma RESTORING |
+| `restoringMs` | 60 min | **sim** | convenção nossa (P-61). O [template do Zabbix](https://github.com/zabbix/zabbix/tree/master/templates/db/mssql_odbc) não alarma RESTORING |
 | `maxRecentAgeMs` | 15 min ou 3 intervalos | **sim** | convenção nossa |
 | `windowMs` | 3 h | não | cobre 3 coletas no maior intervalo permitido (1 h) |
 
