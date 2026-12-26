@@ -33,7 +33,7 @@ const SPECS: Record<string, Spec> = {
       ['highBlockedSessions', 'Alto'],
     ],
   },
-  'DB-003:db_deadlocks_total': { title: 'Deadlocks', unit: 'count', bars: true },
+  'DB-003:db_deadlocks_total': { title: 'Conflitos (deadlocks)', unit: 'count', bars: true },
   'DB-004:': {
     title: 'Conexões em uso, em relação ao limite do banco',
     unit: 'ratio',

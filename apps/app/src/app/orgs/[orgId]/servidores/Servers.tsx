@@ -7,6 +7,7 @@ import type {
   OrganizationWithRole,
 } from '@advisor/contracts';
 import { useCallback, useEffect, useState } from 'react';
+import { useConfirm } from '@/components/ConfirmDialog';
 import { useWorkspace } from '@/components/AppShell';
 import {
   InstallCommand,
@@ -30,6 +31,7 @@ const POLL_MS = 15_000;
  * status e revogação. Formulário e comando são os mesmos dos Primeiros passos.
  */
 export function Servers() {
+  const confirm = useConfirm();
   const ws = useWorkspace();
   const orgId = ws.org?.id ?? '';
   const [org, setOrg] = useState<OrganizationWithRole | null>(null);
@@ -163,7 +165,7 @@ export function Servers() {
               <thead>
                 <tr>
                   <th scope="col">Servidor</th>
-                  <th scope="col">Status</th>
+                  <th scope="col">Situação</th>
                   <th scope="col">Máquina</th>
                   <th scope="col">Último sinal</th>
                   {manage && <th scope="col">Ações</th>}
@@ -182,7 +184,7 @@ export function Servers() {
                       <br />
                       <span className="muted">{AGENT_OS_LABELS[a.os]}</span>
                     </td>
-                    <td>
+                    <td data-label="Situação">
                       <span className={`agent-status agent-status-${a.status}`}>
                         {AGENT_STATUS_LABELS[a.status]}
                       </span>
@@ -196,7 +198,7 @@ export function Servers() {
                         </>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Máquina">
                       {a.hostname ? (
                         <>
                           {a.hostname}
@@ -209,7 +211,7 @@ export function Servers() {
                         <span className="muted">—</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Último sinal">
                       {a.lastHeartbeatAt ? (
                         <time dateTime={a.lastHeartbeatAt}>{timeAgo(a.lastHeartbeatAt)}</time>
                       ) : (
@@ -217,7 +219,7 @@ export function Servers() {
                       )}
                     </td>
                     {manage && (
-                      <td className="actions">
+                      <td data-label="Ações" className="actions">
                         {a.status !== 'revoked' && (
                           <>
                             <button
@@ -234,12 +236,16 @@ export function Servers() {
                               type="button"
                               className="danger"
                               disabled={busy}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Revogar o agente "${a.name}"? Ele para de enviar dados na hora e não pode ser reativado.`,
-                                  )
-                                ) {
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: `Revogar o agente "${a.name}"?`,
+                                  effect:
+                                    'O agente para de enviar dados na hora, e os comandos de instalação dele que não foram usados deixam de valer. O que já foi coletado continua guardado.',
+                                  undo: 'Não. Para voltar a acompanhar este servidor, cadastre-o de novo e reinstale o agente.',
+                                  affected: `Toda a organização: os bancos deste servidor deixam de ser acompanhados.`,
+                                  action: 'Revogar agente',
+                                });
+                                if (ok) {
                                   void act(
                                     () => api.post(`${base}/agents/${a.id}/revoke`),
                                     `Agente "${a.name}" revogado.`,

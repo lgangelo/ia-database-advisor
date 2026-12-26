@@ -81,7 +81,7 @@ export function FindingView() {
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 404
-          ? 'Achado não encontrado.'
+          ? 'Problema não encontrado.'
           : errorMessage(err),
       );
     }
@@ -234,7 +234,7 @@ export function FindingContent(props: {
         <p className="muted">{readableText(finding.summary)}</p>
         {cause && (
           <p>
-            <strong>Comece por outro achado:</strong> a maior parte dessa espera vem de bloqueio.
+            <strong>Comece por outro problema:</strong> a maior parte dessa espera vem de bloqueio.
             Resolvendo <a href={`${base}/diagnosticos/${cause.id}`}>{plainFinding(cause).title}</a>,
             este deve passar também.
           </p>
@@ -261,9 +261,8 @@ export function FindingContent(props: {
         </p>
         {!resolved && (
           <p className="muted">
-            Quando o problema passar, este achado se resolve sozinho. &quot;Estou cuidando&quot;
-            mostra seu nome aqui para a equipe, sem enviar aviso; silenciar tira da lista de
-            atenção.
+            Quando o problema passar, ele se resolve sozinho. &quot;Estou cuidando&quot; mostra seu
+            nome aqui para a equipe, sem enviar aviso; silenciar tira da lista de atenção.
           </p>
         )}
       </section>
@@ -286,7 +285,7 @@ export function FindingContent(props: {
         <h2>Evidências</h2>
         <p className="muted">
           Medidas de quando o problema foi detectado ou mudou de gravidade. O texto acima é da
-          avaliação mais recente.
+          verificação mais recente.
         </p>
         <ol className="evidence-list">
           {finding.evidence.map((e) => (
@@ -315,7 +314,7 @@ export function FindingContent(props: {
             <p className="muted">
               Regra {finding.ruleId} v{finding.ruleVersion} · conjunto de regras v
               {finding.ruleSetVersion} · {finding.occurrences}{' '}
-              {finding.occurrences === 1 ? 'avaliação' : 'avaliações'} com o problema
+              {finding.occurrences === 1 ? 'verificação' : 'verificações'} com o problema
             </p>
           </>
         )}
@@ -368,7 +367,7 @@ function EvidenceItem({ e }: { e: FindingEvidence }) {
           {pts.length > 0 && (
             <>
               {' '}
-              · {pts.length} amostras (mín. {formatEvidenceValue(Math.min(...pts.map((p) => p.v)))},
+              · {pts.length} valores (mín. {formatEvidenceValue(Math.min(...pts.map((p) => p.v)))},
               máx. {formatEvidenceValue(Math.max(...pts.map((p) => p.v)))})
               {e.truncated ? ', lista truncada' : ''}
             </>

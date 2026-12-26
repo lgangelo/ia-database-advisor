@@ -124,8 +124,8 @@
   border: 1px solid var(--report-line);
 }
 
-/* No celular a tabela vira uma lista: cada banco um bloco, cada coluna uma linha com rótulo. */
-@media screen and (max-width: 40rem) {
+/* No celular a tabela vira cartões pelas regras comuns (T-165, globals.css e report.css). */
+@media screen and (max-width: 639.98px) {
   .report-sheet {
     padding: 1.25rem 1rem;
   }
@@ -140,39 +140,13 @@
     gap: 0.5rem;
   }
 
-  .summary-banks thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .summary-banks,
-  .summary-banks tbody,
-  .summary-banks tr,
-  .summary-banks th,
-  .summary-banks td {
+  /* O nome do banco é o título do cartão. */
+  .report-sheet .summary-banks tbody th {
     display: block;
     width: auto;
-  }
-
-  .summary-banks tr {
-    padding: 0.75rem 0;
-    border-bottom: 1px solid var(--report-line);
-  }
-
-  .report-sheet .summary-banks tbody th,
-  .report-sheet .summary-banks td {
-    width: auto;
-    padding: 0.15rem 0;
+    padding: 0 0 0.25rem;
     border: 0;
     background: none;
-  }
-
-  .summary-banks td::before {
-    content: attr(data-label);
-    color: var(--report-muted);
   }
 }
 

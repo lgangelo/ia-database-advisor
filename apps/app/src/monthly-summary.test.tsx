@@ -219,9 +219,10 @@ describe('resumo mensal na tela (E10-33)', () => {
   });
 
   it('menu: quem lê a organização vê; o financeiro não', () => {
-    const has = (role: 'viewer' | 'billing') =>
-      orgNav(ORG, role, true).some((i) => i.key === 'resumo');
-    expect([has('viewer'), has('billing')]).toEqual([true, false]);
+    const item = (role: 'viewer' | 'billing') =>
+      orgNav(ORG, role, true).find((i) => i.key === 'resumo');
+    expect(item('viewer')?.group).toBe('acompanhar');
+    expect(item('billing')).toBeUndefined();
     expect(activeNav(`/orgs/${ORG}/resumo`, ORG)).toBe('resumo');
   });
 });

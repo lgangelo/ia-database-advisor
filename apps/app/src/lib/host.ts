@@ -92,9 +92,9 @@ export function withData(series: readonly DashboardSeries[]): DashboardSeries[] 
 /** Coletores do servidor no agente (T-121), na ordem da página. */
 const HOST_COLLECTOR_LABELS: Record<string, string> = {
   'host.cpu': 'CPU e carga',
-  'host.memory': 'Memória e swap',
-  'host.filesystem': 'Sistemas de arquivos',
-  'host.disk': 'Discos',
+  'host.memory': 'Memória e swap (memória em disco)',
+  'host.filesystem': 'Espaço nos discos (sistemas de arquivos)',
+  'host.disk': 'Atividade dos discos',
   'host.network': 'Rede',
   'host.uptime': 'Tempo ligado',
 };

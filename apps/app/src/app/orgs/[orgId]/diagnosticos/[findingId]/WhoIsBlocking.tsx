@@ -16,8 +16,8 @@ export function WhoIsBlocking(props: {
       <>
         <h2>Quem está segurando</h2>
         <p className="muted">
-          Não há essa informação para este achado. Ela vem do agente na hora do bloqueio, e versões
-          antigas do agente não a enviam.
+          Não há essa informação para este problema. Ela vem do agente na hora do bloqueio, e
+          versões antigas do agente não a enviam.
         </p>
       </>
     );

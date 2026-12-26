@@ -108,14 +108,14 @@ function VolumesWidget({ d, empty }: { d: InstanceDashboard; empty: string }) {
                   <td>
                     <code>{r.mount}</code>
                   </td>
-                  <td>
+                  <td data-label="Em uso">
                     {formatValue(r.used, 'ratio')}
                     <span className="topn-bar" aria-hidden="true">
                       <span style={{ width: `${Math.max(2, Math.round(r.used * 100))}%` }} />
                     </span>
                   </td>
-                  <td>{formatBytes(r.availableBytes)}</td>
-                  <td>{formatBytes(r.sizeBytes)}</td>
+                  <td data-label="Livre">{formatBytes(r.availableBytes)}</td>
+                  <td data-label="Tamanho">{formatBytes(r.sizeBytes)}</td>
                 </tr>
               ))}
             </tbody>

@@ -74,7 +74,7 @@ describe('Últimas coletas: valores', () => {
   it('contador mostra por segundo e o acumulado à parte; sem amostra nunca vira zero', () => {
     expect(primaryValue(item({}))).toMatch(/\/s$/);
     expect(rawValue(item({}))).toMatch(/^acumulado: /);
-    expect(primaryValue(item({ ratePerSecond: null }))).toBe('aguardando 2ª amostra');
+    expect(primaryValue(item({ ratePerSecond: null }))).toBe('aguardando o 2º dado');
     expect(primaryValue(item({ value: null, ratePerSecond: null }))).toBe('sem dado');
     expect(rawValue(item({ value: null }))).toBeNull();
     expect(
