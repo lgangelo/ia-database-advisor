@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -50,6 +51,21 @@ func runAsOwnerOS(ctx context.Context, srv dbsetup.Server, stdin string) (string
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err = cmd.Run()
 	return out.String(), err
+}
+
+func ownerShellOS(ctx context.Context, srv dbsetup.Server, script, stdin string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "/bin/sh", append([]string{"-c", script, "sh"}, args...)...)
+	cmd.Dir = "/"
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/", "LC_ALL=C.UTF-8"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{
+		Uid: uint32(srv.OwnerUID), Gid: uint32(srv.OwnerGID), Groups: []uint32{}}}
+	cmd.Stdin = bytes.NewBufferString(stdin)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("%w %s", err, bytes.TrimSpace(errb.Bytes()))
+	}
+	return out.String(), nil
 }
 
 func restartAgentOS() error {

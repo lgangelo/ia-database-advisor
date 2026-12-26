@@ -513,6 +513,13 @@ sleep 1
 code=0; setup -instance-ref 11111111-2222-4333-8444-555555555555 -user advisor_recusa -no-restart || code=$?
 test $code = 1
 test "$(sql "SELECT count(*) FROM pg_roles WHERE rolname = 'advisor_recusa'")" = 0
+echo "--- com -allow-pg-hba: acrescenta a linha, guarda a cópia e conecta, sem mudar dono nem permissão"
+recusando="$(md5sum <$hba)"; modo="$(stat -c '%U %a' $hba)"
+setup -instance-ref 11111111-2222-4333-8444-555555555555 -user advisor_recusa -no-restart -allow-pg-hba
+test "$(grep -c '^host  postgres  advisor_recusa  127.0.0.1/32  scram-sha-256$' $hba)" = 1
+test "$(stat -c '%U %a' $hba)" = "$modo"
+test "$(md5sum <"$(ls $hba.advisor-*)")" = "$recusando"
+cat "$(ls $hba.advisor-*)" >$hba
 sed -i 1d $hba
 test "$(md5sum <$hba)" = "$antes"
 echo "--- sem root: recusa"

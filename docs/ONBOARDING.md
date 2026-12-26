@@ -154,7 +154,7 @@ O que ele faz, depois de mostrar o plano e pedir confirmação (`-yes` pula):
 3. Gera uma senha aleatória de 256 bits. O PostgreSQL recebe só o verificador SCRAM.
 4. Testa o login por senha em `127.0.0.1`, as permissões e uma coleta real, grava a credencial cifrada e reinicia o agente (`-no-restart` pula).
 
-Se o papel já existe, o comando para sem mexer nele: escolha outro nome com `-user` ou, se ninguém mais usa o papel, `-reuse-role` (troca a senha). Se o login por senha for recusado, ele apaga o papel que criou e mostra a linha que falta no `pg_hba.conf`; não altera esse arquivo nem reinicia o PostgreSQL. Numa réplica, recusa: o papel é criado no primário. Se o comando for interrompido no meio, o papel pode ficar criado; rode de novo com `-reuse-role`.
+Se o papel já existe, o comando para sem mexer nele: escolha outro nome com `-user` ou, se ninguém mais usa o papel, `-reuse-role` (troca a senha). Se o login por senha for recusado (comum no Rocky Linux e no RHEL, que usam `ident`), ele mostra a linha que falta no `pg_hba.conf` e, a partir do agente 0.3.1, oferece acrescentá-la (T-155): pede outra confirmação, guarda uma cópia do arquivo ao lado e recarrega a configuração, sem reiniciar o PostgreSQL. Com `-yes`, só faz isso junto de `-allow-pg-hba`. Se a pessoa não aceitar ou algo falhar, o papel criado é apagado e o arquivo volta ao que era. Com Patroni, a linha entra na configuração dele, à mão. Numa réplica, recusa: o papel é criado no primário. Se o comando for interrompido no meio, o papel pode ficar criado; rode de novo com `-reuse-role`.
 
 Agente 0.1.0, banco em outro servidor, em contêiner ou na nuvem: use o passo a passo abaixo. SQL Server e Oracle ainda não têm `db setup`.
 

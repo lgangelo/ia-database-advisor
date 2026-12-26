@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +23,11 @@ type fakePG struct {
 	calls                           []string // entrada padrão de cada chamada do psql
 	dropped                         bool
 	restarts                        int
+	hba                             string // conteúdo do pg_hba.conf
+	hbaOther                        string // o servidor enxerga outro arquivo
+	hbaRejected                     bool   // o PostgreSQL aponta erro na linha nova
+	backups                         []string
+	reloads                         int
 }
 
 func setupSetup(t *testing.T, servers []dbsetup.Server) (string, *fakePG) {
@@ -38,8 +45,17 @@ func setupSetup(t *testing.T, servers []dbsetup.Server) (string, *fakePG) {
 	runAsOwner = func(_ context.Context, srv dbsetup.Server, in string) (string, error) {
 		f.calls = append(f.calls, in)
 		switch {
+		case strings.Contains(in, "hba_file"):
+			bad := "0"
+			if f.hbaRejected && strings.Contains(f.hba, "AI Database Advisor") {
+				bad = "1"
+			}
+			return fmt.Sprintf("hba|%x|%s|/pg/pg_hba.conf\n", sha256.Sum256([]byte(f.hba+f.hbaOther)), bad), nil
 		case strings.Contains(in, "concat_ws"):
 			return f.version + "|localhost|" + tf(f.recovery) + "|" + tf(f.roleExists) + "|" + tf(f.roleSuper) + "|postgres|t\n", nil
+		case strings.Contains(in, "pg_reload_conf"):
+			f.reloads++
+			return "t\n", nil
 		case strings.Contains(in, "DROP ROLE"):
 			f.dropped = true
 			return "", nil
@@ -52,12 +68,25 @@ func setupSetup(t *testing.T, servers []dbsetup.Server) (string, *fakePG) {
 		}
 		return "", errors.New("chamada inesperada")
 	}
+	hbaWait = 0
+	ownerShell = func(_ context.Context, _ dbsetup.Server, script, stdin string, args ...string) (string, error) {
+		switch script {
+		case hbaRead:
+			return f.hba, nil
+		case hbaSave:
+			f.backups = append(f.backups, args[1])
+			f.hba = stdin
+		case hbaWrite:
+			f.hba = stdin
+		}
+		return "", nil
+	}
 	restartAgent = func() error { f.restarts++; return nil }
 	setupLoginTest = func(context.Context, credentials.Entry) error { return nil }
 	t.Cleanup(func() {
 		setupGOOS, setupEUID, setupDirs, runAsOwner, restartAgent, setupLoginTest, ownerName, stdinFile =
 			oldGOOS, oldEUID, oldDirs, oldRun, oldRestart, oldLogin, oldOwner, oldStdin
-		discover = dbsetup.Discover
+		discover, ownerShell = dbsetup.Discover, ownerShellOS
 	})
 	return cfg, f
 }
@@ -82,7 +111,7 @@ func TestDBSetupPostgreSQL(t *testing.T) {
 		t.Fatalf("código %d\n%s\n%s", code, out.String(), errb.String())
 	}
 	for _, want := range []string{"PostgreSQL 17 da porta 5432", "como o usuário de sistema postgres", "criar o papel advisor_agent",
-		"postgresql-17.sql", "verificador SCRAM", "Não altera pg_hba.conf", "Papel advisor_agent pronto", "[ok      ] pg_monitor",
+		"postgresql-17.sql", "verificador SCRAM", "Só mexe no pg_hba.conf se", "Papel advisor_agent pronto", "[ok      ] pg_monitor",
 		"cadastrado", "Serviço do agente reiniciado"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("saída sem %q:\n%s", want, out.String())
@@ -185,6 +214,89 @@ func TestDBSetupUndo(t *testing.T) {
 	setupLoginTest = func(context.Context, credentials.Entry) error { return errors.New("recusado") }
 	if code := run(setupArgs(cfg, "-yes", "-reuse-role"), &out, &errb); code != exitFailure || f.dropped {
 		t.Fatalf("reuse: código %d apagou %v", code, f.dropped)
+	}
+}
+
+const hbaDefault = "local all all peer\nhost all all 127.0.0.1/32 ident\n"
+
+// authError é o erro de login do PostgreSQL, com o SQLSTATE.
+type authError string
+
+func (e authError) Error() string    { return "login recusado" }
+func (e authError) SQLState() string { return string(e) }
+
+// loginNeedsHBA: o login só passa com a linha do agente antes da regra ident, como no Rocky Linux.
+func loginNeedsHBA(f *fakePG) {
+	setupLoginTest = func(context.Context, credentials.Entry) error {
+		rule := strings.Index(f.hba, "host  postgres  advisor_agent  127.0.0.1/32  scram-sha-256")
+		if rule >= 0 && rule < strings.Index(f.hba, "host all all") && f.reloads > 0 {
+			return nil
+		}
+		return authError("28000")
+	}
+}
+
+func typed(t *testing.T, text string) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.WriteString(text)
+	w.Close()
+	stdinFile = r
+}
+
+func TestDBSetupOffersHBA(t *testing.T) {
+	for _, c := range []struct {
+		name, answers string
+		args          []string
+	}{{"com o segundo sim", "s\ns\n", nil}, {"com -allow-pg-hba", "", []string{"-yes", "-allow-pg-hba"}}} {
+		cfg, f := setupSetup(t, oneServer)
+		f.hba = hbaDefault
+		loginNeedsHBA(f)
+		typed(t, c.answers)
+		var out, errb bytes.Buffer
+		if code := run(setupArgs(cfg, c.args...), &out, &errb); code != exitOK || f.dropped || f.reloads != 1 || len(f.backups) != 1 {
+			t.Fatalf("%s: código %d, apagou %v, recargas %d\n%s", c.name, code, f.dropped, f.reloads, out.String())
+		}
+		if !strings.Contains(out.String(), f.backups[0]) || !strings.Contains(out.String(), "/pg/pg_hba.conf") {
+			t.Errorf("%s: não mostrou o arquivo e a cópia\n%s", c.name, out.String())
+		}
+	}
+}
+
+func TestDBSetupLeavesHBAAlone(t *testing.T) {
+	cases := []struct {
+		name, answers, want string
+		args                []string
+		prep                func(*fakePG)
+	}{
+		{"segundo não", "s\nn\n", "Acrescentar a linha?", nil, nil},
+		{"-yes sozinho", "", "junte -allow-pg-hba", []string{"-yes"}, nil},
+		{"arquivo de contêiner", "", "não é o que o PostgreSQL usa", []string{"-yes", "-allow-pg-hba"}, func(f *fakePG) { f.hbaOther = "x" }},
+		{"PostgreSQL recusa a linha", "", "apontou erro", []string{"-yes", "-allow-pg-hba"}, func(f *fakePG) { f.hbaRejected = true }},
+		{"login continua recusado", "", "voltou ao que era", []string{"-yes", "-allow-pg-hba"}, func(*fakePG) {
+			setupLoginTest = func(context.Context, credentials.Entry) error {
+				return authError("28P01")
+			}
+		}},
+	}
+	for _, c := range cases {
+		cfg, f := setupSetup(t, oneServer)
+		f.hba = hbaDefault
+		loginNeedsHBA(f)
+		if c.prep != nil {
+			c.prep(f)
+		}
+		typed(t, c.answers)
+		var out, errb bytes.Buffer
+		if code := run(setupArgs(cfg, c.args...), &out, &errb); code != exitFailure || !f.dropped || !strings.Contains(out.String(), c.want) {
+			t.Errorf("%s: código %d, apagou %v\n%s", c.name, code, f.dropped, out.String())
+		}
+		if f.hba != hbaDefault {
+			t.Errorf("%s: o pg_hba.conf ficou diferente:\n%s", c.name, f.hba)
+		}
 	}
 }
 

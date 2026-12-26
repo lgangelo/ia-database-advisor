@@ -51,7 +51,8 @@ Conecta um PostgreSQL que roda NESTE servidor com um só comando:
   4. gera uma senha aleatória que não aparece em tela, log nem argumentos (o servidor recebe só o
      verificador SCRAM);
   5. testa login, permissões e uma coleta real, grava a credencial cifrada e reinicia o agente.
-Se algo falhar, o papel criado é apagado. Não altera pg_hba.conf nem reinicia o PostgreSQL.
+Se algo falhar, o papel criado é apagado. Se o PostgreSQL recusar o login por senha, oferece
+acrescentar uma linha no pg_hba.conf, com cópia do arquivo e outra confirmação. Não reinicia o PostgreSQL.
 Banco em outro servidor, em contêiner ou na nuvem: use db grants e db add.
 `
 
@@ -75,6 +76,7 @@ func dbSetup(args []string, stdout, stderr io.Writer) int {
 	role := fs.String("user", SetupDefaultRole, "papel de monitoramento a criar")
 	reuse := fs.Bool("reuse-role", false, "o papel já existe: reaplica o script e TROCA a senha dele (quem usa a senha atual perde o acesso)")
 	yes := fs.Bool("yes", false, "não pedir confirmação")
+	allowHBA := fs.Bool("allow-pg-hba", false, "se o login por senha for recusado, acrescenta a linha do agente no pg_hba.conf sem perguntar (-yes sozinho não faz isso)")
 	noRestart := fs.Bool("no-restart", false, "não reiniciar o serviço do agente no fim")
 	interval := fs.Duration("interval", time.Minute, "intervalo de coleta (15s a 1h)")
 	if err := fs.Parse(args); err != nil {
@@ -175,20 +177,13 @@ func dbSetup(args []string, stdout, stderr io.Writer) int {
      processo; o PostgreSQL recebe só o verificador SCRAM.
   3. Testar o login por senha em 127.0.0.1:%d, as permissões e uma coleta real. Se falhar, %s.
   4. Gravar a credencial cifrada neste servidor (nada vai para a plataforma)%s.
-Não altera pg_hba.conf nem reinicia o PostgreSQL.
+Só mexe no pg_hba.conf se o login por senha for recusado, e com outra confirmação. Não reinicia o PostgreSQL.
 `, major, srv.Port, srv.SocketDir, owner, action, script.File, srv.Port,
 		map[bool]string{true: "a senha nova continua valendo (a antiga não volta)", false: "o papel criado é apagado"}[p.roleExists],
 		map[bool]string{true: "", false: " e reiniciar o serviço advisor-agent"}[*noRestart])
-	if !*yes {
-		fmt.Fprint(stdout, "Continuar? [s/N] ")
-		ans, _ := readLine(stdinFile)
-		fmt.Fprintln(stdout)
-		switch strings.ToLower(strings.TrimSpace(ans)) {
-		case "s", "sim", "y", "yes":
-		default:
-			fmt.Fprintln(stdout, "Nada foi feito.")
-			return exitFailure
-		}
+	if !*yes && !confirm(stdout, "Continuar? [s/N] ") {
+		fmt.Fprintln(stdout, "Nada foi feito.")
+		return exitFailure
 	}
 
 	// 3) Senha e GRANT. O prazo só começa depois da confirmação.
@@ -208,8 +203,12 @@ Não altera pg_hba.conf nem reinicia o PostgreSQL.
 	out, err := runAsOwner(ctx, srv, in)
 	out = dbsetup.RedactVerifier(out)
 	created := !p.roleExists
+	var hba *hbaChange
 	undo := func(reason string) {
 		fmt.Fprintln(stdout, reason)
+		if hba != nil {
+			hba.undo(stdout)
+		}
 		if !created {
 			return
 		}
@@ -232,13 +231,24 @@ Não altera pg_hba.conf nem reinicia o PostgreSQL.
 	e.Password = logging.NewSecret(pw)
 
 	// 4) Login por senha: o serviço do agente vai entrar assim, pela rede local.
-	if err := setupLoginTest(ctx, e); err != nil {
+	err = setupLoginTest(ctx, e)
+	if err != nil {
 		code, msg := postgresql.Classify(err)
 		fmt.Fprintf(stdout, "Login por senha em 127.0.0.1:%d recusado: %s [%s]\n"+
 			"O pg_hba.conf precisa aceitar senha (scram-sha-256) para %s no banco postgres vindo de 127.0.0.1, ex.:\n"+
-			"  host  postgres  %s  127.0.0.1/32  scram-sha-256\n"+
-			"e listen_addresses precisa incluir localhost (hoje: %q). O db setup não muda essas configurações.\n",
-			srv.Port, msg, code, *role, *role, p.listen)
+			"  %s\n"+
+			"e listen_addresses precisa incluir localhost (hoje: %q).\n",
+			srv.Port, msg, code, *role, dbsetup.HBARule(*role), p.listen)
+		if code == postgresql.CodeAuthFailed {
+			if hba = offerHBA(srv, *role, *allowHBA, *yes, stdout); hba != nil {
+				err = retryLogin(func(c context.Context) error { return setupLoginTest(c, e) })
+				if err != nil {
+					fmt.Fprintln(stdout, "O login continuou recusado.")
+				}
+			}
+		}
+	}
+	if err != nil {
 		undo("Desfazendo.")
 		return exitFailure
 	}

@@ -327,6 +327,11 @@ implementação chega com os épicos do agente e do diagnóstico (ver [ROADMAP.m
 - **Senhas dos bancos** (E09-22, T-63): digitadas sem eco no servidor do agente, nunca por argumento
   nem para a plataforma; Windows com DPAPI + ACL restrita, Linux com AES-256-GCM e chave local `credentials.key` em arquivo separado, ambos 0600 (T-93); erros do driver
   passam por um filtro que remove a senha; `db list` não mostra senha.
+- **`pg_hba.conf` pelo `db setup`** (T-155): só com confirmação própria (`-yes` não basta). A linha vale para um
+  papel, no banco postgres, vinda de `127.0.0.1/32`, com SCRAM, e passa à frente das outras regras de rede só para
+  ele. O arquivo é lido e gravado como o dono do servidor, nunca como root, para um link nesse diretório não levar
+  o root a outro arquivo. Antes de gravar, confere pelo resumo SHA-256 que é o arquivo que o PostgreSQL usa;
+  depois, o próprio PostgreSQL valida a linha antes da recarga.
 - **`db setup` do PostgreSQL** (T-122): o privilégio vem de quem roda o comando com sudo; o serviço do
   agente continua sem privilégio, sem sudoers. Só o `psql` roda como o dono do servidor, com ambiente
   mínimo, e nenhuma credencial administrativa é pedida ou guardada; socket do root é recusado. A senha
